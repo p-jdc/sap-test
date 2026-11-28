@@ -43,7 +43,7 @@
 	<ui5-card-header
 		slot="header"
 		title-text="AI assistants"
-		subtitle-text="Off until an admin turns them on: they send what the SAP screens show to the AI provider"
+		subtitle-text="Off until an admin turns them on: they send what the SAP screens show to the AI provider. Turning one off stops what it is working on"
 	></ui5-card-header>
 	<div class="card-body assistants">
 		{#if error}

@@ -5,6 +5,8 @@ import { recordActivity, requireAdmin } from '#lib/server/auth/access.js';
 import { checkAi } from '#lib/server/ai/check.js';
 import { aiStatus } from '#lib/server/ai/settings.js';
 import { aiSwitch, setAiSwitch } from '#lib/server/ai/switches.js';
+import { activeHealing, stopHealing } from '#lib/server/healer.js';
+import { activePlanning, stopPlanning } from '#lib/server/planner.js';
 import { getHealer } from './healer.remote.js';
 import { getPlanner } from './planner.remote.js';
 
@@ -27,7 +29,7 @@ export const getAiSwitches = query(() => ({
 
 /**
  * Admins only, with sign-in on: an assistant that is on sends what the SAP screens show to the AI
- * provider.
+ * provider. Turning one off also stops the session it is working on.
  */
 export const switchAi = command(
 	z.object({ name: z.enum(['planner', 'healer']), on: z.boolean() }),
@@ -35,7 +37,19 @@ export const switchAi = command(
 		requireAdmin();
 		const problem = setAiSwitch(name, on);
 		if (problem) error(409, problem);
-		await recordActivity(`Turned the ${name} ${on ? 'on' : 'off'}`);
+		// Off means off now: a session that is working stops, and no longer sends screens.
+		let stopped = false;
+		if (!on && name === 'planner') {
+			const planning = activePlanning();
+			stopped = planning !== null && stopPlanning(planning.id);
+		} else if (!on) {
+			const healing = activeHealing();
+			stopped = healing !== null && stopHealing(healing.runId, healing.testId);
+		}
+		await recordActivity(
+			`Turned the ${name} ${on ? 'on' : 'off'}`,
+			stopped ? 'and stopped its session' : undefined
+		);
 		await Promise.all([getAiSwitches().refresh(), getPlanner().refresh(), getHealer().refresh()]);
 	}
 );
