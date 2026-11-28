@@ -34,6 +34,20 @@ test('a new test is recorded or planned by the AI, which is off until it is turn
 	await expect(page.locator('ui5-button', { hasText: 'Plan the tests' })).toHaveAttribute(
 		'disabled'
 	);
+	// An admin turns it on in Settings; the page then no longer says it is off.
+	await page.getByRole('link', { name: 'Open Settings' }).click();
+	const planner = page.locator('[data-assistant="planner"] ui5-switch');
+	await expect(planner).not.toHaveAttribute('checked');
+	await planner.click();
+	await expect(planner).toHaveAttribute('checked');
+	await page.goto('/recorder?way=plan');
+	await expect(page.getByRole('heading', { name: 'Plan a test' })).toBeVisible();
+	await expect(page.getByText(/^The planner is off\./)).toBeHidden();
+	await page.goto('/settings');
+	await planner.click();
+	await expect(planner).not.toHaveAttribute('checked');
+	await page.goto('/recorder?way=plan');
+	await expect(page.getByText(/^The planner is off\./)).toBeVisible();
 	// The choice is in the address: a reload stays on the planner.
 	await page.reload();
 	await expect(page.getByRole('heading', { name: 'Plan a test' })).toBeVisible();

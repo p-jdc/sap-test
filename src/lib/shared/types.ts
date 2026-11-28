@@ -244,6 +244,16 @@ export interface AiStatus {
 	problem?: string;
 }
 
+/** The AI assistants an admin turns on or off (Settings). */
+export type AiSwitch = 'planner' | 'healer';
+export type AiSwitchState = {
+	on: boolean;
+	/** The setting that can fix the switch where the app is started. */
+	setting: string;
+	/** Fixed by that setting: not to be changed in the app. */
+	fixed: boolean;
+};
+
 /** The answer of the AI to a short test request, or why there was none. */
 export type AiCheck =
 	| {

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { errorMessage } from '#lib/client/run-actions.js';
 	import { view } from '#lib/client/view.svelte.js';
+	import AiAssistants from '#lib/components/AiAssistants.svelte';
 	import AiProvider from '#lib/components/AiProvider.svelte';
 	import People from '#lib/components/People.svelte';
 	import { getMe } from '#lib/remote/people.remote.js';
@@ -256,6 +257,7 @@
 			</ui5-card>
 		{/each}
 		<AiProvider {admin} />
+		<AiAssistants {admin} />
 		{#if me.current?.auth && admin}
 			<People />
 		{/if}
