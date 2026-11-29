@@ -344,10 +344,7 @@ function generating(input: GeneratingInput): Assistant | string {
 	}
 	if (!text.trim()) return `The plan ${plan} is empty.`;
 	if (text.length > MAX_PLAN)
-		return {
-			ok: false,
-			error: `The plan ${plan} is longer than ${MAX_PLAN} characters; split it.`
-		};
+		return `The plan ${plan} is longer than ${MAX_PLAN} characters; split it.`;
 	const scenarios = input.scenarios?.trim() ?? '';
 	return {
 		who: 'generator',
