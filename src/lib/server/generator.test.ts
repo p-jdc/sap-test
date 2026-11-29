@@ -156,13 +156,22 @@ describe('the tests a generator session wrote', () => {
 		expect(existsSync(join(root, A))).toBe(true);
 	});
 
+	test('include one that is on the record only: its write ended after the session', () => {
+		generated(A);
+		saved({ tests: [] });
+		expect(planner.generatedTests(ID)).toEqual([{ file: A, code: `// ${A}`, unread: true }]);
+		expect(planner.discardGenerated(ID)).toEqual({ ok: true, kept: [] });
+		expect(existsSync(join(root, A))).toBe(false);
+		expect(review.reviewBlock()).toBeUndefined();
+	});
+
 	test('are shown only where a generator may write, whatever the session file says', () => {
 		writeFileSync(join(root, 'sap-tests/secret.txt'), 'x');
 		saved({ tests: ['sap-tests/secret.txt', '../outside.spec.ts', A] });
 		expect(planner.generatedTests(ID)).toEqual([{ file: A, code: null, unread: false }]);
 	});
 
-	test('are not to be reviewed for a planner session, or while the generator works', () => {
+	test('are not to be reviewed for a planner session', () => {
 		saved({ kind: 'plan' });
 		expect(planner.generatedTests(ID)).toEqual([]);
 		expect(planner.generatedToRun(ID)).toHaveProperty('ok', false);

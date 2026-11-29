@@ -69,7 +69,7 @@ test('tests are written from a plan by the AI, which is off until it is turned o
 		'value',
 		'shopping-cart-checkout-edge-cases.plan.md'
 	);
-	// Nothing starts before the person says they have read the plan, and not while it is off.
+	// While the generator is off nothing starts, whatever is filled in.
 	const start = page.locator('ui5-button', { hasText: 'Write the tests' });
 	await expect(start).toHaveAttribute('disabled');
 	await page.locator('#plan-address').locator('input').fill('https://example.org/app');

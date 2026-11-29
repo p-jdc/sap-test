@@ -26,6 +26,8 @@ import { setPlanning } from './healing-run.js';
 import { idocTestEnv } from './idoc.js';
 import { APP_ROOT, DATA_DIR, toPosix, within } from './paths.js';
 import {
+	MCP,
+	text as inputText,
 	describePlannerTool,
 	extraHosts,
 	PLAN_NAME,
@@ -201,6 +203,7 @@ export function listPlans(): string[] {
 }
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const WRITE_TEST = `${MCP}generator_write_test`;
 
 export type PlanningInput = {
 	/** The id of a system of systems.json to start signed in to; without it, no sign-in. */
@@ -491,8 +494,6 @@ async function startSession(
 					{ runId: id, testId: GENERATED, title: assistant.plan ?? flow, by: 'generator' },
 					resolve(APP_ROOT, decision.test)
 				);
-				state.tests = [...new Set([...(state.tests ?? []), decision.test])];
-				save(state);
 			} catch (e) {
 				note(`Not written: ${decision.test} (the record of unread code could not be saved)`);
 				return Promise.resolve(
@@ -514,13 +515,21 @@ async function startSession(
 	const mask = masker(settings.secrets);
 	const afterTool: HookCallback = (hook) => {
 		if (hook.hook_event_name !== 'PostToolUse') return Promise.resolve({});
-		// What the test file holds now is what the generator wrote.
-		if (assistant.kind === 'write')
-			try {
-				afterChange();
-			} catch {
-				// The file stays on the record as it is, which keeps it unread.
+		// A write has ended: what that file holds now is what the generator wrote. Only that file:
+		// another write may still be under way, and its entry stays open, which keeps it unread.
+		if (assistant.kind === 'write' && hook.tool_name === WRITE_TEST) {
+			const written = testFile(APP_ROOT, inputText(toolInput(hook.tool_input), 'fileName'));
+			const abs = written ? resolve(APP_ROOT, written) : null;
+			// Its own from here on, to write again; a write that failed left no file.
+			if (written && abs && existsSync(abs)) {
+				state.tests = [...new Set([...(state.tests ?? []), written])];
+				try {
+					afterChange(abs);
+				} catch {
+					// The file stays on the record as it is, which keeps it unread.
+				}
 			}
+		}
 		try {
 			save(state);
 		} catch {
@@ -551,7 +560,8 @@ async function startSession(
 			// A plan it named but never saved.
 			if (assistant.kind === 'plan' && state.plan && !existsSync(resolve(APP_ROOT, state.plan)))
 				delete state.plan;
-			if (assistant.kind === 'write') afterChange();
+			// A write the gate allowed and that has not ended stays open on the record: if the
+			// server still writes the file, it counts as unread.
 			save(state);
 			moveBrowserFiles(browserFilesBefore, files.browser);
 		} catch {
@@ -659,7 +669,9 @@ export function generatedTests(id: string): GeneratedTest[] {
 		// The record cannot be read: nothing runs, and every file counts as unread.
 		unread = null;
 	}
-	return (state.tests ?? []).flatMap((name) => {
+	// Also a file that is on the record only: its write ended after the session did, or the app
+	// stopped in between. It holds up every run, so it must be there to read and settle.
+	return [...new Set([...(state.tests ?? []), ...(unread ?? [])])].flatMap((name) => {
 		const file = testFile(APP_ROOT, name);
 		if (!file) return [];
 		const abs = resolve(APP_ROOT, file);

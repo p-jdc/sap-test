@@ -139,12 +139,17 @@ function sameFile(a: string, b: string): boolean {
 	}
 }
 
-/** After the healer's change: what the files hold now is what it wrote. */
-export function afterChange() {
+/**
+ * After a change: what the files hold now is what the assistant wrote. The healer's changes come
+ * one at a time, so every open entry is closed. The generator's writes can overlap: it names the
+ * one file whose write has ended (`only`), and the others stay open, which keeps them unread.
+ */
+export function afterChange(only?: string) {
 	const record = read();
 	if (!record) return;
 	for (const [abs, entry] of Object.entries(record.files))
-		if (entry.healer === undefined) entry.healer = hash(abs);
+		if (entry.healer === undefined && (only === undefined || sameFile(abs, only)))
+			entry.healer = hash(abs);
 	write(record);
 }
 
