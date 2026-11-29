@@ -12,7 +12,8 @@ export default defineConfig({
 	forbidOnly: !!process.env.CI,
 	webServer: [
 		{
-			command: 'bun run build && bun run preview',
+			// The switches of the AI assistants start off, whatever an interrupted run left behind.
+			command: 'rm -f .data-e2e/ai-switches.json && bun run build && bun run preview',
 			port: 4180,
 			timeout: 180_000,
 			reuseExistingServer: !!process.env.PW_REUSE_SERVER,
@@ -22,6 +23,8 @@ export default defineConfig({
 			// outgoing connections, so another process can hold them (it did in CI).
 			env: {
 				TEST_APP_DATA_DIR: '.data-e2e',
+				TEST_APP_PLANNER: '',
+				TEST_APP_HEALER: '',
 				DEV_HTTP: '1',
 				MFS_HOST: '127.0.0.1',
 				MFS_BASE_PORT: '0',

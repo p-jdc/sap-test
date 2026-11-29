@@ -28,6 +28,7 @@ import {
 } from './healer-rules.js';
 import { aiReady } from '#lib/shared/ai.js';
 import { aiStatus } from './ai/settings.js';
+import { aiSwitch } from './ai/switches.js';
 import { authMode, listensLocally } from './auth/policy.js';
 import { masker } from './healer-mask.js';
 import {
@@ -63,8 +64,8 @@ const CHANGING_TOOLS = new Set(['Edit', 'MultiEdit', 'Write']);
  * Why the healer cannot be started here, or undefined when it can. It sends the test, its error
  * and what the browser shows to the AI provider, so it is off until TEST_APP_HEALER is `on`.
  */
-/** Whether the healer is turned on (TEST_APP_HEALER=on); off, the run page does not show it. */
-export const healerOn = () => process.env.TEST_APP_HEALER === 'on';
+/** Whether the healer is turned on (ai/switches.ts); off, the run page does not show it. */
+export const healerOn = () => aiSwitch('healer').on;
 
 /**
  * How the healer's Claude Code reaches Claude: through the app's AI provider (TEST_APP_AI, see
@@ -122,7 +123,7 @@ export function modelAccess(
 
 export function healerProblem(): string | undefined {
 	if (!healerOn())
-		return "The healer is off. It sends the test, its error and what the SAP screens show to the app's AI provider (TEST_APP_AI), so it is turned on with TEST_APP_HEALER=on once that is approved.";
+		return 'The healer is off. It sends the test, its error and what the SAP screens show to the app\'s AI provider (TEST_APP_AI), so an admin turns it on once that is approved: Settings, "AI assistants" (or TEST_APP_HEALER=on where the app is started).';
 	return agentProblem('healer', HEALER_AGENT);
 }
 
