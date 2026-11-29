@@ -2,7 +2,14 @@ import { existsSync, statSync } from 'node:fs';
 import nodePath from 'node:path';
 import { toolDecision, type ToolDecision, type ToolInput } from './healer-rules.js';
 import { toPosix, within } from './paths.js';
-import { MCP, sessionDecision, TESTS_DIR, text, type PlannerLimits } from './planner-rules.js';
+import {
+	MCP,
+	sessionDecision,
+	SIGNED_IN_SEED,
+	TESTS_DIR,
+	text,
+	type PlannerLimits
+} from './planner-rules.js';
 
 /** The most test files one generator session writes. */
 export const MAX_TESTS = 20;
@@ -16,6 +23,14 @@ const TEST_NAME = /^[a-z0-9][a-z0-9-]{0,100}\.spec\.ts$/;
 export type GeneratorLimits = PlannerLimits & {
 	/** The test files this session wrote before, which it may write again. */
 	ownTests: readonly string[];
+	/** Every file a write was allowed for, written or not: what the limit counts. */
+	asked?: readonly string[];
+	/**
+	 * The system a test file would start signed in to (file relative to sap-tests/tests), and the
+	 * folders that fit this session: a test must start as the session it was written in did.
+	 */
+	systemOf?: (test: string) => string | undefined;
+	folders?: readonly string[];
 };
 
 export type GeneratorDecision = ToolDecision | { allow: true; test: string };
@@ -74,11 +89,22 @@ export function generatorDecision(
 					allow: false,
 					reason: `Write the test as ${TESTS_DIR}/<application folder>/<scenario>.spec.ts: an existing folder such as fiori, webgui or ariba (none that starts with "_"), lower-case letters, digits and hyphens.`
 				};
+			// The folder decides the project a test runs in, and with it the sign-in: a test of a
+			// session without sign-in must not land behind one, nor the other way round.
+			const signedIn = limits.seed.file === SIGNED_IN_SEED ? limits.seed.project : undefined;
+			if (limits.systemOf && limits.systemOf(rel.slice(TESTS_DIR.length + 1)) !== signedIn)
+				return {
+					allow: false,
+					reason: signedIn
+						? `This session is signed in to "${signedIn}": write the test into one of its folders under ${TESTS_DIR} (${(limits.folders ?? []).join(', ')}), where tests start with that sign-in.`
+						: `This session has no sign-in: write the test into a folder under ${TESTS_DIR} whose tests start without one (${(limits.folders ?? []).join(', ') || 'none is set up in sap-tests/systems.json'}).`
+				};
 			const own = limits.ownTests.includes(rel);
 			// A test that is already there is a person's, or another session's.
 			if (existsSync(nodePath.join(root, rel)) && !own)
 				return { allow: false, reason: `${rel} exists already; choose another file name.` };
-			if (!own && limits.ownTests.length >= MAX_TESTS)
+			const asked = new Set([...limits.ownTests, ...(limits.asked ?? [])]);
+			if (!asked.has(rel) && asked.size >= MAX_TESTS)
 				return {
 					allow: false,
 					reason: `This session has written ${MAX_TESTS} test files, the most it may. Finish with your report.`

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -29,6 +30,10 @@ beforeEach(async () => {
 	planner = await import('./planner.js');
 	review = await import('./healer-review.js');
 });
+
+const sha = (code: string) => createHash('sha256').update(code).digest('hex');
+/** What a person who read these files as the generator wrote them confirms. */
+const read = (...files: string[]) => Object.fromEntries(files.map((f) => [f, sha(`// ${f}`)]));
 
 function saved(state: Partial<PlannerState>) {
 	const full: PlannerState = {
@@ -103,8 +108,8 @@ describe('the tests a generator session wrote', () => {
 	test('keep every run, the healer and the planner from starting until they are read', () => {
 		generated(A, B);
 		expect(planner.generatedTests(ID)).toEqual([
-			{ file: A, code: `// ${A}`, unread: true },
-			{ file: B, code: `// ${B}`, unread: true }
+			{ file: A, code: `// ${A}`, hash: sha(`// ${A}`), unread: true },
+			{ file: B, code: `// ${B}`, hash: sha(`// ${B}`), unread: true }
 		]);
 		expect(review.reviewBlock()).toMatch(
 			/^The tests the generator wrote from .*have not been read/
@@ -115,12 +120,12 @@ describe('the tests a generator session wrote', () => {
 		expect(planner.generatorProblem()).toMatch(/have not been read/);
 		// Their own run may start; it settles the review once it was accepted.
 		expect(review.reviewBlock({ runId: ID, testId: review.GENERATED })).toBeUndefined();
-		expect(planner.generatedToRun(ID)).toEqual({
+		expect(planner.generatedToRun(ID, read(A, B))).toEqual({
 			ok: true,
 			files: ['fiori/add-to-cart.spec.ts', 'fiori/check-out.spec.ts']
 		});
 		expect(review.reviewBlock()).toBeDefined();
-		expect(planner.settleGenerated(ID, 'run')).toEqual({ ok: true });
+		expect(planner.settleGenerated(ID, 'run', read(A, B))).toEqual({ ok: true });
 		expect(review.reviewBlock()).toBeUndefined();
 		expect(planner.planningState(ID)?.review).toBe('run');
 		expect(planner.generatedTests(ID).map((t) => t.unread)).toEqual([false, false]);
@@ -128,10 +133,57 @@ describe('the tests a generator session wrote', () => {
 
 	test('can be kept after reading, without a run', () => {
 		generated(A);
-		expect(planner.settleGenerated(ID, 'kept')).toEqual({ ok: true });
+		expect(planner.settleGenerated(ID, 'kept', read(A))).toEqual({ ok: true });
 		expect(review.reviewBlock()).toBeUndefined();
 		expect(existsSync(join(root, A))).toBe(true);
 		expect(planner.planningState(ID)?.review).toBe('kept');
+	});
+
+	test('count as read only with the code the person was shown', () => {
+		generated(A, B);
+		// B was not on the page, or held other code when it was.
+		expect(planner.generatedToRun(ID, read(A))).toEqual({
+			ok: false,
+			error: `Not what this page showed: ${B}. Read the tests again.`
+		});
+		expect(planner.settleGenerated(ID, 'kept', { ...read(A), [B]: sha('older') })).toHaveProperty(
+			'ok',
+			false
+		);
+		expect(review.reviewBlock()).toBeDefined();
+		expect(planner.settleGenerated(ID, 'kept', read(A, B))).toEqual({ ok: true });
+	});
+
+	test('cannot be reviewed while a write may still land, and then count as they are', () => {
+		generated(A);
+		// A write the gate allowed, which nothing closed: the session was stopped in it.
+		review.beforeChange(
+			{
+				runId: ID,
+				testId: review.GENERATED,
+				title: 'sap-tests/specs/cart.plan.md',
+				by: 'generator'
+			},
+			join(root, B)
+		);
+		saved({ tests: [A], finishedAt: new Date().toISOString() });
+		expect(planner.generatedToRun(ID, read(A))).toHaveProperty(
+			'error',
+			expect.stringMatching(/has only just stopped/)
+		);
+		expect(planner.discardGenerated(ID)).toHaveProperty('ok', false);
+		// The server wrote it after all; a minute later it is there to read, unread.
+		writeFileSync(join(root, B), `// ${B}`);
+		saved({ tests: [A], finishedAt: new Date(Date.now() - 60_000).toISOString() });
+		expect(planner.generatedToRun(ID, read(A))).toHaveProperty(
+			'error',
+			expect.stringMatching(/Not what this page showed/)
+		);
+		expect(planner.generatedTests(ID).map((t) => [t.file, t.unread])).toEqual([
+			[A, true],
+			[B, true]
+		]);
+		expect(planner.generatedToRun(ID, read(A, B))).toHaveProperty('ok', true);
 	});
 
 	test('are removed when discarded, except one a person changed since', () => {
@@ -143,15 +195,22 @@ describe('the tests a generator session wrote', () => {
 		expect(readFileSync(join(root, B), 'utf8')).toBe('// corrected by a person');
 		expect(review.reviewBlock()).toBeUndefined();
 		expect(planner.generatedTests(ID)).toEqual([
-			{ file: A, code: null, unread: false },
-			{ file: B, code: '// corrected by a person', unread: false }
+			{ file: A, code: null, hash: null, unread: false },
+			{
+				file: B,
+				code: '// corrected by a person',
+				hash: sha('// corrected by a person'),
+				unread: false
+			}
 		]);
 	});
 
 	test('are not removed while the record of unread code cannot be read', () => {
 		generated(A);
 		writeFileSync(join(data, 'healer-unreviewed.json'), '{');
-		expect(planner.generatedTests(ID)).toEqual([{ file: A, code: `// ${A}`, unread: true }]);
+		expect(planner.generatedTests(ID)).toEqual([
+			{ file: A, code: `// ${A}`, hash: sha(`// ${A}`), unread: true }
+		]);
 		expect(planner.discardGenerated(ID)).toHaveProperty('ok', false);
 		expect(existsSync(join(root, A))).toBe(true);
 	});
@@ -159,7 +218,9 @@ describe('the tests a generator session wrote', () => {
 	test('include one that is on the record only: its write ended after the session', () => {
 		generated(A);
 		saved({ tests: [] });
-		expect(planner.generatedTests(ID)).toEqual([{ file: A, code: `// ${A}`, unread: true }]);
+		expect(planner.generatedTests(ID)).toEqual([
+			{ file: A, code: `// ${A}`, hash: sha(`// ${A}`), unread: true }
+		]);
 		expect(planner.discardGenerated(ID)).toEqual({ ok: true, kept: [] });
 		expect(existsSync(join(root, A))).toBe(false);
 		expect(review.reviewBlock()).toBeUndefined();
@@ -168,14 +229,16 @@ describe('the tests a generator session wrote', () => {
 	test('are shown only where a generator may write, whatever the session file says', () => {
 		writeFileSync(join(root, 'sap-tests/secret.txt'), 'x');
 		saved({ tests: ['sap-tests/secret.txt', '../outside.spec.ts', A] });
-		expect(planner.generatedTests(ID)).toEqual([{ file: A, code: null, unread: false }]);
+		expect(planner.generatedTests(ID)).toEqual([
+			{ file: A, code: null, hash: null, unread: false }
+		]);
 	});
 
 	test('are not to be reviewed for a planner session', () => {
 		saved({ kind: 'plan' });
 		expect(planner.generatedTests(ID)).toEqual([]);
-		expect(planner.generatedToRun(ID)).toHaveProperty('ok', false);
-		expect(planner.settleGenerated(ID, 'kept')).toHaveProperty('ok', false);
+		expect(planner.generatedToRun(ID, {})).toHaveProperty('ok', false);
+		expect(planner.settleGenerated(ID, 'kept', {})).toHaveProperty('ok', false);
 		expect(planner.discardGenerated(ID)).toHaveProperty('ok', false);
 	});
 });

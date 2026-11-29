@@ -98,6 +98,15 @@ export const startGenerator = command(
 	}
 );
 
+/**
+ * A review: the session, and for each test the person read the hash of the code the page showed
+ * them. Code that is not what they read does not count as read.
+ */
+const reviewInput = z.object({
+	id: sessionId,
+	read: z.record(z.string().max(300), z.string().regex(/^[0-9a-f]{64}$/))
+});
+
 /** After the tests of a session were run, kept or discarded: what the pages show of it. */
 const reviewed = (id: string) =>
 	Promise.all([getPlanning(id).refresh(), getPlanner().refresh(), getHealer().refresh()]);
@@ -106,25 +115,25 @@ const reviewed = (id: string) =>
  * A person has read the tests the generator wrote: it counts as their review, and the tests run
  * like any run. Until then the app runs no test code (healer-review.ts).
  */
-export const runGeneratedTests = command(sessionId, async (id) => {
+export const runGeneratedTests = command(reviewInput, async ({ id, read }) => {
 	requireAdmin();
-	const tests = generatedToRun(id);
+	const tests = generatedToRun(id, read);
 	if (!tests.ok) error(409, tests.error);
 	const result = await startRun({ files: tests.files }, () =>
 		runBlocker({ runId: id, testId: GENERATED })
 	);
 	// Only a run that starts settles the review: a refused one leaves the tests unread.
 	if (!result.ok) error(409, result.error);
-	settleGenerated(id, 'run');
+	settleGenerated(id, 'run', read);
 	await recordActivity('Read and ran tests of the generator', `${id} ${tests.files.join(', ')}`);
 	await Promise.all([reviewed(id), getRuns().refresh()]);
 	return { id: result.id };
 });
 
 /** Read, and kept without a run: for a person who first changes them in an editor. */
-export const keepGeneratedTests = command(sessionId, async (id) => {
+export const keepGeneratedTests = command(reviewInput, async ({ id, read }) => {
 	requireAdmin();
-	const result = settleGenerated(id, 'kept');
+	const result = settleGenerated(id, 'kept', read);
 	if (!result.ok) error(409, result.error ?? 'The tests could not be kept.');
 	await recordActivity('Read and kept tests of the generator', id);
 	await reviewed(id);

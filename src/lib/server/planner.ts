@@ -1,4 +1,13 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	writeFileSync
+} from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { query, type HookCallback, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
@@ -17,6 +26,7 @@ import {
 	afterChange,
 	beforeChange,
 	GENERATED,
+	openChanges,
 	reviewBlock,
 	settleRepair,
 	unreviewed
@@ -39,7 +49,7 @@ import {
 import { redactor } from './redact.js';
 import { startHostProxy, type HostProxy } from './agent-proxy.js';
 import { activeRunId } from './runner.js';
-import { signInSystems } from './systems.js';
+import { signInSystems, systemOfTest, testFolders } from './systems.js';
 import type { GeneratedTest, PlannerState } from '#lib/shared/types.js';
 
 /** The planner's definition, the same file Claude Code uses for its subagent. */
@@ -144,7 +154,10 @@ function save(state: PlannerState) {
 	const files = sessionFiles(state.id);
 	if (!files) return;
 	mkdirSync(files.dir, { recursive: true });
-	writeFileSync(files.state, JSON.stringify(state, null, '\t'));
+	// Whole or not at all: a session whose state cannot be read could not be reviewed.
+	const temp = `${files.state}.${process.pid}.tmp`;
+	writeFileSync(temp, JSON.stringify(state, null, '\t'));
+	renameSync(temp, files.state);
 }
 
 function stored(id: string): PlannerState | null {
@@ -269,7 +282,7 @@ type Assistant = {
 	/** What the page shows as the session's subject. */
 	flow: string;
 	/** The task for the agent; `start` says where to start. */
-	task: (start: string) => string;
+	task: (start: string, folders: readonly string[]) => string;
 	/** Generator: the plan it writes tests from, from the repository root. */
 	plan?: string;
 };
@@ -308,7 +321,13 @@ export type GeneratingInput = {
 };
 
 /** The task for the generator: the plan, where to start, and what is different in this app. */
-function generatorTask(plan: string, text: string, scenarios: string, start: string): string {
+function generatorTask(
+	plan: string,
+	text: string,
+	scenarios: string,
+	start: string,
+	folders: readonly string[]
+): string {
 	return [
 		`Write the tests for this plan (${plan}):\n\n${text}`,
 		scenarios
@@ -317,7 +336,7 @@ function generatorTask(plan: string, text: string, scenarios: string, start: str
 		`${start} Use this seed and project for every scenario, whatever seed the plan names.`,
 		'You are started from the Test Lab app, not from a chat: nobody can answer a question, and your closing report is shown to the person who reviews the tests.',
 		`In this app \`browser_run_code_unsafe\`, \`browser_file_upload\` and \`test_run\` are not available, tool results cannot be saved to files, and the browser reaches only the host you start on. So you can neither prove an SAP locator with Playwright nor run a test you wrote. Walk through each step with the browser tools (\`browser_click\`, \`browser_type\`, ...), read the type and the properties of each UI5 control you act on with \`browser_evaluate\` as your instructions describe, and write the SAP locator from what you read. Do not save or delete data unless the plan's step says so.`,
-		`Write each test with \`generator_write_test\` as a new file ${TESTS_DIR}/<application folder>/<scenario>.spec.ts, at most ${MAX_TESTS} files; a file that exists already is refused, one you wrote in this session you may write again. In this app a test you wrote runs only after a person has read it: say in your report that the tests have not been run, that their locators are not proven on the application, and which steps you were unsure of.`
+		`Write each test with \`generator_write_test\` as a new file ${TESTS_DIR}/<folder>/<scenario>.spec.ts, where <folder> is one of: ${folders.join(', ') || '(none is set up)'}. Tests in these folders start the way this session did, with or without sign-in. At most ${MAX_TESTS} files; a file that exists already is refused, one you wrote in this session you may write again. In this app a test you wrote runs only after a person has read it: say in your report that the tests have not been run, that their locators are not proven on the application, and which steps you were unsure of.`
 	].join('\n\n');
 }
 
@@ -356,7 +375,7 @@ function generating(input: GeneratingInput): Assistant | string {
 		problem: generatorProblem,
 		budgetSetting: 'TEST_APP_GENERATOR_BUDGET_USD',
 		flow: scenarios ? `${plan}: ${scenarios}` : plan,
-		task: (start) => generatorTask(plan, text, scenarios, start),
+		task: (start, folders) => generatorTask(plan, text, scenarios, start, folders),
 		plan
 	};
 }
@@ -440,7 +459,11 @@ async function startSession(
 	const abort = new AbortController();
 	const browserFilesBefore = browserFiles();
 	// A password typed into the description reaches neither the model nor the page nor a log.
-	const task = redact(assistant.task(target.start));
+	// Where a test of this session goes: the folders whose tests start as the session does.
+	const folders = testFolders(chosen?.id);
+	/** Generator: every file a write was allowed for, written or not. */
+	const asked = new Set<string>();
+	const task = redact(assistant.task(target.start, folders));
 	const state: PlannerState = {
 		id,
 		flow: redact(flow),
@@ -476,7 +499,10 @@ async function startSession(
 			assistant.kind === 'write'
 				? generatorDecision(hook.tool_name, args, APP_ROOT, allowed, {
 						...limits,
-						ownTests: state.tests ?? []
+						ownTests: state.tests ?? [],
+						asked: [...asked],
+						systemOf: systemOfTest,
+						folders
 					})
 				: plannerDecision(hook.tool_name, args, APP_ROOT, allowed, {
 						...limits,
@@ -494,6 +520,7 @@ async function startSession(
 					{ runId: id, testId: GENERATED, title: assistant.plan ?? flow, by: 'generator' },
 					resolve(APP_ROOT, decision.test)
 				);
+				asked.add(decision.test);
 			} catch (e) {
 				note(`Not written: ${decision.test} (the record of unread code could not be saved)`);
 				return Promise.resolve(
@@ -510,26 +537,33 @@ async function startSession(
 		});
 	};
 
+	// A write has ended, well or not: what that file holds now is what the generator left. Only
+	// that file: another write may still be under way, and its entry stays open, which keeps it
+	// unread.
+	const closeWrite = (tool: string, given: unknown) => {
+		if (assistant.kind !== 'write' || tool !== WRITE_TEST) return;
+		const written = testFile(APP_ROOT, inputText(toolInput(given), 'fileName'));
+		if (!written) return;
+		const abs = resolve(APP_ROOT, written);
+		// Its own from here on, to write again; a write that failed left no file.
+		if (existsSync(abs)) state.tests = [...new Set([...(state.tests ?? []), written])];
+		try {
+			afterChange(abs);
+		} catch {
+			// The file stays on the record as it is, which keeps it unread.
+		}
+	};
+	const afterFailure: HookCallback = (hook) => {
+		if (hook.hook_event_name === 'PostToolUseFailure') closeWrite(hook.tool_name, hook.tool_input);
+		return Promise.resolve({});
+	};
+
 	// What a tool returns (a page, a file) is masked as healer-mask.ts masks the server's answers,
 	// before the model sees it.
 	const mask = masker(settings.secrets);
 	const afterTool: HookCallback = (hook) => {
 		if (hook.hook_event_name !== 'PostToolUse') return Promise.resolve({});
-		// A write has ended: what that file holds now is what the generator wrote. Only that file:
-		// another write may still be under way, and its entry stays open, which keeps it unread.
-		if (assistant.kind === 'write' && hook.tool_name === WRITE_TEST) {
-			const written = testFile(APP_ROOT, inputText(toolInput(hook.tool_input), 'fileName'));
-			const abs = written ? resolve(APP_ROOT, written) : null;
-			// Its own from here on, to write again; a write that failed left no file.
-			if (written && abs && existsSync(abs)) {
-				state.tests = [...new Set([...(state.tests ?? []), written])];
-				try {
-					afterChange(abs);
-				} catch {
-					// The file stays on the record as it is, which keeps it unread.
-				}
-			}
-		}
+		closeWrite(hook.tool_name, hook.tool_input);
 		try {
 			save(state);
 		} catch {
@@ -571,6 +605,13 @@ async function startSession(
 		// Again once the MCP server has closed and written the seed test's results.
 		setTimeout(() => {
 			removeBrowserData(id);
+			// The server is gone: a write that never ended is closed as the file is now.
+			if (assistant.kind === 'write')
+				try {
+					afterChange();
+				} catch {
+					// Closed when a person reviews the session (settled).
+				}
 		}, LATE_RESULTS_MS).unref();
 	};
 	const stopWithApp = () => {
@@ -589,7 +630,8 @@ async function startSession(
 					abort,
 					hooks: {
 						PreToolUse: [{ hooks: [gate], onFailure: 'block' }],
-						PostToolUse: [{ hooks: [afterTool], onFailure: 'block' }]
+						PostToolUse: [{ hooks: [afterTool], onFailure: 'block' }],
+						PostToolUseFailure: [{ hooks: [afterFailure] }]
 					},
 					// The test users' passwords go to the MCP server only, which signs in with them.
 					serverEnv: {
@@ -675,10 +717,12 @@ export function generatedTests(id: string): GeneratedTest[] {
 		const file = testFile(APP_ROOT, name);
 		if (!file) return [];
 		const abs = resolve(APP_ROOT, file);
+		const code = existsSync(abs) ? readFileSync(abs, 'utf8') : null;
 		return [
 			{
 				file,
-				code: existsSync(abs) ? readFileSync(abs, 'utf8') : null,
+				code,
+				hash: code === null ? null : createHash('sha256').update(code).digest('hex'),
 				unread: unread === null || unread.includes(file)
 			}
 		];
@@ -690,19 +734,54 @@ function reviewable(id: string): { ok: true; state: PlannerState } | { ok: false
 	const state = planningState(id);
 	if (state?.kind !== 'write') return { ok: false, error: 'This is no session of the generator.' };
 	if (state.status === 'running') return { ok: false, error: 'The generator is still working.' };
+	// A write the gate allowed may still land while the session's server closes. After that, one
+	// that never ended is closed as the file is now (the timer in finish, or here after a restart).
+	try {
+		if (openChanges()) {
+			const ended = Date.parse(state.finishedAt ?? state.startedAt);
+			if (Date.now() - ended < LATE_RESULTS_MS)
+				return {
+					ok: false,
+					error:
+						'The generator has only just stopped and a test may still be written. Try again in a few seconds.'
+				};
+			afterChange();
+		}
+	} catch (e) {
+		return { ok: false, error: `The record of unread code cannot be read: ${errorText(e)}` };
+	}
 	return { ok: true, state };
+}
+
+/** The tests a person confirms to have read: each file with the hash of the code the page showed. */
+export type ReadTests = Readonly<Record<string, string>>;
+
+/**
+ * Why a review does not count: an unread test of the session is not among those the person read,
+ * or holds other code than the page showed them.
+ */
+function notAsRead(id: string, read: ReadTests): string | undefined {
+	const changed = generatedTests(id).filter(
+		(test) => test.unread && test.code !== null && read[test.file] !== test.hash
+	);
+	return changed.length > 0
+		? `Not what this page showed: ${changed.map((t) => t.file).join(', ')}. Read the tests again.`
+		: undefined;
 }
 
 /**
  * The tests of a session a person has read and wants to run: their files as a run takes them
- * (from sap-tests/tests). The caller starts the run with `runBlocker` for this session and settles
+ * (from sap-tests/tests), if they hold the code the person was shown (`read`). The caller starts the run with `runBlocker` for this session and settles
  * with `settleGenerated` once it was accepted.
  */
 export function generatedToRun(
-	id: string
+	id: string,
+	read: ReadTests
 ): { ok: true; files: string[] } | { ok: false; error: string } {
 	const session = reviewable(id);
 	if (!session.ok) return session;
+	const unseen = notAsRead(id, read);
+	if (unseen) return { ok: false, error: unseen };
 	const files = generatedTests(id)
 		.filter((t) => t.code !== null)
 		.map((t) => t.file.slice(TESTS_DIR.length + 1));
@@ -714,10 +793,14 @@ export function generatedToRun(
 /** A person has read the tests of a session: they are run or kept, and no longer hold up runs. */
 export function settleGenerated(
 	id: string,
-	review: 'run' | 'kept'
+	review: 'run' | 'kept',
+	read: ReadTests
 ): { ok: boolean; error?: string } {
 	const session = reviewable(id);
 	if (!session.ok) return session;
+	// For a run this was checked before it started; kept tests run in every later run.
+	const unseen = review === 'kept' ? notAsRead(id, read) : undefined;
+	if (unseen) return { ok: false, error: unseen };
 	settleRepair(id, GENERATED);
 	save({ ...session.state, review });
 	return { ok: true };

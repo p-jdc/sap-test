@@ -139,10 +139,12 @@
 		error = null;
 		notice = null;
 		try {
+			// What counts as read is the code this page shows, by its hash.
+			const read = Object.fromEntries(tests.flatMap((t) => (t.hash ? [[t.file, t.hash]] : [])));
 			if (action === 'run') {
-				const { id } = await runGeneratedTests(session.id);
+				const { id } = await runGeneratedTests({ id: session.id, read });
 				await goto(runHref(id));
-			} else if (action === 'keep') await keepGeneratedTests(session.id);
+			} else if (action === 'keep') await keepGeneratedTests({ id: session.id, read });
 			else {
 				const { kept } = await discardGeneratedTests(session.id);
 				if (kept.length > 0)
@@ -150,6 +152,8 @@
 			}
 		} catch (e) {
 			error = errorMessage(e);
+			// The tests as they are now, to read again.
+			await planning?.refresh();
 		} finally {
 			reviewing = false;
 		}

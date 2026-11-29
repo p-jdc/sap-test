@@ -153,6 +153,14 @@ export function afterChange(only?: string) {
 	write(record);
 }
 
+/**
+ * Whether a change the gate allowed has not been closed: the write may still be under way, or it
+ * never ended. Throws when the record cannot be read.
+ */
+export function openChanges(): boolean {
+	return Object.values(read()?.files ?? {}).some((entry) => entry.healer === undefined);
+}
+
 /** A person read the repair of this test and ran it, or discarded it. */
 export function settleRepair(runId: string, testId: string) {
 	// A record that cannot be read stays: which repair it holds is unknown. reviewBlock names it,

@@ -339,6 +339,8 @@ export type GeneratedTest = {
 	file: string;
 	/** Null when the file is gone. */
 	code: string | null;
+	/** The hash of `code`: what a person confirms to have read. */
+	hash: string | null;
 	/** It still holds what the generator wrote, and no person has read it. */
 	unread: boolean;
 };

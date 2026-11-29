@@ -750,7 +750,10 @@ same place. It walks through each scenario in the application and writes one tes
   three choices: "I have read them: run" (starts a run of these files, which counts as the
   review), "keep without running" (for a person who first corrects them in an editor), and
   "Discard" (removes the files that still hold what the generator wrote; one a person changed
-  since stays). A file a person changed no longer counts as unread.
+  since stays). A file a person changed no longer counts as unread. "Run" and "keep" count only
+  for the code the page showed: a test that holds other code by then is refused, to be read
+  again. For some seconds after a session stops, a last test may still be written; a review
+  waits for that.
 - The app limits its tools (`src/lib/server/generator-rules.ts`), on top of the rules it shares
   with the planner (the seed of its session, its hosts, no upload, no `browser_run_code_unsafe`,
   no browser tool given a file):
@@ -761,6 +764,10 @@ same place. It walks through each scenario in the application and writes one tes
     tests), never a helper, a setup file or the config. A test that is there is not replaced;
     one of its own session it may write again. At most 20 files a session, 60,000 characters
     each.
+  - The folder must fit the session: a test of a session signed in to a system goes into that
+    system's folders (`tests` in `sap-tests/systems.json`), one without sign-in into a folder
+    the systems leave out (`exclude`, such as `fiori/demokit`). Otherwise it would later run
+    with another sign-in than it was written with.
 - **What that means for the tests:** without `browser_run_code_unsafe` and `test_run` the
   generator can neither prove an SAP locator on the running application nor run what it wrote. It
   reads each control's type and properties in the page and writes the locator from them, and its

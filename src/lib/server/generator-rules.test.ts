@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { generatorDecision, MAX_TESTS, testFile, type GeneratorLimits } from './generator-rules.js';
 import type { ToolInput } from './healer-rules.js';
-import { BLANK_SEED } from './planner-rules.js';
+import { BLANK_SEED, SIGNED_IN_SEED } from './planner-rules.js';
 
 const MCP = 'mcp__playwright-test__';
 const allowed = new Set([
@@ -24,6 +24,13 @@ const limits: GeneratorLimits = {
 	hosts: new Set(['sdk.openui5.org']),
 	ownTests: []
 };
+// As sap-tests/systems.json has it: fiori and webgui sign in to "sap", fiori/demokit does not.
+const SYSTEMS = new Map([
+	['fiori/demokit', undefined],
+	['fiori', 'sap'],
+	['webgui', 'sap']
+]);
+const systemOf = (file: string) => SYSTEMS.get(file.slice(0, file.lastIndexOf('/')));
 const decide = (tool: string, input: ToolInput, own: Partial<GeneratorLimits> = {}) =>
 	generatorDecision(`${MCP}${tool}`, input, root, allowed, { ...limits, ...own });
 const write = (fileName: string, own: Partial<GeneratorLimits> = {}, code = 'test code') =>
@@ -127,6 +134,36 @@ describe('generatorDecision', () => {
 		const theirs = 'sap-tests/tests/fiori/a-person.spec.ts';
 		expect(write(theirs)).toHaveProperty('reason', expect.stringMatching(/exists already/));
 		expect(write(theirs, { ownTests: [theirs] })).toEqual({ allow: true, test: theirs });
+	});
+
+	test('writes where tests start as its session did: with its sign-in, or without one', () => {
+		const blank = { systemOf, folders: ['fiori/demokit'] };
+		expect(write('sap-tests/tests/fiori/demokit/cart.spec.ts', blank).allow).toBe(true);
+		expect(write('sap-tests/tests/fiori/cart.spec.ts', blank)).toHaveProperty(
+			'reason',
+			expect.stringMatching(/has no sign-in.*fiori\/demokit/)
+		);
+		const signedIn = {
+			systemOf,
+			folders: ['fiori', 'webgui'],
+			seed: { file: SIGNED_IN_SEED, project: 'sap' }
+		};
+		expect(write('sap-tests/tests/fiori/order.spec.ts', signedIn).allow).toBe(true);
+		expect(write('sap-tests/tests/webgui/va01.spec.ts', signedIn).allow).toBe(true);
+		expect(write('sap-tests/tests/fiori/demokit/order.spec.ts', signedIn)).toHaveProperty(
+			'reason',
+			expect.stringMatching(/signed in to "sap".*fiori, webgui/)
+		);
+	});
+
+	test('counts every write it was allowed, also one that has not ended', () => {
+		const asked = Array.from(
+			{ length: MAX_TESTS },
+			(_, n) => `sap-tests/tests/fiori/t${n}.spec.ts`
+		);
+		expect(write('sap-tests/tests/fiori/one-more.spec.ts', { asked }).allow).toBe(false);
+		// Not its own yet, so not to be written over; the limit does not count it twice.
+		expect(write('sap-tests/tests/fiori/t0.spec.ts', { asked }).allow).toBe(true);
 	});
 
 	test('writes a limited number of files, of a limited size', () => {
