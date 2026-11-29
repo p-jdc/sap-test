@@ -3,7 +3,7 @@
  * copy of sap-tests/idoc of its own (SAP_TESTS_DIR), so the samples of the repository stay as they are.
  */
 import { gzipSync } from 'node:zlib';
-import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -15,6 +15,7 @@ const REPO_IDOC = resolve(import.meta.dirname, '../../../sap-tests/idoc');
 /** The editor and the sample list against a copy of the types and samples. */
 async function editor() {
 	const root = mkdtempSync(join(tmpdir(), 'idoc-editor-'));
+	roots.push(root);
 	cpSync(resolve(REPO_IDOC, 'types'), join(root, 'idoc/types'), { recursive: true });
 	cpSync(resolve(REPO_IDOC, 'samples'), join(root, 'idoc/samples'), { recursive: true });
 	vi.stubEnv('SAP_TESTS_DIR', root);
@@ -38,8 +39,12 @@ function withHeader(idoc: Idoc, fields: Record<string, string>): Idoc {
 const packed = (text: string) => gzipSync(text).toString('base64');
 const schema = (name: string) => readFileSync(resolve(REPO_IDOC, 'types', name), 'utf8');
 
+/** The copies this file made; each test's is removed after it. */
+const roots: string[] = [];
+
 afterEach(() => {
 	vi.unstubAllEnvs();
+	for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 describe('IDoc types', () => {
@@ -124,6 +129,18 @@ describe('samples', () => {
 		const { root, readSample, saveSample, listSamples } = await editor();
 		const { idoc } = readSample('orders05-inbound.xml');
 		const changed = withHeader(idoc, { CURCY: 'CHF', BELNR: 'PO-4712' });
+		// `$` in a description stays as typed: it is not a replacement pattern.
+		const dollars = saveSample({
+			name: 'orders-usd.xml',
+			description: "Order of US$1 items, $' and $& stay.",
+			idoc: changed,
+			soap: false,
+			overwrite: false
+		});
+		expect(dollars).toEqual({ saved: true, replaced: false });
+		expect(readFileSync(join(root, 'idoc/samples/orders-usd.xml'), 'utf8').split('\n')[1]).toBe(
+			"<!-- Order of US$1 items, $' and $& stay. -->"
+		);
 		expect(
 			saveSample({
 				name: 'orders-chf.xml',

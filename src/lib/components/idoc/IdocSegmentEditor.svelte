@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { newSegment, type EditedSegment } from '#lib/client/idoc-edit.js';
+	import { addSegment, type EditedSegment } from '#lib/client/idoc-edit.js';
 	import type { IdocSegmentDef } from '#lib/shared/idoc.js';
 
 	let {
@@ -19,15 +19,6 @@
 		list.filter((item) => item.name === name).length;
 	const addable = (levelDefs: IdocSegmentDef[], list: EditedSegment[]) =>
 		levelDefs.filter((def) => def.max === null || count(list, def.name) < def.max);
-	const rank = (levelDefs: IdocSegmentDef[], name: string) =>
-		levelDefs.findIndex((d) => d.name === name);
-
-	/** Adds a segment where the type puts it: after the last one that comes before it or is of its kind. */
-	function add(levelDefs: IdocSegmentDef[], list: EditedSegment[], def: IdocSegmentDef) {
-		const own = rank(levelDefs, def.name);
-		const after = list.findLastIndex((item) => rank(levelDefs, item.name) <= own);
-		list.splice(after + 1, 0, newSegment(def));
-	}
 
 	function remove(list: EditedSegment[], item: EditedSegment) {
 		list.splice(list.indexOf(item), 1);
@@ -154,7 +145,7 @@
 					</ui5-option>
 				{/each}
 			</ui5-select>
-			<ui5-button icon="add" onclick={() => add(levelDefs, list, toAdd)}>
+			<ui5-button icon="add" onclick={() => addSegment(list, levelDefs, toAdd)}>
 				Add {toAdd.name}{parent ? ` under ${parent.name}` : ''}
 			</ui5-button>
 		</div>

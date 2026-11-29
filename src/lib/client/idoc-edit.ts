@@ -49,18 +49,32 @@ export function plainSegment(segment: EditedSegment): IdocSegment {
 	};
 }
 
+/** Where a segment comes in its type's order; one the type doesn't have comes after all, as inTypeOrder puts it. */
+function rank(defs: IdocSegmentDef[], name: string): number {
+	const index = defs.findIndex((def) => def.name === name);
+	return index === -1 ? defs.length : index;
+}
+
+/** Adds a new segment of `def` to `list` where its type puts it: after the last one that comes before it or is
+ * of its kind, and before any the type doesn't have. */
+export function addSegment(
+	list: EditedSegment[],
+	defs: IdocSegmentDef[],
+	def: IdocSegmentDef
+): void {
+	const own = rank(defs, def.name);
+	const after = list.findLastIndex((item) => rank(defs, item.name) <= own);
+	list.splice(after + 1, 0, newSegment(def));
+}
+
 /** The segments in the order of their type, each level and the levels below; ones the type doesn't have come last,
  * so the editor shows them and they can be removed. The order among segments of one kind stays as it was. */
 export function inTypeOrder(segments: EditedSegment[], defs: IdocSegmentDef[]): EditedSegment[] {
-	const rank = (name: string) => {
-		const index = defs.findIndex((def) => def.name === name);
-		return index === -1 ? defs.length : index;
-	};
 	return segments
 		.map((segment) => {
 			const def = defs.find((d) => d.name === segment.name);
 			segment.children = def ? inTypeOrder(segment.children, def.children) : segment.children;
 			return segment;
 		})
-		.toSorted((a, b) => rank(a.name) - rank(b.name));
+		.toSorted((a, b) => rank(defs, a.name) - rank(defs, b.name));
 }

@@ -182,9 +182,10 @@ export function saveSample(input: {
 			`There is a sample "${input.name}" already: replace it, or choose another name.`
 		);
 	// The description goes right after the XML declaration, where listSamples reads it.
+	// A function, so that `$` in the description stays as typed instead of being read as a replacement pattern.
 	const xml = toIdocXml(input.idoc, { pretty: true, soap: input.soap }).replace(
-		/^(<\?xml[^>]*\?>\n)/,
-		`$1<!-- ${description} -->\n`
+		/^<\?xml[^>]*\?>\n/,
+		(declaration) => `${declaration}<!-- ${description} -->\n`
 	);
 	mkdirSync(SAMPLES_DIR, { recursive: true });
 	writeAtomically(file, xml);
