@@ -1,4 +1,5 @@
-// Shared steps for the API tests of the S/4HANA sales chain (tests/api/sales-order*.spec.ts).
+// Shared steps for tests of the S/4HANA sales chain: the API tests (tests/api/sales-order*.spec.ts)
+// and the UI tests that prepare or check their data over the API (tests/fiori, tests/webgui).
 import type { HttpDestination } from '@sap-cloud-sdk/connectivity';
 import { desc } from '@sap-cloud-sdk/odata-v2';
 import { BigNumber } from 'bignumber.js';
@@ -28,19 +29,26 @@ const isMainItem = (higherLevelItem: string | null | undefined) =>
 /** A customer reference nobody else uses, to find the test's own documents. */
 export const newReference = () => `PW-${Date.now().toString(36).toUpperCase()}`;
 
+/** Codes a new standard order can use, copied from an existing one (see `findOrderTemplate`). */
+export interface OrderTemplate {
+	salesOrderType: string;
+	salesOrganization: string;
+	distributionChannel: string;
+	organizationDivision: string;
+	soldToParty: string;
+	material: string;
+	unit: string;
+}
+
 /**
- * Creates a sales order with one item (header and item in one request) and registers its deletion.
- * Organization, customer and material come from the newest standard order without delivery or
- * billing block that is not rejected, and its first main item with a material, so the test does not
- * depend on how the system's customizing and master data are named.
+ * Organization, customer and material from the newest standard order without delivery or billing
+ * block that is not rejected, and its first main item with a material, so the test does not depend
+ * on how the system's customizing and master data are named.
  */
-export async function createSalesOrder(
+export async function findOrderTemplate(
 	client: SalesOrderClient,
-	sapApi: HttpDestination,
-	cleanup: Cleanup,
-	reference: string,
-	quantity = 2
-): Promise<NewSalesOrder> {
+	sapApi: HttpDestination
+): Promise<OrderTemplate> {
 	const { salesOrderApi: orders, salesOrderItemApi: items } = client;
 	const [template] = await orders
 		.requestBuilder()
@@ -75,9 +83,48 @@ export async function createSalesOrder(
 		(item) => isMainItem(item.higherLevelItem) && item.material
 	);
 	expect(templateItem, 'the template order has no main item with a material').toBeDefined();
-	const soldToParty = template.soldToParty ?? '';
-	const material = templateItem?.material ?? '';
-	const unit = templateItem?.requestedQuantityUnit ?? '';
+	return {
+		salesOrderType: template.salesOrderType ?? '',
+		salesOrganization: template.salesOrganization ?? '',
+		distributionChannel: template.distributionChannel ?? '',
+		organizationDivision: template.organizationDivision ?? '',
+		soldToParty: template.soldToParty ?? '',
+		material: templateItem?.material ?? '',
+		unit: templateItem?.requestedQuantityUnit ?? ''
+	};
+}
+
+/** Registers the deletion of a sales order the test created, in the UI or over the API. */
+export function deleteAfterTest(
+	client: SalesOrderClient,
+	sapApi: HttpDestination,
+	cleanup: Cleanup,
+	salesOrder: string
+) {
+	cleanup(`delete sales order ${salesOrder}`, () =>
+		client.salesOrderApi
+			.requestBuilder()
+			.delete(salesOrder)
+			// The order has an ETag; If-Match: * deletes it whatever the test changed.
+			.ignoreVersionIdentifier()
+			.execute(sapApi)
+	);
+}
+
+/**
+ * Creates a sales order with one item (header and item in one request) from the codes of
+ * `findOrderTemplate` and registers its deletion.
+ */
+export async function createSalesOrder(
+	client: SalesOrderClient,
+	sapApi: HttpDestination,
+	cleanup: Cleanup,
+	reference: string,
+	quantity = 2
+): Promise<NewSalesOrder> {
+	const { salesOrderApi: orders, salesOrderItemApi: items } = client;
+	const template = await findOrderTemplate(client, sapApi);
+	const { soldToParty, material, unit } = template;
 
 	const draft = orders
 		.entityBuilder()
@@ -100,13 +147,46 @@ export async function createSalesOrder(
 	const created = await orders.requestBuilder().create(draft).execute(sapApi);
 	// The system assigns the number.
 	expect(created.salesOrder).toBeTruthy();
-	cleanup(`delete sales order ${created.salesOrder}`, () =>
+	deleteAfterTest(client, sapApi, cleanup, created.salesOrder);
+	return { salesOrder: created.salesOrder, soldToParty, material, unit, quantity };
+}
+
+/**
+ * The one sales order with this customer reference, for an order the test saved in the UI: waits
+ * until the API can read it (SAP may save it a moment after the success message) and registers
+ * the deletion of every order it finds, so a duplicate does not stay behind either.
+ */
+export async function findSalesOrderByReference(
+	client: SalesOrderClient,
+	sapApi: HttpDestination,
+	cleanup: Cleanup,
+	reference: string
+) {
+	const { salesOrderApi: orders } = client;
+	const read = () =>
 		orders
 			.requestBuilder()
-			.delete(created.salesOrder)
-			// The order has an ETag; If-Match: * deletes it whatever the test changed.
-			.ignoreVersionIdentifier()
-			.execute(sapApi)
+			.getAll()
+			.select(
+				orders.schema.SALES_ORDER,
+				orders.schema.SOLD_TO_PARTY,
+				orders.schema.PURCHASE_ORDER_BY_CUSTOMER
+			)
+			.filter(orders.schema.PURCHASE_ORDER_BY_CUSTOMER.equals(reference))
+			.execute(sapApi);
+	let found: Awaited<ReturnType<typeof read>> = [];
+	await expect
+		.poll(
+			async () => {
+				found = await read();
+				return found.length;
+			},
+			{ message: `no sales order with the customer reference ${reference}`, timeout: 15_000 }
+		)
+		.toBeGreaterThan(0);
+	for (const order of found) deleteAfterTest(client, sapApi, cleanup, order.salesOrder);
+	expect(found, `more than one sales order with the customer reference ${reference}`).toHaveLength(
+		1
 	);
-	return { salesOrder: created.salesOrder, soldToParty, material, unit, quantity };
+	return found[0];
 }

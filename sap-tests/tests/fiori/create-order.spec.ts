@@ -1,15 +1,27 @@
-import { test, expect } from '../../sap-plugin';
+// The customer comes from the system over the API, the order is created in the UI, then checked
+// over the API by its unique customer reference and deleted after the test. SAP_API_* must point
+// at the same system and client as SAP_URL; without them the test is skipped.
+import { test, expect } from '../../sap-plugin/odata';
 import { button, input } from '../../helpers/fiori';
 import { requireEnv } from '../../helpers/env';
+import {
+	findOrderTemplate,
+	findSalesOrderByReference,
+	newReference
+} from '../../helpers/sales-order';
 
-// Placeholder values (guide §4.5) – your recording contains the real ones.
-const SOLD_TO_PARTY = '1000';
-
-test('create sales order (Fiori)', async ({ page }) => {
+test('create sales order (Fiori)', async ({ page, sapApi, salesOrder, cleanup }) => {
 	requireEnv('SAP_URL', 'SAP_USERNAME', 'SAP_PASSWORD');
+	const { soldToParty } = await findOrderTemplate(salesOrder, sapApi);
+	const reference = newReference();
+
 	await page.SAPLogin(process.env.SAP_USERNAME!, process.env.SAP_PASSWORD!, process.env.SAP_URL);
 	await button(page, 'Create').click();
-	await input(page, 'Sold-To Party').fill(SOLD_TO_PARTY);
+	await input(page, 'Sold-To Party').fill(soldToParty);
+	await input(page, 'Customer Reference').fill(reference);
 	await button(page, 'Save').click();
 	await expect(page.getByText('Sales order')).toBeVisible();
+
+	const saved = await findSalesOrderByReference(salesOrder, sapApi, cleanup, reference);
+	expect(saved.soldToParty).toBe(soldToParty);
 });

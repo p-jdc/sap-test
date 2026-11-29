@@ -257,7 +257,12 @@ to the SAP locators:
 | `cleanup`          | `cleanup(label, undo)` registers an undo step for created data. The steps run after the test, newest first, also after a failure. A failing step fails the test                                                                                                            |
 
 Because the fixtures extend the SAP locators, one test can create data over the API, run the flow in
-the UI and check the result over the API. The bundled tests target `GWSAMPLE_BASIC`, the sample
+the UI and check the result over the API. The UI examples do this, so none of them depends on a
+customer or document number written into the test: `tests/webgui/display-order.spec.ts` creates the
+order it opens in VA03, while `tests/fiori/create-order.spec.ts` and the reference test take the
+customer from the system and find the order they saved by its customer reference. Both kinds delete
+their order afterwards. They need `SAP_API_*` for the same system and client as `SAP_URL`, and they
+are skipped without it. The bundled tests target `GWSAMPLE_BASIC`, the sample
 service that ships with SAP Gateway in every ABAP system (often active in development systems,
 otherwise activate it in `/IWFND/MAINT_SERVICE`), and the S/4HANA sales chain: sales orders
 (`API_SALES_ORDER_SRV`) and outbound deliveries (`API_OUTBOUND_DELIVERY_SRV`), from the order to
