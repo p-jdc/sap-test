@@ -171,7 +171,40 @@ export type IdocSample = {
 	name: string;
 	/** The first sentence of the file's leading comment, if it has one. */
 	description?: string;
+	/** Its IDoc type (the root element), when the file reads as IDoc-XML. */
+	type?: string;
+	/** Into SAP (DIRECT 2); otherwise as SAP sends it. */
+	inbound?: boolean;
 };
+
+/** An IDoc type in sap-tests/idoc/types, or a file there that isn't a readable schema (`error`). */
+export type IdocTypeInfo = {
+	file: string;
+	name?: string;
+	description?: string;
+	/** Segments in the type, at every level. */
+	segments?: number;
+	error?: string;
+};
+
+export type {
+	IdocProblem,
+	IdocType,
+	SegmentDef as IdocSegmentDef
+} from '../../../sap-tests/idoc/types.mts';
+
+/** An IDoc the editor saves: limits that no real sample comes near keep a request from being unbounded. */
+const EditedSegmentSchema: z.ZodType<IdocSegment> = z.lazy(() =>
+	z.object({
+		name: z.string().min(1).max(40),
+		fields: z.record(z.string().min(1).max(30), z.string().max(1000)),
+		children: z.array(EditedSegmentSchema).max(10_000)
+	})
+);
+export const EditedIdocSchema = z.object({
+	control: z.record(z.string().min(1).max(30), z.string().max(1000)),
+	segments: z.array(EditedSegmentSchema).max(10_000)
+});
 
 /** The receiver's answer to a sample, as SAP would get it. */
 export type IdocSampleAnswer = {
