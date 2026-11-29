@@ -129,6 +129,7 @@ describe('samples', () => {
 				name: 'orders-chf.xml',
 				description: 'Order in francs.',
 				idoc: changed,
+				soap: false,
 				overwrite: false
 			})
 		).toEqual({ saved: true, replaced: false });
@@ -152,10 +153,36 @@ describe('samples', () => {
 			name: 'orders-chf.xml',
 			description: 'Order in francs.',
 			idoc: changed,
+			soap: false,
 			overwrite: false
 		};
 		expect(() => saveSample(again)).toThrow(/There is a sample "orders-chf.xml" already/);
-		expect(saveSample({ ...again, overwrite: true })).toEqual({ saved: true, replaced: true });
+		expect(saveSample({ ...again, soap: false, overwrite: true })).toEqual({
+			saved: true,
+			replaced: true
+		});
+	});
+
+	test('a sample in a SOAP envelope opens as such and is saved in its envelope again', async () => {
+		const { root, readSample, saveSample } = await editor();
+		const sample = readSample('orders05-soap.xml');
+		expect(sample.soap).toBe(true);
+		expect(
+			saveSample({
+				name: 'orders05-soap.xml',
+				description: 'The order confirmation in a SOAP envelope.',
+				idoc: sample.idoc,
+				soap: sample.soap,
+				overwrite: true
+			})
+		).toEqual({ saved: true, replaced: true });
+		const xml = readFileSync(join(root, 'idoc/samples/orders05-soap.xml'), 'utf8');
+		expect(xml.split('\n').slice(0, 3)).toEqual([
+			'<?xml version="1.0" encoding="UTF-8"?>',
+			'<!-- The order confirmation in a SOAP envelope. -->',
+			'<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/">'
+		]);
+		expect(parseIdocXml(xml)).toMatchObject({ soap: true, idocs: [sample.idoc] });
 	});
 
 	test('an IDoc that does not fit its type is not saved; the problems come back', async () => {
@@ -163,7 +190,13 @@ describe('samples', () => {
 		const { idoc } = readSample('orders05-inbound.xml');
 		const tooLong = withHeader(idoc, { CURCY: 'EURO' });
 		expect(
-			saveSample({ name: 'bad.xml', description: 'Bad.', idoc: tooLong, overwrite: false })
+			saveSample({
+				name: 'bad.xml',
+				description: 'Bad.',
+				idoc: tooLong,
+				soap: false,
+				overwrite: false
+			})
 		).toEqual({
 			saved: false,
 			problems: [{ path: 'E1EDK01[1]', message: 'CURCY holds 4 characters, at most 3' }]
@@ -175,7 +208,7 @@ describe('samples', () => {
 		const { readSample, saveSample } = await editor();
 		const { idoc } = readSample('orders05-inbound.xml');
 		const save = (name: string, description: string, doc = idoc) =>
-			saveSample({ name, description, idoc: doc, overwrite: false });
+			saveSample({ name, description, idoc: doc, soap: false, overwrite: false });
 		expect(() => save('../escape.xml', 'x')).toThrow(/not a sample name/);
 		expect(() => save('Upper.xml', 'x')).toThrow(/not a sample name/);
 		expect(() => save('ok.xml', '  ')).toThrow(/Describe the sample/);

@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import {
 		editedSegment,
+		inTypeOrder,
 		newSegment,
 		plainSegment,
 		type EditedSegment
@@ -19,7 +20,7 @@
 		saveIdocSample
 	} from '#lib/remote/idoc-editor.remote.js';
 	import { getIdocSamples } from '#lib/remote/idoc.remote.js';
-	import type { IdocProblem, IdocType } from '#lib/shared/idoc.js';
+	import { MAX_PACKED_SCHEMA, type IdocProblem, type IdocType } from '#lib/shared/idoc.js';
 
 	const types = getIdocTypes();
 	const samples = getIdocSamples();
@@ -38,6 +39,8 @@
 		description: string;
 		control: Record<string, string>;
 		segments: EditedSegment[];
+		/** Written in a SOAP envelope, as the sample it was opened from was. */
+		soap: boolean;
 		replace: boolean;
 	} | null>(null);
 	let problems = $state<IdocProblem[]>([]);
@@ -66,6 +69,12 @@
 		['RCVPRT', 'Receiver partner type'],
 		['RCVPRN', 'Receiver partner']
 	] as const;
+
+	/** A query read afresh: a sample or type may have changed since this page last read it. */
+	async function fresh<T>(query: PromiseLike<T> & { refresh(): Promise<void> }): Promise<T> {
+		await query.refresh();
+		return await query;
+	}
 
 	async function run(action: () => Promise<unknown>) {
 		error = null;
@@ -96,7 +105,12 @@
 		if (!file) return;
 		void run(async () => {
 			if (file.size > 10 * 1024 * 1024) throw new Error(`${file.name} is larger than 10 MB.`);
-			const imported = await importIdocType(await packed(file));
+			const upload = await packed(file);
+			if (upload.length > MAX_PACKED_SCHEMA)
+				throw new Error(
+					`${file.name} is too large to import on this page. Copy it into sap-tests/idoc/types instead, named after its type (for example ORDERS05.xsd).`
+				);
+			const imported = await importIdocType(upload);
 			notice = `${imported.replaced ? 'Replaced' : 'Imported'} the IDoc type ${imported.name}.`;
 		});
 	}
@@ -105,7 +119,7 @@
 		const name = chosenType?.name;
 		if (!name) return;
 		void run(async () => {
-			const type = await getIdocType(name);
+			const type = await fresh(getIdocType(name));
 			problems = [];
 			editing = {
 				type,
@@ -113,7 +127,9 @@
 				description: '',
 				control: {
 					DIRECT: '2',
-					IDOCTYP: type.name,
+					// The schema fixes them: the basic type, and for an extension its name.
+					IDOCTYP: type.basicType ?? type.name,
+					...(type.extension ? { CIMTYP: type.extension } : {}),
 					MESTYP: '',
 					SNDPOR: 'XMLPWMOCK',
 					SNDPRT: 'LS',
@@ -123,6 +139,7 @@
 				segments: type.segments.flatMap((def) =>
 					Array.from({ length: def.min }, () => newSegment(def))
 				),
+				soap: false,
 				replace: false
 			};
 		});
@@ -130,8 +147,8 @@
 
 	function edit(name: string) {
 		void run(async () => {
-			const sample = await getIdocSampleToEdit(name);
-			const type = await getIdocType(sample.type);
+			const sample = await fresh(getIdocSampleToEdit(name));
+			const type = await fresh(getIdocType(sample.type));
 			problems = sample.problems;
 			editing = {
 				type,
@@ -139,7 +156,11 @@
 				name,
 				description: sample.description,
 				control: { ...sample.idoc.control },
-				segments: sample.idoc.segments.map((s) => editedSegment(s)),
+				segments: inTypeOrder(
+					sample.idoc.segments.map((s) => editedSegment(s)),
+					type.segments
+				),
+				soap: sample.soap,
 				replace: false
 			};
 		});
@@ -153,6 +174,7 @@
 				name: current.name.trim(),
 				description: current.description,
 				idoc: { control: current.control, segments: current.segments.map((s) => plainSegment(s)) },
+				soap: current.soap,
 				overwrite: current.name.trim() === current.from || current.replace
 			});
 			if (!result.saved) {

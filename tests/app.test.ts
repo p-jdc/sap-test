@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
 /** Switches on "Technical details" (kept in localStorage) before the app loads. */
@@ -321,6 +321,53 @@ test('IDoc editor: a new sample of an imported type is built, checked as typed, 
 		expect(existsSync(written)).toBe(false);
 	} finally {
 		rmSync(written, { force: true });
+	}
+});
+
+test('IDoc editor: a sample that does not fit is shown as it is, repaired, saved, and opens again as saved', async ({
+	page
+}) => {
+	const file = 'sap-tests/idoc/samples/e2e-repair.xml';
+	// The inbound order with a field ORDERS05 doesn't have, and two header segments swapped.
+	const xml = readFileSync('sap-tests/idoc/samples/orders05-inbound.xml', 'utf8')
+		.replace('<CURCY>EUR</CURCY>', '<CURCY>EUR</CURCY>\n\t\t\t<NOFIELD>x</NOFIELD>')
+		.replace(
+			/(\t\t<E1EDKA1 SEGMENT="1">[^]*?<\/E1EDKA1>\n)(\t\t<E1EDK02 SEGMENT="1">[^]*?<\/E1EDK02>\n)/,
+			'$2$1'
+		);
+	expect(xml).toContain('NOFIELD');
+	writeFileSync(file, xml);
+	try {
+		// As the "Edit it" link of the Mock IDoc page opens it.
+		await page.goto('/idoc/samples?sample=e2e-repair.xml');
+		await expect(page.getByText('Edit e2e-repair.xml')).toBeVisible();
+		await expect(page.getByText('E1EDK01 has no field NOFIELD')).toBeVisible();
+		await expect(page.getByText('E1EDKA1 comes before E1EDK02, not after it')).toBeVisible();
+
+		await page.getByRole('button', { name: /^E1EDK01 · / }).click();
+		await expect(page.getByText('Not a field of E1EDK01')).toBeVisible();
+		await page
+			.locator('ui5-panel[data-segment="E1EDK01"] ui5-button', { hasText: /^\s*Remove\s*$/ })
+			.click();
+		await page.locator('#sample-description input').fill('Repaired by the end-to-end test.');
+		await page.locator('ui5-button', { hasText: /^\s*Save\s*$/ }).click();
+		await expect(page.getByText('Saved e2e-repair.xml.')).toBeVisible();
+		const saved = readFileSync(file, 'utf8');
+		expect(saved).not.toContain('NOFIELD');
+		// Saved in the type's order.
+		expect(saved.indexOf('<E1EDKA1')).toBeLessThan(saved.indexOf('<E1EDK02'));
+
+		// Opened again on the same page: as saved, not as the page first read it.
+		await page.locator('ui5-button', { hasText: /^\s*Close\s*$/ }).click();
+		await page.getByRole('button', { name: 'Edit e2e-repair.xml' }).click();
+		await expect(page.getByText('Edit e2e-repair.xml')).toBeVisible();
+		await expect(page.getByText('E1EDK01 has no field NOFIELD')).toHaveCount(0);
+		await expect(page.locator('#sample-description')).toHaveAttribute(
+			'value',
+			'Repaired by the end-to-end test.'
+		);
+	} finally {
+		rmSync(file, { force: true });
 	}
 });
 

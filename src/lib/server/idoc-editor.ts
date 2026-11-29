@@ -125,18 +125,20 @@ function sampleFile(name: string): string {
 const leadingComment = (xml: string) =>
 	/^\s*(?:<\?xml[^>]*\?>\s*)?<!--\s*([^]*?)\s*-->/.exec(xml)?.[1]?.replaceAll(/\s+/g, ' ').trim();
 
-/** A sample to edit: its one IDoc, its description, and where it doesn't fit its type. */
+/** A sample to edit: its one IDoc, its description, whether it is in a SOAP envelope, and where it doesn't fit
+ * its type. */
 export function readSample(name: string): {
 	name: string;
 	description: string;
 	type: string;
+	soap: boolean;
 	idoc: Idoc;
 	problems: IdocProblem[];
 } {
 	const file = sampleFile(name);
 	if (!existsSync(file)) throw new IdocEditorError(`There is no sample "${name}".`);
 	const xml = readFileSync(file, 'utf8');
-	const { idocs } = parseIdocXml(xml);
+	const { idocs, soap } = parseIdocXml(xml);
 	const [idoc] = idocs;
 	if (!idoc || idocs.length !== 1)
 		throw new IdocEditorError(
@@ -147,19 +149,22 @@ export function readSample(name: string): {
 		name,
 		description: leadingComment(xml) ?? '',
 		type,
+		soap,
 		idoc,
 		problems: checkIdoc(readIdocType(type), idoc)
 	};
 }
 
 /**
- * Saves one IDoc as a sample, if it fits its imported type. Answers with the problems instead when it doesn't,
- * and refuses to replace a sample unless `overwrite` says so.
+ * Saves one IDoc as a sample, if it fits its imported type: in a SOAP envelope with `soap`, as the sample it was
+ * opened from may have been. Answers with the problems instead when it doesn't fit, and refuses to replace a
+ * sample unless `overwrite` says so.
  */
 export function saveSample(input: {
 	name: string;
 	description: string;
 	idoc: Idoc;
+	soap: boolean;
 	overwrite: boolean;
 }): { saved: true; replaced: boolean } | { saved: false; problems: IdocProblem[] } {
 	const file = sampleFile(input.name);
@@ -177,7 +182,7 @@ export function saveSample(input: {
 			`There is a sample "${input.name}" already: replace it, or choose another name.`
 		);
 	// The description goes right after the XML declaration, where listSamples reads it.
-	const xml = toIdocXml(input.idoc, { pretty: true }).replace(
+	const xml = toIdocXml(input.idoc, { pretty: true, soap: input.soap }).replace(
 		/^(<\?xml[^>]*\?>\n)/,
 		`$1<!-- ${description} -->\n`
 	);

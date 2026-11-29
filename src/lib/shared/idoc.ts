@@ -193,6 +193,10 @@ export type {
 	SegmentDef as IdocSegmentDef
 } from '../../../sap-tests/idoc/types.mts';
 
+/** The largest schema upload, gzip-compressed and base64-encoded: a request holds at most 512 kB. Packed like
+ * that, it is a schema of several megabytes. */
+export const MAX_PACKED_SCHEMA = 500_000;
+
 /** An IDoc the editor saves: limits that no real sample comes near keep a request from being unbounded. */
 const EditedSegmentSchema: z.ZodType<IdocSegment> = z.lazy(() =>
 	z.object({

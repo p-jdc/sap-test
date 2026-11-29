@@ -37,6 +37,9 @@ export interface IdocType {
 	/** The root element of its IDoc-XML: the basic type, or the extension for an extended type. */
 	name: string;
 	description?: string;
+	/** What its control record holds in IDOCTYP and, for an extension, CIMTYP, as the schema fixes them. */
+	basicType?: string;
+	extension?: string;
 	/** The top-level segments, in their order. */
 	segments: SegmentDef[];
 }
@@ -51,6 +54,9 @@ export interface IdocProblem {
 export const MAX_SCHEMA = 10 * 1024 * 1024;
 /** Deeper than any IDoc type; it stops a schema whose types refer to each other in a circle. */
 const MAX_DEPTH = 30;
+/** Segments and fields together, far above any IDoc type (ORDERS05 has 57 and 589). A schema of named types can
+ * use one type many times at every level, and a few kilobytes would unfold into millions of segments. */
+export const MAX_DEFINITIONS = 50_000;
 
 /** A node of the parser's output, read through the checks below. */
 // oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type -- the XML parser's own output shape, read through the checks below
@@ -103,6 +109,8 @@ function occurs(element: XsdNode, where: string): { min: number; max: number | n
 }
 
 class Schema {
+	/** Segments and fields built so far; see MAX_DEFINITIONS. */
+	private built = 0;
 	private readonly complexTypes = new Map<string, XsdNode>();
 	private readonly simpleTypes = new Map<string, XsdNode>();
 	readonly elements: XsdNode[];
@@ -145,7 +153,16 @@ class Schema {
 		return this.complexTypeOf(element) !== undefined;
 	}
 
+	private count(where: string): void {
+		this.built += 1;
+		if (this.built > MAX_DEFINITIONS)
+			throw new IdocError(
+				`${where}: more than ${MAX_DEFINITIONS} segments and fields; no IDoc type has that many`
+			);
+	}
+
 	field(element: XsdNode, where: string): FieldDef {
+		this.count(where);
 		const name = attribute(element, 'name');
 		if (!name) throw new IdocError(`${where}: a field has no name`);
 		const restriction = nodes(this.simpleTypeOf(element)?.restriction)[0];
@@ -167,6 +184,7 @@ class Schema {
 		const name = fromXmlName(xmlName);
 		const path = `${where}/${name}`;
 		if (depth > MAX_DEPTH) throw new IdocError(`${path}: segments nested deeper than ${MAX_DEPTH}`);
+		this.count(path);
 		const type = this.complexTypeOf(element);
 		if (!type) throw new IdocError(`${path}: no definition of the segment`);
 		const fields: FieldDef[] = [];
@@ -214,9 +232,20 @@ export function parseIdocXsd(xsd: string): IdocType {
 		if (!control || attribute(control, 'name') !== 'EDI_DC40')
 			throw new IdocError(`${name}: IDOC does not start with the control record EDI_DC40`);
 		const description = describe(element);
+		// The control record's fields fix the type's names: IDOCTYP the basic type, CIMTYP the extension.
+		const fixed = (field: string) => {
+			const def = schema
+				.childElements(schema.complexTypeOf(control) ?? {})
+				.find((e) => attribute(e, 'name') === field);
+			return (def && attribute(def, 'fixed')) || undefined;
+		};
+		const basicType = fixed('IDOCTYP');
+		const extension = fixed('CIMTYP');
 		return {
 			name,
 			...(description ? { description } : {}),
+			...(basicType ? { basicType } : {}),
+			...(extension ? { extension } : {}),
 			segments: segments.map((s) => schema.segment(s, name, 1))
 		};
 	}

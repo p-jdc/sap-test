@@ -83,7 +83,20 @@
 							</ui5-button>
 						{/if}
 					</div>
+					{@const unknown = Object.keys(item.fields).filter(
+						(name) => !def.fields.some((field) => field.name === name)
+					)}
 					<div class="fields">
+						{#each unknown as name (name)}
+							<ui5-label show-colon>{name}</ui5-label>
+							<div class="field">
+								<span class="mono">{item.fields[name]}</span>
+								<ui5-tag design="Critical" hide-state-icon>Not a field of {def.name}</ui5-tag>
+								<ui5-button design="Transparent" onclick={() => delete item.fields[name]}>
+									Remove
+								</ui5-button>
+							</div>
+						{/each}
 						{#each fields as field (field.name)}
 							<ui5-label for={`f-${item.id}-${field.name}`} title={field.description} show-colon>
 								{field.name}
@@ -110,6 +123,19 @@
 				{/if}
 			</ui5-panel>
 		{/each}
+	{/each}
+
+	<!-- Segments the type doesn't have here: shown, so they can be removed. -->
+	{#each list.filter((item) => !levelDefs.some((def) => def.name === item.name)) as item (item.id)}
+		<div class="row unknown" data-segment={item.name}>
+			<span class="mono">{item.name}</span>
+			<ui5-tag design="Critical" hide-state-icon>
+				Not a segment of the type {parent ? `under ${parent.name}` : 'at the top level'}
+			</ui5-tag>
+			<ui5-button icon="delete" design="Transparent" onclick={() => remove(list, item)}>
+				Remove this {item.name}
+			</ui5-button>
+		</div>
 	{/each}
 
 	{@const key = parent ? String(parent.id) : ''}
@@ -171,6 +197,12 @@
 	}
 	.add {
 		margin-block: 0.5rem;
+	}
+	.unknown {
+		margin-block: 0.25rem;
+	}
+	.mono {
+		font-family: var(--sapFontFamilyMono, monospace);
 	}
 	.muted {
 		color: var(--sapContent_LabelColor);

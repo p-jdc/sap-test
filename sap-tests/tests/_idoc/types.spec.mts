@@ -72,6 +72,20 @@ test('the layout with named types, references with a prefix, and an unbounded se
 	});
 });
 
+test('an extension names its basic type and itself in the control record it fixes', () => {
+	const extension = named
+		.replaceAll('ZORD01', 'ZORDX1')
+		.replace(
+			'<xs:element name="TABNAM" type="xs:string"/>',
+			'<xs:element name="TABNAM" type="xs:string"/><xs:element name="IDOCTYP" type="xs:string" fixed="ORDERS05"/><xs:element name="CIMTYP" type="xs:string" fixed="ZORDX1"/>'
+		);
+	expect(parseIdocXsd(extension)).toMatchObject({
+		name: 'ZORDX1',
+		basicType: 'ORDERS05',
+		extension: 'ZORDX1'
+	});
+});
+
 test('its field lengths are the layout the RFC form needs', () => {
 	const written = SegmentLayoutSchema.parse(JSON.parse(file('samples/zpwmock01.layout.json')));
 	expect(segmentLayout(mock).segments).toEqual(written.segments);
@@ -80,7 +94,13 @@ test('its field lengths are the layout the RFC form needs', () => {
 test('a WE60 export of ORDERS05: every segment and field, with their lengths', () => {
 	// types/ORDERS05.xsd, from github.com/daviburg/Sap-Samples (types/ORDERS05.LICENSE).
 	const orders = parseIdocXsd(file('types/ORDERS05.xsd'));
-	expect(orders).toMatchObject({ name: 'ORDERS05', description: 'Purchasing/Sales' });
+	// The control record fixes the basic type; ORDERS05 is no extension.
+	expect(orders).toMatchObject({
+		name: 'ORDERS05',
+		description: 'Purchasing/Sales',
+		basicType: 'ORDERS05'
+	});
+	expect(orders.extension).toBeUndefined();
 	const all = (defs: typeof orders.segments): typeof orders.segments =>
 		defs.flatMap((d) => [d, ...all(d.children)]);
 	expect(all(orders.segments)).toHaveLength(57);
@@ -184,4 +204,21 @@ test('anything that is not the schema of an IDoc type is refused, and says why',
 		'<xs:sequence><xs:element name="Z1ITEM" type="tns:ZORD01.Z1ITEM" minOccurs="0"/></xs:sequence>'
 	);
 	expect(() => parseIdocXsd(circle)).toThrow(/nested deeper than 30/);
+});
+
+test('a small schema that reuses a type at every level is refused before it unfolds', () => {
+	// T1 holds two T2, T2 two T3, … T29 two T30: a few kilobytes, about a billion segments unfolded.
+	const levels = Array.from({ length: 30 }, (_, i) => i + 1);
+	const types = levels
+		.map((n) =>
+			n < 30
+				? `<xs:complexType name="T${n}"><xs:sequence><xs:element name="A${n}" type="T${n + 1}"/><xs:element name="B${n}" type="T${n + 1}"/></xs:sequence></xs:complexType>`
+				: `<xs:complexType name="T30"><xs:sequence><xs:element name="F" type="xs:string"/></xs:sequence></xs:complexType>`
+		)
+		.join('');
+	const bomb = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="ZBOMB"><xs:complexType><xs:sequence><xs:element name="IDOC"><xs:complexType><xs:sequence><xs:element name="EDI_DC40" type="xs:string"/><xs:element name="TOP" type="T1"/></xs:sequence></xs:complexType></xs:element></xs:sequence></xs:complexType></xs:element>${types}</xs:schema>`;
+	expect(bomb.length).toBeLessThan(10_000);
+	const started = Date.now();
+	expect(() => parseIdocXsd(bomb)).toThrow(/more than 50000 segments and fields/);
+	expect(Date.now() - started).toBeLessThan(2000);
 });

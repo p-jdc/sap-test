@@ -14,7 +14,7 @@ import {
 	saveSample,
 	TYPE_NAME
 } from '#lib/server/idoc-editor.js';
-import { EditedIdocSchema } from '#lib/shared/idoc.js';
+import { EditedIdocSchema, MAX_PACKED_SCHEMA } from '#lib/shared/idoc.js';
 import { getIdocSamples } from './idoc.remote.js';
 
 /** A refusal (no such type or sample, not a schema, a name taken) reaches the page as its message. */
@@ -37,16 +37,20 @@ export const getIdocType = query(z.string().regex(TYPE_NAME), (name) =>
 	act(() => readIdocType(name))
 );
 
-/** The schema, gzip-compressed and base64-encoded by the page: well within a request even for large types. */
-export const importIdocType = command(z.string().min(1).max(2_000_000), async (gzipBase64) => {
-	const imported = act(() => importIdocSchema(gzipBase64));
-	await recordActivity(
-		imported.replaced ? 'Replaced an IDoc type' : 'Imported an IDoc type',
-		imported.name
-	);
-	await getIdocTypes().refresh();
-	return imported;
-});
+/** The schema, gzip-compressed and base64-encoded by the page (MAX_PACKED_SCHEMA). */
+export const importIdocType = command(
+	z.string().min(1).max(MAX_PACKED_SCHEMA),
+	async (gzipBase64) => {
+		const imported = act(() => importIdocSchema(gzipBase64));
+		await recordActivity(
+			imported.replaced ? 'Replaced an IDoc type' : 'Imported an IDoc type',
+			imported.name
+		);
+		// A replaced type must not be read from the page's cache.
+		await Promise.all([getIdocTypes().refresh(), getIdocType(imported.name).refresh()]);
+		return imported;
+	}
+);
 
 export const getIdocSampleToEdit = query(sampleName, (name) => act(() => readSample(name)));
 
@@ -55,13 +59,15 @@ export const saveIdocSample = command(
 		name: sampleName,
 		description: z.string().max(1000),
 		idoc: EditedIdocSchema,
+		soap: z.boolean(),
 		overwrite: z.boolean()
 	}),
 	async (input) => {
 		const saved = act(() => saveSample(input));
 		if (saved.saved) {
 			await recordActivity('Saved an IDoc sample', input.name);
-			await getIdocSamples().refresh();
+			// Opened again, the sample must come as saved, not from the page's cache.
+			await Promise.all([getIdocSamples().refresh(), getIdocSampleToEdit(input.name).refresh()]);
 		}
 		return saved;
 	}
