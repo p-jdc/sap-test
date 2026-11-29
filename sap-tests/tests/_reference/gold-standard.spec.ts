@@ -2,11 +2,13 @@
 // Test data: no customer, material or document number written into the test. Codes come from the
 // system over the API, the test makes its own documents (here in the UI, otherwise over the API with
 // helpers/sales-order.ts), finds them by a unique reference and registers their deletion with
-// `cleanup`. SAP_API_* must point at the same system and client as SAP_URL.
+// `cleanup`, for a UI save before saving. SAP_API_* must point at the same system and client as
+// SAP_URL.
 import { test, expect } from '../../sap-plugin/odata';
 import { button, input } from '../../helpers/fiori';
 import { requireEnv } from '../../helpers/env';
 import {
+	deleteByReferenceAfterTest,
 	findOrderTemplate,
 	findSalesOrderByReference,
 	newReference
@@ -16,6 +18,8 @@ test('reference: create sales order', async ({ page, sapApi, salesOrder, cleanup
 	requireEnv('SAP_URL', 'SAP_USERNAME', 'SAP_PASSWORD');
 	const { soldToParty } = await findOrderTemplate(salesOrder, sapApi);
 	const reference = newReference();
+	// Before saving: the order is deleted after the test even if it is never found.
+	deleteByReferenceAfterTest(salesOrder, sapApi, cleanup, reference);
 
 	await page.SAPLogin(process.env.SAP_USERNAME!, process.env.SAP_PASSWORD!, process.env.SAP_URL);
 	await button(page, 'Create').click();
@@ -24,6 +28,6 @@ test('reference: create sales order', async ({ page, sapApi, salesOrder, cleanup
 	await button(page, 'Save').click();
 	await expect(page.getByText('Sales order')).toBeVisible();
 
-	const saved = await findSalesOrderByReference(salesOrder, sapApi, cleanup, reference);
+	const saved = await findSalesOrderByReference(salesOrder, sapApi, reference);
 	expect(saved.soldToParty).toBe(soldToParty);
 });

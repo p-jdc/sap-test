@@ -94,21 +94,22 @@ export async function findOrderTemplate(
 	};
 }
 
-/** Registers the deletion of a sales order the test created, in the UI or over the API. */
+const deleteOrder = (client: SalesOrderClient, sapApi: HttpDestination, salesOrder: string) =>
+	client.salesOrderApi
+		.requestBuilder()
+		.delete(salesOrder)
+		// The order has an ETag; If-Match: * deletes it whatever the test changed.
+		.ignoreVersionIdentifier()
+		.execute(sapApi);
+
+/** Registers the deletion of a sales order the test created over the API. */
 export function deleteAfterTest(
 	client: SalesOrderClient,
 	sapApi: HttpDestination,
 	cleanup: Cleanup,
 	salesOrder: string
 ) {
-	cleanup(`delete sales order ${salesOrder}`, () =>
-		client.salesOrderApi
-			.requestBuilder()
-			.delete(salesOrder)
-			// The order has an ETag; If-Match: * deletes it whatever the test changed.
-			.ignoreVersionIdentifier()
-			.execute(sapApi)
-	);
+	cleanup(`delete sales order ${salesOrder}`, () => deleteOrder(client, sapApi, salesOrder));
 }
 
 /**
@@ -151,40 +152,56 @@ export async function createSalesOrder(
 	return { salesOrder: created.salesOrder, soldToParty, material, unit, quantity };
 }
 
+function readByReference(client: SalesOrderClient, sapApi: HttpDestination, reference: string) {
+	const { salesOrderApi: orders } = client;
+	return orders
+		.requestBuilder()
+		.getAll()
+		.select(
+			orders.schema.SALES_ORDER,
+			orders.schema.SOLD_TO_PARTY,
+			orders.schema.PURCHASE_ORDER_BY_CUSTOMER
+		)
+		.filter(orders.schema.PURCHASE_ORDER_BY_CUSTOMER.equals(reference))
+		.execute(sapApi);
+}
+
 /**
- * The one sales order with this customer reference, for an order the test saved in the UI: waits
- * until the API can read it (SAP may save it a moment after the success message) and registers
- * the deletion of every order it finds, so a duplicate does not stay behind either.
+ * For orders the test saves in the UI: call it before saving. After the test it deletes every
+ * sales order with this customer reference, also when the test failed before it found the order.
  */
-export async function findSalesOrderByReference(
+export function deleteByReferenceAfterTest(
 	client: SalesOrderClient,
 	sapApi: HttpDestination,
 	cleanup: Cleanup,
 	reference: string
 ) {
-	const { salesOrderApi: orders } = client;
-	const read = () =>
-		orders
-			.requestBuilder()
-			.getAll()
-			.select(
-				orders.schema.SALES_ORDER,
-				orders.schema.SOLD_TO_PARTY,
-				orders.schema.PURCHASE_ORDER_BY_CUSTOMER
-			)
-			.filter(orders.schema.PURCHASE_ORDER_BY_CUSTOMER.equals(reference))
-			.execute(sapApi);
-	let found: Awaited<ReturnType<typeof read>> = [];
+	cleanup(`delete sales orders with customer reference ${reference}`, async () => {
+		for (const { salesOrder } of await readByReference(client, sapApi, reference))
+			await deleteOrder(client, sapApi, salesOrder);
+	});
+}
+
+/**
+ * The one sales order with this customer reference, for an order the test saved in the UI: waits
+ * until the API can read it (SAP may save it a moment after the success message). Its deletion
+ * comes from `deleteByReferenceAfterTest`, registered before saving.
+ */
+export async function findSalesOrderByReference(
+	client: SalesOrderClient,
+	sapApi: HttpDestination,
+	reference: string
+) {
+	let found: Awaited<ReturnType<typeof readByReference>> = [];
 	await expect
 		.poll(
 			async () => {
-				found = await read();
+				found = await readByReference(client, sapApi, reference);
 				return found.length;
 			},
 			{ message: `no sales order with the customer reference ${reference}`, timeout: 15_000 }
 		)
 		.toBeGreaterThan(0);
-	for (const order of found) deleteAfterTest(client, sapApi, cleanup, order.salesOrder);
 	expect(found, `more than one sales order with the customer reference ${reference}`).toHaveLength(
 		1
 	);
