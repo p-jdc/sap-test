@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { settingsHref } from '#lib/client/links.js';
 	import { errorMessage } from '#lib/client/run-actions.js';
 	import { view } from '#lib/client/view.svelte.js';
 	import { duration, when } from '#lib/shared/format.js';
@@ -107,6 +108,7 @@
 {#if planner.current?.problem}
 	<ui5-message-strip design="Critical" hide-close-button>
 		{planner.current.problem}
+		{#if !planner.current.on}<a href={settingsHref()}>Open Settings</a>{/if}
 	</ui5-message-strip>
 {/if}
 

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { errorMessage } from '#lib/client/run-actions.js';
 	import { view } from '#lib/client/view.svelte.js';
+	import AiAssistants from '#lib/components/AiAssistants.svelte';
 	import AiProvider from '#lib/components/AiProvider.svelte';
 	import People from '#lib/components/People.svelte';
 	import { getMe } from '#lib/remote/people.remote.js';
@@ -92,6 +93,30 @@
 					hint: 'An API access key of the workspace that can read tests'
 				},
 				{ name: 'OCTANE_CLIENT_SECRET', label: 'API client secret', secret: true }
+			]
+		},
+		{
+			title: 'UFT tests in Git',
+			subtitle:
+				'Optional: only to move UFT tests into this app from a Git repository (Move from UFT). Only this app uses these, never a test run',
+			fields: [
+				{
+					name: 'UFT_GIT_URL',
+					label: 'Repository',
+					hint: 'https://git.example.com/org/uft-tests.git'
+				},
+				{ name: 'UFT_GIT_BRANCH', label: 'Branch', hint: "Empty: the repository's default branch" },
+				{
+					name: 'UFT_GIT_USER',
+					label: 'User name',
+					hint: 'For the token; empty: git (GitHub: x-access-token)'
+				},
+				{
+					name: 'UFT_GIT_TOKEN',
+					label: 'Access token',
+					secret: true,
+					hint: 'A token that can read the repository'
+				}
 			]
 		},
 		{
@@ -284,6 +309,7 @@
 			</ui5-card>
 		{/each}
 		<AiProvider {admin} />
+		<AiAssistants {admin} />
 		{#if me.current?.auth && admin}
 			<People />
 		{/if}

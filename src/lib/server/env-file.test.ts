@@ -415,7 +415,11 @@ describe('systems from sap-tests/systems.json', () => {
 			'OCTANE_SHARED_SPACE',
 			'OCTANE_WORKSPACE',
 			'OCTANE_CLIENT_ID',
-			'OCTANE_CLIENT_SECRET'
+			'OCTANE_CLIENT_SECRET',
+			'UFT_GIT_URL',
+			'UFT_GIT_BRANCH',
+			'UFT_GIT_USER',
+			'UFT_GIT_TOKEN'
 		]);
 		expect((await env.runSettings(NONE)).secrets).toEqual(['sf-pw']);
 

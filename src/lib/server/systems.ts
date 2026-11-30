@@ -38,6 +38,13 @@ export const OCTANE_SYSTEM = {
 	password: 'OCTANE_CLIENT_SECRET'
 } as const;
 
+/** The Git repository UFT tests are read from: a user and access token, no sign-in. */
+export const UFT_GIT_SYSTEM = {
+	url: 'UFT_GIT_URL',
+	user: 'UFT_GIT_USER',
+	password: 'UFT_GIT_TOKEN'
+} as const;
+
 /**
  * Where a recording for the system can be saved, and with which recorder: each of its folders
  * except those starting with `_` (reference and agent tests). An SAP system records with the UI5
@@ -134,6 +141,7 @@ export function secretSettings(systems = signInSystems()): SettingName[] {
 		...systems.map((s) => s.env.password),
 		API_SYSTEM.password,
 		...IDOC_SYSTEMS.map((s) => s.password),
-		OCTANE_SYSTEM.password
+		OCTANE_SYSTEM.password,
+		UFT_GIT_SYSTEM.password
 	];
 }

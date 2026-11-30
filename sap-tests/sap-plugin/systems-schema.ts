@@ -116,7 +116,13 @@ export const FIXED_SETTINGS = [
 	'OCTANE_SHARED_SPACE',
 	'OCTANE_WORKSPACE',
 	'OCTANE_CLIENT_ID',
-	'OCTANE_CLIENT_SECRET'
+	'OCTANE_CLIENT_SECRET',
+	// Where the app reads UFT tests from to translate them: a Git repository (src/lib/shared/uft.ts).
+	// Only the app reads them; test runs and recordings never get them.
+	'UFT_GIT_URL',
+	'UFT_GIT_BRANCH',
+	'UFT_GIT_USER',
+	'UFT_GIT_TOKEN'
 ] as const;
 
 // A value saved for a setting becomes an environment variable of every run. Names that the

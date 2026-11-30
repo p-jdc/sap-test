@@ -3,6 +3,7 @@ import { accessSync, constants } from 'node:fs';
 import { delimiter, join, resolve } from 'node:path';
 import { IDOC_SAP_SETTINGS } from '#lib/shared/idoc.js';
 import { OCTANE_SETTINGS } from '#lib/shared/octane.js';
+import { UFT_SETTINGS } from '#lib/shared/uft.js';
 import { PACKAGES_DIR, TESTS_ROOT } from './paths.js';
 
 /**
@@ -45,7 +46,7 @@ export const APP_SECRETS = [
 
 /**
  * The app's environment for a child process: without Bun's node shim and the app's secrets, and with the IDoc
- * receiver's SAP systems and the Octane importer's settings empty. Those only the receiver gets, through `extra`. Empty rather than left out, so that a
+ * receiver's SAP systems, the Octane importer's settings and the UFT repository's settings empty. Those only the receiver gets, through `extra`. Empty rather than left out, so that a
  * test run's dotenv doesn't fill them from sap-tests/.env either.
  */
 export function childEnv(
@@ -60,7 +61,7 @@ export function childEnv(
 		Object.entries(env).filter(([name]) => !APP_SECRETS.includes(name))
 	);
 	const noSapSystems = Object.fromEntries(
-		[...IDOC_SAP_SETTINGS, ...OCTANE_SETTINGS].map((name) => [name, ''])
+		[...IDOC_SAP_SETTINGS, ...OCTANE_SETTINGS, ...UFT_SETTINGS].map((name) => [name, ''])
 	);
 	return { ...kept, ...noSapSystems, PATH, ...extra };
 }

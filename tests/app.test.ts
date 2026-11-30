@@ -34,6 +34,20 @@ test('a new test is recorded or planned by the AI, which is off until it is turn
 	await expect(page.locator('ui5-button', { hasText: 'Plan the tests' })).toHaveAttribute(
 		'disabled'
 	);
+	// An admin turns it on in Settings; the page then no longer says it is off.
+	await page.getByRole('link', { name: 'Open Settings' }).click();
+	const planner = page.locator('[data-assistant="planner"] ui5-switch');
+	await expect(planner).not.toHaveAttribute('checked');
+	await planner.click();
+	await expect(planner).toHaveAttribute('checked');
+	await page.goto('/recorder?way=plan');
+	await expect(page.getByRole('heading', { name: 'Plan a test' })).toBeVisible();
+	await expect(page.getByText(/^The planner is off\./)).toBeHidden();
+	await page.goto('/settings');
+	await planner.click();
+	await expect(planner).not.toHaveAttribute('checked');
+	await page.goto('/recorder?way=plan');
+	await expect(page.getByText(/^The planner is off\./)).toBeVisible();
 	// The choice is in the address: a reload stays on the planner.
 	await page.reload();
 	await expect(page.getByRole('heading', { name: 'Plan a test' })).toBeVisible();
@@ -73,13 +87,19 @@ test('settings page lists the settings without showing values', async ({ page })
 	await page.goto('/settings');
 	await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
 	// The browser path is for whoever installs the app; it shows with technical details only.
-	await expect(page.locator('[data-setting]')).toHaveCount(23);
+	await expect(page.locator('[data-setting]')).toHaveCount(27);
 	// Where the Mock IDoc receiver sends IDocs: four settings each for S/4HANA and EWM.
 	await expect(page.locator('[data-setting^="IDOC_S4_"]')).toHaveCount(4);
 	await expect(page.locator('[data-setting^="IDOC_EWM_"]')).toHaveCount(4);
 	// The Octane importer: address, shared space, workspace and API key.
 	await expect(page.locator('[data-setting^="OCTANE_"]')).toHaveCount(5);
 	await expect(page.locator('[data-setting="OCTANE_CLIENT_SECRET"] ui5-input')).toHaveAttribute(
+		'type',
+		'Password'
+	);
+	// The repository UFT tests are read from (Move from UFT); the token is masked like a password.
+	await expect(page.locator('[data-setting^="UFT_GIT_"]')).toHaveCount(4);
+	await expect(page.locator('[data-setting="UFT_GIT_TOKEN"] ui5-input')).toHaveAttribute(
 		'type',
 		'Password'
 	);
@@ -100,7 +120,7 @@ test('settings page shows the setting names and the browser settings with techni
 	await technical(page);
 	await page.goto('/settings');
 	// The two browser settings: the Chromium path and the self-signed host.
-	await expect(page.locator('[data-setting]')).toHaveCount(25);
+	await expect(page.locator('[data-setting]')).toHaveCount(29);
 	await expect(page.locator('[data-setting="SAP_SELF_SIGNED_HOST"]')).toBeVisible();
 	await expect(page.getByText('SAP_PASSWORD')).toBeVisible();
 });
