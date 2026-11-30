@@ -1,3 +1,4 @@
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
 /** Switches on "Technical details" (kept in localStorage) before the app loads. */
@@ -272,6 +273,102 @@ test('Mock IDoc: a sample IDoc is received and shown, refused once set so, the l
 	await expect(page.getByText('Nothing sent yet.')).toBeVisible();
 	await page.locator('ui5-button[icon="stop"]').click();
 	await expect(page.getByText('Start the IDoc receiver')).toBeVisible();
+});
+
+test('IDoc editor: a new sample of an imported type is built, checked as typed, saved and deleted', async ({
+	page
+}) => {
+	// The editor writes into the checkout's sap-tests/idoc/samples; the test removes its sample in any case.
+	const written = 'sap-tests/idoc/samples/e2e-editor.xml';
+	try {
+		await page.goto('/idoc/samples');
+		await expect(page.locator('[data-type="ORDERS05"]')).toContainText('57 segments');
+		await expect(page.locator('[data-type="ZPWMOCK01"]')).toBeVisible();
+
+		await page.getByRole('combobox', { name: 'IDoc type of the new sample' }).click();
+		await page.getByRole('option', { name: 'ZPWMOCK01' }).click();
+		await page.locator('ui5-button', { hasText: 'New sample of ZPWMOCK01' }).click();
+		await expect(page.getByText('New sample of ZPWMOCK01', { exact: true })).toBeVisible();
+
+		await page.locator('#sample-name input').fill('e2e-editor.xml');
+		await page.locator('#sample-description input').fill('Built by the end-to-end test.');
+		await page.locator('#c-MESTYP input').fill('ZPWMOCK');
+		// The required header is there from the start; a field takes no more than its length.
+		const header = page.locator('ui5-panel[data-segment="Z1PWHDR"]');
+		await header
+			.locator('ui5-input[data-field="MOCKID"] input')
+			.fill('E2E-0001-AND-MORE-THAN-TWENTY');
+		await expect(header.locator('ui5-input[data-field="MOCKID"]')).toHaveAttribute(
+			'maxlength',
+			'20'
+		);
+		await page.locator('ui5-button', { hasText: 'Add Z1PWITM under Z1PWHDR' }).click();
+		const item = page.locator('ui5-panel[data-segment="Z1PWITM"]');
+		await item.locator('ui5-input[data-field="ITEMNO"] input').fill('000010');
+
+		await page.locator('ui5-button', { hasText: /^\s*Save\s*$/ }).click();
+		await expect(page.getByText('Saved e2e-editor.xml.')).toBeVisible();
+		await expect(page.locator('[data-sample="e2e-editor.xml"]')).toContainText('Into SAP');
+		const xml = readFileSync(written, 'utf8');
+		expect(xml).toContain('<!-- Built by the end-to-end test. -->');
+		expect(xml).toContain('<MOCKID>E2E-0001-AND-MORE-TH</MOCKID>');
+		expect(xml).toContain('<ITEMNO>000010</ITEMNO>');
+
+		page.once('dialog', (dialog) => void dialog.accept());
+		await page.getByRole('button', { name: 'Delete e2e-editor.xml' }).click();
+		await expect(page.getByText('Deleted e2e-editor.xml.')).toBeVisible();
+		await expect(page.locator('[data-sample="e2e-editor.xml"]')).toHaveCount(0);
+		expect(existsSync(written)).toBe(false);
+	} finally {
+		rmSync(written, { force: true });
+	}
+});
+
+test('IDoc editor: a sample that does not fit is shown as it is, repaired, saved, and opens again as saved', async ({
+	page
+}) => {
+	const file = 'sap-tests/idoc/samples/e2e-repair.xml';
+	// The inbound order with a field ORDERS05 doesn't have, and two header segments swapped.
+	const xml = readFileSync('sap-tests/idoc/samples/orders05-inbound.xml', 'utf8')
+		.replace('<CURCY>EUR</CURCY>', '<CURCY>EUR</CURCY>\n\t\t\t<NOFIELD>x</NOFIELD>')
+		.replace(
+			/(\t\t<E1EDKA1 SEGMENT="1">[^]*?<\/E1EDKA1>\n)(\t\t<E1EDK02 SEGMENT="1">[^]*?<\/E1EDK02>\n)/,
+			'$2$1'
+		);
+	expect(xml).toContain('NOFIELD');
+	writeFileSync(file, xml);
+	try {
+		// As the "Edit it" link of the Mock IDoc page opens it.
+		await page.goto('/idoc/samples?sample=e2e-repair.xml');
+		await expect(page.getByText('Edit e2e-repair.xml')).toBeVisible();
+		await expect(page.getByText('E1EDK01 has no field NOFIELD')).toBeVisible();
+		await expect(page.getByText('E1EDKA1 comes before E1EDK02, not after it')).toBeVisible();
+
+		await page.getByRole('button', { name: /^E1EDK01 · / }).click();
+		await expect(page.getByText('Not a field of E1EDK01')).toBeVisible();
+		await page
+			.locator('ui5-panel[data-segment="E1EDK01"] ui5-button', { hasText: /^\s*Remove\s*$/ })
+			.click();
+		await page.locator('#sample-description input').fill('Repaired by the end-to-end test.');
+		await page.locator('ui5-button', { hasText: /^\s*Save\s*$/ }).click();
+		await expect(page.getByText('Saved e2e-repair.xml.')).toBeVisible();
+		const saved = readFileSync(file, 'utf8');
+		expect(saved).not.toContain('NOFIELD');
+		// Saved in the type's order.
+		expect(saved.indexOf('<E1EDKA1')).toBeLessThan(saved.indexOf('<E1EDK02'));
+
+		// Opened again on the same page: as saved, not as the page first read it.
+		await page.locator('ui5-button', { hasText: /^\s*Close\s*$/ }).click();
+		await page.getByRole('button', { name: 'Edit e2e-repair.xml' }).click();
+		await expect(page.getByText('Edit e2e-repair.xml')).toBeVisible();
+		await expect(page.getByText('E1EDK01 has no field NOFIELD')).toHaveCount(0);
+		await expect(page.locator('#sample-description')).toHaveAttribute(
+			'value',
+			'Repaired by the end-to-end test.'
+		);
+	} finally {
+		rmSync(file, { force: true });
+	}
 });
 
 test('Mock OData: shows the data, logs a request, fails a service as set, and stops', async ({

@@ -107,9 +107,10 @@ function textOf(element: XmlElement): string {
 }
 
 function only(elements: XmlElement[], where: string): XmlElement {
-	if (elements.length !== 1)
+	const [element] = elements;
+	if (!element || elements.length !== 1)
 		throw new IdocError(`${where} must hold exactly one element, found ${elements.length}`);
-	return elements[0];
+	return element;
 }
 
 /** A segment's children: elements marked SEGMENT or holding elements are segments, the others are fields. */
@@ -197,8 +198,9 @@ function xmlName(name: string): string {
 /** Writes IDocs as IDoc-XML. All IDocs of one document must have the same type. */
 export function toIdocXml(idocs: Idoc | Idoc[], options: WriteOptions = {}): string {
 	const list = Array.isArray(idocs) ? idocs : [idocs];
-	if (list.length === 0) throw new IdocError('there is no IDoc to write');
-	const root = idocTypeName(list[0]);
+	const [first] = list;
+	if (!first) throw new IdocError('there is no IDoc to write');
+	const root = idocTypeName(first);
 	for (const idoc of list)
 		if (idocTypeName(idoc) !== root)
 			throw new IdocError(

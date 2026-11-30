@@ -116,8 +116,12 @@ describe('IDoc receiver', () => {
 		);
 		// Without a leading comment, no description.
 		expect(samples.find((s) => s.name === 'orders05-soap.xml')).toEqual({
-			name: 'orders05-soap.xml'
+			name: 'orders05-soap.xml',
+			type: 'ORDERS05',
+			inbound: false
 		});
+		// The direction comes from DIRECT in the control record, not from the file name.
+		expect(samples.find((s) => s.name === 'orders05-inbound.xml')?.inbound).toBe(true);
 	});
 
 	test('starts, keeps a sample IDoc, answers as set per partner, clears and stops', async () => {

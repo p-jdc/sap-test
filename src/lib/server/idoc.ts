@@ -25,6 +25,7 @@ import {
 	type ReceivedIdoc,
 	type SentIdocs
 } from '#lib/shared/idoc.js';
+import { parseIdocXml } from '../../../sap-tests/idoc/xml.mts';
 import { readTestEnv } from './env-file.js';
 import { lineSplitter } from './lines.js';
 import { importedPackages, missingPackages } from './mfs.js';
@@ -294,14 +295,21 @@ export function listSamples(): IdocSample[] {
 	return readdirSync(SAMPLES_DIR)
 		.filter((file) => SAMPLE_NAME.test(file))
 		.map((name) => {
-			const comment = /<!--\s*([^]*?)-->/.exec(
-				readFileSync(resolve(SAMPLES_DIR, name), 'utf8')
-			)?.[1];
+			const xml = readFileSync(resolve(SAMPLES_DIR, name), 'utf8');
+			const comment = /<!--\s*([^]*?)-->/.exec(xml)?.[1];
 			const first = comment
 				?.split(/(?<=\.)\s|:\s/)[0]
 				?.replaceAll(/\s+/g, ' ')
 				.trim();
-			return first ? { name, description: first } : { name };
+			const sample: IdocSample = first ? { name, description: first } : { name };
+			try {
+				const { root, idocs } = parseIdocXml(xml);
+				sample.type = root;
+				sample.inbound = idocs.every((idoc) => idoc.control.DIRECT === '2');
+			} catch {
+				// Not IDoc-XML: listed all the same, and sending it says why.
+			}
+			return sample;
 		})
 		.toSorted((a, b) => a.name.localeCompare(b.name));
 }

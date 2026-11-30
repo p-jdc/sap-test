@@ -1,6 +1,6 @@
 <script lang="ts">
 	import IdocSegments from '#lib/components/idoc/IdocSegments.svelte';
-	import { settingsHref } from '#lib/client/links.js';
+	import { idocSamplesHref, settingsHref } from '#lib/client/links.js';
 	import { errorMessage } from '#lib/client/run-actions.js';
 	import { view } from '#lib/client/view.svelte.js';
 	import {
@@ -67,9 +67,7 @@
 	const idocs = $derived((snap?.idocs ?? []).toReversed());
 	const open = $derived(idocs.find((idoc) => idoc.seq === selected));
 	/** Samples SAP would send; the inbound ones go the other way, into SAP. */
-	const outboundSamples = $derived(
-		(samples.current ?? []).filter((s) => !s.name.includes('inbound'))
-	);
+	const outboundSamples = $derived((samples.current ?? []).filter((s) => !s.inbound));
 	const chosenSample = $derived(
 		outboundSamples.find((s) => s.name === sample) ?? outboundSamples[0]
 	);
@@ -78,7 +76,7 @@
 	 * before it goes out. */
 	const chosenSapSample = $derived(
 		(samples.current ?? []).find((s) => s.name === sapSample) ??
-			(samples.current ?? []).find((s) => s.name.includes('inbound')) ??
+			(samples.current ?? []).find((s) => s.inbound) ??
 			samples.current?.[0]
 	);
 	/** The SAP system to send into: the one chosen, otherwise the first one set (S/4HANA before EWM). */
@@ -217,7 +215,8 @@
 	Stands in for the partner system SAP sends IDocs to. It keeps every IDoc SAP sends, so a test can
 	check what a business step produced, and it can refuse IDocs or answer late, to test how SAP
 	handles a partner that is down. It can also send IDocs into S/4HANA or EWM over HTTPS, the way SAP
-	Cloud Integration does.
+	Cloud Integration does. The sample IDocs are built and changed in the
+	<a href={idocSamplesHref()}>IDoc editor</a>.
 </p>
 
 {#if error}
@@ -324,9 +323,12 @@
 							</ui5-option>
 						{/each}
 					</ui5-select>
-					{#if chosenSample?.description}
+					{#if chosenSample}
 						<span></span>
-						<p class="muted">{chosenSample.description}</p>
+						<p class="muted">
+							{chosenSample.description ?? ''}
+							<a href={idocSamplesHref(chosenSample.name)}>Edit it</a>
+						</p>
 					{/if}
 					<span></span>
 					<div class="row">
@@ -487,9 +489,12 @@
 							</ui5-option>
 						{/each}
 					</ui5-select>
-					{#if chosenSapSample?.description}
+					{#if chosenSapSample}
 						<span></span>
-						<p class="muted">{chosenSapSample.description}</p>
+						<p class="muted">
+							{chosenSapSample.description ?? ''}
+							<a href={idocSamplesHref(chosenSapSample.name)}>Edit it</a>
+						</p>
 					{/if}
 					<span></span>
 					<div class="row">
