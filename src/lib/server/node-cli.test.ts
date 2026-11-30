@@ -28,6 +28,11 @@ describe('childEnv', () => {
 		expect(childEnv({ IDOC_S4_URL: 'https://s4' }, parent).IDOC_S4_URL).toBe('https://s4');
 	});
 
+	test("the Octane importer's settings are empty, so no run or recording gets the API key", () => {
+		const env = childEnv({}, { ...parent, OCTANE_CLIENT_SECRET: 'key', OCTANE_URL: 'https://o' });
+		expect(env).toMatchObject({ OCTANE_CLIENT_SECRET: '', OCTANE_URL: '', OCTANE_CLIENT_ID: '' });
+	});
+
 	test('the repository UFT tests are read from is empty: only the app reads it', () => {
 		const env = childEnv({}, { ...parent, UFT_GIT_URL: 'https://git', UFT_GIT_TOKEN: 'token' });
 		expect(env).toMatchObject({ UFT_GIT_URL: '', UFT_GIT_TOKEN: '', UFT_GIT_USER: '' });

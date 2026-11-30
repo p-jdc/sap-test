@@ -9,6 +9,7 @@ import { keychain, type SecretStore } from './secret-store.js';
 import {
 	API_SYSTEM,
 	IDOC_SYSTEMS,
+	OCTANE_SYSTEM,
 	readSystems,
 	secretSettings,
 	settingNames,
@@ -16,6 +17,7 @@ import {
 	UFT_GIT_SYSTEM
 } from './systems.js';
 import { IDOC_SAP_SETTINGS } from '#lib/shared/idoc.js';
+import { OCTANE_SETTINGS } from '#lib/shared/octane.js';
 import { UFT_SETTINGS } from '#lib/shared/uft.js';
 import type { EnvStatus, SettingName, SettingSource } from '#lib/shared/types.js';
 
@@ -38,14 +40,18 @@ type Resolved = {
 	withheld: Map<SettingName, SettingSource>;
 };
 
-/** The URL setting of each system (systems.json, the OData system, the IDoc targets and the UFT repository) and the credentials that belong to it. */
+/** The URL setting of each system (systems.json, the OData system, the IDoc targets, Octane and the UFT repository) and the credentials that belong to it. */
 function credentialGroups(): { url: SettingName; credentials: SettingName[] }[] {
-	return [...signInSystems().map((s) => s.env), API_SYSTEM, ...IDOC_SYSTEMS, UFT_GIT_SYSTEM].map(
-		({ url, user, password }) => ({
-			url,
-			credentials: [user, password]
-		})
-	);
+	return [
+		...signInSystems().map((s) => s.env),
+		API_SYSTEM,
+		...IDOC_SYSTEMS,
+		OCTANE_SYSTEM,
+		UFT_GIT_SYSTEM
+	].map(({ url, user, password }) => ({
+		url,
+		credentials: [user, password]
+	}));
 }
 
 /**
@@ -173,6 +179,8 @@ function childVars({ values, withheld }: Resolved): Record<string, string> {
 	// The IDoc receiver's SAP systems and logins: tests send through the receiver and never get them. childEnv
 	// empties them for every child process.
 	for (const name of IDOC_SAP_SETTINGS) delete vars[name];
+	// The Octane importer's address and API key: only the app uses them.
+	for (const name of OCTANE_SETTINGS) delete vars[name];
 	// The repository the UFT tests are read from, and its token: only the app uses them.
 	for (const name of UFT_SETTINGS) delete vars[name];
 	return vars;
