@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made-up schema of the made-up custom IDoc type ZPWMOCK01 (samples/zpwmock01.xml), laid out the way WE60
+     exports the XML schema of an IDoc type: each segment in place, with its fields and the segments under it.
+     The field lengths are those of samples/zpwmock01.layout.json. -->
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+	<xsd:element name="ZPWMOCK01">
+		<xsd:annotation>
+			<xsd:documentation>Made-up custom IDoc type for the IDoc mock</xsd:documentation>
+		</xsd:annotation>
+		<xsd:complexType>
+			<xsd:sequence>
+				<xsd:element name="IDOC">
+					<xsd:complexType>
+						<xsd:sequence>
+							<xsd:element name="EDI_DC40">
+								<xsd:complexType>
+									<xsd:sequence>
+										<xsd:element name="TABNAM" minOccurs="0">
+											<xsd:simpleType>
+												<xsd:restriction base="xsd:string">
+													<xsd:maxLength value="10"/>
+												</xsd:restriction>
+											</xsd:simpleType>
+										</xsd:element>
+										<xsd:element name="DIRECT" minOccurs="0">
+											<xsd:simpleType>
+												<xsd:restriction base="xsd:string">
+													<xsd:maxLength value="1"/>
+												</xsd:restriction>
+											</xsd:simpleType>
+										</xsd:element>
+										<xsd:element name="IDOCTYP" minOccurs="0">
+											<xsd:simpleType>
+												<xsd:restriction base="xsd:string">
+													<xsd:maxLength value="30"/>
+												</xsd:restriction>
+											</xsd:simpleType>
+										</xsd:element>
+										<xsd:element name="MESTYP" minOccurs="0">
+											<xsd:simpleType>
+												<xsd:restriction base="xsd:string">
+													<xsd:maxLength value="30"/>
+												</xsd:restriction>
+											</xsd:simpleType>
+										</xsd:element>
+									</xsd:sequence>
+									<xsd:attribute name="SEGMENT" type="xsd:string" fixed="1" use="required"/>
+								</xsd:complexType>
+							</xsd:element>
+							<xsd:element name="Z1PWHDR">
+								<xsd:annotation>
+									<xsd:documentation>Mock header</xsd:documentation>
+								</xsd:annotation>
+								<xsd:complexType>
+									<xsd:sequence>
+										<xsd:element name="MOCKID" minOccurs="0">
+											<xsd:annotation>
+												<xsd:documentation>Mock run ID</xsd:documentation>
+											</xsd:annotation>
+											<xsd:simpleType>
+												<xsd:restriction base="xsd:string">
+													<xsd:maxLength value="20"/>
+												</xsd:restriction>
+											</xsd:simpleType>
+										</xsd:element>
+										<xsd:element name="KIND" minOccurs="0">
+											<xsd:annotation>
+												<xsd:documentation>Kind of mock run</xsd:documentation>
+											</xsd:annotation>
+											<xsd:simpleType>
+												<xsd:restriction base="xsd:string">
+													<xsd:maxLength value="1"/>
+												</xsd:restriction>
+											</xsd:simpleType>
+										</xsd:element>
+										<xsd:element name="CREATED" minOccurs="0">
+											<xsd:annotation>
+												<xsd:documentation>Created on (YYYYMMDD)</xsd:documentation>
+											</xsd:annotation>
+											<xsd:simpleType>
+												<xsd:restriction base="xsd:string">
+													<xsd:maxLength value="8"/>
+												</xsd:restriction>
+											</xsd:simpleType>
+										</xsd:element>
+										<xsd:element name="Z1PWITM" minOccurs="0" maxOccurs="9999">
+											<xsd:annotation>
+												<xsd:documentation>Mock item</xsd:documentation>
+											</xsd:annotation>
+											<xsd:complexType>
+												<xsd:sequence>
+													<xsd:element name="ITEMNO" minOccurs="0">
+														<xsd:annotation>
+															<xsd:documentation>Item number</xsd:documentation>
+														</xsd:annotation>
+														<xsd:simpleType>
+															<xsd:restriction base="xsd:string">
+																<xsd:maxLength value="6"/>
+															</xsd:restriction>
+														</xsd:simpleType>
+													</xsd:element>
+													<xsd:element name="QTY" minOccurs="0">
+														<xsd:annotation>
+															<xsd:documentation>Quantity</xsd:documentation>
+														</xsd:annotation>
+														<xsd:simpleType>
+															<xsd:restriction base="xsd:string">
+																<xsd:maxLength value="15"/>
+															</xsd:restriction>
+														</xsd:simpleType>
+													</xsd:element>
+													<xsd:element name="Z1PWTXT" minOccurs="0" maxOccurs="99">
+														<xsd:annotation>
+															<xsd:documentation>Item text</xsd:documentation>
+														</xsd:annotation>
+														<xsd:complexType>
+															<xsd:sequence>
+																<xsd:element name="TEXT" minOccurs="0">
+																	<xsd:annotation>
+																		<xsd:documentation>Text line</xsd:documentation>
+																	</xsd:annotation>
+																	<xsd:simpleType>
+																		<xsd:restriction base="xsd:string">
+																			<xsd:maxLength value="70"/>
+																		</xsd:restriction>
+																	</xsd:simpleType>
+																</xsd:element>
+															</xsd:sequence>
+															<xsd:attribute name="SEGMENT" type="xsd:string" fixed="1" use="required"/>
+														</xsd:complexType>
+													</xsd:element>
+												</xsd:sequence>
+												<xsd:attribute name="SEGMENT" type="xsd:string" fixed="1" use="required"/>
+											</xsd:complexType>
+										</xsd:element>
+									</xsd:sequence>
+									<xsd:attribute name="SEGMENT" type="xsd:string" fixed="1" use="required"/>
+								</xsd:complexType>
+							</xsd:element>
+							<xsd:element name="_-PWM_-Z1NOTE" minOccurs="0">
+								<xsd:annotation>
+									<xsd:documentation>Note in the /PWM/ namespace</xsd:documentation>
+								</xsd:annotation>
+								<xsd:complexType>
+									<xsd:sequence>
+										<xsd:element name="NOTE" minOccurs="0">
+											<xsd:annotation>
+												<xsd:documentation>Note</xsd:documentation>
+											</xsd:annotation>
+											<xsd:simpleType>
+												<xsd:restriction base="xsd:string">
+													<xsd:maxLength value="40"/>
+												</xsd:restriction>
+											</xsd:simpleType>
+										</xsd:element>
+									</xsd:sequence>
+									<xsd:attribute name="SEGMENT" type="xsd:string" fixed="1" use="required"/>
+								</xsd:complexType>
+							</xsd:element>
+						</xsd:sequence>
+						<xsd:attribute name="BEGIN" type="xsd:string" fixed="1" use="required"/>
+					</xsd:complexType>
+				</xsd:element>
+			</xsd:sequence>
+		</xsd:complexType>
+	</xsd:element>
+</xsd:schema>

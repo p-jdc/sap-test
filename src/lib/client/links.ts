@@ -15,6 +15,10 @@ export const recorderHref = (way?: 'plan' | 'write' | null, plan?: string) =>
 		way ? `/recorder?way=${way}${plan ? `&plan=${encodeURIComponent(plan)}` : ''}` : '/recorder'
 	);
 export const settingsHref = () => resolve('/settings');
+export const idocHref = () => resolve('/idoc');
+/** The IDoc editor; `sample` opens it on that sample. */
+export const idocSamplesHref = (sample?: string) =>
+	resolve(sample ? `/idoc/samples?sample=${encodeURIComponent(sample)}` : '/idoc/samples');
 
 export const runHref = (id: string) => resolve('/runs/[id]', { id });
 

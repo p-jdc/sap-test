@@ -110,6 +110,13 @@ export const FIXED_SETTINGS = [
 	'IDOC_EWM_CLIENT',
 	'IDOC_EWM_USER',
 	'IDOC_EWM_PASSWORD',
+	// Where the app imports test cases from: OpenText Octane (src/lib/shared/octane.ts). Only the app
+	// reads them; test runs and recordings never get them.
+	'OCTANE_URL',
+	'OCTANE_SHARED_SPACE',
+	'OCTANE_WORKSPACE',
+	'OCTANE_CLIENT_ID',
+	'OCTANE_CLIENT_SECRET',
 	// Where the app reads UFT tests from to translate them: a Git repository (src/lib/shared/uft.ts).
 	// Only the app reads them; test runs and recordings never get them.
 	'UFT_GIT_URL',

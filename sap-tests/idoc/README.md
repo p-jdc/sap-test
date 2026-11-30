@@ -7,8 +7,9 @@ Everything for testing IDocs without a partner system:
 - **The `idocInbox` fixture:** lets a test wait for the IDoc a business step produced.
 - **The IDoc sender:** sends IDocs into SAP over HTTPS the way SAP Cloud Integration (CPI) does. It runs in the receiver, which holds the SAP system and its login, like CPI.
 - **The `idocSender` fixture:** lets a test send an IDoc into SAP and get the IDoc number SAP gave it.
+- **IDoc types:** the structure of an IDoc type, read from the XML schema SAP exports for it (WE60). It checks IDocs against the type and gives the RFC form its field lengths.
 
-In the test app, the **Mock IDoc** page starts the receiver, shows what it got and sets its answers. It also sends sample IDocs into SAP and lists what was sent. Tests started from the app reach that receiver through `idocInbox` and `idocSender`.
+In the test app, the **Mock IDoc** page starts the receiver, shows what it got and sets its answers. It also sends sample IDocs into SAP and lists what was sent. Its **IDoc editor** (`/idoc/samples`) imports IDoc types and builds the samples from them. Tests started from the app reach that receiver through `idocInbox` and `idocSender`.
 
 Still to come: tRFC with SNC, for the connections that don't go through CPI.
 
@@ -41,6 +42,7 @@ bun run idoc:certs    # test certificates for HTTPS and mutual TLS, in idoc/cert
   - **The IDoc endpoint**, which SAP posts to: `POST /idoc/<partner>`. It accepts IDoc-XML plain or in SOAP, in the encoding its XML declaration names. It answers 200, or a SOAP envelope for SOAP.
   - **The control API**, for tests and the app: see below.
 - **`sender.mts`**: posts IDocs into SAP. `sendToSap(target, idocs)` writes them as IDoc-XML, fills in `TABNAM` and `DIRECT 2`, and reads SAP's answer: whether SAP took them, the IDoc numbers it gave them, or why it refused. See [Sending into SAP](#sending-into-sap).
+- **`types.mts`**: IDoc types. `parseIdocXsd(xsd)` reads an IDoc type's XML schema into its segments (with their parent, how often they occur, and their fields with lengths and descriptions). `checkIdoc(type, idoc)` lists where an IDoc doesn't fit it, and `segmentLayout(type)` gives the field lengths the RFC form needs. See [IDoc types and the editor](#idoc-types-and-the-editor).
 - **`fake-sap.mts`**: a stand-in for SAP's two inbound services, for testing the sender without SAP. It numbers the IDocs it takes and can refuse them. It knows nothing of what SAP does with an IDoc after that.
 - **`server.mts`**: runs the receiver as a service, set up by environment (the list is at the top of the file). Once ready it prints `IDOC_READY {"idocUrl":…,"controlUrl":…}`, so the app can start it the way it starts the Mock PLC.
 - **`certs.mts`**: makes a test CA, a server certificate and a client certificate standing in for SAP's, with openssl. For local use and the tests only.
@@ -158,9 +160,29 @@ await idocSender.send(idoc, { to: 'ewm' });
 
 `send` takes IDoc-XML, one IDoc or several of one type. It fails unless SAP took the IDocs, and when a stand-in took them, except in `bun run test:idoc`: a stand-in's IDoc numbers are made up. With `{ expectOk: false }` it returns SAP's refusal instead, for negative tests. The sends are marked as made by a test on the Mock IDoc page.
 
+## IDoc types and the editor
+
+An IDoc type's structure comes from the XML schema SAP exports for it: in WE60, enter the basic type (and the extension, if there is one), then Documentation → XML Schema. The schemas live in `types/`, one file per type, named after it (`ORDERS05.xsd`; `/PWM/ZORD01` as `_-PWM_-ZORD01.xsd`).
+
+`parseIdocXsd` reads both layouts such a schema comes in: each segment in place with its fields and the segments under it (WE60), or segments that name a type defined elsewhere in the file (schemas from SAP's integration tools). A field's length is the `maxLength` (or `length`) of its type; a field without one has length 0, and its values aren't checked.
+
+| File            | What it is                                                                                                                                                                                                                         |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ORDERS05.xsd`  | A WE60 export of `ORDERS05`, unchanged from [daviburg/Sap-Samples](https://github.com/daviburg/Sap-Samples) under the MIT licence (`ORDERS05.LICENSE`). Its SAP release is not stated: an export from your own system replaces it. |
+| `ZPWMOCK01.xsd` | Made up: the schema of the made-up type `ZPWMOCK01`, laid out as WE60 writes it. Its lengths are those of `samples/zpwmock01.layout.json`.                                                                                         |
+
+The **IDoc editor** in the app (Mock IDoc → IDoc editor) works on these files:
+
+- **Import a schema (WE60)** saves an exported schema in `types/`, replacing one of the same type. The page sends it compressed, since a schema can be larger than a request.
+- **New sample** builds an IDoc of an imported type: the control record, and the segments the type requires. Segments are added only where the type allows them and as often as it allows; a field takes no more characters than its length.
+- **Edit** opens a sample of one IDoc. Saving checks it against its type first; where it doesn't fit, the page lists the problems and nothing is saved. A sample is written as indented IDoc-XML with its description as the leading comment, which the sample lists show.
+- **Delete** removes a sample.
+
+What the editor writes is checked in like a test: review it in the pull request.
+
 ## Samples
 
-Everything in `samples/` is made up.
+Everything in `samples/` is made up. The editor builds and changes them; tests read them with `readFileSync`. Whether a sample goes into SAP or comes from it is `DIRECT` in its control record (2: into SAP).
 
 | File                    | What it is                                                                                                                |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------- |
@@ -178,6 +200,7 @@ These follow SAP's conventions as far as they are documented, but haven't been c
 - **Namespaced names:** `/PWM/Z1NOTE` is written `_-PWM_-Z1NOTE` in XML.
 - **SOAP envelope:** the exact form an XML HTTP port sends with "SOAP Protocol" ticked. Reading accepts any prefix and an optional header. Writing uses SOAP 1.1 with an empty header.
 - **`HLEVEL`:** top-level segments have level `02` in the RFC form.
+- **IDoc type schemas:** the WE60 layout is read from a real export of `ORDERS05`, and the three ORDERS05 IDocs of SAP's TechEd exercises fit it. Not seen yet: the schema of an extension, and a schema in the other layout (named types) from a real tool.
 - **SAP's answer from `/sap/bc/srt/idoc`:** that it names each IDoc's number in a `DbId` element (CPI passes it on as the header `SapIDocDbId`), and that a refusal is a SOAP fault. The stand-in answers that way. What `/sap/bc/idoc_xml` answers is not known either.
 - **The receiver's answers:** that SAP sets status 03 on HTTP 200 whatever the body says, accepts an empty SOAP envelope as the answer to SOAP, and sets an error status on any HTTP error.
 
@@ -185,5 +208,4 @@ A captured IDoc from the RISE dev system settles the first four. Add it to `samp
 
 ## Not built yet
 
-- **Loading an IDoc type's XML schema (WE60 export).** It would check IDocs against the type, provide the `SegmentLayout` for the RFC form, and give the app's sender form its fields.
 - **Shared storage:** the inbox lives in memory, so it's lost when the receiver stops, and one receiver can't run as several instances.
