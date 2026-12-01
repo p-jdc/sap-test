@@ -15,6 +15,7 @@ export const TEST_DATA_SETTING = 'SAP_TEST_DATA';
 export const TEST_DATA_DIR = resolve(import.meta.dirname, '..', 'test-data');
 
 const NAME = /^[a-z0-9][a-z0-9-]*$/;
+const EXAMPLE = 'example.json';
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -25,8 +26,18 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 export function testDataFile(setting: string | undefined, dir = TEST_DATA_DIR): string | undefined {
 	const value = setting?.trim();
 	if (!value) return undefined;
-	if (NAME.test(value)) return join(dir, `${value}.json`);
-	if (isAbsolute(value) && value.endsWith('.json')) return value;
+	const file = NAME.test(value)
+		? join(dir, `${value}.json`)
+		: isAbsolute(value) && value.endsWith('.json')
+			? value
+			: undefined;
+	// Made-up values against a real system: a negative test would pass because the customer does
+	// not exist, not because it is blocked.
+	if (file && resolve(file) === resolve(dir, EXAMPLE))
+		throw new Error(
+			`${TEST_DATA_SETTING} names ${EXAMPLE}, which holds made-up values. Copy it to <name>.json, put in the values of your SAP system and choose that name.`
+		);
+	if (file) return file;
 	throw new Error(
 		`${TEST_DATA_SETTING} must be a name of lower case letters, digits and dashes (qas-100 for test-data/qas-100.json) or an absolute path to a .json file, not "${value}".`
 	);

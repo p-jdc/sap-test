@@ -38,6 +38,8 @@ test('SAP_TEST_DATA is a name in test-data or an absolute path to a .json file',
 	expect(testDataFile('/etc/sap-test/qas-100.json')).toBe('/etc/sap-test/qas-100.json');
 	for (const wrong of ['../secrets', 'QAS', 'qas-100.json', 'dir/qas', '/etc/passwd'])
 		expect(() => testDataFile(wrong), wrong).toThrow(/SAP_TEST_DATA must be/);
+	for (const example of ['example', join(TEST_DATA_DIR, 'example.json')])
+		expect(() => testDataFile(example), example).toThrow(/made-up values/);
 });
 
 test('a file with part of the catalog is read; keys and fields outside it are refused', () => {
@@ -79,11 +81,14 @@ test('a test is skipped when no file is chosen or the file lacks the entry', () 
 test('a chosen file that is missing fails instead of skipping', ({}, testInfo) => {
 	const missing = testInfo.outputPath('missing.json');
 	expect(() => currentTestData(missing)).toThrow(/SAP_TEST_DATA=.*missing\.json.*cannot be read/);
-	expect(currentTestData(undefined)).toEqual({});
+	// '' and not undefined: undefined would read the SAP_TEST_DATA of this machine.
+	expect(currentTestData('')).toEqual({});
 });
 
 test.describe('the testData fixture', () => {
 	let dir: string;
+	// This worker runs other tests afterwards, which need the machine's own SAP_TEST_DATA back.
+	const before = process.env.SAP_TEST_DATA;
 	test.beforeAll(() => {
 		dir = mkdtempSync(join(tmpdir(), 'sap-test-data-'));
 		const file = join(dir, 'fixture.json');
@@ -91,7 +96,8 @@ test.describe('the testData fixture', () => {
 		process.env.SAP_TEST_DATA = file;
 	});
 	test.afterAll(() => {
-		delete process.env.SAP_TEST_DATA;
+		if (before === undefined) delete process.env.SAP_TEST_DATA;
+		else process.env.SAP_TEST_DATA = before;
 		rmSync(dir, { recursive: true, force: true });
 	});
 	// The skip below can only be seen once the test has ended.
