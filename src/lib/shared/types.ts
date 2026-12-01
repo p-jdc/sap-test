@@ -245,7 +245,7 @@ export interface AiStatus {
 }
 
 /** The AI assistants an admin turns on or off (Settings). */
-export type AiSwitch = 'planner' | 'healer';
+export type AiSwitch = 'planner' | 'generator' | 'healer';
 export type AiSwitchState = {
 	on: boolean;
 	/** The setting that can fix the switch where the app is started. */
@@ -334,7 +334,21 @@ export interface HealerState {
 	costUsd?: number;
 }
 
-/** One session of the planner (planner.ts): it explores an application and saves a test plan. */
+/** A test file a generator session wrote, as it is now. */
+export type GeneratedTest = {
+	file: string;
+	/** Null when the file is gone. */
+	code: string | null;
+	/** The hash of `code`: what a person confirms to have read. */
+	hash: string | null;
+	/** It still holds what the generator wrote, and no person has read it. */
+	unread: boolean;
+};
+
+/**
+ * One session of the planner (planner.ts): it explores an application and saves a test plan. Or of
+ * the generator, which walks through a plan in the application and writes its tests.
+ */
 export interface PlannerState {
 	id: string;
 	/** The business process to plan, as the person described it. */
@@ -349,8 +363,17 @@ export interface PlannerState {
 	/** Its closing report: what it planned, what it could not explore. */
 	report?: string;
 	error?: string;
-	/** The plan it saved, from the repository root: sap-tests/specs/<name>.plan.md. */
+	/**
+	 * The plan it saved, from the repository root: sap-tests/specs/<name>.plan.md. For a generator
+	 * session: the plan it writes tests from.
+	 */
 	plan?: string;
+	/** 'write' for a session of the generator, which writes tests from a plan; else the planner. */
+	kind?: 'plan' | 'write';
+	/** Generator: the test files it wrote, from the repository root. */
+	tests?: string[];
+	/** Generator: what a person did with its tests after reading them. */
+	review?: 'run' | 'kept' | 'discarded';
 	/** The estimated cost of the model calls, in US dollars. */
 	costUsd?: number;
 }

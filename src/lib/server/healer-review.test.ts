@@ -104,3 +104,31 @@ describe('the record of unread repairs', () => {
 		expect(review.reviewBlock()).toMatch(/has not been read/);
 	});
 });
+
+describe('writes of the generator that overlap', () => {
+	const GENERATOR = { runId: '20260101-000001-aaaa', testId: 'generated', title: 'a plan' };
+
+	test('stay unread, each until its own write has ended', () => {
+		review.beforeChange({ ...GENERATOR, by: 'generator' }, file('a.spec.ts'));
+		review.beforeChange({ ...GENERATOR, by: 'generator' }, file('b.spec.ts'));
+		// The first write ends while the second is still under way.
+		writeFileSync(file('a.spec.ts'), 'A');
+		review.afterChange(file('a.spec.ts'));
+		writeFileSync(file('b.spec.ts'), 'B');
+		expect(review.unreviewed()?.files).toEqual([
+			expect.stringMatching(/a\.spec\.ts$/),
+			expect.stringMatching(/b\.spec\.ts$/)
+		]);
+		review.afterChange(file('b.spec.ts'));
+		expect(review.unreviewed()?.files).toHaveLength(2);
+		expect(review.reviewBlock()).toMatch(/^The tests the generator wrote/);
+	});
+
+	test('stay unread when the session ends before the write does', () => {
+		review.beforeChange({ ...GENERATOR, by: 'generator' }, file('late.spec.ts'));
+		// Nothing closes the entry; the server writes the file after the session.
+		expect(review.unreviewed()).toBeNull();
+		writeFileSync(file('late.spec.ts'), 'late');
+		expect(review.unreviewed()?.files).toEqual([expect.stringMatching(/late\.spec\.ts$/)]);
+	});
+});

@@ -5,16 +5,24 @@ import type { AiSwitch, AiSwitchState } from '#lib/shared/types.js';
 import { DATA_DIR } from '../paths.js';
 
 /**
- * The AI assistants of the app that work on their own (the planner, the healer) are off until
+ * The AI assistants of the app that work on their own (the planner, the generator, the healer) are off until
  * someone turns them on: they send what the SAP screens show to the AI provider.
  *
  * Whoever installs the app can fix a switch with its setting (`on`, or anything else for off);
  * a switch that is not fixed is an admin's, on the Settings page, and kept in the app's data.
  */
-const SETTINGS = { planner: 'TEST_APP_PLANNER', healer: 'TEST_APP_HEALER' } as const;
+const SETTINGS = {
+	planner: 'TEST_APP_PLANNER',
+	generator: 'TEST_APP_GENERATOR',
+	healer: 'TEST_APP_HEALER'
+} as const;
 
 const FILE = join(DATA_DIR, 'ai-switches.json');
-const schema = z.object({ planner: z.boolean().optional(), healer: z.boolean().optional() });
+const schema = z.object({
+	planner: z.boolean().optional(),
+	generator: z.boolean().optional(),
+	healer: z.boolean().optional()
+});
 
 /** What the admins chose. A file that cannot be read turns nothing on. */
 function chosen(): z.infer<typeof schema> {

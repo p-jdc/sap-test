@@ -1,4 +1,13 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	writeFileSync
+} from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { query, type HookCallback, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
@@ -12,26 +21,41 @@ import {
 } from './healer.js';
 import { aiSwitch } from './ai/switches.js';
 import { masker } from './healer-mask.js';
-import { reviewBlock } from './healer-review.js';
+import { generatorDecision, MAX_TESTS, testFile } from './generator-rules.js';
+import {
+	afterChange,
+	beforeChange,
+	GENERATED,
+	openChanges,
+	reviewBlock,
+	settleRepair,
+	unreviewed
+} from './healer-review.js';
 import { parseAgentFile, toolInput } from './healer-rules.js';
 import { setPlanning } from './healing-run.js';
 import { idocTestEnv } from './idoc.js';
 import { APP_ROOT, DATA_DIR, toPosix, within } from './paths.js';
 import {
+	MCP,
+	text as inputText,
 	describePlannerTool,
 	extraHosts,
+	PLAN_NAME,
 	PLANS_DIR,
 	plannerDecision,
-	sessionTarget
+	sessionTarget,
+	TESTS_DIR
 } from './planner-rules.js';
 import { redactor } from './redact.js';
 import { startHostProxy, type HostProxy } from './agent-proxy.js';
 import { activeRunId } from './runner.js';
-import { signInSystems } from './systems.js';
-import type { PlannerState } from '#lib/shared/types.js';
+import { signInSystems, systemOfTest, testFolders } from './systems.js';
+import type { GeneratedTest, PlannerState } from '#lib/shared/types.js';
 
 /** The planner's definition, the same file Claude Code uses for its subagent. */
 const PLANNER_AGENT = resolve(APP_ROOT, '.claude/agents/playwright-test-planner.md');
+/** The generator's: it walks through a plan in the application and writes its tests. */
+const GENERATOR_AGENT = resolve(APP_ROOT, '.claude/agents/playwright-test-generator.md');
 const SESSIONS_DIR = resolve(DATA_DIR, 'planner');
 
 /** The most one plan may cost (an estimate); TEST_APP_PLANNER_BUDGET_USD overrides it. */
@@ -41,6 +65,8 @@ const MAX_TURNS = 200;
 const ACTIVITY_TAIL = 400;
 /** The sessions kept; older ones are removed when a new one starts. */
 const KEEP_SESSIONS = 30;
+/** The longest plan the generator is given, in characters. */
+const MAX_PLAN = 60_000;
 /** How long after a session the MCP server may still write its results. */
 const LATE_RESULTS_MS = 20_000;
 
@@ -59,14 +85,28 @@ export function plannerProblem(): string | undefined {
 	return reviewBlock() ?? agentProblem('planner', PLANNER_AGENT);
 }
 
+/** Whether the generator is turned on (ai/switches.ts). */
+export const generatorOn = () => aiSwitch('generator').on;
+
+/**
+ * Why the generator cannot be started here, or undefined when it can. Like the planner it clicks
+ * through the application on its own and sends what the screens show to the AI provider; the tests
+ * it writes run only after a person has read them (healer-review.ts).
+ */
+export function generatorProblem(): string | undefined {
+	if (!generatorOn())
+		return 'The generator is off. It walks through the application on its own, with a test user\'s rights, and sends what the screens show to the app\'s AI provider (TEST_APP_AI), so an admin turns it on once that is approved: Settings, "AI assistants" (or TEST_APP_GENERATOR=on where the app is started).';
+	return reviewBlock() ?? agentProblem('generator', GENERATOR_AGENT);
+}
+
 type Planning = { state: PlannerState; abort: AbortController };
 let active: Planning | null = null;
 
 /** The session the planner is working on, if any. One at a time, and never beside a run. */
-export function activePlanning(): { id: string; flow: string } | null {
+export function activePlanning(): { id: string; flow: string; kind: 'plan' | 'write' } | null {
 	if (active?.state.status !== 'running') return null;
-	const { id, flow } = active.state;
-	return { id, flow };
+	const { id, flow, kind = 'plan' } = active.state;
+	return { id, flow, kind };
 }
 
 const SESSION_ID = /^[0-9]{8}-[0-9]{6}-[a-z0-9]{4}$/;
@@ -104,6 +144,9 @@ const stateSchema = z.object({
 	report: z.string().optional(),
 	error: z.string().optional(),
 	plan: z.string().optional(),
+	kind: z.enum(['plan', 'write']).optional(),
+	tests: z.array(z.string()).optional(),
+	review: z.enum(['run', 'kept', 'discarded']).optional(),
 	costUsd: z.number().optional()
 }) satisfies z.ZodType<PlannerState>;
 
@@ -111,7 +154,10 @@ function save(state: PlannerState) {
 	const files = sessionFiles(state.id);
 	if (!files) return;
 	mkdirSync(files.dir, { recursive: true });
-	writeFileSync(files.state, JSON.stringify(state, null, '\t'));
+	// Whole or not at all: a session whose state cannot be read could not be reviewed.
+	const temp = `${files.state}.${process.pid}.tmp`;
+	writeFileSync(temp, JSON.stringify(state, null, '\t'));
+	renameSync(temp, files.state);
 }
 
 function stored(id: string): PlannerState | null {
@@ -159,7 +205,18 @@ export function planText(id: string): string | null {
 	return existsSync(file) ? readFileSync(file, 'utf8') : null;
 }
 
+/** The plans in sap-tests/specs, by name: what the generator can write tests from. */
+export function listPlans(): string[] {
+	const dir = resolve(APP_ROOT, PLANS_DIR);
+	return existsSync(dir)
+		? readdirSync(dir)
+				.filter((name) => PLAN_NAME.test(name))
+				.toSorted()
+		: [];
+}
+
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const WRITE_TEST = `${MCP}generator_write_test`;
 
 export type PlanningInput = {
 	/** The id of a system of systems.json to start signed in to; without it, no sign-in. */
@@ -214,6 +271,24 @@ function pruneSessions() {
 	});
 }
 
+/** What differs between a session of the planner and one of the generator. */
+type Assistant = {
+	who: 'planner' | 'generator';
+	kind: 'plan' | 'write';
+	agentFile: string;
+	problem: () => string | undefined;
+	/** The setting that overrides the budget of one session. */
+	budgetSetting: string;
+	/** What the page shows as the session's subject. */
+	flow: string;
+	/** The task for the agent; `start` says where to start. */
+	task: (start: string, folders: readonly string[]) => string;
+	/** Generator: the plan it writes tests from, from the repository root. */
+	plan?: string;
+};
+
+type Started = { ok: true; id: string; flow: string } | { ok: false; error: string };
+
 /**
  * Starts the planner on a business process. It runs as the agent of
  * .claude/agents/playwright-test-planner.md, through the Claude Agent SDK, with the playwright-test
@@ -221,18 +296,112 @@ function pruneSessions() {
  * application in a headless browser and saves one plan to sap-tests/specs, for a person to review:
  * it writes no test code.
  */
-export async function startPlanning(
-	input: PlanningInput
-): Promise<{ ok: true; id: string; flow: string } | { ok: false; error: string }> {
-	const problem = plannerProblem();
-	if (problem) return { ok: false, error: problem };
+export function startPlanning(input: PlanningInput): Promise<Started> {
 	const flow = input.flow.trim();
-	if (!flow) return { ok: false, error: 'Describe the business process to plan.' };
+	if (!flow) return Promise.resolve({ ok: false, error: 'Describe the business process to plan.' });
+	return startSession(input, {
+		who: 'planner',
+		kind: 'plan',
+		agentFile: PLANNER_AGENT,
+		problem: plannerProblem,
+		budgetSetting: 'TEST_APP_PLANNER_BUDGET_USD',
+		flow,
+		task: (start) => plannerTask(flow, start)
+	});
+}
+
+export type GeneratingInput = {
+	/** The plan to write tests from: the name of a file in sap-tests/specs. */
+	plan: string;
+	/** As for the planner: where the application is. */
+	system?: string;
+	address?: string;
+	/** Which scenarios of the plan; all of them when empty. */
+	scenarios?: string;
+};
+
+/** The task for the generator: the plan, where to start, and what is different in this app. */
+function generatorTask(
+	plan: string,
+	text: string,
+	scenarios: string,
+	start: string,
+	folders: readonly string[]
+): string {
+	return [
+		`Write the tests for this plan (${plan}):\n\n${text}`,
+		scenarios
+			? `Write tests only for these scenarios of the plan:\n\n${scenarios}`
+			: 'Write a test for every scenario of the plan, one file each.',
+		`${start} Use this seed and project for every scenario, whatever seed the plan names.`,
+		'You are started from the Test Lab app, not from a chat: nobody can answer a question, and your closing report is shown to the person who reviews the tests.',
+		`In this app \`browser_run_code_unsafe\`, \`browser_file_upload\` and \`test_run\` are not available, tool results cannot be saved to files, and the browser reaches only the host you start on. So you can neither prove an SAP locator with Playwright nor run a test you wrote. Walk through each step with the browser tools (\`browser_click\`, \`browser_type\`, ...), read the type and the properties of each UI5 control you act on with \`browser_evaluate\` as your instructions describe, and write the SAP locator from what you read. Do not save or delete data unless the plan's step says so.`,
+		`Write each test with \`generator_write_test\` as a new file ${TESTS_DIR}/<folder>/<scenario>.spec.ts, where <folder> is one of: ${folders.join(', ') || '(none is set up)'}. Tests in these folders start the way this session did, with or without sign-in. At most ${MAX_TESTS} files; a file that exists already is refused, one you wrote in this session you may write again. In this app a test you wrote runs only after a person has read it: say in your report that the tests have not been run, that their locators are not proven on the application, and which steps you were unsure of.`
+	].join('\n\n');
+}
+
+/**
+ * Starts the generator on a plan a person has read. It runs as the agent of
+ * .claude/agents/playwright-test-generator.md, set up like the planner (the same seed, proxy and
+ * limits), walks through the plan's scenarios in the application and writes one test file each.
+ * It runs none of them: the files go on the record of unread code (healer-review.ts), and until a
+ * person has read them the app runs no test.
+ */
+export function startGenerating(input: GeneratingInput): Promise<Started> {
+	const assistant = generating(input);
+	return typeof assistant === 'string'
+		? Promise.resolve({ ok: false, error: assistant })
+		: startSession(input, assistant);
+}
+
+/** What a generator session on this input is, or why there can be none. */
+function generating(input: GeneratingInput): Assistant | string {
+	if (!PLAN_NAME.test(input.plan)) return 'Choose a plan from sap-tests/specs.';
+	const plan = `${PLANS_DIR}/${input.plan}`;
+	let text: string;
+	try {
+		text = readFileSync(resolve(APP_ROOT, plan), 'utf8');
+	} catch {
+		return `The plan ${plan} cannot be read.`;
+	}
+	if (!text.trim()) return `The plan ${plan} is empty.`;
+	if (text.length > MAX_PLAN)
+		return `The plan ${plan} is longer than ${MAX_PLAN} characters; split it.`;
+	const scenarios = input.scenarios?.trim() ?? '';
+	return {
+		who: 'generator',
+		kind: 'write',
+		agentFile: GENERATOR_AGENT,
+		problem: generatorProblem,
+		budgetSetting: 'TEST_APP_GENERATOR_BUDGET_USD',
+		flow: scenarios ? `${plan}: ${scenarios}` : plan,
+		task: (start, folders) => generatorTask(plan, text, scenarios, start, folders),
+		plan
+	};
+}
+
+/** The answer of the gate to a tool call it refuses. */
+const denied = (reason: string) => ({
+	hookSpecificOutput: {
+		hookEventName: 'PreToolUse' as const,
+		permissionDecision: 'deny' as const,
+		permissionDecisionReason: reason
+	}
+});
+
+/** One session of the planner or the generator: the same browser, proxy, limits and lock. */
+async function startSession(
+	input: { system?: string; address?: string },
+	assistant: Assistant
+): Promise<Started> {
+	const { who, flow } = assistant;
+	const problem = assistant.problem();
+	if (problem) return { ok: false, error: problem };
 	let agent;
 	try {
-		agent = parseAgentFile(readFileSync(PLANNER_AGENT, 'utf8'));
+		agent = parseAgentFile(readFileSync(assistant.agentFile, 'utf8'));
 	} catch (e) {
-		return { ok: false, error: `The planner's definition cannot be read: ${errorText(e)}` };
+		return { ok: false, error: `The ${who}'s definition cannot be read: ${errorText(e)}` };
 	}
 	const chosen = input.system ? signInSystems().find((s) => s.id === input.system) : undefined;
 	if (input.system && !chosen)
@@ -258,7 +427,7 @@ export async function startPlanning(
 		// else on that of its scheme.
 		proxy = await startHostProxy(new Set([...target.endpoints, ...extra.endpoints]));
 	} catch (e) {
-		return { ok: false, error: `The planner's proxy could not start: ${errorText(e)}` };
+		return { ok: false, error: `The ${who}'s proxy could not start: ${errorText(e)}` };
 	}
 	const refuse = (error: string) => {
 		proxy.close();
@@ -270,13 +439,15 @@ export async function startPlanning(
 		.filter((host) => proxy.unresolved.includes(host));
 	if (unknown.length > 0)
 		return refuse(
-			`This computer finds no address for ${unknown.join(', ')}. Check the address; the planner reaches an application only directly, not through a company proxy.`
+			`This computer finds no address for ${unknown.join(', ')}. Check the address; the ${who} reaches an application only directly, not through a company proxy.`
 		);
 	// Checked after the last await: nothing below yields, so two requests cannot both start.
-	if (activePlanning()) return refuse('The planner is working already.');
+	const working = activePlanning();
+	if (working)
+		return refuse(`The ${working.kind === 'write' ? 'generator' : 'planner'} is working already.`);
 	const healing = activeHealing();
 	if (healing) return refuse(`The healer is working on "${healing.title}".`);
-	if (activeRunId()) return refuse('A run is going; start the planner when it has finished.');
+	if (activeRunId()) return refuse(`A run is going; start the ${who} when it has finished.`);
 	const unread = reviewBlock();
 	if (unread) return refuse(unread);
 
@@ -288,14 +459,20 @@ export async function startPlanning(
 	const abort = new AbortController();
 	const browserFilesBefore = browserFiles();
 	// A password typed into the description reaches neither the model nor the page nor a log.
-	const task = redact(plannerTask(flow, target.start));
+	// Where a test of this session goes: the folders whose tests start as the session does.
+	const folders = testFolders(chosen?.id);
+	/** Generator: every file a write was allowed for, written or not. */
+	const asked = new Set<string>();
+	const task = redact(assistant.task(target.start, folders));
 	const state: PlannerState = {
 		id,
 		flow: redact(flow),
 		target: redact(target.target),
 		status: 'running',
 		startedAt: new Date().toISOString(),
-		activity: []
+		activity: [],
+		...(assistant.kind === 'write' ? { kind: 'write' as const, tests: [] } : {}),
+		...(assistant.plan ? { plan: assistant.plan } : {})
 	};
 	try {
 		save(state);
@@ -303,7 +480,7 @@ export async function startPlanning(
 		return refuse(`The session could not be saved: ${errorText(e)}`);
 	}
 	active = { state, abort };
-	setPlanning(state.flow);
+	setPlanning(state.flow, assistant.kind === 'write');
 	pruneSessions();
 
 	const note = (line: string) => {
@@ -312,24 +489,44 @@ export async function startPlanning(
 			state.activity.splice(0, state.activity.length - ACTIVITY_TAIL);
 	};
 
-	// Every tool call passes here, also the ones the agent file allows (planner-rules.ts).
+	// Every tool call passes here, also the ones the agent file allows (planner-rules.ts,
+	// generator-rules.ts).
 	const gate: HookCallback = (hook) => {
 		if (hook.hook_event_name !== 'PreToolUse') return Promise.resolve({});
 		const args = toolInput(hook.tool_input);
-		const decision = plannerDecision(hook.tool_name, args, APP_ROOT, allowed, {
-			...target.limits,
-			outputDir: files.output,
-			...(state.plan ? { ownPlan: state.plan } : {})
-		});
+		const limits = { ...target.limits, outputDir: files.output };
+		const decision =
+			assistant.kind === 'write'
+				? generatorDecision(hook.tool_name, args, APP_ROOT, allowed, {
+						...limits,
+						ownTests: state.tests ?? [],
+						asked: [...asked],
+						systemOf: systemOfTest,
+						folders
+					})
+				: plannerDecision(hook.tool_name, args, APP_ROOT, allowed, {
+						...limits,
+						...(state.plan ? { ownPlan: state.plan } : {})
+					});
 		if (!decision.allow) {
 			note(`Not allowed: ${describePlannerTool(hook.tool_name, args)} (${decision.reason})`);
-			return Promise.resolve({
-				hookSpecificOutput: {
-					hookEventName: 'PreToolUse',
-					permissionDecision: 'deny',
-					permissionDecisionReason: decision.reason
-				}
-			});
+			return Promise.resolve(denied(decision.reason));
+		}
+		if ('test' in decision) {
+			// On the record before it is written: a test that is on disk and not on the record could
+			// run unread.
+			try {
+				beforeChange(
+					{ runId: id, testId: GENERATED, title: assistant.plan ?? flow, by: 'generator' },
+					resolve(APP_ROOT, decision.test)
+				);
+				asked.add(decision.test);
+			} catch (e) {
+				note(`Not written: ${decision.test} (the record of unread code could not be saved)`);
+				return Promise.resolve(
+					denied(`The test cannot be written now: ${errorText(e)}. Finish with your report.`)
+				);
+			}
 		}
 		if ('plan' in decision) {
 			state.plan = decision.plan;
@@ -340,11 +537,33 @@ export async function startPlanning(
 		});
 	};
 
+	// A write has ended, well or not: what that file holds now is what the generator left. Only
+	// that file: another write may still be under way, and its entry stays open, which keeps it
+	// unread.
+	const closeWrite = (tool: string, given: unknown) => {
+		if (assistant.kind !== 'write' || tool !== WRITE_TEST) return;
+		const written = testFile(APP_ROOT, inputText(toolInput(given), 'fileName'));
+		if (!written) return;
+		const abs = resolve(APP_ROOT, written);
+		// Its own from here on, to write again; a write that failed left no file.
+		if (existsSync(abs)) state.tests = [...new Set([...(state.tests ?? []), written])];
+		try {
+			afterChange(abs);
+		} catch {
+			// The file stays on the record as it is, which keeps it unread.
+		}
+	};
+	const afterFailure: HookCallback = (hook) => {
+		if (hook.hook_event_name === 'PostToolUseFailure') closeWrite(hook.tool_name, hook.tool_input);
+		return Promise.resolve({});
+	};
+
 	// What a tool returns (a page, a file) is masked as healer-mask.ts masks the server's answers,
 	// before the model sees it.
 	const mask = masker(settings.secrets);
 	const afterTool: HookCallback = (hook) => {
 		if (hook.hook_event_name !== 'PostToolUse') return Promise.resolve({});
+		closeWrite(hook.tool_name, hook.tool_input);
 		try {
 			save(state);
 		} catch {
@@ -373,7 +592,10 @@ export async function startPlanning(
 		}
 		try {
 			// A plan it named but never saved.
-			if (state.plan && !existsSync(resolve(APP_ROOT, state.plan))) delete state.plan;
+			if (assistant.kind === 'plan' && state.plan && !existsSync(resolve(APP_ROOT, state.plan)))
+				delete state.plan;
+			// A write the gate allowed and that has not ended stays open on the record: if the
+			// server still writes the file, it counts as unread.
 			save(state);
 			moveBrowserFiles(browserFilesBefore, files.browser);
 		} catch {
@@ -383,6 +605,13 @@ export async function startPlanning(
 		// Again once the MCP server has closed and written the seed test's results.
 		setTimeout(() => {
 			removeBrowserData(id);
+			// The server is gone: a write that never ended is closed as the file is now.
+			if (assistant.kind === 'write')
+				try {
+					afterChange();
+				} catch {
+					// Closed when a person reviews the session (settled).
+				}
 		}, LATE_RESULTS_MS).unref();
 	};
 	const stopWithApp = () => {
@@ -390,7 +619,7 @@ export async function startPlanning(
 	};
 	process.once('exit', stopWithApp);
 
-	const budget = Number(process.env.TEST_APP_PLANNER_BUDGET_USD) || DEFAULT_BUDGET_USD;
+	const budget = Number(process.env[assistant.budgetSetting]) || DEFAULT_BUDGET_USD;
 	let messages: AsyncIterable<SDKMessage>;
 	try {
 		messages = query({
@@ -401,7 +630,8 @@ export async function startPlanning(
 					abort,
 					hooks: {
 						PreToolUse: [{ hooks: [gate], onFailure: 'block' }],
-						PostToolUse: [{ hooks: [afterTool], onFailure: 'block' }]
+						PostToolUse: [{ hooks: [afterTool], onFailure: 'block' }],
+						PostToolUseFailure: [{ hooks: [afterFailure] }]
 					},
 					// The test users' passwords go to the MCP server only, which signs in with them.
 					serverEnv: {
@@ -421,7 +651,7 @@ export async function startPlanning(
 		});
 	} catch (e) {
 		finish('failed', errorText(e));
-		return { ok: false, error: `The planner could not start: ${redact(errorText(e))}` };
+		return { ok: false, error: `The ${who} could not start: ${redact(errorText(e))}` };
 	}
 
 	void (async () => {
@@ -449,10 +679,10 @@ export async function startPlanning(
 			else
 				state.error = redact(
 					message.subtype === 'error_max_budget_usd'
-						? `Stopped at the budget of $${budget} (TEST_APP_PLANNER_BUDGET_USD).`
+						? `Stopped at the budget of $${budget} (${assistant.budgetSetting}).`
 						: message.subtype === 'error_max_turns'
 							? `Stopped after ${MAX_TURNS} turns.`
-							: message.errors.join('\n') || 'The planner stopped with an error.'
+							: message.errors.join('\n') || `The ${who} stopped with an error.`
 				);
 		}
 	}
@@ -464,4 +694,140 @@ export function stopPlanning(id: string): boolean {
 	if (active?.state.id !== id) return false;
 	active.abort.abort();
 	return true;
+}
+
+/**
+ * The tests a generator session wrote, as they are now, and whether each is still unread. Only
+ * paths a generator may write are shown: the state file is data.
+ */
+export function generatedTests(id: string): GeneratedTest[] {
+	const state = planningState(id);
+	if (state?.kind !== 'write') return [];
+	let unread: string[] | null;
+	try {
+		const open = unreviewed();
+		unread = open?.by === 'generator' && open.runId === id ? open.files : [];
+	} catch {
+		// The record cannot be read: nothing runs, and every file counts as unread.
+		unread = null;
+	}
+	// Also a file that is on the record only: its write ended after the session did, or the app
+	// stopped in between. It holds up every run, so it must be there to read and settle.
+	return [...new Set([...(state.tests ?? []), ...(unread ?? [])])].flatMap((name) => {
+		const file = testFile(APP_ROOT, name);
+		if (!file) return [];
+		const abs = resolve(APP_ROOT, file);
+		const code = existsSync(abs) ? readFileSync(abs, 'utf8') : null;
+		return [
+			{
+				file,
+				code,
+				hash: code === null ? null : createHash('sha256').update(code).digest('hex'),
+				unread: unread === null || unread.includes(file)
+			}
+		];
+	});
+}
+
+/** A finished generator session whose tests a person is about to run, keep or discard. */
+function reviewable(id: string): { ok: true; state: PlannerState } | { ok: false; error: string } {
+	const state = planningState(id);
+	if (state?.kind !== 'write') return { ok: false, error: 'This is no session of the generator.' };
+	if (state.status === 'running') return { ok: false, error: 'The generator is still working.' };
+	// A write the gate allowed may still land while the session's server closes. After that, one
+	// that never ended is closed as the file is now (the timer in finish, or here after a restart).
+	try {
+		if (openChanges()) {
+			const ended = Date.parse(state.finishedAt ?? state.startedAt);
+			if (Date.now() - ended < LATE_RESULTS_MS)
+				return {
+					ok: false,
+					error:
+						'The generator has only just stopped and a test may still be written. Try again in a few seconds.'
+				};
+			afterChange();
+		}
+	} catch (e) {
+		return { ok: false, error: `The record of unread code cannot be read: ${errorText(e)}` };
+	}
+	return { ok: true, state };
+}
+
+/** The tests a person confirms to have read: each file with the hash of the code the page showed. */
+export type ReadTests = Readonly<Record<string, string>>;
+
+/**
+ * Why a review does not count: an unread test of the session is not among those the person read,
+ * or holds other code than the page showed them.
+ */
+function notAsRead(id: string, read: ReadTests): string | undefined {
+	const changed = generatedTests(id).filter(
+		(test) => test.unread && test.code !== null && read[test.file] !== test.hash
+	);
+	return changed.length > 0
+		? `Not what this page showed: ${changed.map((t) => t.file).join(', ')}. Read the tests again.`
+		: undefined;
+}
+
+/**
+ * The tests of a session a person has read and wants to run: their files as a run takes them
+ * (from sap-tests/tests), if they hold the code the person was shown (`read`). The caller starts the run with `runBlocker` for this session and settles
+ * with `settleGenerated` once it was accepted.
+ */
+export function generatedToRun(
+	id: string,
+	read: ReadTests
+): { ok: true; files: string[] } | { ok: false; error: string } {
+	const session = reviewable(id);
+	if (!session.ok) return session;
+	const unseen = notAsRead(id, read);
+	if (unseen) return { ok: false, error: unseen };
+	const files = generatedTests(id)
+		.filter((t) => t.code !== null)
+		.map((t) => t.file.slice(TESTS_DIR.length + 1));
+	return files.length > 0
+		? { ok: true, files }
+		: { ok: false, error: 'No test of this session is left.' };
+}
+
+/** A person has read the tests of a session: they are run or kept, and no longer hold up runs. */
+export function settleGenerated(
+	id: string,
+	review: 'run' | 'kept',
+	read: ReadTests
+): { ok: boolean; error?: string } {
+	const session = reviewable(id);
+	if (!session.ok) return session;
+	// For a run this was checked before it started; kept tests run in every later run.
+	const unseen = review === 'kept' ? notAsRead(id, read) : undefined;
+	if (unseen) return { ok: false, error: unseen };
+	settleRepair(id, GENERATED);
+	save({ ...session.state, review });
+	return { ok: true };
+}
+
+/**
+ * Removes the tests of a session that still hold what the generator wrote; one a person changed
+ * since stays, and is named in `kept`.
+ */
+export function discardGenerated(
+	id: string
+): { ok: true; kept: string[] } | { ok: false; error: string } {
+	const session = reviewable(id);
+	if (!session.ok) return session;
+	const kept: string[] = [];
+	try {
+		// Which files still hold the generator's code is on the record: without it, none is removed.
+		unreviewed();
+		for (const test of generatedTests(id)) {
+			if (test.code === null) continue;
+			if (test.unread) rmSync(resolve(APP_ROOT, test.file), { force: true });
+			else kept.push(test.file);
+		}
+	} catch (e) {
+		return { ok: false, error: `A test could not be removed: ${errorText(e)}` };
+	}
+	settleRepair(id, GENERATED);
+	save({ ...session.state, review: 'discarded' });
+	return { ok: true, kept };
 }
