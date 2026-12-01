@@ -3,14 +3,22 @@
 // of their failures are reported in one round; the tests follow one after another, and only when
 // the static checks passed. `--only static` skips the tests while iterating. Every step runs from
 // the project root, which holds the one install.
+//
+// A failed step leaves its full output in pregate-results/<step>/output.log, and a failed sap-tests
+// suite also its HTML report and its traces, screenshots and videos there. Every suite gets its own
+// folders: by default they share sap-tests/test-results and playwright-report, which the next
+// suite empties, so a flaky failure left no evidence. The folder is emptied when pregate starts.
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 
 interface Step {
 	name: string;
 	command: string[];
 	/** Environment variable that tells the step which port its local server takes. */
 	portVariable?: string;
+	/** A Playwright suite in sap-tests: its report and test output go to the step's own folder. */
+	playwright?: true;
 }
 
 interface Outcome {
@@ -21,6 +29,18 @@ interface Outcome {
 }
 
 const root = join(import.meta.dir, '..');
+const results = join(root, 'pregate-results');
+
+/** The step's folder in pregate-results, named after the step. */
+function folder(step: Step): string {
+	return join(
+		results,
+		step.name
+			.replaceAll(/[^a-z0-9]+/gi, '-')
+			.replaceAll(/^-|-$/g, '')
+			.toLowerCase()
+	);
+}
 
 // Run once, before anything else: the type check and the linters read what it generates, and
 // must not see it half-written.
@@ -55,20 +75,22 @@ const STATIC: Step[] = [
 // None of these needs an SAP system. One after another: they start browsers and local servers.
 const TESTS: Step[] = [
 	{ name: 'app: unit and component tests', command: ['bun', 'run', 'test'] },
-	{ name: 'sap-tests: plugin tests', command: ['bun', 'run', 'test:plugin'] },
+	{ name: 'sap-tests: plugin tests', playwright: true, command: ['bun', 'run', 'test:plugin'] },
 	{
 		name: 'sap-tests: Mock PLC tests',
 		command: ['bun', 'run', 'test:mfs'],
-		portVariable: 'MFS_MOCK_PORT'
+		portVariable: 'MFS_MOCK_PORT',
+		playwright: true
 	},
-	{ name: 'sap-tests: IDoc tests', command: ['bun', 'run', 'test:idoc'] },
+	{ name: 'sap-tests: IDoc tests', playwright: true, command: ['bun', 'run', 'test:idoc'] },
 	{
 		name: 'sap-tests: API tests on the mock',
 		command: ['bun', 'run', 'test:api:mock'],
-		portVariable: 'ODATA_MOCK_PORT'
+		portVariable: 'ODATA_MOCK_PORT',
+		playwright: true
 	},
 	// Each test starts its own mock on free ports.
-	{ name: 'sap-tests: OData mock tests', command: ['bun', 'run', 'test:odata'] }
+	{ name: 'sap-tests: OData mock tests', playwright: true, command: ['bun', 'run', 'test:odata'] }
 ];
 
 /**
@@ -92,11 +114,19 @@ function freePort(): Promise<number> {
 async function run(step: Step): Promise<Outcome> {
 	const started = performance.now();
 	const port = step.portVariable ? { [step.portVariable]: String(await freePort()) } : {};
+	const kept = folder(step);
+	const playwright = step.playwright
+		? {
+				SAP_TESTS_OUTPUT_DIR: join(kept, 'test-results'),
+				PLAYWRIGHT_HTML_OUTPUT_DIR: join(kept, 'report'),
+				PLAYWRIGHT_HTML_OPEN: 'never'
+			}
+		: {};
 	const child = Bun.spawn(step.command, {
 		cwd: root,
 		stdout: 'pipe',
 		stderr: 'pipe',
-		env: { ...process.env, FORCE_COLOR: '0', ...port }
+		env: { ...process.env, FORCE_COLOR: '0', ...port, ...playwright }
 	});
 	const [out, err, code] = await Promise.all([
 		new Response(child.stdout).text(),
@@ -109,6 +139,11 @@ async function run(step: Step): Promise<Outcome> {
 		seconds: (performance.now() - started) / 1000,
 		output: `${out}${err}`.trim()
 	};
+	if (outcome.passed) rmSync(kept, { recursive: true, force: true });
+	else {
+		mkdirSync(kept, { recursive: true });
+		writeFileSync(join(kept, 'output.log'), `${step.command.join(' ')}\n\n${outcome.output}\n`);
+	}
 	console.log(`${outcome.passed ? '✓' : '✗'} ${step.name} (${outcome.seconds.toFixed(1)} s)`);
 	return outcome;
 }
@@ -116,6 +151,13 @@ async function run(step: Step): Promise<Outcome> {
 function report(failed: Outcome[]): never {
 	for (const { step, output } of failed) {
 		console.log(`\n── ${step.name}: ${step.command.join(' ')} ──\n${output}`);
+		const kept = relative(root, folder(step));
+		console.log(`\nKept in ${kept}/: output.log`);
+		if (step.playwright) {
+			console.log(
+				`  and the report with traces, screenshots and videos: node node_modules/@playwright/test/cli.js show-report ${kept}/report`
+			);
+		}
 	}
 	console.log(`\nPREGATE: FAIL (${failed.map((f) => f.step.name).join('; ')})`);
 	process.exit(1);
@@ -128,6 +170,8 @@ if (only !== undefined && only !== 'static') {
 	console.log('Usage: bun run pregate [--only static]');
 	process.exit(2);
 }
+
+rmSync(results, { recursive: true, force: true });
 
 const synced = await run(SYNC);
 if (!synced.passed) report([synced]);

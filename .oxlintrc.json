@@ -35,6 +35,7 @@
 		"static",
 		"**/test-results",
 		"playwright-report",
+		"pregate-results",
 		".data",
 		".data-e2e",
 		// Third-party rules kept as they came (see its README).
