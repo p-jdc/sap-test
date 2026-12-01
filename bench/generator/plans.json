@@ -1,0 +1,6 @@
+{
+	"worklist-objects.plan.md": "https://ui5.sap.com/test-resources/sap/m/demokit/worklist/webapp/test/mockServer.html",
+	"odatav4-tutorial-people.plan.md": "https://ui5.sap.com/test-resources/sap/ui/core/demokit/tutorial/odatav4/11/webapp/index.html",
+	"bulletin-board-posts.plan.md": "https://ui5.sap.com/test-resources/sap/m/demokit/tutorial/testing/16/webapp/test/mockServer.html",
+	"fcl-products-suppliers.plan.md": "https://ui5.sap.com/test-resources/sap/f/demokit/tutorial/fcl/10/webapp/index.html"
+}

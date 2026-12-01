@@ -24,6 +24,7 @@ export default defineConfig({
 			env: {
 				TEST_APP_DATA_DIR: '.data-e2e',
 				TEST_APP_PLANNER: '',
+				TEST_APP_GENERATOR: '',
 				TEST_APP_HEALER: '',
 				DEV_HTTP: '1',
 				MFS_HOST: '127.0.0.1',

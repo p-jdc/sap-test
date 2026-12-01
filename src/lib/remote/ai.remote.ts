@@ -24,6 +24,7 @@ export const checkAiConnection = command(async () => {
 /** Whether the planner and the healer are on, and whether that is fixed where the app is started. */
 export const getAiSwitches = query(() => ({
 	planner: aiSwitch('planner'),
+	generator: aiSwitch('generator'),
 	healer: aiSwitch('healer')
 }));
 
@@ -32,16 +33,20 @@ export const getAiSwitches = query(() => ({
  * provider. Turning one off also stops the session it is working on.
  */
 export const switchAi = command(
-	z.object({ name: z.enum(['planner', 'healer']), on: z.boolean() }),
+	z.object({ name: z.enum(['planner', 'generator', 'healer']), on: z.boolean() }),
 	async ({ name, on }) => {
 		requireAdmin();
 		const problem = setAiSwitch(name, on);
 		if (problem) error(409, problem);
 		// Off means off now: a session that is working stops, and no longer sends screens.
 		let stopped = false;
-		if (!on && name === 'planner') {
-			const planning = activePlanning();
-			stopped = planning !== null && stopPlanning(planning.id);
+		if (!on && name !== 'healer') {
+			// The planner and the generator share one kind of session.
+			const session = activePlanning();
+			stopped =
+				session !== null &&
+				session.kind === (name === 'planner' ? 'plan' : 'write') &&
+				stopPlanning(session.id);
 		} else if (!on) {
 			const healing = activeHealing();
 			stopped = healing !== null && stopHealing(healing.runId, healing.testId);

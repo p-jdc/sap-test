@@ -1,0 +1,23 @@
+{
+	"$comment": "Made-up values for every entry of catalog.ts. Copy this file to <name>.json (e.g. qas-100.json, not committed), put in the values of your SAP system and client, remove what it does not have, and set SAP_TEST_DATA=<name>.",
+	"customer-blocked": {
+		"customer": "EXAMPLE-CUST-1",
+		"salesOrganization": "1010",
+		"distributionChannel": "10",
+		"division": "00"
+	},
+	"customer-credit-limit-exceeded": {
+		"customer": "EXAMPLE-CUST-2",
+		"salesOrganization": "1010",
+		"distributionChannel": "10",
+		"division": "00"
+	},
+	"material-not-in-plant": {
+		"material": "EXAMPLE-MAT-1",
+		"plant": "1010"
+	},
+	"material-no-stock": {
+		"material": "EXAMPLE-MAT-2",
+		"plant": "1010"
+	}
+}

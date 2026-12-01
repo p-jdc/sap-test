@@ -9,10 +9,17 @@
 	import { getEnvStatus } from '#lib/remote/specs.remote.js';
 	import { getRecorder, startRecorder, stopRecorder } from '#lib/remote/recorder.remote.js';
 
-	/** Two ways to a new test: record it yourself, or have the AI planner write a plan first. */
-	const way = $derived(page.url.searchParams.get('way') === 'plan' ? 'plan' : 'record');
+	/**
+	 * Three ways to a new test: record it yourself, have the AI planner write a plan first, or have
+	 * the AI generator write tests from a plan.
+	 */
+	const way = $derived.by(() => {
+		const chosen = page.url.searchParams.get('way');
+		return chosen === 'plan' || chosen === 'write' ? chosen : 'record';
+	});
 	function onWay(e: CustomEvent<{ selectedItems: HTMLElement[] }>) {
-		void goto(recorderHref(e.detail.selectedItems[0]?.dataset.value === 'plan' ? 'plan' : null), {
+		const chosen = e.detail.selectedItems[0]?.dataset.value;
+		void goto(recorderHref(chosen === 'plan' || chosen === 'write' ? chosen : null), {
 			replaceState: true
 		});
 	}
@@ -86,7 +93,9 @@
 </script>
 
 <div class="page-head">
-	<ui5-title level="H2">{way === 'plan' ? 'Plan a test' : 'Record a test'}</ui5-title>
+	<ui5-title level="H2">
+		{way === 'plan' ? 'Plan a test' : way === 'write' ? 'Write tests from a plan' : 'Record a test'}
+	</ui5-title>
 	<ui5-segmented-button onselection-change={onWay} accessible-name="How to create the test">
 		<ui5-segmented-button-item data-value="record" selected={way === 'record' || undefined}>
 			Record it yourself
@@ -94,11 +103,16 @@
 		<ui5-segmented-button-item data-value="plan" selected={way === 'plan' || undefined}>
 			Let the AI plan it
 		</ui5-segmented-button-item>
+		<ui5-segmented-button-item data-value="write" selected={way === 'write' || undefined}>
+			Let the AI write tests
+		</ui5-segmented-button-item>
 	</ui5-segmented-button>
 </div>
 
-{#if way === 'plan'}
-	<PlannerPanel />
+{#if way !== 'record'}
+	{#key way}
+		<PlannerPanel kind={way} plan={page.url.searchParams.get('plan')} />
+	{/key}
 {:else}
 	<ui5-message-strip design="Information" hide-close-button>
 		{#if view.technical}

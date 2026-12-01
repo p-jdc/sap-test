@@ -9,9 +9,11 @@ export const BLANK_SEED = 'sap-tests/tests/_agents/seed.spec.ts';
 export const SIGNED_IN_SEED = 'sap-tests/tests/_agents/seed-signed-in.spec.ts';
 /** Where plans go, from the repository root. */
 export const PLANS_DIR = 'sap-tests/specs';
+/** Where tests go, from the repository root. */
+export const TESTS_DIR = 'sap-tests/tests';
 
-const MCP = 'mcp__playwright-test__';
-const PLAN_NAME = /^[a-z0-9][a-z0-9._-]{0,80}\.plan\.md$/;
+export const MCP = 'mcp__playwright-test__';
+export const PLAN_NAME = /^[a-z0-9][a-z0-9._-]{0,80}\.plan\.md$/;
 
 /** What one planner session may do, beyond the rules every agent of the app has. */
 export type PlannerLimits = {
@@ -32,7 +34,7 @@ export type PlannerLimits = {
 
 export type PlannerDecision = ToolDecision | { allow: true; plan: string };
 
-const text = (input: ToolInput, key: string) =>
+export const text = (input: ToolInput, key: string) =>
 	typeof input[key] === 'string' ? input[key] : undefined;
 
 /**
@@ -52,25 +54,19 @@ export function webHost(address?: string): string | null {
 }
 
 /**
- * Whether the planner may make this tool call. On top of the rules of healer-rules.ts (only the
- * tools its agent file lists, no `browser_run_code_unsafe`, no file given to a browser tool, reads
- * only inside the test code): it starts only the seed test of its session, uploads no file, and
- * saves one plan, as a new `<name>.plan.md` in sap-tests/specs. `browser_navigate` to another host
- * is refused here with a reason the model can act on; what keeps the browser on the session's hosts,
- * whatever a page or a script in it does, is the seed test (sap-tests/sap-plugin/agent-hosts.ts).
- * `plan` is the plan file a save is about to write, from the repository root.
+ * The rules the planner and the generator share, for a tool that passed the general ones: the seed
+ * of the session only (`setup` is the tool that starts it), `browser_navigate` on the session's
+ * hosts, no upload. Null when the tool is none of these.
  */
-export function plannerDecision(
+export function sessionDecision(
 	tool: string,
 	input: ToolInput,
 	root: string,
-	allowed: ReadonlySet<string>,
-	limits: PlannerLimits
-): PlannerDecision {
-	const general = toolDecision(tool, input, root, allowed, limits.outputDir);
-	if (!general.allow) return general;
+	limits: PlannerLimits,
+	setup: string
+): ToolDecision | null {
 	switch (tool) {
-		case `${MCP}planner_setup_page`: {
+		case `${MCP}${setup}`: {
 			// The seed is test code that runs with the test users' passwords: only the one of this
 			// session, in its project.
 			const seed = text(input, 'seedFile');
@@ -104,6 +100,32 @@ export function plannerDecision(
 		// Sends a file of this computer to the application.
 		case `${MCP}browser_file_upload`:
 			return { allow: false, reason: 'Uploading files is not available in this app.' };
+		default:
+			return null;
+	}
+}
+
+/**
+ * Whether the planner may make this tool call. On top of the rules of healer-rules.ts (only the
+ * tools its agent file lists, no `browser_run_code_unsafe`, no file given to a browser tool, reads
+ * only inside the test code): it starts only the seed test of its session, uploads no file, and
+ * saves one plan, as a new `<name>.plan.md` in sap-tests/specs. `browser_navigate` to another host
+ * is refused here with a reason the model can act on; what keeps the browser on the session's hosts,
+ * whatever a page or a script in it does, is the seed test (sap-tests/sap-plugin/agent-hosts.ts).
+ * `plan` is the plan file a save is about to write, from the repository root.
+ */
+export function plannerDecision(
+	tool: string,
+	input: ToolInput,
+	root: string,
+	allowed: ReadonlySet<string>,
+	limits: PlannerLimits
+): PlannerDecision {
+	const general = toolDecision(tool, input, root, allowed, limits.outputDir);
+	if (!general.allow) return general;
+	const shared = sessionDecision(tool, input, root, limits, 'planner_setup_page');
+	if (shared) return shared;
+	switch (tool) {
 		case `${MCP}planner_save_plan`: {
 			const name = text(input, 'fileName');
 			const file = name ? within(root, name) : null;
@@ -229,7 +251,16 @@ export function describePlannerTool(tool: string, input: ToolInput): string {
 	const name = tool.replace(MCP, '');
 	switch (name) {
 		case 'planner_setup_page':
+		case 'generator_setup_page':
 			return 'Opens the browser';
+		case 'generator_read_log':
+			return 'Reads what it did in the browser';
+		case 'generator_write_test':
+			return `Writes the test${quoted(input.fileName)}`;
+		case 'sap_locator_check':
+			return `Checks a locator${quoted(input.controlType)}`;
+		case 'test_run':
+			return 'Wants to run a test';
 		case 'planner_save_plan':
 			return `Saves the plan${quoted(input.fileName)}`;
 		case 'browser_navigate':
@@ -241,13 +272,13 @@ export function describePlannerTool(tool: string, input: ToolInput): string {
 		case 'browser_take_screenshot':
 			return 'Takes a screenshot';
 		case 'browser_click':
-			return `Clicks${quoted(input.element)}`;
+			return `Clicks${quoted(input.element ?? input.intent)}`;
 		case 'browser_hover':
-			return `Points at${quoted(input.element)}`;
+			return `Points at${quoted(input.element ?? input.intent)}`;
 		case 'browser_type':
-			return `Types into${quoted(input.element)}`;
+			return `Types into${quoted(input.element ?? input.intent)}`;
 		case 'browser_select_option':
-			return `Chooses in${quoted(input.element)}`;
+			return `Chooses in${quoted(input.element ?? input.intent)}`;
 		case 'browser_press_key':
 			return `Presses${quoted(input.key)}`;
 		case 'browser_drag':
