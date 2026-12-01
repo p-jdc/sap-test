@@ -56,6 +56,32 @@ test('a new test is recorded or planned by the AI, which is off until it is turn
 	await expect(page.getByRole('button', { name: 'Start recording' })).toBeVisible();
 });
 
+test('tests are written from a plan by the AI, which is off until it is turned on', async ({
+	page
+}) => {
+	await page.goto('/recorder');
+	await page.getByRole('option', { name: 'Let the AI write tests' }).click();
+	await expect(page).toHaveURL(/\/recorder\?way=write$/);
+	await expect(page.getByRole('heading', { name: 'Write tests from a plan' })).toBeVisible();
+	await expect(page.getByText(/^The generator is off\./)).toBeVisible();
+	// The plans of sap-tests/specs are offered; the one in the address is chosen.
+	await page.goto('/recorder?way=write&plan=shopping-cart-checkout-edge-cases.plan.md');
+	await expect(page.locator('#write-plan')).toHaveJSProperty(
+		'value',
+		'shopping-cart-checkout-edge-cases.plan.md'
+	);
+	// While the generator is off nothing starts, whatever is filled in.
+	const start = page.locator('ui5-button', { hasText: 'Write the tests' });
+	await expect(start).toHaveAttribute('disabled');
+	await page.locator('#plan-address').locator('input').fill('https://example.org/app');
+	await page.getByRole('checkbox', { name: /I have read this plan/ }).click();
+	await expect(start).toHaveAttribute('disabled');
+	// The planner's page has no generator sessions and the other way round.
+	await page.getByRole('option', { name: 'Let the AI plan it' }).click();
+	await expect(page.getByRole('heading', { name: 'Plan a test' })).toBeVisible();
+	await expect(page.locator('#write-plan')).toHaveCount(0);
+});
+
 test('tests page lists the demo spec and opens its flow', async ({ page }) => {
 	await page.goto('/tests');
 	await page.getByRole('link', { name: 'demo: create sales order' }).click();

@@ -120,6 +120,25 @@ export function systemsOfFiles(
 	);
 }
 
+/**
+ * The system a new test file would start signed in to (its id), for a file relative to tests/;
+ * undefined when it would start without a sign-in.
+ */
+export const systemOfTest = (test: string, file: string = SYSTEMS_FILE): string | undefined =>
+	systemOfFile(test, parsed(file).systems)?.id;
+
+/**
+ * Where a test that starts signed in to `system` goes: that system's folders. Without one: the
+ * folders the systems leave out of their sign-in. Never a folder for references or agents.
+ */
+export function testFolders(system?: string, file: string = SYSTEMS_FILE): string[] {
+	const { systems } = parsed(file);
+	const folders = system
+		? (systems.find((s) => s.id === system)?.tests ?? [])
+		: systems.flatMap((s) => s.exclude ?? []);
+	return folders.filter((folder) => !hidden(folder));
+}
+
 /** The systems of systems.json; none when the file is missing or broken (see systemsProblem). */
 export function signInSystems(file: string = SYSTEMS_FILE): SignInSystemInfo[] {
 	return readSystems(file).systems;

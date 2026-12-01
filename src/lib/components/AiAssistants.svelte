@@ -15,6 +15,11 @@
 			what: 'Under "Record a test": clicks through an application on its own, with a test user\'s rights, and writes a test plan.'
 		},
 		{
+			name: 'generator',
+			title: 'Generator',
+			what: 'Under "Record a test": walks through a plan in the application and writes its tests, which a person reads before they run.'
+		},
+		{
 			name: 'healer',
 			title: 'Healer',
 			what: 'On a failed test of a run: looks for the cause and proposes a repair of the test, which a person reads before it runs.'

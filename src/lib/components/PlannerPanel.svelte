@@ -1,20 +1,31 @@
 <script lang="ts">
-	import { settingsHref } from '#lib/client/links.js';
+	import { goto } from '$app/navigation';
+	import { recorderHref, runHref, settingsHref } from '#lib/client/links.js';
 	import { errorMessage } from '#lib/client/run-actions.js';
 	import { view } from '#lib/client/view.svelte.js';
 	import { duration, when } from '#lib/shared/format.js';
 	import {
+		discardGeneratedTests,
 		getPlanner,
 		getPlanning,
+		keepGeneratedTests,
+		runGeneratedTests,
+		startGenerator,
 		startPlanner,
 		stopPlanner
 	} from '#lib/remote/planner.remote.js';
 	import { getEnvStatus } from '#lib/remote/specs.remote.js';
 
 	/**
-	 * The planner: describe a business process, and the AI explores the application in a browser of
-	 * its own and writes a test plan to sap-tests/specs for a person to review. It writes no code.
+	 * `plan`, the planner: describe a business process, and the AI explores the application in a
+	 * browser of its own and writes a test plan to sap-tests/specs for a person to review. It writes
+	 * no code. `write`, the generator: it walks through a plan a person has read and writes its
+	 * tests, which run only after a person has read them too. `plan` preselects a plan for it.
 	 */
+	let { kind, plan: wanted = null }: { kind: 'plan' | 'write'; plan?: string | null } = $props();
+	const writing = $derived(kind === 'write');
+	const who = $derived(writing ? 'generator' : 'planner');
+
 	const planner = getPlanner();
 	const env = getEnvStatus();
 
@@ -26,16 +37,42 @@
 	let flow = $state('');
 	let error = $state<string | null>(null);
 
+	// The generator's form: a plan of sap-tests/specs, which scenarios of it, and that it was read.
+	const plans = $derived(planner.current?.plans ?? []);
+	let chosenPlan = $state<string | null>(null);
+	const plan = $derived(
+		(chosenPlan && plans.includes(chosenPlan) ? chosenPlan : null) ??
+			(wanted && plans.includes(wanted) ? wanted : (plans[0] ?? ''))
+	);
+	let scenarios = $state('');
+	let readPlan = $state(false);
+
+	/** The sessions of this assistant; the list holds the planner's and the generator's. */
+	const sessions = $derived(
+		(planner.current?.sessions ?? []).filter((s) => (s.kind ?? 'plan') === kind)
+	);
+	const problem = $derived(writing ? planner.current?.generator.problem : planner.current?.problem);
+	const on = $derived(writing ? planner.current?.generator.on : planner.current?.on);
+
 	/** The session shown: the one picked, else the one at work, else the newest. */
 	let picked = $state<string | null>(null);
 	const shown = $derived(
-		picked ?? planner.current?.active ?? planner.current?.sessions[0]?.id ?? null
+		picked ?? sessions.find((s) => s.id === planner.current?.active)?.id ?? sessions[0]?.id ?? null
 	);
 	const planning = $derived(shown ? getPlanning(shown) : null);
 	const session = $derived(planning?.current?.state);
 	const working = $derived(session?.status === 'running');
 	const busy = $derived(!!planner.current?.active);
-	const ready = $derived(!!flow.trim() && (system !== NO_SIGN_IN || !!address.trim()));
+	const ready = $derived(
+		(writing ? !!plan && readPlan : !!flow.trim()) && (system !== NO_SIGN_IN || !!address.trim())
+	);
+	/** Which assistant holds the one session there can be. */
+	const busyWho = $derived(
+		(planner.current?.sessions ?? []).find((s) => s.id === planner.current?.active)?.kind ===
+			'write'
+			? 'generator'
+			: 'planner'
+	);
 
 	// The session shown, while it works.
 	$effect(() => {
@@ -63,12 +100,20 @@
 	async function start() {
 		error = null;
 		try {
-			const { id } = await startPlanner({
+			const where = {
 				...(system === NO_SIGN_IN ? {} : { system }),
-				...(address.trim() ? { address: address.trim() } : {}),
-				flow
-			});
+				...(address.trim() ? { address: address.trim() } : {})
+			};
+			const { id } = writing
+				? await startGenerator({
+						...where,
+						plan,
+						...(scenarios.trim() ? { scenarios: scenarios.trim() } : {}),
+						read: true
+					})
+				: await startPlanner({ ...where, flow });
 			picked = id;
+			readPlan = false;
 		} catch (e) {
 			error = errorMessage(e);
 		}
@@ -81,6 +126,43 @@
 			error = errorMessage(e);
 		}
 	}
+
+	// The tests a generator session wrote, and what a person does with them after reading.
+	const tests = $derived(planning?.current?.tests ?? []);
+	const unread = $derived(tests.filter((t) => t.unread && t.code !== null));
+	let reviewing = $state(false);
+	let notice = $state<string | null>(null);
+
+	async function review(action: 'run' | 'keep' | 'discard') {
+		if (!session) return;
+		reviewing = true;
+		error = null;
+		notice = null;
+		try {
+			// What counts as read is the code this page shows, by its hash.
+			const read = Object.fromEntries(tests.flatMap((t) => (t.hash ? [[t.file, t.hash]] : [])));
+			if (action === 'run') {
+				const { id } = await runGeneratedTests({ id: session.id, read });
+				await goto(runHref(id));
+			} else if (action === 'keep') await keepGeneratedTests({ id: session.id, read });
+			else {
+				const { kept } = await discardGeneratedTests(session.id);
+				if (kept.length > 0)
+					notice = `Kept, because changed since the generator wrote it: ${kept.join(', ')}`;
+			}
+		} catch (e) {
+			error = errorMessage(e);
+			// The tests as they are now, to read again.
+			await planning?.refresh();
+		} finally {
+			reviewing = false;
+		}
+	}
+	const reviewText = {
+		run: 'You read these tests and ran them.',
+		kept: 'You read these tests and kept them.',
+		discarded: 'These tests were discarded.'
+	};
 
 	const elapsed = $derived(
 		session
@@ -96,24 +178,58 @@
 </script>
 
 <ui5-message-strip design="Information" hide-close-button>
-	Describe a business process, and the AI planner clicks through the application in a browser of its
-	own and writes a test plan: the scenarios, their steps and what to check. It writes no test code.
-	You read the plan and correct it before a test is written from it.
-	{#if view.technical}
-		The planner is the agent of <span class="mono">.claude/agents/playwright-test-planner.md</span>;
-		its plans go to <span class="mono">sap-tests/specs</span>.
+	{#if writing}
+		Choose a plan you have read and corrected, and the AI generator walks through its scenarios in
+		the application, in a browser of its own, and writes one test for each. It runs none of them:
+		you read the tests first, and until then no test runs in this app.
+		{#if view.technical}
+			The generator is the agent of
+			<span class="mono">.claude/agents/playwright-test-generator.md</span>; its tests go to
+			<span class="mono">sap-tests/tests</span>.
+		{/if}
+	{:else}
+		Describe a business process, and the AI planner clicks through the application in a browser of
+		its own and writes a test plan: the scenarios, their steps and what to check. It writes no test
+		code. You read the plan and correct it before a test is written from it.
+		{#if view.technical}
+			The planner is the agent of
+			<span class="mono">.claude/agents/playwright-test-planner.md</span>; its plans go to
+			<span class="mono">sap-tests/specs</span>.
+		{/if}
 	{/if}
 </ui5-message-strip>
 
-{#if planner.current?.problem}
+{#if problem}
 	<ui5-message-strip design="Critical" hide-close-button>
-		{planner.current.problem}
-		{#if !planner.current.on}<a href={settingsHref()}>Open Settings</a>{/if}
+		{problem}
+		{#if !on}<a href={settingsHref()}>Open Settings</a>{/if}
 	</ui5-message-strip>
 {/if}
 
 <ui5-card class="form-card">
 	<div class="form">
+		{#if writing}
+			<ui5-label for="write-plan" show-colon required>Plan</ui5-label>
+			{#if plans.length > 0}
+				<ui5-select
+					id="write-plan"
+					onchange={(e: CustomEvent<{ selectedOption: HTMLElement }>) => {
+						chosenPlan = e.detail.selectedOption.dataset.value ?? null;
+						readPlan = false;
+					}}
+				>
+					{#each plans as name (name)}
+						<ui5-option data-value={name} selected={plan === name || undefined}>{name}</ui5-option>
+					{/each}
+				</ui5-select>
+			{:else}
+				<span class="muted">
+					There is no plan in sap-tests/specs yet.
+					<a href={recorderHref('plan')}>Let the AI plan one</a>
+				</span>
+			{/if}
+		{/if}
+
 		<ui5-label for="plan-system" show-colon>Application</ui5-label>
 		<ui5-select
 			id="plan-system"
@@ -143,16 +259,36 @@
 				(address = e.currentTarget.value)}
 		></ui5-input>
 
-		<ui5-label for="plan-flow" show-colon required>Business process</ui5-label>
-		<ui5-textarea
-			id="plan-flow"
-			value={flow}
-			rows="4"
-			maxlength="4000"
-			placeholder="For example: add a product to the cart, change its quantity and check out as a guest"
-			oninput={(e: Event & { currentTarget: HTMLTextAreaElement }) =>
-				(flow = e.currentTarget.value)}
-		></ui5-textarea>
+		{#if writing}
+			<ui5-label for="write-scenarios" show-colon>Scenarios</ui5-label>
+			<ui5-textarea
+				id="write-scenarios"
+				value={scenarios}
+				rows="2"
+				maxlength="2000"
+				placeholder="Optional: which scenarios of the plan, for example 1.1 and 1.3. Empty: all of them"
+				oninput={(e: Event & { currentTarget: HTMLTextAreaElement }) =>
+					(scenarios = e.currentTarget.value)}
+			></ui5-textarea>
+
+			<span></span>
+			<ui5-checkbox
+				text="I have read this plan and corrected what was wrong or missing"
+				checked={readPlan || undefined}
+				onchange={(e: Event) => (readPlan = (e.target as HTMLInputElement).checked)}
+			></ui5-checkbox>
+		{:else}
+			<ui5-label for="plan-flow" show-colon required>Business process</ui5-label>
+			<ui5-textarea
+				id="plan-flow"
+				value={flow}
+				rows="4"
+				maxlength="4000"
+				placeholder="For example: add a product to the cart, change its quantity and check out as a guest"
+				oninput={(e: Event & { currentTarget: HTMLTextAreaElement }) =>
+					(flow = e.currentTarget.value)}
+			></ui5-textarea>
+		{/if}
 
 		<span></span>
 		<div class="row">
@@ -160,17 +296,22 @@
 				design="Emphasized"
 				icon="ai"
 				onclick={start}
-				disabled={!ready || busy || !!planner.current?.problem || undefined}
+				disabled={!ready || busy || !!problem || undefined}
 			>
-				Plan the tests
+				{writing ? 'Write the tests' : 'Plan the tests'}
 			</ui5-button>
-			{#if busy}<span class="muted">The planner is working.</span>{/if}
+			{#if busy}<span class="muted">The {busyWho} is working.</span>{/if}
 		</div>
 	</div>
 </ui5-card>
 
 {#if error}
 	<ui5-message-strip design="Negative" onclose={() => (error = null)}>{error}</ui5-message-strip>
+{/if}
+{#if notice}
+	<ui5-message-strip design="Information" onclose={() => (notice = null)}>
+		{notice}
+	</ui5-message-strip>
 {/if}
 
 {#if session}
@@ -182,7 +323,7 @@
 					<ui5-busy-indicator active size="S"></ui5-busy-indicator>
 					<span class="muted">working · {duration(elapsed)}</span>
 					<span class="spacer"></span>
-					<ui5-button design="Transparent" icon="stop" onclick={stop}>Stop the planner</ui5-button>
+					<ui5-button design="Transparent" icon="stop" onclick={stop}>Stop the {who}</ui5-button>
 				{:else}
 					<span class="muted">
 						{statusText[session.status]} after {duration(elapsed)}{session.costUsd !== undefined
@@ -201,7 +342,49 @@
 				<pre class="report">{session.report}</pre>
 			{/if}
 
-			{#if session.plan && !working}
+			{#if writing && !working && tests.length > 0}
+				{#if unread.length > 0}
+					<ui5-message-strip design="Critical" hide-close-button>
+						The generator wrote {unread.length === 1 ? 'a test' : `${unread.length} tests`} that nobody
+						has read. {unread.length === 1 ? 'It has' : 'They have'} not been run, and until you have
+						read {unread.length === 1 ? 'it' : 'them'} no test runs in this app. Read the code below,
+						then run, keep or discard {unread.length === 1 ? 'it' : 'them'}.
+					</ui5-message-strip>
+					<div class="row">
+						<ui5-button
+							design="Emphasized"
+							disabled={reviewing || undefined}
+							onclick={() => review('run')}
+						>
+							I have read {unread.length === 1 ? 'it' : 'them'}: run
+						</ui5-button>
+						<ui5-button disabled={reviewing || undefined} onclick={() => review('keep')}>
+							I have read {unread.length === 1 ? 'it' : 'them'}: keep without running
+						</ui5-button>
+						<ui5-button
+							design="Negative"
+							disabled={reviewing || undefined}
+							onclick={() => review('discard')}
+						>
+							Discard
+						</ui5-button>
+					</div>
+				{:else if session.review}
+					<ui5-message-strip design="Information" hide-close-button>
+						{reviewText[session.review]}
+					</ui5-message-strip>
+				{/if}
+				{#each tests as test (test.file)}
+					<details open={test.unread || undefined} data-test={test.file}>
+						<summary class="mono">
+							{test.file}{test.code === null ? ' (removed)' : test.unread ? ' (not read yet)' : ''}
+						</summary>
+						{#if test.code !== null}<pre class="plan">{test.code}</pre>{/if}
+					</details>
+				{/each}
+			{/if}
+
+			{#if !writing && session.plan && !working}
 				{#if planning?.current?.plan}
 					<ui5-message-strip design="Critical" hide-close-button>
 						The plan is saved as <span class="mono">{session.plan}</span>. Nothing is committed and
@@ -212,6 +395,11 @@
 						<summary class="mono">{session.plan}</summary>
 						<pre class="plan">{planning.current.plan}</pre>
 					</details>
+					<div class="row">
+						<a href={recorderHref('write', session.plan.split('/').pop())}>
+							Read and corrected? Let the AI write tests from this plan
+						</a>
+					</div>
 				{:else}
 					<ui5-message-strip design="Information" hide-close-button>
 						The plan <span class="mono">{session.plan}</span> is no longer there.
@@ -221,7 +409,7 @@
 
 			{#if session.activity.length}
 				<details open={working || undefined}>
-					<summary>What the planner did ({session.activity.length} steps)</summary>
+					<summary>What the {who} did ({session.activity.length} steps)</summary>
 					<ol class="activity">
 						{#each session.activity as line, n (n)}<li>{line}</li>{/each}
 					</ol>
@@ -231,10 +419,10 @@
 	</ui5-card>
 {/if}
 
-{#if (planner.current?.sessions.length ?? 0) > 1}
-	<ui5-title level="H5">Earlier plans</ui5-title>
+{#if sessions.length > 1}
+	<ui5-title level="H5">{writing ? 'Earlier sessions' : 'Earlier plans'}</ui5-title>
 	<ul class="sessions">
-		{#each planner.current?.sessions ?? [] as s (s.id)}
+		{#each sessions as s (s.id)}
 			<li>
 				<button
 					type="button"
@@ -244,7 +432,11 @@
 				>
 					{when(s.startedAt)} · {s.target}
 				</button>
-				<span class="muted">{statusText[s.status]}{s.plan ? ` · ${s.plan}` : ''}</span>
+				<span class="muted">
+					{statusText[s.status]}{s.plan ? ` · ${s.plan}` : ''}{writing
+						? ` · ${s.tests?.length === 1 ? '1 test' : `${s.tests?.length ?? 0} tests`}`
+						: ''}
+				</span>
 			</li>
 		{/each}
 	</ul>
