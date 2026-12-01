@@ -279,10 +279,10 @@ export class Channel {
 	}
 
 	/**
-	 * Drops the telegrams a delay rule still holds, so that they never go out: for a fresh start, when what
-	 * they report no longer exists.
+	 * Forgets what is still outstanding, for a fresh start, when what the telegrams report no longer exists:
+	 * those a delay rule holds never go out, and those waiting for their acknowledgement are not sent again.
 	 */
-	dropDelayed(reason: string): void {
+	dropOutstanding(reason: string): void {
 		for (const { timer, type, fields } of this.#delayed) {
 			clearTimeout(timer);
 			this.#entry(this.local, this.remote, type, '', fields, `dropped while delayed: ${reason}`, {
@@ -290,6 +290,8 @@ export class Channel {
 			});
 		}
 		this.#delayed.clear();
+		for (const { timer } of this.#pending.values()) clearTimeout(timer);
+		this.#pending.clear();
 	}
 
 	/** The first rule for this telegram; uses up one of its times. */

@@ -422,6 +422,62 @@ test('a telegram EWM never acknowledged goes out again when EWM connects again',
 	second.socket.destroy();
 });
 
+test('a reset stops the resends of telegrams EWM has not acknowledged yet', async ({
+	emulator,
+	ewm
+}) => {
+	await ewmGone(emulator, ewm);
+	const device = emulator.setup.devices.find((d) => d.plc === 'CONS')?.id ?? '';
+	// This EWM receives telegrams and acknowledges none of them.
+	const peer = await silentPeer(portOf(emulator, 'CONS'));
+	await expect.poll(() => connected(emulator, 'CONS')).toBe(true);
+	emulator.setDeviceStatus(device, 'DOWN');
+	await expect.poll(() => peer.data()).toContain('DOWN');
+
+	// The reset brings the device up again and reports that; what was reported before belongs to the past.
+	emulator.reset();
+	const resent = () =>
+		emulator
+			.log()
+			.filter((entry) => entry.note?.startsWith('resent'))
+			.map((entry) => entry.fields.status);
+	await expect.poll(resent).toContain('UP');
+	expect(resent()).not.toContain('DOWN');
+	peer.socket.destroy();
+});
+
+test.describe('with a device whose name does not fit the status telegram', () => {
+	const setup = loadSetup('sap-example');
+	const narrow = {
+		...setup.layout,
+		telegrams: {
+			...setup.layout.telegrams,
+			STAT: [
+				{ name: 'device', length: 2 },
+				{ name: 'status', length: 4 }
+			]
+		}
+	};
+	test.use({ setup: { ...setup, layout: narrow } });
+
+	test('a queued telegram that cannot be built is reported when EWM connects, and the PLC keeps running', async ({
+		emulator,
+		ewm
+	}) => {
+		await ewmGone(emulator, ewm);
+		const device = emulator.setup.devices.find((d) => d.plc === 'CONS')?.id ?? '';
+		emulator.setDeviceStatus(device, 'DOWN');
+		expect(eventKinds(emulator)).toContain('telegram-queued');
+
+		const peer = await silentPeer(portOf(emulator, 'CONS'));
+		await expect.poll(() => eventKinds(emulator)).toContain('telegram-not-sent');
+		expect(connected(emulator, 'CONS')).toBe(true);
+		// The PLC is still there: its life telegrams keep coming.
+		await expect.poll(() => peer.data()).toContain('LIFE');
+		peer.socket.destroy();
+	});
+});
+
 test.describe('with a telegram layout that shares nothing with the DEMO layout', () => {
 	// Other telegram and field names, numeric codes, no start and end characters, telegrams sent back as
 	// acknowledgement, tasks without a task number, no status telegram.
