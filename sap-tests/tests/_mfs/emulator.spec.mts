@@ -435,10 +435,12 @@ test('a reset stops the resends of telegrams EWM has not acknowledged yet', asyn
 	await expect.poll(() => peer.data()).toContain('DOWN');
 
 	// The reset brings the device up again and reports that; what was reported before belongs to the past.
+	// Counted from here: on a busy machine the report may have been sent again before the reset.
+	const before = emulator.log().at(-1)?.n ?? 0;
 	emulator.reset();
 	const resent = () =>
 		emulator
-			.log()
+			.log(before)
 			.filter((entry) => entry.note?.startsWith('resent'))
 			.map((entry) => entry.fields.status);
 	await expect.poll(resent).toContain('UP');
