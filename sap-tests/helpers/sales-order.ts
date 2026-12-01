@@ -1,5 +1,6 @@
 // Shared steps for tests of the S/4HANA sales chain: the API tests (tests/api/sales-order*.spec.ts)
 // and the UI tests that prepare or check their data over the API (tests/fiori, tests/webgui).
+import { randomBytes } from 'node:crypto';
 import type { HttpDestination } from '@sap-cloud-sdk/connectivity';
 import { desc } from '@sap-cloud-sdk/odata-v2';
 import { BigNumber } from 'bignumber.js';
@@ -26,8 +27,13 @@ const ORDER_TYPE = 'OR';
 const isMainItem = (higherLevelItem: string | null | undefined) =>
 	/^0*$/.test(higherLevelItem ?? '');
 
-/** A customer reference nobody else uses, to find the test's own documents. */
-export const newReference = () => `PW-${Date.now().toString(36).toUpperCase()}`;
+/**
+ * A customer reference nobody else uses, to find the test's own documents. The random part keeps
+ * tests apart that start in the same millisecond, in other workers or on other machines; the time
+ * shows when it was made. 22 characters of the 35 PurchaseOrderByCustomer allows.
+ */
+export const newReference = () =>
+	`PW-${Date.now().toString(36)}-${randomBytes(5).toString('hex')}`.toUpperCase();
 
 /** Codes a new standard order can use, copied from an existing one (see `findOrderTemplate`). */
 export interface OrderTemplate {

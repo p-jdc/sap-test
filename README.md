@@ -375,6 +375,31 @@ named cannot be read, or when the file has a key the catalog does not know or a 
 shape. A new entry goes into `catalog.ts`, with a description someone can set the data up from, and
 into `example.json`; a plugin test checks that the two match.
 
+### Running tests in parallel
+
+The suites that need no SAP system (`test:plugin`, `test:mfs`, `test:idoc`, `test:odata`,
+`test:api:mock`) run on half of the CPU cores at once. Their tests share only the local mocks, which
+keep them apart.
+
+Runs against SAP systems, from the app or with `test:sap`, run one test at a time unless
+`SAP_TEST_WORKERS` says otherwise: a number of tests at once (`2`), or a share of the CPU cores
+(`50%`). Set it in `sap-tests/.env` or in the app's environment. Playwright then runs test files side
+by side; the tests within one file still run in order.
+
+Each test makes its own documents and finds them by a reference no other test has (`newReference()`
+in `helpers/sales-order.ts`, which includes a random part). Before you raise the number for an SAP
+system, try it on the test client. Tests running side by side still share:
+
+- **Stock and locks.** The delivery test posts goods issue for the material of the newest standard
+  order. Two such tests at once can run out of stock or meet SAP's lock on the material. Tests on
+  the same material and plant need enough stock for all of them.
+- **The saved session.** All tests of a system start with the one session its sign-in project
+  saved, like tabs of one browser. Whether the system allows that many sessions of one user at once
+  has not been checked on S/4HANA.
+- **IDoc replies.** `idocInbox.reply(partner, …)` applies to all IDocs for that partner while the
+  test runs, including those of other tests. Tests that set replies for the same partner must not
+  run side by side.
+
 ### Moving tests from UFT
 
 The **Move from UFT** page translates UFT One GUI tests into Playwright tests of this project, so that
