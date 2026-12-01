@@ -1,0 +1,111 @@
+// Checks the test data catalog (test-data/catalog.ts, sap-plugin/test-data.ts): which file
+// SAP_TEST_DATA names, how a file is checked against the catalog, and when a test is skipped.
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test, expect } from '../../sap-plugin';
+import { catalog } from '../../test-data/catalog';
+import {
+	currentTestData,
+	lookup,
+	parseTestData,
+	TEST_DATA_DIR,
+	testDataFile
+} from '../../sap-plugin/test-data';
+
+const blocked = {
+	customer: 'C1',
+	salesOrganization: '1010',
+	distributionChannel: '10',
+	division: '00'
+};
+
+test('example.json has made-up values for every catalog entry', () => {
+	const file = join(TEST_DATA_DIR, 'example.json');
+	const data = parseTestData(readFileSync(file, 'utf8'), file);
+	expect(new Set(Object.keys(data))).toEqual(new Set(Object.keys(catalog)));
+});
+
+test('every catalog entry has a description to set the data up from', () => {
+	for (const [key, { description }] of Object.entries(catalog))
+		expect(description.length, key).toBeGreaterThan(30);
+});
+
+test('SAP_TEST_DATA is a name in test-data or an absolute path to a .json file', () => {
+	expect(testDataFile(undefined)).toBeUndefined();
+	expect(testDataFile('  ')).toBeUndefined();
+	expect(testDataFile('qas-100', '/data')).toBe(join('/data', 'qas-100.json'));
+	expect(testDataFile('/etc/sap-test/qas-100.json')).toBe('/etc/sap-test/qas-100.json');
+	for (const wrong of ['../secrets', 'QAS', 'qas-100.json', 'dir/qas', '/etc/passwd'])
+		expect(() => testDataFile(wrong), wrong).toThrow(/SAP_TEST_DATA must be/);
+});
+
+test('a file with part of the catalog is read; keys and fields outside it are refused', () => {
+	expect(parseTestData(JSON.stringify({ 'customer-blocked': blocked }), 'f.json')).toEqual({
+		'customer-blocked': blocked
+	});
+	expect(parseTestData(JSON.stringify({ $comment: 'notes' }), 'f.json')).toEqual({});
+
+	expect(() => parseTestData(JSON.stringify({ 'customer-blokced': blocked }), 'f.json')).toThrow(
+		/f\.json does not match test-data\/catalog\.ts:[\s\S]*customer-blokced/
+	);
+	expect(() =>
+		parseTestData(JSON.stringify({ 'customer-blocked': { ...blocked, plant: '1' } }), 'f.json')
+	).toThrow(/plant/);
+	expect(() =>
+		parseTestData(
+			JSON.stringify({ 'material-no-stock': { material: ' ', plant: '1010' } }),
+			'f.json'
+		)
+	).toThrow(/material-no-stock\.material/);
+	expect(() => parseTestData('{ "customer-blocked": ', 'f.json')).toThrow(
+		/f\.json is not valid JSON/
+	);
+});
+
+test('a test is skipped when no file is chosen or the file lacks the entry', () => {
+	expect(lookup(undefined, undefined, 'customer-blocked')).toEqual({
+		skip: expect.stringContaining('set SAP_TEST_DATA')
+	});
+	expect(lookup({}, 'qas.json', 'customer-blocked')).toEqual({
+		skip: 'no test data "customer-blocked" in qas.json'
+	});
+	expect(lookup({ 'customer-blocked': blocked }, 'qas.json', 'customer-blocked')).toEqual({
+		value: blocked
+	});
+});
+
+// oxlint-disable-next-line no-empty-pattern -- Playwright requires the destructuring form
+test('a chosen file that is missing fails instead of skipping', ({}, testInfo) => {
+	const missing = testInfo.outputPath('missing.json');
+	expect(() => currentTestData(missing)).toThrow(/SAP_TEST_DATA=.*missing\.json.*cannot be read/);
+	expect(currentTestData(undefined)).toEqual({});
+});
+
+test.describe('the testData fixture', () => {
+	let dir: string;
+	test.beforeAll(() => {
+		dir = mkdtempSync(join(tmpdir(), 'sap-test-data-'));
+		const file = join(dir, 'fixture.json');
+		writeFileSync(file, JSON.stringify({ 'customer-blocked': blocked }));
+		process.env.SAP_TEST_DATA = file;
+	});
+	test.afterAll(() => {
+		delete process.env.SAP_TEST_DATA;
+		rmSync(dir, { recursive: true, force: true });
+	});
+	// The skip below can only be seen once the test has ended.
+	// oxlint-disable-next-line no-empty-pattern -- Playwright requires the destructuring form
+	test.afterEach(({}, testInfo) => {
+		if (testInfo.title.startsWith('skips')) expect(testInfo.status).toBe('skipped');
+	});
+
+	test('returns the entry from the chosen file', ({ testData }) => {
+		expect(testData('customer-blocked')).toEqual(blocked);
+	});
+
+	test('skips the test when the file lacks the entry', ({ testData }) => {
+		testData('material-no-stock');
+		throw new Error('testData should have skipped the test');
+	});
+});

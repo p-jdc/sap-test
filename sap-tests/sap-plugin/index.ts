@@ -23,6 +23,7 @@ import type { UI5ControlSelector } from './ui5control';
 import { ui5BoundData, ui5HasPendingChanges, ui5ModelProperty, waitForUI5 } from './ui5';
 import type { WaitForUI5Options } from './ui5';
 import { sidPrefixMapping } from './vendor/playwright-sap/isomorphic/sidPrefixMapping';
+import { currentTestData, lookup, type TestDataKey, type TestDataValue } from './test-data';
 import { attachWebGUIState } from './webgui';
 
 export type ByRoleUI5Properties = Record<string, string>;
@@ -129,8 +130,31 @@ export type SapOptions = {
 	system: string | undefined;
 };
 
-export const test = base.extend<SapOptions, { sapSelectorEngines: void }>({
+export type SapFixtures = {
+	/**
+	 * A value of the test data catalog (test-data/catalog.ts) for the SAP system under test, from
+	 * the file SAP_TEST_DATA names: `const { customer } = testData('customer-blocked')`. Skips the
+	 * test when no file is chosen or the file has no such entry; fails it when the chosen file is
+	 * missing or does not match the catalog.
+	 */
+	testData: <K extends TestDataKey>(key: K) => TestDataValue<K>;
+};
+
+export const test = base.extend<SapOptions & SapFixtures, { sapSelectorEngines: void }>({
 	system: [undefined, { option: true }],
+	// Read on first use, so a test that asks for no test data does not depend on the file.
+	// oxlint-disable-next-line no-empty-pattern -- Playwright requires the destructuring form
+	testData: async ({}, use, testInfo) => {
+		const testData = <K extends TestDataKey>(key: K): TestDataValue<K> => {
+			const { data, source } = currentTestData();
+			const found = lookup(data, source, key);
+			if ('value' in found) return found.value;
+			testInfo.skip(true, found.skip);
+			// testInfo.skip throws; this line only tells TypeScript so.
+			throw new Error(found.skip);
+		};
+		await use(testData);
+	},
 	// Read when the test starts, after the setup project has saved the session. Without the file
 	// (the setup was left out, e.g. with --no-deps), the test starts signed out.
 	storageState: async ({ system, storageState }, use) => {
@@ -181,6 +205,7 @@ export {
 	type SignInSystem
 } from './systems';
 export type { Locator, Page } from '@playwright/test';
+export type { TestDataKey, TestDataValue } from './test-data';
 export type { WaitForUI5Options } from './ui5';
 export type { UI5ChartPoint, UI5ControlSelector } from './ui5control';
 export { ui5ChartPointSelector, ui5ControlSelector } from './ui5control';
