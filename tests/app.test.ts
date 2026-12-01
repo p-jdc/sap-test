@@ -43,6 +43,12 @@ test('a new test is recorded or planned by the AI, which is off until it is turn
 	await expect(planner).toHaveAttribute('checked');
 	await page.goto('/recorder?way=plan');
 	await expect(page.getByRole('heading', { name: 'Plan a test' })).toBeVisible();
+	// Until the server has answered, the page looks the same with the planner on or off: wait for
+	// its answer, or the check that no "off" message shows passes before it could fail.
+	await expect(page.locator('[data-assistant-state]')).toHaveAttribute(
+		'data-assistant-state',
+		'on'
+	);
 	await expect(page.getByText(/^The planner is off\./)).toBeHidden();
 	await page.goto('/settings');
 	await planner.click();
