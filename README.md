@@ -339,6 +339,37 @@ system is connected; the Fiori/WebGUI/Ariba templates skip until their `.env` va
 demo test fails on purpose to produce a trace. `tests/fiori/rule-findings.example.spec.ts` is a
 `test.fixme` that shows what the rule check flags. Delete both once real flows exist.
 
+### Test data
+
+A test makes the documents it needs itself, over the API (`helpers/sales-order.ts`), and deletes
+them afterwards. Master data that a test cannot make, such as a blocked customer or a material
+without stock, comes from the **test data catalog**:
+
+- `sap-tests/test-data/catalog.ts` (committed) names each entry by what it is for, says what the
+  data must be in SAP, and gives its fields.
+- One JSON file per SAP system and client holds the values, for example
+  `sap-tests/test-data/qas-100.json`. Git ignores these files: they hold company master data, and
+  this repository is public. Start from `example.json`, which has made-up values for every entry,
+  and leave out the entries the system does not have yet.
+- `SAP_TEST_DATA` chooses the file: a name (`qas-100`) for a file in `sap-tests/test-data`, or an
+  absolute path to a `.json` file, for example one mounted from a ConfigMap. Set it in
+  `sap-tests/.env` or in the app's environment; runs started from the app pass it on.
+
+A test asks for an entry with the `testData` fixture, which every `test` from `sap-plugin` has:
+
+```ts
+test('order for a blocked customer is refused', async ({ page, testData }) => {
+  const { customer, salesOrganization } = testData('customer-blocked');
+  // …
+});
+```
+
+The key is checked by TypeScript. The test is skipped when `SAP_TEST_DATA` is not set or its file
+has no such entry, so the catalog can grow before every system has the data. It fails when the file
+named cannot be read, or when the file has a key the catalog does not know or a value of the wrong
+shape. A new entry goes into `catalog.ts`, with a description someone can set the data up from, and
+into `example.json`; a plugin test checks that the two match.
+
 ### Moving tests from UFT
 
 The **Move from UFT** page translates UFT One GUI tests into Playwright tests of this project, so that

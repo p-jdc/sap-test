@@ -18,6 +18,10 @@ vite.config.ts.timestamp-*
 .env.*
 !.env.example
 !.env.test
+# Test data values for one SAP system and client (sap-tests/test-data, README "Test data"): company
+# master data, kept out of this public repository. Only the made-up example is committed.
+sap-tests/test-data/*.json
+!sap-tests/test-data/example.json
 
 # The app's run history and the e2e tests' own data directories (TEST_APP_DATA_DIR)
 /.data/
