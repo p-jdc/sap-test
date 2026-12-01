@@ -116,7 +116,10 @@ You will:
    Each scenario must include:
    - Clear, descriptive title
    - Detailed step-by-step instructions, each with the control from step 2
-   - The test data it uses (customer, material, amounts), as values the generator can put into constants
+   - The test data it needs, described by what it is for (a customer who can order, a blocked customer, a material
+     without stock), with the key of `sap-tests/test-data/catalog.ts` where one fits. No customer, material or
+     document numbers: the plan is committed to a public repository, and the test takes these from the system
+     and creates its own documents. Quantities and other values the user types may be given as values.
    - An expected outcome after every step that changes data, and wherever the process shows a result
    - Assumptions about starting state (always assume blank/fresh state)
    - Success criteria and failure conditions
