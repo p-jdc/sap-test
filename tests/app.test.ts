@@ -41,7 +41,11 @@ test('a new test is recorded or planned by the AI, which is off until it is turn
 	await expect(planner).not.toHaveAttribute('checked');
 	await planner.click();
 	await expect(planner).toHaveAttribute('checked');
+	// The page says the planner is off only once the server has answered, and before that it says
+	// nothing either way: wait for the answer, or the check below passes before it could fail.
+	const answered = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/getPlanner'));
 	await page.goto('/recorder?way=plan');
+	await (await answered).finished();
 	await expect(page.getByRole('heading', { name: 'Plan a test' })).toBeVisible();
 	await expect(page.getByText(/^The planner is off\./)).toBeHidden();
 	await page.goto('/settings');
