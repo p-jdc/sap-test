@@ -206,7 +206,12 @@
 	</ui5-message-strip>
 {/if}
 
-<ui5-card class="form-card">
+<!-- Whether the assistant is on, once the server has said so: before that the page looks the same
+either way, and the e2e test waits for this before it checks that no "off" message shows. -->
+<ui5-card
+	class="form-card"
+	data-assistant-state={planner.current ? (on ? 'on' : 'off') : 'loading'}
+>
 	<div class="form">
 		{#if writing}
 			<ui5-label for="write-plan" show-colon required>Plan</ui5-label>
