@@ -6,10 +6,19 @@ import { resolve } from '$app/paths';
 export const homeHref = () => resolve('/');
 export const testsHref = () => resolve('/tests');
 export const runsHref = () => resolve('/runs');
-/** The page for a new test; `way` 'plan' opens it on the AI planner. */
-export const recorderHref = (way?: 'plan' | null) =>
-	resolve(way ? `/recorder?way=${way}` : '/recorder');
+/**
+ * The page for a new test; `way` 'plan' opens it on the AI planner, 'write' on the generator,
+ * there with `plan` (a file name in sap-tests/specs) chosen.
+ */
+export const recorderHref = (way?: 'plan' | 'write' | null, plan?: string) =>
+	resolve(
+		way ? `/recorder?way=${way}${plan ? `&plan=${encodeURIComponent(plan)}` : ''}` : '/recorder'
+	);
 export const settingsHref = () => resolve('/settings');
+export const idocHref = () => resolve('/idoc');
+/** The IDoc editor; `sample` opens it on that sample. */
+export const idocSamplesHref = (sample?: string) =>
+	resolve(sample ? `/idoc/samples?sample=${encodeURIComponent(sample)}` : '/idoc/samples');
 
 export const runHref = (id: string) => resolve('/runs/[id]', { id });
 

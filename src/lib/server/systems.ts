@@ -31,6 +31,13 @@ export const IDOC_SYSTEMS = [
 	{ url: 'IDOC_EWM_URL', user: 'IDOC_EWM_USER', password: 'IDOC_EWM_PASSWORD' }
 ] as const;
 
+/** The Octane server test cases are imported from: an API access key (client ID and secret), no sign-in. */
+export const OCTANE_SYSTEM = {
+	url: 'OCTANE_URL',
+	user: 'OCTANE_CLIENT_ID',
+	password: 'OCTANE_CLIENT_SECRET'
+} as const;
+
 /** The Git repository UFT tests are read from: a user and access token, no sign-in. */
 export const UFT_GIT_SYSTEM = {
 	url: 'UFT_GIT_URL',
@@ -113,6 +120,25 @@ export function systemsOfFiles(
 	);
 }
 
+/**
+ * The system a new test file would start signed in to (its id), for a file relative to tests/;
+ * undefined when it would start without a sign-in.
+ */
+export const systemOfTest = (test: string, file: string = SYSTEMS_FILE): string | undefined =>
+	systemOfFile(test, parsed(file).systems)?.id;
+
+/**
+ * Where a test that starts signed in to `system` goes: that system's folders. Without one: the
+ * folders the systems leave out of their sign-in. Never a folder for references or agents.
+ */
+export function testFolders(system?: string, file: string = SYSTEMS_FILE): string[] {
+	const { systems } = parsed(file);
+	const folders = system
+		? (systems.find((s) => s.id === system)?.tests ?? [])
+		: systems.flatMap((s) => s.exclude ?? []);
+	return folders.filter((folder) => !hidden(folder));
+}
+
 /** The systems of systems.json; none when the file is missing or broken (see systemsProblem). */
 export function signInSystems(file: string = SYSTEMS_FILE): SignInSystemInfo[] {
 	return readSystems(file).systems;
@@ -134,6 +160,7 @@ export function secretSettings(systems = signInSystems()): SettingName[] {
 		...systems.map((s) => s.env.password),
 		API_SYSTEM.password,
 		...IDOC_SYSTEMS.map((s) => s.password),
+		OCTANE_SYSTEM.password,
 		UFT_GIT_SYSTEM.password
 	];
 }

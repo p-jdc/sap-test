@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'vitest';
+import { spawnSync } from 'node:child_process';
 import { delimiter } from 'node:path';
+import { IDOC_SAP_SETTINGS } from '#lib/shared/idoc.js';
+import { OCTANE_SETTINGS } from '#lib/shared/octane.js';
+import { UFT_SETTINGS } from '#lib/shared/uft.js';
 import {
 	APP_SECRETS,
 	childEnv,
@@ -7,6 +11,7 @@ import {
 	playwrightNode,
 	REQUIRED_NODE_MAJOR
 } from './node-cli.js';
+import { TESTS_ROOT } from './paths.js';
 
 describe('childEnv', () => {
 	const parent = {
@@ -28,9 +33,29 @@ describe('childEnv', () => {
 		expect(childEnv({ IDOC_S4_URL: 'https://s4' }, parent).IDOC_S4_URL).toBe('https://s4');
 	});
 
+	test("the Octane importer's settings are empty, so no run or recording gets the API key", () => {
+		const env = childEnv({}, { ...parent, OCTANE_CLIENT_SECRET: 'key', OCTANE_URL: 'https://o' });
+		expect(env).toMatchObject({ OCTANE_CLIENT_SECRET: '', OCTANE_URL: '', OCTANE_CLIENT_ID: '' });
+	});
+
 	test('the repository UFT tests are read from is empty: only the app reads it', () => {
 		const env = childEnv({}, { ...parent, UFT_GIT_URL: 'https://git', UFT_GIT_TOKEN: 'token' });
 		expect(env).toMatchObject({ UFT_GIT_URL: '', UFT_GIT_TOKEN: '', UFT_GIT_USER: '' });
+	});
+
+	test('a run started outside the app drops them too (sap-tests/playwright.config.ts)', () => {
+		// The settings childEnv empties, set as a terminal or the environment file would set them.
+		const names = [...IDOC_SAP_SETTINGS, ...OCTANE_SETTINGS, ...UFT_SETTINGS];
+		const script = `await import('./playwright.config.ts');
+			console.log(JSON.stringify(${JSON.stringify(names)}.filter((n) => n in process.env)));`;
+		const run = spawnSync('bun', ['-e', script], {
+			cwd: TESTS_ROOT,
+			encoding: 'utf8',
+			env: { ...process.env, ...Object.fromEntries(names.map((n) => [n, 'secret'])) }
+		});
+		expect(run.stderr).toBe('');
+		// The names still set after the config ran: none.
+		expect(run.stdout.trim().split('\n').at(-1)).toBe('[]');
 	});
 
 	test('everything else is passed on, without the node shim, plus the extras', () => {
