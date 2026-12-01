@@ -29,6 +29,8 @@ test-results/
 playwright-report/
 blob-report/
 /coverage/
+# What a failed pregate step left (scripts/pregate.ts)
+/pregate-results/
 
 # Local TLS certs (bun run setup:cert)
 /cert/

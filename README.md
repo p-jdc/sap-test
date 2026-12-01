@@ -494,7 +494,9 @@ user's password is typed into it. Recording from the command line, pass `--ignor
 `/gate` in Claude Code checks a committed branch before it becomes a pull request. It is a smaller
 form of the reference app's four-lens review:
 
-1. `bun run pregate`. A failure ends the gate there.
+1. `bun run pregate`. A failure ends the gate there. A failed step leaves its full output in
+   `pregate-results/<step>/output.log`, a failed sap-tests suite also its HTML report with traces,
+   screenshots and videos (`bunx playwright show-report pregate-results/<step>/report`).
 2. One reviewer (`.claude/agents/gate-reviewer.md`) reads the branch's changes against main. A
    second one looks only at security when the change touches sign-in, credentials, endpoints, the
    code that starts processes, or the CI workflows.
