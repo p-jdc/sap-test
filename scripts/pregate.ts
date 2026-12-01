@@ -155,7 +155,7 @@ function report(failed: Outcome[]): never {
 		console.log(`\nKept in ${kept}/: output.log`);
 		if (step.playwright) {
 			console.log(
-				`  and the report with traces, screenshots and videos: bunx playwright show-report ${kept}/report`
+				`  and the report with traces, screenshots and videos: node node_modules/@playwright/test/cli.js show-report ${kept}/report`
 			);
 		}
 	}
