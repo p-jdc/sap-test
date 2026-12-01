@@ -46,20 +46,32 @@ export interface OrderTemplate {
 	unit: string;
 }
 
+/** How many of the newest candidates `findOrderTemplate` reads to find one no test made. */
+const TEMPLATE_CANDIDATES = 50;
+
+/** Whether an order was made by a test: its customer reference comes from `newReference`. */
+const madeByTest = (purchaseOrderByCustomer: string | null | undefined) =>
+	(purchaseOrderByCustomer ?? '').startsWith('PW-');
+
 /**
  * Organization, customer and material from the newest standard order without delivery or billing
  * block that is not rejected, and its first main item with a material, so the test does not depend
  * on how the system's customizing and master data are named.
+ *
+ * Orders made by tests are skipped: with tests running side by side, the newest order may be one
+ * another test is still working with, such as one with a credit block or without stock. They are
+ * skipped here rather than in $filter, which needs only the filters every S/4HANA serves.
  */
 export async function findOrderTemplate(
 	client: SalesOrderClient,
 	sapApi: HttpDestination
 ): Promise<OrderTemplate> {
 	const { salesOrderApi: orders, salesOrderItemApi: items } = client;
-	const [template] = await orders
+	const candidates = await orders
 		.requestBuilder()
 		.getAll()
 		.select(
+			orders.schema.PURCHASE_ORDER_BY_CUSTOMER,
 			orders.schema.SALES_ORDER_TYPE,
 			orders.schema.SALES_ORGANIZATION,
 			orders.schema.DISTRIBUTION_CHANNEL,
@@ -79,12 +91,15 @@ export async function findOrderTemplate(
 		)
 		// The newest: old, migrated orders are the likeliest to use blocked material or types.
 		.orderBy(desc(orders.schema.SALES_ORDER))
-		.top(1)
+		.top(TEMPLATE_CANDIDATES)
 		.execute(sapApi);
-	expect(
-		template,
-		'the service returned no unblocked sales order to copy codes from'
-	).toBeDefined();
+	const template = candidates.find((order) => !madeByTest(order.purchaseOrderByCustomer));
+	if (!template)
+		throw new Error(
+			candidates.length > 0
+				? `the ${candidates.length} newest unblocked sales orders were all made by tests (reference PW-…): no order to copy codes from`
+				: 'the service returned no unblocked sales order to copy codes from'
+		);
 	const templateItem = template.toItem.find(
 		(item) => isMainItem(item.higherLevelItem) && item.material
 	);

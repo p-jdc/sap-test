@@ -387,8 +387,10 @@ Runs against SAP systems, from the app or with `test:sap`, run one test at a tim
 by side; the tests within one file still run in order.
 
 Each test makes its own documents and finds them by a reference no other test has (`newReference()`
-in `helpers/sales-order.ts`, which includes a random part). Before you raise the number for an SAP
-system, try it on the test client. Tests running side by side still share:
+in `helpers/sales-order.ts`, which includes a random part). The customer and material it copies
+(`findOrderTemplate`) come from the newest order no test made, so it never takes over those of a
+test still running, such as a negative test's blocked customer. Before you raise the number for an
+SAP system, try it on the test client. Tests running side by side still share:
 
 - **Stock and locks.** The delivery test posts goods issue for the material of the newest standard
   order. Two such tests at once can run out of stock or meet SAP's lock on the material. Tests on
