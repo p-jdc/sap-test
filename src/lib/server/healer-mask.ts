@@ -3,13 +3,20 @@
 // hook does not see those). The test users' passwords come in HEALER_MASK (a JSON list), which the
 // server does not get.
 //
-//   bun healer-mask.ts <command> <arguments…>
+//
+// With `--locator-check` it also offers the tool of locator-check.ts, which the server does not
+// have: a call of it goes to the server as code the app wrote.
+//
+//   bun healer-mask.ts [--locator-check] <command> <arguments…>
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { z } from 'zod';
+import { locatorCheckBridge } from './locator-check.js';
 import { redactor } from './redact.js';
 
 const MASK = '***';
+/** The first argument that turns the locator check on (healer.ts, healerOptions). */
+export const LOCATOR_CHECK_FLAG = '--locator-check';
 /** Header lines that carry a session or a login, as the browser tools print them. */
 const SECRET_HEADER =
 	/^(\s*(?:cookie|set-cookie|authorization|proxy-authorization|x-csrf-token)\s*:\s*)/i;
@@ -75,8 +82,11 @@ if (import.meta.main) {
 	// the app chose for the server go on (healer.ts, serverEnv).
 	const keys = new Set(z.array(z.string()).parse(JSON.parse(HEALER_ENV_KEYS ?? '[]')));
 	const env = Object.fromEntries(Object.entries(given).filter(([name]) => keys.has(name)));
-	const [command, ...args] = process.argv.slice(2);
-	if (!command) throw new Error('Usage: bun healer-mask.ts <command> <arguments…>');
+	const words = process.argv.slice(2);
+	const bridge = words[0] === LOCATOR_CHECK_FLAG ? locatorCheckBridge() : null;
+	const [command, ...args] = bridge ? words.slice(1) : words;
+	if (!command)
+		throw new Error('Usage: bun healer-mask.ts [--locator-check] <command> <arguments…>');
 	const mask = masker(secrets);
 	// The folder a run starts Playwright in: its config loads the settings file from there.
 	const server = spawn(command, args, {
@@ -84,9 +94,19 @@ if (import.meta.main) {
 		env,
 		cwd: HEALER_CWD || process.cwd()
 	});
-	process.stdin.pipe(server.stdin);
+	if (bridge) {
+		createInterface({ input: process.stdin })
+			.on('line', (l) => {
+				const to = bridge.fromClient(l);
+				if ('toServer' in to) server.stdin.write(`${to.toServer}\n`);
+				else process.stdout.write(`${mask.line(to.toClient)}\n`);
+			})
+			.on('close', () => {
+				server.stdin.end();
+			});
+	} else process.stdin.pipe(server.stdin);
 	createInterface({ input: server.stdout }).on('line', (l) => {
-		process.stdout.write(`${mask.line(l)}\n`);
+		process.stdout.write(`${mask.line(bridge ? bridge.fromServer(l) : l)}\n`);
 	});
 	createInterface({ input: server.stderr }).on('line', (l) => {
 		process.stderr.write(`${mask.text(l)}\n`);

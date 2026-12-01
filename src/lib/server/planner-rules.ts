@@ -257,6 +257,8 @@ export function describePlannerTool(tool: string, input: ToolInput): string {
 			return 'Reads what it did in the browser';
 		case 'generator_write_test':
 			return `Writes the test${quoted(input.fileName)}`;
+		case 'sap_locator_check':
+			return `Checks a locator${quoted(input.controlType)}`;
 		case 'test_run':
 			return 'Wants to run a test';
 		case 'planner_save_plan':
