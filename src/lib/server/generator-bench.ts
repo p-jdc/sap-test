@@ -97,6 +97,14 @@ export function testShape(code: string): TestShape {
 	return shape;
 }
 
+/**
+ * The errors of one file in the output of `tsc --pretty false`, started in the repository root:
+ * tsc names each file from the directory it runs in, so `file` is the path from that root.
+ */
+export function typeErrors(output: string, file: string): string[] {
+	return output.split('\n').filter((line) => line.startsWith(`${file}(`));
+}
+
 /** What `breakLastAssertion` appends to an expected value. */
 export const BROKEN = ' (changed by the benchmark)';
 
@@ -131,6 +139,24 @@ export function breakLastAssertion(code: string): { code: string; line: number }
 		const values: (ts.StringLiteralLike | ts.Identifier)[] = [];
 		walk(assertion, (node) => {
 			const parent = node.parent;
+			// The first argument of a locator call names the control type or role, not a value.
+			if (
+				ts.isCallExpression(parent) &&
+				parent.arguments[0] === node &&
+				ts.isPropertyAccessExpression(parent.expression) &&
+				/^(getByRole\w*|locate\w+)$/.test(parent.expression.name.text)
+			)
+				return;
+			// The second argument of `expect(locator, 'message')` is the message of the assertion.
+			if (
+				ts.isCallExpression(parent) &&
+				parent.arguments[1] === node &&
+				ts.isIdentifier(parent.expression) &&
+				parent.expression.text === 'expect'
+			)
+				return;
+			// A quoted name of a property, as in `{ 'aria-label': … }`.
+			if (ts.isPropertyAssignment(parent) && parent.name === node) return;
 			if (ts.isIdentifier(node)) {
 				// Only where a value stands: an argument, or what a property is set to.
 				const isValue =
@@ -140,14 +166,6 @@ export function breakLastAssertion(code: string): { code: string; line: number }
 				return;
 			}
 			if (!ts.isStringLiteralLike(node) || node.text === '') return;
-			// The first argument of a locator call names the control type or role, not a value.
-			if (
-				ts.isCallExpression(parent) &&
-				parent.arguments[0] === node &&
-				ts.isPropertyAccessExpression(parent.expression) &&
-				/^(getByRole\w*|locate\w+)$/.test(parent.expression.name.text)
-			)
-				return;
 			// A key such as `controlType` holds no expected value either.
 			if (
 				ts.isPropertyAssignment(parent) &&
@@ -252,8 +270,8 @@ export function report(label: string, results: readonly ScenarioResult[]): strin
 		`- Cost: $${s.costUsd.toFixed(2)} ($${(s.costUsd / Math.max(1, s.scenarios)).toFixed(2)} per scenario)`,
 		`- Time: ${Math.round(s.seconds / 60)} min`,
 		'',
-		'| Scenario | Written | Clean | Passed | Can fail | Assertions / planned | Cost | Where it failed |',
-		'| --- | --- | --- | --- | --- | --- | --- | --- |',
+		'| Scenario | Written | Clean | Passed | Can fail | Assertions / planned | Cost | Quality findings | Where it failed |',
+		'| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
 		...results.map((r) =>
 			[
 				'',
@@ -264,7 +282,9 @@ export function report(label: string, results: readonly ScenarioResult[]): strin
 				mark(r.canFail),
 				r.shape ? `${r.shape.assertions} / ${r.plan.expectations}` : '–',
 				r.costUsd === undefined ? '–' : `$${r.costUsd.toFixed(2)}`,
-				cell(r.error ?? r.failure ?? [...new Set(r.issues)].join(', ')),
+				// Every test the generator wrote carries `ai-review`: it says nothing about this one.
+				cell([...new Set(r.issues)].filter((rule) => rule !== 'ai-review').join(', ')),
+				cell(r.error ?? r.failure ?? ''),
 				''
 			]
 				.join(' | ')

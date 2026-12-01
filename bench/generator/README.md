@@ -14,6 +14,14 @@ much). The sessions run like the app's: with the app's AI provider (`TEST_APP_AI
 login of this computer when that is unset. Do not run it while the app runs from the same
 checkout; only one AI session works at a time.
 
+## Only on demo apps
+
+The benchmark runs each written test without a person having read it; in the app that is never
+allowed. So run it only with plans on public demo apps, and not on a computer whose `sap-tests`
+settings hold passwords of real test users: a run gets none of this process's environment (no AI
+keys), but Playwright's configuration still loads those settings, and the test's browser may reach
+any host.
+
 ## What it does
 
 For every scenario (a `#### ` heading) of every plan in `plans/`:

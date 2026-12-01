@@ -6,6 +6,7 @@ import {
 	report,
 	summarize,
 	testShape,
+	typeErrors,
 	type ScenarioResult
 } from './generator-bench.js';
 
@@ -84,6 +85,21 @@ describe('testShape', () => {
 	});
 });
 
+describe('typeErrors', () => {
+	test('keeps the errors of the one file, named from the repository root', () => {
+		const output = [
+			`sap-tests/tests/fiori/a.spec.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'.`,
+			`sap-tests/tests/fiori/a.spec.ts.other.ts(1,1): error TS1005: ';' expected.`,
+			`sap-tests/tests/fiori/b.spec.ts(9,1): error TS2304: Cannot find name 'x'.`,
+			''
+		].join('\n');
+		expect(typeErrors(output, 'sap-tests/tests/fiori/a.spec.ts')).toEqual([
+			`sap-tests/tests/fiori/a.spec.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'.`
+		]);
+		expect(typeErrors(output, 'tests/fiori/a.spec.ts')).toEqual([]);
+	});
+});
+
 describe('breakLastAssertion', () => {
 	test('changes the last expected text, skipping an assertion of absence', () => {
 		const broken = breakLastAssertion(TEST);
@@ -117,6 +133,17 @@ describe('breakLastAssertion', () => {
 		expect(broken?.code.split('\n')[2]).toBe(code.split('\n')[2]);
 	});
 
+	test('leaves the message of the assertion, a quoted property name and a constant control type', () => {
+		const message = `await expect(page.getByRoleUI5('Button', { text: 'Save' }), 'the save button').toBeVisible();`;
+		expect(breakLastAssertion(message)?.code).toContain(
+			`text: 'Save${BROKEN}' }), 'the save button')`
+		);
+		const name = `await expect(page.getByRoleUI5('Button', { text: 'Save', 'icon': icon })).toBeVisible();`;
+		expect(breakLastAssertion(name)?.code).toContain(`text: 'Save${BROKEN}', 'icon': icon`);
+		const type = `const TYPE = 'Button';\nawait expect(page.getByRoleUI5(TYPE)).toBeVisible();`;
+		expect(breakLastAssertion(type)).toBeNull();
+	});
+
 	test('is null when no assertion holds a text', () => {
 		expect(
 			breakLastAssertion(`await expect(page.getByRoleUI5('Button')).toHaveCount(0);`)
@@ -136,7 +163,7 @@ describe('summarize and report', () => {
 			canFail: true,
 			costUsd: 0.3,
 			seconds: 120,
-			issues: [],
+			issues: ['ai-review', 'fixed-wait', 'fixed-wait'],
 			plan: { steps: 3, expectations: 4 },
 			shape: { tests: 1, assertions: 2, steps: 0 }
 		},
@@ -180,8 +207,10 @@ describe('summarize and report', () => {
 		const text = report('baseline', results);
 		expect(text).toContain('- Pass on the first run: 1 of 3');
 		expect(text).toContain('- Planned expectations with an assertion: 75 %');
-		expect(text).toContain('| cart#1.1 add | yes | yes | yes | yes | 2 / 4 | $0.30 |  |');
+		expect(text).toContain(
+			'| cart#1.1 add | yes | yes | yes | yes | 2 / 4 | $0.30 | fixed-wait |  |'
+		);
 		expect(text).toContain('toBeVisible() \\| failed |');
-		expect(text).toContain('| cart#1.3 nothing | no | – | – | – | – | – | no test written |');
+		expect(text).toContain('| cart#1.3 nothing | no | – | – | – | – | – |  | no test written |');
 	});
 });

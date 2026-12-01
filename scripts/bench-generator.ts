@@ -86,6 +86,18 @@ function errorMessages(node: unknown, found: string[] = []): string[] {
 	return found;
 }
 
+/**
+ * What a run of a written test gets from this process's environment. Nobody has read the test,
+ * so it gets neither the keys of the AI provider nor anything else this process holds. What
+ * sap-tests reads from its own settings file it still gets: see the README on where to run this.
+ */
+const RUN_ENV = Object.fromEntries(
+	['PATH', 'HOME', 'TMPDIR', 'LANG', 'PLAYWRIGHT_BROWSERS_PATH'].flatMap((name) => {
+		const value = process.env[name];
+		return value === undefined ? [] : [[name, value]];
+	})
+);
+
 /** Runs one test file with Playwright, as it is in the repository. */
 function run(file: string, out: string, name: string) {
 	const json = join(out, `${name}.json`);
@@ -102,7 +114,7 @@ function run(file: string, out: string, name: string) {
 		{
 			cwd: SAP_TESTS,
 			encoding: 'utf8',
-			env: { ...process.env, CI: '', PLAYWRIGHT_JSON_OUTPUT_NAME: json },
+			env: { ...RUN_ENV, CI: '', PLAYWRIGHT_JSON_OUTPUT_NAME: json },
 			timeout: RUN_LIMIT_MS,
 			killSignal: 'SIGKILL',
 			maxBuffer: 64 * 1024 * 1024
@@ -132,8 +144,10 @@ function clean(file: string, out: string): boolean {
 		encoding: 'utf8'
 	});
 	// The whole project is checked; only this file's errors count.
-	const inTests = file.slice('sap-tests/'.length);
-	const typeErrors = types.stdout.split('\n').filter((line) => line.startsWith(inTests));
+	const typeErrors = bench.typeErrors(types.stdout, file);
+	// A type check that did not run, or failed without naming a file, proves nothing.
+	const checked =
+		!types.error && (types.status === 0 || /\(\d+,\d+\): error TS/.test(types.stdout));
 	const lint = spawnSync('bunx', ['oxlint', '--type-aware', '--deny-warnings', file], {
 		cwd: root,
 		encoding: 'utf8'
@@ -141,7 +155,9 @@ function clean(file: string, out: string): boolean {
 	writeFileSync(
 		join(out, 'static.txt'),
 		[
-			`types: ${typeErrors.length} errors`,
+			checked
+				? `types: ${typeErrors.length} errors`
+				: `types: not checked (${types.error ? String(types.error) : `tsc ended with ${types.status}`})`,
 			...typeErrors,
 			'',
 			'lint:',
@@ -149,7 +165,7 @@ function clean(file: string, out: string): boolean {
 			lint.stderr
 		].join('\n')
 	);
-	return typeErrors.length === 0 && lint.status === 0;
+	return checked && typeErrors.length === 0 && lint.status === 0;
 }
 
 /** The findings of the app's quality check for a test file (from sap-tests/tests). */
@@ -162,6 +178,23 @@ function issues(inTests: string): string[] {
 		.filter((issue) => issue.severity !== 'info')
 		.map((issue) => issue.rule);
 }
+
+/** The session that runs now, and the plan copied into sap-tests/specs for it. */
+let running: string | undefined;
+let copiedPlan: string | undefined;
+
+// Stopped by hand: leave nothing in sap-tests that the app would take for a plan or a test.
+function stopped() {
+	if (running) {
+		planner.stopPlanning(running);
+		for (const test of planner.generatedTests(running))
+			rmSync(join(root, test.file), { force: true });
+	}
+	if (copiedPlan) rmSync(copiedPlan, { force: true });
+	process.exit(130);
+}
+process.on('SIGINT', stopped);
+process.on('SIGTERM', stopped);
 
 /** One scenario: a session of the generator, then the score of what it wrote. */
 async function scenario(
@@ -183,7 +216,20 @@ async function scenario(
 		scenarios: `${wanted.number}. ${wanted.title}`
 	});
 	if (!started.ok) return { ...result, error: started.error };
-	const state = await ended(started.id);
+	running = started.id;
+	try {
+		return await score(started.id, result, out);
+	} finally {
+		// Whatever happened: no written test stays in the repository, where the app would run it.
+		for (const test of planner.generatedTests(started.id))
+			rmSync(join(root, test.file), { force: true });
+		running = undefined;
+	}
+}
+
+/** Waits for the session, keeps its tests as the reader would, and scores the first of them. */
+async function score(id: string, result: ScenarioResult, out: string): Promise<ScenarioResult> {
+	const state = await ended(id);
 	result.costUsd = state.costUsd;
 	result.seconds =
 		(Date.parse(state.finishedAt ?? new Date().toISOString()) - Date.parse(state.startedAt)) / 1000;
@@ -191,47 +237,43 @@ async function scenario(
 
 	// The benchmark takes the place of the person who reads the tests: it keeps them, so the next
 	// session may start. A write may still land for a few seconds after the session.
-	let tests = planner.generatedTests(started.id);
+	let tests = planner.generatedTests(id);
 	for (let i = 0; i < 30; i++) {
-		tests = planner.generatedTests(started.id);
+		tests = planner.generatedTests(id);
 		const read = Object.fromEntries(tests.flatMap((t) => (t.hash ? [[t.file, t.hash]] : [])));
-		const settled = planner.settleGenerated(started.id, 'kept', read);
+		const settled = planner.settleGenerated(id, 'kept', read);
 		if (settled.ok) break;
 		if (i === 29) throw new Error(`The session's tests cannot be settled: ${settled.error}`);
 		// oxlint-disable-next-line no-await-in-loop -- a write may still land
 		await sleep(2000);
 	}
 	const written = tests.filter((t) => t.code !== null);
-	try {
-		const test = written[0];
-		if (!test?.code)
-			return { ...result, error: state.error ?? `no test written (session ${state.status})` };
-		result.written = true;
-		if (written.length > 1) result.error = `${written.length} files written; the first is scored`;
-		const file = test.file;
-		const inTests = file.slice('sap-tests/tests/'.length);
-		writeFileSync(join(out, basename(file)), test.code);
-		result.shape = bench.testShape(test.code);
-		result.clean = clean(file, out);
-		result.issues = issues(inTests);
-		const first = run(join('tests', inTests), out, 'run');
-		result.passed = first.passed;
-		result.failure = first.failure;
-		if (first.passed) {
-			const broken = bench.breakLastAssertion(test.code);
-			if (broken) {
-				writeFileSync(join(root, file), broken.code);
-				try {
-					result.canFail = !run(join('tests', inTests), out, 'changed').passed;
-				} finally {
-					writeFileSync(join(root, file), test.code);
-				}
+	const test = written[0];
+	if (!test?.code)
+		return { ...result, error: state.error ?? `no test written (session ${state.status})` };
+	result.written = true;
+	if (written.length > 1) result.error = `${written.length} files written; the first is scored`;
+	const file = test.file;
+	const inTests = file.slice('sap-tests/tests/'.length);
+	writeFileSync(join(out, basename(file)), test.code);
+	result.shape = bench.testShape(test.code);
+	result.clean = clean(file, out);
+	result.issues = issues(inTests);
+	const first = run(join('tests', inTests), out, 'run');
+	result.passed = first.passed;
+	result.failure = first.failure;
+	if (first.passed) {
+		const broken = bench.breakLastAssertion(test.code);
+		if (broken) {
+			writeFileSync(join(root, file), broken.code);
+			try {
+				result.canFail = !run(join('tests', inTests), out, 'changed').passed;
+			} finally {
+				writeFileSync(join(root, file), test.code);
 			}
 		}
-		return result;
-	} finally {
-		for (const test of written) rmSync(join(root, test.file), { force: true });
 	}
+	return result;
 }
 
 async function generate() {
@@ -245,6 +287,7 @@ async function generate() {
 		const inSpecs = join(SPECS, PREFIX + name);
 		if (existsSync(inSpecs)) throw new Error(`${inSpecs} exists already; remove it first.`);
 		copyFileSync(join(PLANS, name), inSpecs);
+		copiedPlan = inSpecs;
 		try {
 			for (const wanted of bench.planScenarios(text)) {
 				const id = `${name.replace(/\.plan\.md$/, '')}#${wanted.number}`;
@@ -261,6 +304,7 @@ async function generate() {
 			}
 		} finally {
 			rmSync(inSpecs, { force: true });
+			copiedPlan = undefined;
 		}
 	}
 	console.log(`\n${bench.report(label, results)}\nResults: ${out}`);
