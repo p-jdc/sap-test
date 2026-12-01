@@ -33,6 +33,19 @@ const button = (page: Page, text: string) => page.locator('ui5-button', { hasTex
 const signOutItem = (page: Page) =>
 	page.locator('ui5-side-navigation-item[data-action="sign-out"]');
 
+/**
+ * A person whose session has ended is on the sign-in page after their next request. Their page can
+ * get there by itself (any request answered with 401 sends it there), and in CI a reload here once
+ * failed with "Not attached to an active page". So: reload only while the page is not there yet, and
+ * again if a reload fails. A page that never gets there still fails the test.
+ */
+async function expectSentToSignIn(page: Page) {
+	await expect(async () => {
+		if (new URL(page.url()).pathname !== '/signin') await page.reload();
+		await expect(page).toHaveURL(/\/signin/, { timeout: 2_000 });
+	}).toPass();
+}
+
 let admin: Page;
 test.beforeAll(async ({ browser }) => {
 	admin = await person(browser);
@@ -129,8 +142,7 @@ test('an admin invites a member, who registers once, cannot change settings, is 
 	await admin.reload();
 	await action('Block').click();
 	await expect(row).toContainText('Max Member (blocked)');
-	await member.reload();
-	await expect(member).toHaveURL(/\/signin/);
+	await expectSentToSignIn(member);
 	await button(member, 'Sign in with a passkey').click();
 	await expect(member.getByText('Your access is blocked.')).toBeVisible();
 	await action('Unblock').click();
@@ -161,8 +173,7 @@ test('an admin invites a member, who registers once, cannot change settings, is 
 	admin.once('dialog', (dialog) => void dialog.accept());
 	await admin.locator('[data-person="Max Member"] ui5-button', { hasText: 'Remove' }).click();
 	await expect(admin.locator('[data-person="Max Member"]')).toHaveCount(0);
-	await member.reload();
-	await expect(member).toHaveURL(/\/signin/);
+	await expectSentToSignIn(member);
 	await member.context().close();
 
 	// The activity log tells what happened.
