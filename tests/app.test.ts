@@ -320,7 +320,8 @@ test('IDoc editor: a new sample of an imported type is built, checked as typed, 
 		await page.getByRole('combobox', { name: 'IDoc type of the new sample' }).click();
 		await page.getByRole('option', { name: 'ZPWMOCK01' }).click();
 		await page.locator('ui5-button', { hasText: 'New sample of ZPWMOCK01' }).click();
-		await expect(page.getByText('New sample of ZPWMOCK01', { exact: true })).toBeVisible();
+		// The editor's heading, not the button: it has the same text and is visible already.
+		await expect(page.getByRole('heading', { name: 'New sample of ZPWMOCK01' })).toBeVisible();
 
 		await page.locator('#sample-name input').fill('e2e-editor.xml');
 		await page.locator('#sample-description input').fill('Built by the end-to-end test.');
@@ -372,7 +373,7 @@ test('IDoc editor: a sample that does not fit is shown as it is, repaired, saved
 	try {
 		// As the "Edit it" link of the Mock IDoc page opens it.
 		await page.goto('/idoc/samples?sample=e2e-repair.xml');
-		await expect(page.getByText('Edit e2e-repair.xml')).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Edit e2e-repair.xml' })).toBeVisible();
 		await expect(page.getByText('E1EDK01 has no field NOFIELD')).toBeVisible();
 		await expect(page.getByText('E1EDKA1 comes before E1EDK02, not after it')).toBeVisible();
 
@@ -392,7 +393,7 @@ test('IDoc editor: a sample that does not fit is shown as it is, repaired, saved
 		// Opened again on the same page: as saved, not as the page first read it.
 		await page.locator('ui5-button', { hasText: /^\s*Close\s*$/ }).click();
 		await page.getByRole('button', { name: 'Edit e2e-repair.xml' }).click();
-		await expect(page.getByText('Edit e2e-repair.xml')).toBeVisible();
+		await expect(page.getByRole('heading', { name: 'Edit e2e-repair.xml' })).toBeVisible();
 		await expect(page.getByText('E1EDK01 has no field NOFIELD')).toHaveCount(0);
 		await expect(page.locator('#sample-description')).toHaveAttribute(
 			'value',
