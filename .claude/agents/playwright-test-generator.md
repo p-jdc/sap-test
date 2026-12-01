@@ -28,7 +28,8 @@ this file disagree, `sap-tests/CLAUDE.md` wins.
   `sap-tests/tests/fiori/create-sales-order.spec.ts` and `sap-tests/tests/_agents/seed.spec.ts`.
 - Tests import `test` and `expect` from the SAP plugin, never from `'@playwright/test'`. The path is relative to the
   test file: `'../../sap-plugin'` from `sap-tests/tests/fiori/`, `'../../../sap-plugin'` from
-  `sap-tests/tests/fiori/demokit/`. The same goes for `helpers/`. Check a test next to yours.
+  `sap-tests/tests/fiori/demokit/`. The same goes for `helpers/`. Check a test next to yours. A test that reads or
+  creates data over the API imports them from `sap-plugin/odata` instead, as the reference test does.
 - Locators, in this order:
   1. Fiori/UI5: `page.getByRoleUI5(controlType, { property: value })`
   2. WebGUI: `page.getByRoleSID(role, { name, pos, sub, wnd })`, and `page.locateSID('<full SID path>')` for table
@@ -91,7 +92,18 @@ this file disagree, `sap-tests/CLAUDE.md` wins.
     is: the person who reviews the test puts their name there.
   - Test must be placed in a describe matching the top-level test plan item
   - Test title must match the scenario name
-  - Test data goes into constants at the top of the file
+  - No customer, material or document number in the test, even the one you used while exploring (rule in
+    `sap-tests/CLAUDE.md`):
+    - Customer and material for a new document come from the system, as in the reference test
+      (`findOrderTemplate` in `sap-tests/helpers/sales-order.ts`).
+    - A document the test needs before its first step, it creates over the API with the helpers of
+      `sap-tests/helpers/` and registers with `cleanup`.
+    - A document the test saves in the UI gets a `newReference()`, and `deleteByReferenceAfterTest(…)` before the
+      save. The test finds it afterwards by that reference (`findSalesOrderByReference`).
+    - Master data the test cannot create, such as a blocked customer or a material without stock, comes from
+      `testData('<key>')`, with a key of `sap-tests/test-data/catalog.ts`. If no key fits, do not write the value
+      into the test: say in your report which entry the catalog is missing.
+    - Other values the test types (quantities, texts) go into constants at the top of the file.
   - The test stands on its own: it opens the application itself. A test behind the SAP login calls
     `page.SAPLogin(…)` with the values from the environment, as tests/_reference/gold-standard.spec.ts does; under
     tests/fiori, tests/webgui and tests/_reference it starts with the saved session, so this only opens the address.
