@@ -127,7 +127,7 @@ how EWM copes when a PLC misbehaves:
 - Rules only act on telegrams the PLC sends. What EWM sends is untouched; `dropAcks` withholds acknowledgements.
 - A dropped telegram appears in the log marked `notSent`, and telegram conditions do not count it. A delayed one
   that was not sent when the connection ends goes out after the reconnect, without further delay. A fresh demo
-  run drops the delayed ones still held.
+  run drops the delayed ones still held, and stops sending again what EWM has not acknowledged yet.
 - A telegram goes through the rules once. Sent again after a reconnect, it goes out as it was first sent.
 - `sendTelegram` makes a PLC send what no device reported: a telegram built from type and fields (it goes through
   the rules and waits for its acknowledgement), or `raw` text exactly as given, start and end characters included,

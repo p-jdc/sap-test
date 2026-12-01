@@ -195,7 +195,7 @@ test('a delayed telegram that cannot be built fails at once, and held ones can b
 		'longer than 4 characters'
 	);
 	plc.channel.send('WTCO', confirmation('2'));
-	plc.channel.dropDelayed('the warehouse was reset');
+	plc.channel.dropOutstanding('the warehouse was reset');
 
 	expect(plc.log.filter((entry) => entry.notSent)).toMatchObject([
 		{ note: 'dropped while delayed: the warehouse was reset', fields: { tanum: '2' } }

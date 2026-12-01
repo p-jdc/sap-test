@@ -306,7 +306,7 @@ export class Emulator {
 				state.channel.faults = state.faults;
 				this.#event('ewm-connected', `${plc.id}: EWM connected`, { plc: plc.id });
 				for (const { type, fields, ruled } of state.outbox.splice(0))
-					state.channel.send(type, fields, { rules: !ruled });
+					this.#sendOn(state.channel, plc.id, type, fields, { rules: !ruled });
 			});
 			await new Promise<void>((resolve, reject) => {
 				state.server.once('error', reject);
@@ -381,17 +381,18 @@ export class Emulator {
 		for (const timer of this.#timers) clearTimeout(timer);
 		this.#timers.clear();
 		this.#hus.clear();
-		for (const device of this.#devices.values()) {
-			device.queue = [];
-			device.active = 0;
-			if (device.status === 'DOWN') this.setDeviceStatus(device.def.id, 'UP');
-		}
+		// First, so that the "up again" reports below are not forgotten with the rest.
 		for (const plc of this.#plcs.values()) {
 			delete plc.faults.dropAcks;
 			delete plc.faults.stopLife;
 			delete plc.faults.rules;
 			plc.outbox = [];
-			plc.channel?.dropDelayed('the warehouse was reset');
+			plc.channel?.dropOutstanding('the warehouse was reset');
+		}
+		for (const device of this.#devices.values()) {
+			device.queue = [];
+			device.active = 0;
+			if (device.status === 'DOWN') this.setDeviceStatus(device.def.id, 'UP');
 		}
 		this.#event('reset', 'Reset: the warehouse is empty, all devices are up');
 	}
@@ -707,9 +708,22 @@ export class Emulator {
 			);
 			return;
 		}
-		// Sending runs from device timers: a telegram that cannot be built must not end the emulator.
+		this.#sendOn(plc.channel, plcId, type, fields);
+	}
+
+	/**
+	 * Sending runs from device timers and from the connection handler: a telegram that cannot be built is
+	 * reported and must not end the emulator.
+	 */
+	#sendOn(
+		channel: Channel,
+		plcId: string,
+		type: string,
+		fields: Fields,
+		options?: { rules?: boolean }
+	) {
 		try {
-			plc.channel.send(type, fields);
+			channel.send(type, fields, options);
 		} catch (error) {
 			this.#event(
 				'telegram-not-sent',
