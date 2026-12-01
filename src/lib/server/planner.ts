@@ -20,6 +20,7 @@ import {
 	moveBrowserFiles
 } from './healer.js';
 import { aiSwitch } from './ai/switches.js';
+import { LOCATOR_CHECK_TOOL, locatorCheckCode, locatorCheckOutcome } from './locator-check.js';
 import { masker } from './healer-mask.js';
 import { generatorDecision, MAX_TESTS, testFile } from './generator-rules.js';
 import {
@@ -233,7 +234,7 @@ function plannerTask(flow: string, start: string): string {
 		`Plan tests for this business process:\n\n${flow}`,
 		start,
 		'You are started from the Test Lab app, not from a chat: nobody can answer a question, and your closing report is shown to the person who reviews the plan. Save one plan with `planner_save_plan` under a new file name; a file that exists already is refused, and a second save must use the same name as your first.',
-		'In this app `browser_run_code_unsafe` and `browser_file_upload` are not available, tool results cannot be saved to files, and the browser reaches only the host you start on: requests to any other host are blocked. So you cannot count a locator with Playwright: read the control type and its properties with `browser_evaluate` as your instructions describe, and say under **Locators and pitfalls** that the locators are not checked for uniqueness.'
+		'In this app `browser_run_code_unsafe` and `browser_file_upload` are not available, tool results cannot be saved to files, and the browser reaches only the host you start on: requests to any other host are blocked. Instead of counting a locator with Playwright code, read the control type and its properties with `browser_evaluate` as your instructions describe, then check each locator you put into the plan with `sap_locator_check`: it counts the controls that `page.getByRoleUI5` would match on the page as it is now. Name a locator in the plan as checked only when exactly one control matched (or exactly one visible control, with `visible: true`, and then say "visible only"); list under **Locators and pitfalls** the ones you could not get unique.'
 	].join('\n\n');
 }
 
@@ -335,8 +336,8 @@ function generatorTask(
 			: 'Write a test for every scenario of the plan, one file each.',
 		`${start} Use this seed and project for every scenario, whatever seed the plan names.`,
 		'You are started from the Test Lab app, not from a chat: nobody can answer a question, and your closing report is shown to the person who reviews the tests.',
-		`In this app \`browser_run_code_unsafe\`, \`browser_file_upload\` and \`test_run\` are not available, tool results cannot be saved to files, and the browser reaches only the host you start on. So you can neither prove an SAP locator with Playwright nor run a test you wrote. Walk through each step with the browser tools (\`browser_click\`, \`browser_type\`, ...), read the type and the properties of each UI5 control you act on with \`browser_evaluate\` as your instructions describe, and write the SAP locator from what you read. Do not save or delete data unless the plan's step says so.`,
-		`Write each test with \`generator_write_test\` as a new file ${TESTS_DIR}/<folder>/<scenario>.spec.ts, where <folder> is one of: ${folders.join(', ') || '(none is set up)'}. Tests in these folders start the way this session did, with or without sign-in. At most ${MAX_TESTS} files; a file that exists already is refused, one you wrote in this session you may write again. In this app a test you wrote runs only after a person has read it: say in your report that the tests have not been run, that their locators are not proven on the application, and which steps you were unsure of.`
+		`In this app \`browser_run_code_unsafe\`, \`browser_file_upload\` and \`test_run\` are not available, tool results cannot be saved to files, and the browser reaches only the host you start on. So you cannot run a test you wrote, and you prove an SAP locator with \`sap_locator_check\` instead of Playwright code. Walk through each step with the browser tools (\`browser_click\`, \`browser_type\`, ...) and read the type and the properties of each UI5 control you act on with \`browser_evaluate\` as your instructions describe. Before you write the test, check every \`getByRoleUI5\` locator of it with \`sap_locator_check\`, on the page as it is at that step: the locator of an action and of an assertion must match exactly one control (with \`visible: true\` when hidden twins exist, and then write \`.filter({ visible: true })\`); for an assertion that something is gone, check that it matches none. Change the properties until the count is right, and write the locator exactly as the tool's answer gives it. The checks appear in the browser log as code; they are no steps of the test. Do not save or delete data unless the plan's step says so.`,
+		`Write each test with \`generator_write_test\` as a new file ${TESTS_DIR}/<folder>/<scenario>.spec.ts, where <folder> is one of: ${folders.join(', ') || '(none is set up)'}. Tests in these folders start the way this session did, with or without sign-in. At most ${MAX_TESTS} files; a file that exists already is refused, one you wrote in this session you may write again. In this app a test you wrote runs only after a person has read it: say in your report that the tests have not been run, which locators you could not check or could not get unique, and which steps you were unsure of.`
 	].join('\n\n');
 }
 
@@ -455,7 +456,8 @@ async function startSession(
 	const files = sessionFiles(id);
 	if (!files) return refuse('The session could not be created.');
 	const redact = redactor(settings.secrets);
-	const allowed = new Set(agent.tools);
+	// The locator check is the app's own tool: no agent file names it.
+	const allowed = new Set([...agent.tools, LOCATOR_CHECK_TOOL]);
 	const abort = new AbortController();
 	const browserFilesBefore = browserFiles();
 	// A password typed into the description reaches neither the model nor the page nor a log.
@@ -553,17 +555,27 @@ async function startSession(
 			// The file stays on the record as it is, which keeps it unread.
 		}
 	};
-	const afterFailure: HookCallback = (hook) => {
-		if (hook.hook_event_name === 'PostToolUseFailure') closeWrite(hook.tool_name, hook.tool_input);
-		return Promise.resolve({});
-	};
-
 	// What a tool returns (a page, a file) is masked as healer-mask.ts masks the server's answers,
 	// before the model sees it.
 	const mask = masker(settings.secrets);
+	const afterFailure: HookCallback = (hook) => {
+		if (hook.hook_event_name !== 'PostToolUseFailure') return Promise.resolve({});
+		closeWrite(hook.tool_name, hook.tool_input);
+		if (hook.tool_name === LOCATOR_CHECK_TOOL)
+			note(`  The check failed: ${mask.text(hook.error).replaceAll(/\s+/g, ' ').slice(0, 300)}`);
+		return Promise.resolve({});
+	};
+
 	const afterTool: HookCallback = (hook) => {
 		if (hook.hook_event_name !== 'PostToolUse') return Promise.resolve({});
 		closeWrite(hook.tool_name, hook.tool_input);
+		if (hook.tool_name === LOCATOR_CHECK_TOOL) {
+			// What the check found belongs beside the test: a person sees which locators were proven.
+			const check = locatorCheckCode(hook.tool_input);
+			note(
+				`  ${check.ok ? check.locator : 'locator'}: ${locatorCheckOutcome(hook.tool_response) ?? 'no answer'}`
+			);
+		}
 		try {
 			save(state);
 		} catch {
@@ -626,6 +638,7 @@ async function startSession(
 			prompt: task,
 			options: {
 				...healerOptions(agent, {
+					locatorCheck: true,
 					budget,
 					abort,
 					hooks: {

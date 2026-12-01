@@ -30,7 +30,8 @@ import { aiReady } from '#lib/shared/ai.js';
 import { aiStatus } from './ai/settings.js';
 import { aiSwitch } from './ai/switches.js';
 import { authMode, listensLocally } from './auth/policy.js';
-import { masker } from './healer-mask.js';
+import { LOCATOR_CHECK_FLAG, masker } from './healer-mask.js';
+import { LOCATOR_CHECK_TOOL } from './locator-check.js';
 import {
 	afterChange,
 	beforeChange,
@@ -388,6 +389,8 @@ type SessionOptions = {
 	hooks: NonNullable<Options['hooks']>;
 	serverEnv: Record<string, string>;
 	secrets: readonly string[];
+	/** Offer the locator check (locator-check.ts): the planner and the generator. */
+	locatorCheck?: boolean;
 };
 
 /**
@@ -421,7 +424,7 @@ export function healerOptions(agent: AgentFile, o: SessionOptions): Options {
 		// Only the agent file's built-in tools, every call through the hooks. No settings, hooks or
 		// MCP servers from the user's or the project's configuration.
 		tools: agent.tools.filter((t) => !t.startsWith('mcp__')),
-		allowedTools: agent.tools,
+		allowedTools: o.locatorCheck ? [...agent.tools, LOCATOR_CHECK_TOOL] : agent.tools,
 		permissionMode: 'dontAsk',
 		settingSources: [],
 		hooks: o.hooks,
@@ -430,7 +433,12 @@ export function healerOptions(agent: AgentFile, o: SessionOptions): Options {
 			'playwright-test': {
 				type: 'stdio',
 				command: process.execPath,
-				args: [MASK_SCRIPT, server.cmd, ...server.args],
+				args: [
+					MASK_SCRIPT,
+					...(o.locatorCheck ? [LOCATOR_CHECK_FLAG] : []),
+					server.cmd,
+					...server.args
+				],
 				env: serverEnv(o.serverEnv, o.secrets),
 				alwaysLoad: true
 			}

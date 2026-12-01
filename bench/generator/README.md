@@ -1,0 +1,66 @@
+# Generator benchmark
+
+Measures what the generator of the app (README, "The generator in the app") writes, so that a
+change to it, to its instructions or to the plans can be compared with a number instead of a
+guess. Run it before and after such a change.
+
+```sh
+TEST_APP_GENERATOR=on bun run bench:generator --label baseline
+TEST_APP_GENERATOR=on bun run bench:generator --label try --only worklist#1.1,people
+```
+
+Each scenario is one session of the generator and **costs money** (the label's report says how
+much). The sessions run like the app's: with the app's AI provider (`TEST_APP_AI`), or the Claude
+login of this computer when that is unset. Do not run it while the app runs from the same
+checkout; only one AI session works at a time.
+
+## Only on demo apps
+
+The benchmark runs each written test without a person having read it; in the app that is never
+allowed. So run it only with plans on public demo apps, and not on a computer whose `sap-tests`
+settings hold passwords of real test users: a run gets none of this process's environment (no AI
+keys), but Playwright's configuration still loads those settings, and the test's browser may reach
+any host.
+
+## What it does
+
+For every scenario (a `#### ` heading) of every plan in `plans/`:
+
+1. Starts a generator session on that one scenario, at the plan's address from `plans.json`,
+   exactly as the page "Let the AI write tests" does. The app's rules apply: the generator cannot
+   run code or tests, and reaches only the application's host.
+2. Takes the place of the person who reads the test (keeps it), then scores the file:
+   - **Clean:** no type error in the file (`tsc -p sap-tests`) and no linter finding
+     (`oxlint`, with the rules for SAP tests).
+   - **Quality check:** the findings the Tests page would show (CSS on SAP screens, fixed waits
+     and so on).
+   - **Passed:** one run with Playwright, no retry.
+   - **Can fail:** for a test that passed, the expected value of its last assertion is changed
+     and the test runs again. It must fail; a test that still passes checks nothing there.
+   - **Assertions / planned:** assertions in the code against `expect:` entries in the plan.
+3. Moves the written test to the results, so the repository is as before and the next session
+   cannot read it.
+
+Results: `.data/bench/<label>/report.md` and `results.json`, and per scenario the written test,
+the session (`session.json`), the output of the static checks and Playwright's reports.
+
+## Reading the numbers
+
+- One run is one sample. The generator does not write the same test twice, so with a dozen
+  scenarios a difference of one or two tests between two runs means nothing. Repeat a run before
+  drawing a conclusion from a small difference.
+- "Passed" on a demo app with mock data says the locators and the order of steps are right. It
+  says nothing about sign-in, test data or waiting times of a real SAP system.
+- "Can fail" changes one value only, the last. It finds a test whose end result is not checked,
+  not one that skips a check in the middle.
+- Not measured yet: whether the healer repairs a failed test.
+
+## The plans
+
+The plans were written by the app's planner on public UI5 demo apps that no test of this
+repository covers (so the generator cannot copy an existing test), then read by a person. They
+are the fixed input: change them only on purpose, and then compare with a new baseline. A new one:
+
+```sh
+TEST_APP_PLANNER=on bun run bench:generator plan <address> "<the business process>"
+```

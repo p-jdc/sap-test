@@ -778,9 +778,11 @@ does, its closing report and the plan it saved to `sap-tests/specs/<process>.pla
   - It saves one plan, as a new `.plan.md` directly in `sap-tests/specs`; a plan that is there is
     not replaced, and a second save must use the same name.
   - Refused: `browser_run_code_unsafe` (it runs code in the MCP server's process),
-    `browser_file_upload`, and any browser tool given a file. Without the first, the planner
-    cannot count a locator with Playwright: its plans say that the locators are not checked for
-    uniqueness.
+    `browser_file_upload`, and any browser tool given a file. In place of the first, the planner
+    has the app's own tool `sap_locator_check` (`src/lib/server/locator-check.ts`): it names a
+    control type and property values, and the app writes and runs the code that counts the
+    controls `page.getByRoleUI5` matches. The model sends no code. Its plans say which locators
+    it could not get unique.
 - **What the app cannot prevent:** the planner acts in the application as the test user. It is
   told to explore without saving, posting or deleting, but nothing enforces that: a misled model
   (for example by text on a screen) could change data the user may change. So give it test users
@@ -828,11 +830,13 @@ same place. It walks through each scenario in the application and writes one tes
     system's folders (`tests` in `sap-tests/systems.json`), one without sign-in into a folder
     the systems leave out (`exclude`, such as `fiori/demokit`). Otherwise it would later run
     with another sign-in than it was written with.
-- **What that means for the tests:** without `browser_run_code_unsafe` and `test_run` the
-  generator can neither prove an SAP locator on the running application nor run what it wrote. It
-  reads each control's type and properties in the page and writes the locator from them, and its
-  report says that the tests are unproven. Expect the first run to fail here and there: read the
-  test, run it, and correct it (or let the healer propose a repair, which you read again).
+- **What that means for the tests:** without `test_run` the generator cannot run what it wrote.
+  It reads each control's type and properties in the page and checks every `getByRoleUI5` locator
+  with `sap_locator_check` (as the planner does, see above) before it writes it; the session's
+  activity lists each check with its count. A check proves a locator on the page as it stood,
+  not the order and the timing of the steps. Expect the first run to fail here and there: read
+  the test, run it, and correct it (or let the healer propose a repair, which you read again).
+  `bun run bench:generator` measures how often (`bench/generator/README.md`).
 - **What the app cannot prevent:** as for the planner, the generator acts in the application as
   the test user, and a plan step that saves data does save it. And as for the healer, a test it
   wrote runs, once a person has passed it, as the app's user with the test users' passwords: the
