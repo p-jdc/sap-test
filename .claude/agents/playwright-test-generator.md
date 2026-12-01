@@ -98,11 +98,16 @@ this file disagree, `sap-tests/CLAUDE.md` wins.
       (`findOrderTemplate` in `sap-tests/helpers/sales-order.ts`).
     - A document the test needs before its first step, it creates over the API with the helpers of
       `sap-tests/helpers/` and registers with `cleanup`.
-    - A document the test saves in the UI gets a `newReference()`, and `deleteByReferenceAfterTest(…)` before the
-      save. The test finds it afterwards by that reference (`findSalesOrderByReference`).
+    - A sales order the test saves in the UI gets a `newReference()`, and `deleteByReferenceAfterTest(…)` before
+      the save. The test finds it afterwards by that reference (`findSalesOrderByReference`). These helpers only
+      know sales orders. For another document saved in the UI (a purchase order, a delivery, a billing document),
+      use a helper of `sap-tests/helpers/` that finds it and registers its deletion or cancellation with
+      `cleanup`. If there is none, do not write the test: say in your report which helper is missing.
     - Master data the test cannot create, such as a blocked customer or a material without stock, comes from
-      `testData('<key>')`, with a key of `sap-tests/test-data/catalog.ts`. If no key fits, do not write the value
-      into the test: say in your report which entry the catalog is missing.
+      `testData('<key>')`, with a key of `sap-tests/test-data/catalog.ts`. Never call `testData` with a key the
+      catalog does not have. You cannot edit the catalog, so where `sap-tests/CLAUDE.md` says to add the missing
+      entry, do this instead: do not write the test, and say in your report which entry is missing, with a
+      description someone can set the data up from.
     - Other values the test types (quantities, texts) go into constants at the top of the file.
   - The test stands on its own: it opens the application itself. A test behind the SAP login calls
     `page.SAPLogin(…)` with the values from the environment, as tests/_reference/gold-standard.spec.ts does; under
