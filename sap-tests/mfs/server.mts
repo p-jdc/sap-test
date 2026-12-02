@@ -102,8 +102,18 @@ async function scenarioRoute(
 ) {
 	const { method, path } = requestTarget(request);
 	if (method === 'GET' && path === '/scenarios') return json(response, 200, scenarios.available());
-	if (method === 'GET' && path === '/scenario')
-		return json(response, 200, scenarios.state() ?? null);
+	if (method === 'GET' && path === '/scenario') {
+		// The current or last run, for everyone. `own` tells a caller that sends its run token whether this
+		// run is the one it started (the app offers pause and stop only then).
+		const run = scenarios.state();
+		return json(response, 200, run ? { ...run, own: scenarios.owns(runToken(request)) } : null);
+	}
+	if (method === 'GET' && path === '/scenario/own') {
+		// The caller's own run, also after someone else's has started: `GET /scenario` then shows the other one.
+		const run = scenarios.own(runToken(request));
+		if (!run) throw new UserError('no scenario was started with this run token', 404);
+		return json(response, 200, run);
+	}
 	if (method === 'POST' && path === '/scenario/start') {
 		const body = await readBody(request, StartScenarioBody);
 		const run = scenarios.start(

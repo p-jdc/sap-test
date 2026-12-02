@@ -142,7 +142,12 @@ export const test = base.extend<{ mfs: MockPlc }>({
 				// is refused with 423: wait for it within this run's timeout instead of failing.
 				const start = async () => {
 					try {
-						return await call(to, 'POST', '/scenario/start', body);
+						const answer = await call(to, 'POST', '/scenario/start', body);
+						// Noted at once, not after the wait below: should that time out while this start is
+						// on its way, the run is still stopped when the test ends.
+						running = true;
+						token = z.object({ token: z.string().optional() }).parse(answer).token;
+						return answer;
 					} catch (error) {
 						if (error instanceof MockPlcError && error.status === TAKEN) return error;
 						throw error;
@@ -160,10 +165,13 @@ export const test = base.extend<{ mfs: MockPlc }>({
 							.toBe(false);
 					});
 				let run = RunSchema.parse(started);
-				running = true;
-				token = z.object({ token: z.string().optional() }).parse(started).token;
+				// This run by its token, not "the current run": on a shared Mock PLC the next caller's
+				// scenario can start the moment this one ends, before it was read here.
 				const refresh = async () => {
-					run = RunSchema.nullable().parse(await call(to, 'GET', '/scenario')) ?? run;
+					const state = token
+						? await call(to, 'GET', '/scenario/own', undefined, token)
+						: await call(to, 'GET', '/scenario');
+					run = RunSchema.nullable().parse(state) ?? run;
 					return run;
 				};
 

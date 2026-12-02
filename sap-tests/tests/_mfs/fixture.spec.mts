@@ -75,12 +75,16 @@ test('a scenario the Mock PLC cannot run is refused with the reason', async ({ m
 // The Mock PLC is shared on the cluster: a scenario belongs to whoever started it. These two go to the control
 // API directly, as a second person's test or app would.
 const api = process.env.MFS_EMULATOR_URL?.replace(/\/+$/, '') ?? '';
+const headers = (run?: string) => ({
+	'content-type': 'application/json',
+	...(process.env.MFS_EMULATOR_TOKEN
+		? { authorization: `Bearer ${process.env.MFS_EMULATOR_TOKEN}` }
+		: {}),
+	...(run ? { 'x-mfs-run': run } : {})
+});
+const get = (path: string, run?: string) => fetch(api + path, { headers: headers(run) });
 const post = (path: string, body: unknown = {}, run?: string) =>
-	fetch(api + path, {
-		method: 'POST',
-		headers: { 'content-type': 'application/json', ...(run ? { 'x-mfs-run': run } : {}) },
-		body: JSON.stringify(body)
-	});
+	fetch(api + path, { method: 'POST', headers: headers(run), body: JSON.stringify(body) });
 const waiting = (pause: string) => ({
 	scenario: { ...contourError, steps: [{ enter: 'A' as const }, { pause }], expect: [] }
 });
@@ -89,9 +93,15 @@ const runToken = async (response: Response) => {
 	return run && typeof run === 'object' && 'token' in run ? String(run.token) : '';
 };
 const currentStatus = async () => {
-	const run: unknown = await (await fetch(`${api}/scenario`)).json();
+	const run: unknown = await (await get('/scenario')).json();
 	return run && typeof run === 'object' && 'status' in run ? run.status : undefined;
 };
+
+// These tests start scenarios themselves, so the fixture does not stop them: a failed check must not leave
+// one holding the Mock PLC for the tests after it. Without a run going on, this stop is refused (409).
+test.afterEach(async () => {
+	if (api) await post('/scenario/stop', { force: true });
+});
 
 test('while a scenario runs, only its run token may change anything', async ({ mfs }) => {
 	expect(mfs).toBeDefined();
@@ -101,7 +111,7 @@ test('while a scenario runs, only its run token may change anything', async ({ m
 	expect(token).not.toBe('');
 
 	// Everyone can watch the run, but the token is only in the answer to the start.
-	expect(await (await fetch(`${api}/scenario`)).json()).not.toHaveProperty('token');
+	expect(await (await get('/scenario')).json()).not.toHaveProperty('token');
 	for (const [path, body, run] of [
 		['/scenario/stop', {}, undefined],
 		['/scenario/pause', {}, 'not-the-token'],
@@ -142,4 +152,29 @@ test("runScenario waits for another caller's scenario to end instead of failing"
 	expect(result.status).toBe('passed');
 	// The other run was left alone: its token is of no use any more, because it ended by itself.
 	expect((await post('/scenario/pause', {}, await runToken(other))).status).toBe(409);
+});
+
+test('a run stays readable by its token after the next caller has started', async ({ mfs }) => {
+	expect(mfs).toBeDefined();
+	const first = await post('/scenario/start', waiting('1000s'));
+	const mine = await runToken(first);
+	expect((await post('/scenario/stop', {}, mine)).status).toBe(200);
+	await expect.poll(currentStatus).toBe('stopped');
+	const second = await post('/scenario/start', {
+		scenario: { ...waiting('1000s').scenario, title: 'The next caller' }
+	});
+	const theirs = await runToken(second);
+
+	// The current run is the other caller's; whoever started the first still reads how it ended.
+	expect(await (await get('/scenario', mine)).json()).toMatchObject({
+		title: 'The next caller',
+		own: false
+	});
+	expect(await (await get('/scenario', theirs)).json()).toMatchObject({ own: true });
+	expect(await (await get('/scenario/own', mine)).json()).toMatchObject({
+		title: contourError.title,
+		status: 'stopped'
+	});
+	expect((await get('/scenario/own', 'not-a-token')).status).toBe(404);
+	expect((await get('/scenario/own')).status).toBe(404);
 });

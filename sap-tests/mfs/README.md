@@ -219,8 +219,11 @@ share one Mock PLC (one per EWM system on the cluster):
   `x-mfs-run: <token>`: pause, resume, stop, and also HUs, device states, faults, telegrams and the fake EWM's
   actions. Without it the answer is `423`, also for a second `POST /scenario/start`. Reading is open to all.
 - Once the run has ended, the Mock PLC is free for all again.
+- `GET /scenario` with the header says in `own` whether the current run is the caller's. `GET /scenario/own`
+  answers with the caller's run also after the next one has started (the last 20 runs are kept).
 - A lost token (the test process was killed, the app restarted with a paused run):
-  `POST /scenario/stop {"force": true}` stops the run without it.
+  `POST /scenario/stop {"force": true}` stops the run without it. The app's page offers this as "Stop anyway" for
+  a run it did not start.
 
 The `mfs` fixture and the app do this by themselves. Two runs against the same EWM still share its HUs and
 warehouse tasks: the token keeps the Mock PLC to one scenario, not EWM.

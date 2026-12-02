@@ -9,6 +9,7 @@
 		ewmRetrieve,
 		getMfsScenarios,
 		getMfsSetups,
+		forceStopScenario,
 		pauseScenario,
 		resumeScenario,
 		setDeviceStatus,
@@ -123,6 +124,8 @@
 	const scenarioActive = $derived(
 		scenarioRun?.status === 'running' || scenarioRun?.status === 'paused'
 	);
+	/** A run someone else started (a test, or this app before a restart): the Mock PLC lets us only stop it by force. */
+	const scenarioForeign = $derived(scenarioActive && scenarioRun?.own === false);
 	const RUN_STATUS = {
 		running: { text: 'Running', design: 'Information' },
 		paused: { text: 'Paused', design: 'Critical' },
@@ -280,7 +283,16 @@
 							{RUN_STATUS[scenarioRun.status].text}
 						</ui5-tag>
 					{/if}
-					{#if scenarioActive}
+					{#if scenarioForeign}
+						<span>Started elsewhere (a test or another session): it ends by itself.</span>
+						<ui5-button
+							icon="stop"
+							design="Negative"
+							onclick={() => run(() => forceStopScenario())}
+						>
+							Stop anyway
+						</ui5-button>
+					{:else if scenarioActive}
 						{#if scenarioRun?.status === 'paused'}
 							<ui5-button icon="media-play" onclick={() => run(() => resumeScenario())}>
 								Resume

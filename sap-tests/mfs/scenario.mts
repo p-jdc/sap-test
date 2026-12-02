@@ -359,6 +359,9 @@ function locationMatches(
 	return regex.test(location);
 }
 
+/** How many runs stay readable by their token after they ended. */
+const KEPT_RUNS = 20;
+
 export class ScenarioRunner {
 	#emulator: Emulator;
 	#ewm: FakeEwm | undefined;
@@ -368,6 +371,11 @@ export class ScenarioRunner {
 	#run: ScenarioRun | undefined;
 	/** The run token of the newest run: made up at its start, known only to whoever started it. */
 	#token: string | undefined;
+	/**
+	 * The last runs by their token. `#run` is replaced by the next start, which on a shared Mock PLC can come the
+	 * moment a run ends: whoever started a run must still be able to read how it ended.
+	 */
+	#runs = new Map<string, ScenarioRun>();
 	#paused = false;
 	#stopped = false;
 	/** Where the run's telegrams and events start, and where those of the current and the previous step start. */
@@ -425,6 +433,17 @@ export class ScenarioRunner {
 		return this.#run?.status === 'running' || this.#run?.status === 'paused';
 	}
 
+	/** The run started with this token, also after a newer one has started. */
+	own(token: string | undefined): ScenarioRun | undefined {
+		const run = token === undefined ? undefined : this.#runs.get(token);
+		return run && structuredClone(run);
+	}
+
+	/** Whether the current or last run was started with this token. */
+	owns(token: string | undefined): boolean {
+		return token !== undefined && token === this.#token;
+	}
+
 	/** The run token of the scenario that is going on, for the answer to whoever started it. */
 	get token(): string | undefined {
 		return this.active ? this.#token : undefined;
@@ -477,6 +496,9 @@ export class ScenarioRunner {
 		};
 		this.#run = run;
 		this.#token = randomUUID();
+		this.#runs.set(this.#token, run);
+		// Enough for everyone still following a run; a Mock PLC stays up for weeks.
+		for (const old of [...this.#runs.keys()].slice(0, -KEPT_RUNS)) this.#runs.delete(old);
 		void this.#execute(scenario, run);
 		return structuredClone(run);
 	}
