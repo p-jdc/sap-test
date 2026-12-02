@@ -1,6 +1,7 @@
 // Mock scenarios: a named script on top of a warehouse setup. Steps play what happens physically (an HU arrives,
 // a device fails, a connection drops) and wait for the warehouse to react; expectations are checked at the end.
 // The Mock PLC runs them itself, so the same file serves the app, tests and demos. Files: scenarios/<name>.json.
+import { randomUUID } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import { z } from 'zod';
 import {
@@ -365,6 +366,8 @@ export class ScenarioRunner {
 	#waitTimeoutMs: number;
 	#settleMs: number;
 	#run: ScenarioRun | undefined;
+	/** The run token of the newest run: made up at its start, known only to whoever started it. */
+	#token: string | undefined;
 	#paused = false;
 	#stopped = false;
 	/** Where the run's telegrams and events start, and where those of the current and the previous step start. */
@@ -417,13 +420,36 @@ export class ScenarioRunner {
 		return this.#run && structuredClone(this.#run);
 	}
 
+	/** A scenario is running or paused: the Mock PLC is taken until it ends. */
+	get active(): boolean {
+		return this.#run?.status === 'running' || this.#run?.status === 'paused';
+	}
+
+	/** The run token of the scenario that is going on, for the answer to whoever started it. */
+	get token(): string | undefined {
+		return this.active ? this.#token : undefined;
+	}
+
+	/**
+	 * Refuses (423) what would disturb a scenario that someone else started: while one is going on, only its
+	 * run token may change anything on the Mock PLC. Free again as soon as the run has ended.
+	 */
+	claim(token: string | undefined): void {
+		if (!this.active || token === this.#token) return;
+		throw new UserError(
+			`scenario "${this.#run?.title}" is running and belongs to whoever started it: wait until it has ended, or send its run token`,
+			423
+		);
+	}
+
 	/**
 	 * Starts a scenario (by file name, or given) and returns at once; the run goes on in the background. Returns
 	 * the run's first state. `hus` gives HUs their numbers (see HuNumbersSchema).
 	 */
 	start(nameOrScenario: string | Scenario, hus: HuNumbers = {}): ScenarioRun {
-		if (this.#run && (this.#run.status === 'running' || this.#run.status === 'paused'))
-			throw new UserError(`scenario "${this.#run.title}" is still running; stop it first`, 409);
+		// 423, not 409: the Mock PLC is taken for now, and a caller can wait for it (the mfs fixture does).
+		if (this.#run && this.active)
+			throw new UserError(`scenario "${this.#run.title}" is still running; stop it first`, 423);
 		const scenario =
 			typeof nameOrScenario === 'string' ? loadScenario(nameOrScenario) : nameOrScenario;
 		const name = scenario.name;
@@ -450,6 +476,7 @@ export class ScenarioRunner {
 			startedAt: new Date().toISOString()
 		};
 		this.#run = run;
+		this.#token = randomUUID();
 		void this.#execute(scenario, run);
 		return structuredClone(run);
 	}

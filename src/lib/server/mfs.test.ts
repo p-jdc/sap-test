@@ -105,6 +105,20 @@ describe('Mock PLC', () => {
 		expect(end.status.error).toBeUndefined();
 	});
 
+	test('a scenario the app started can be paused and stopped by the app: it sends the run token', async () => {
+		await startEmulator({ setup: 'sap-example', mode: 'demo', speed: 1, scenario: 'crane-down' });
+		await waitFor((snapshot) => snapshot.run?.status === 'running');
+
+		// Without the run token the Mock PLC refuses both (423): the run belongs to whoever started it.
+		await mfsAction('/scenario/pause', {});
+		await waitFor((snapshot) => snapshot.run?.status === 'paused');
+		await mfsAction('/scenario/stop', {});
+		await waitFor((snapshot) => snapshot.run?.status === 'stopped');
+
+		expect(stopEmulator()).toBe(true);
+		await waitFor(stopped);
+	});
+
 	test('lists the scenario files with their setup and modes', () => {
 		expect(listScenarios()).toEqual(
 			expect.arrayContaining([
