@@ -88,9 +88,13 @@ const post = (path: string, body: unknown = {}, run?: string) =>
 const waiting = (pause: string) => ({
 	scenario: { ...contourError, steps: [{ enter: 'A' as const }, { pause }], expect: [] }
 });
+/** The run tokens of the scenarios these tests started themselves. */
+const started: string[] = [];
 const runToken = async (response: Response) => {
 	const run: unknown = await response.json();
-	return run && typeof run === 'object' && 'token' in run ? String(run.token) : '';
+	const token = run && typeof run === 'object' && 'token' in run ? String(run.token) : '';
+	started.push(token);
+	return token;
 };
 const currentStatus = async () => {
 	const run: unknown = await (await get('/scenario')).json();
@@ -98,9 +102,10 @@ const currentStatus = async () => {
 };
 
 // These tests start scenarios themselves, so the fixture does not stop them: a failed check must not leave
-// one holding the Mock PLC for the tests after it. Without a run going on, this stop is refused (409).
+// one holding the Mock PLC for the tests after it. Each is stopped with its own token, never by force: on a
+// shared Mock PLC the scenario running by now may be someone else's. One that has ended is refused (409).
 test.afterEach(async () => {
-	if (api) await post('/scenario/stop', { force: true });
+	for (const token of started.splice(0)) await post('/scenario/stop', {}, token);
 });
 
 test('while a scenario runs, only its run token may change anything', async ({ mfs }) => {
@@ -136,7 +141,9 @@ test('while a scenario runs, only its run token may change anything', async ({ m
 	expect((await post('/scenario/pause')).status).toBe(409);
 
 	// The way out when a run token is lost: a stop that says `force`.
-	expect((await post('/scenario/start', waiting('1000s'))).status).toBe(201);
+	const lost = await post('/scenario/start', waiting('1000s'));
+	expect(lost.status).toBe(201);
+	await runToken(lost);
 	expect((await post('/scenario/stop', { force: true })).status).toBe(200);
 	await expect.poll(currentStatus).toBe('stopped');
 });
@@ -146,12 +153,13 @@ test("runScenario waits for another caller's scenario to end instead of failing"
 }) => {
 	const other = await post('/scenario/start', waiting('20s'));
 	expect(other.status).toBe(201);
+	const theirs = await runToken(other);
 
 	const result = await mfs.runScenario('putaway');
 
 	expect(result.status).toBe('passed');
 	// The other run was left alone: its token is of no use any more, because it ended by itself.
-	expect((await post('/scenario/pause', {}, await runToken(other))).status).toBe(409);
+	expect((await post('/scenario/pause', {}, theirs)).status).toBe(409);
 });
 
 test('a run stays readable by its token after the next caller has started', async ({ mfs }) => {

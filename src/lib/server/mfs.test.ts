@@ -46,7 +46,19 @@ const runEnded = (s: MfsSnapshot) =>
 async function externalMockPlc() {
 	const proc = spawn('bun', [resolve(TESTS_ROOT, 'mfs', 'server.mts')], {
 		cwd: TESTS_ROOT,
-		env: { ...process.env, MFS_FAKE_EWM: '1', MFS_CONTROL_PORT: '0', MFS_BASE_PORT: '0' },
+		// Everything the Mock PLC reads is set here: MFS_* settings of the developer's shell (a control
+		// token, another setup, an address open to the network) must not reach this one.
+		env: {
+			...process.env,
+			MFS_FAKE_EWM: '1',
+			MFS_SETUP: 'sap-example',
+			MFS_SPEED: '1',
+			MFS_HOST: '127.0.0.1',
+			MFS_BASE_PORT: '0',
+			MFS_CONTROL_HOST: '127.0.0.1',
+			MFS_CONTROL_PORT: '0',
+			MFS_CONTROL_TOKEN: ''
+		},
 		stdio: ['ignore', 'pipe', 'inherit']
 	});
 	const port = await new Promise<string>((found, failed) => {
@@ -146,6 +158,7 @@ describe('Mock PLC', () => {
 		const { proc, port } = await externalMockPlc();
 		try {
 			process.env.MFS_EMULATOR_URL = `http://127.0.0.1:${port}`;
+			delete process.env.MFS_EMULATOR_TOKEN;
 			// Started by someone else: the app never saw this run's token.
 			const started = await fetch(`${process.env.MFS_EMULATOR_URL}/scenario/start`, {
 				method: 'POST',

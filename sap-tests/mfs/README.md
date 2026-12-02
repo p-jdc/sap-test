@@ -225,8 +225,12 @@ share one Mock PLC (one per EWM system on the cluster):
   `POST /scenario/stop {"force": true}` stops the run without it. The app's page offers this as "Stop anyway" for
   a run it did not start.
 
-The `mfs` fixture and the app do this by themselves. Two runs against the same EWM still share its HUs and
-warehouse tasks: the token keeps the Mock PLC to one scenario, not EWM.
+The `mfs` fixture and the app do this by themselves. Both must be at least as new as the Mock PLC: an older
+fixture or app sends no run token, so its own stop and pause are refused, and the old fixture does not show
+that. On a shared Mock PLC, update the app and the branches that test against it first, or together with it.
+
+Two runs against the same EWM still share its HUs and warehouse tasks: the token keeps the Mock PLC to one
+scenario, not EWM.
 
 ## In tests: the `mfs` fixture
 
