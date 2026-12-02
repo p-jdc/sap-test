@@ -115,6 +115,55 @@ test('pages of a context the test opens itself get the SAP methods too', async (
 const WORKLIST_PAGE =
 	'https://ui5.sap.com/test-resources/sap/m/demokit/tutorial/worklist/07/webapp/test/mockServer.html';
 
+const tag = (element: Element) => element.tagName;
+
+test('ui5role: a row, a table and a field each resolve to their own element', async ({ page }) => {
+	await page.goto(WORKLIST_PAGE);
+	const rows = page.getByRoleUI5('ColumnListItem');
+	await expect(rows.first()).toBeVisible();
+	// The row itself, not the navigation button inside it: it has the row's text.
+	expect(await rows.first().evaluate(tag)).toBe('TR');
+	const name = await rows.first().getByRoleUI5('ObjectIdentifier').innerText();
+	await expect(rows.filter({ hasText: name }).first()).toContainText(name);
+	// The table itself, not the search field of its toolbar.
+	expect(await page.getByRoleUI5('Table').evaluate(tag)).not.toBe('INPUT');
+	// A field still resolves to the element that takes the typing.
+	expect(await page.getByRoleUI5('SearchField').evaluate(tag)).toBe('INPUT');
+});
+
+test('ui5role: a locator chained on another one stays inside it', async ({ page }) => {
+	await page.goto(WORKLIST_PAGE);
+	const rows = page.getByRoleUI5('ColumnListItem');
+	await expect(rows.first()).toBeVisible();
+	await page.waitForUI5();
+	const onPage = await page.getByRoleUI5('ObjectNumber').count();
+	const inRow = onPage / (await rows.count());
+	expect(onPage).toBeGreaterThan(inRow);
+	await expect(rows.first().getByRoleUI5('ObjectNumber')).toHaveCount(inRow);
+	await expect(rows.first().locateUI5('//ObjectNumber')).toHaveCount(inRow);
+	await expect(rows.first().locateUI5Control({ controlType: 'sap.m.ObjectNumber' })).toHaveCount(
+		inRow
+	);
+	// Also on what filter() returns, and from a locator of Playwright's own.
+	await expect(rows.filter({ visible: true }).first().getByRoleUI5('ObjectNumber')).toHaveCount(
+		inRow
+	);
+	await expect(page.locator('body').getByRoleUI5('ObjectNumber')).toHaveCount(onPage);
+});
+
+test('ui5control: a selector UI5 cannot evaluate says what to add', async ({ page }) => {
+	await page.goto(WORKLIST_PAGE);
+	const rows = page.getByRoleUI5('ColumnListItem');
+	await expect(rows.first()).toBeVisible();
+	const path = `/Products(${String(await page.ui5ModelProperty(rows.first(), 'ProductID'))})`;
+	await expect(
+		page.locateUI5Control({ controlType: 'sap.m.ColumnListItem', bindingPath: { path } })
+	).toHaveCount(1);
+	await expect(page.locateUI5Control({ bindingPath: { path } }).count()).rejects.toThrow(
+		/names no controlType/
+	);
+});
+
 test('waitForUI5: after it, the page is loaded without any retrying', async ({ page }) => {
 	await page.goto(WORKLIST_PAGE);
 	await page.waitForUI5();

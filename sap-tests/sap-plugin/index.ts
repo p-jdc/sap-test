@@ -63,9 +63,20 @@ export interface SapPageMethods {
 	ui5HasPendingChanges(control: Locator, model?: string): Promise<boolean>;
 }
 
+/**
+ * The UI5 locators on a locator: what is inside the control it stands for, as with Playwright's
+ * own `row.getByRole(...)`. `page.getByRoleUI5('ColumnListItem', …).getByRoleUI5('Text')`.
+ */
+export type SapLocatorMethods = Pick<
+	SapPageMethods,
+	'getByRoleUI5' | 'locateUI5' | 'locateUI5Control'
+>;
+
 declare module 'playwright-core' {
 	// oxlint-disable-next-line no-shadow -- declaration merging: this extends Playwright's Page
 	interface Page extends SapPageMethods {}
+	// oxlint-disable-next-line no-shadow -- declaration merging: this extends Playwright's Locator
+	interface Locator extends SapLocatorMethods {}
 }
 
 // Same escaping as Playwright's escapeForAttributeSelector: `s` = exact, `i` = case-insensitive.
@@ -98,11 +109,33 @@ export function getByRoleSIDSelector(role: string, options: ByRoleSIDOptions): s
 }
 
 /**
+ * Adds the UI5 locators to Playwright's locators, once: all of them share one prototype, so the
+ * locators that `filter`, `first` or another page return have the methods too.
+ */
+function withSapLocatorMethods(page: Page) {
+	const prototype: unknown = Object.getPrototypeOf(page.locator(':root'));
+	if (typeof prototype !== 'object' || prototype === null || 'getByRoleUI5' in prototype) return;
+	const methods: SapLocatorMethods & ThisType<Locator> = {
+		getByRoleUI5(role, properties, options) {
+			return this.locator(getByRoleUI5Selector(role, properties, options));
+		},
+		locateUI5(xpath) {
+			return this.locator(locateUI5Selector(xpath));
+		},
+		locateUI5Control(selector) {
+			return this.locator(ui5ControlSelector(selector));
+		}
+	};
+	Object.assign(prototype, methods);
+}
+
+/**
  * Adds the SAP methods to one page object. The fixture below does this for every page of the
  * worker's browser; call it yourself only for a page from another browser (a second launch, a
  * persistent context, a remote connection).
  */
 export function withSapMethods(page: Page): Page {
+	withSapLocatorMethods(page);
 	const methods: SapPageMethods = {
 		getByRoleUI5: (role, properties, options) =>
 			page.locator(getByRoleUI5Selector(role, properties, options)),

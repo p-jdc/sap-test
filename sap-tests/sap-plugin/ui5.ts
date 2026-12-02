@@ -76,7 +76,7 @@ function readFromControl(element: Element, request: ModelRequest): unknown {
 
 	if (request.read === 'boundData') {
 		// The nearest control that has this binding, so a locator may also point into the list:
-		// the fork's engine resolves a sap.m.Table to a field in its toolbar, for example.
+		// at a row or a cell of it, for example.
 		let binding = control.getBinding(request.aggregation);
 		for (let parent = control.getParent(); !binding && parent; parent = parent.getParent())
 			binding = parent.getBinding(request.aggregation);

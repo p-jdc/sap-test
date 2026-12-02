@@ -63,8 +63,25 @@ export function ui5ControlEngine() {
 				return [];
 			}
 			if (!document.querySelector('[data-sap-ui-area] > *') || autoWaiter.hasToWait()) return [];
-			// oxlint-disable-next-line no-underscore-dangle -- UI5's name
-			const found = finder._findElements(JSON.parse(body));
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the selector is written by ui5ControlSelector
+			const selector = JSON.parse(body) as { controlType?: string; id?: string };
+			let found: Element[];
+			try {
+				// oxlint-disable-next-line no-underscore-dangle -- UI5's name
+				found = finder._findElements(selector);
+			} catch (error) {
+				// Without a control type UI5 tries the selector on everything it knows, also on what
+				// is no control, and its matchers (bindingPath above all) then fail with a TypeError
+				// from inside UI5 that says nothing about the selector.
+				const hint =
+					selector.controlType || selector.id
+						? ''
+						: ' The selector names no controlType: add one, e.g. controlType: "sap.m.ColumnListItem".';
+				throw new Error(
+					`UI5 could not evaluate the control selector ${body}.${hint} UI5 said: ${error instanceof Error ? error.message : String(error)}`,
+					{ cause: error }
+				);
+			}
 			return found.filter((element) => root === element || root.contains(element));
 		}
 	};
