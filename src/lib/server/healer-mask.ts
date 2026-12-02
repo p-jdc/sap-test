@@ -4,6 +4,8 @@
 // server does not get.
 //
 //
+// It also gives the server's wait for a text a time limit (wait-limit.ts).
+//
 // With `--locator-check` it also offers the tool of locator-check.ts, which the server does not
 // have: a call of it goes to the server as code the app wrote.
 //
@@ -13,6 +15,7 @@ import { createInterface } from 'node:readline';
 import { z } from 'zod';
 import { locatorCheckBridge } from './locator-check.js';
 import { redactor } from './redact.js';
+import { waitLimit } from './wait-limit.js';
 
 const MASK = '***';
 /** The first argument that turns the locator check on (healer.ts, healerOptions). */
@@ -94,18 +97,22 @@ if (import.meta.main) {
 		env,
 		cwd: HEALER_CWD || process.cwd()
 	});
-	if (bridge) {
-		createInterface({ input: process.stdin })
-			.on('line', (l) => {
-				const to = bridge.fromClient(l);
-				if ('toServer' in to) server.stdin.write(`${to.toServer}\n`);
-				else process.stdout.write(`${mask.line(to.toClient)}\n`);
-			})
-			.on('close', () => {
-				server.stdin.end();
-			});
-	} else process.stdin.pipe(server.stdin);
+	// A wait for a text that the server leaves unanswered is answered here (wait-limit.ts).
+	const limit = waitLimit((answer) => {
+		process.stdout.write(`${mask.line(answer)}\n`);
+	});
+	createInterface({ input: process.stdin })
+		.on('line', (l) => {
+			limit.fromClient(l);
+			const to = bridge ? bridge.fromClient(l) : { toServer: l };
+			if ('toServer' in to) server.stdin.write(`${to.toServer}\n`);
+			else process.stdout.write(`${mask.line(to.toClient)}\n`);
+		})
+		.on('close', () => {
+			server.stdin.end();
+		});
 	createInterface({ input: server.stdout }).on('line', (l) => {
+		if (!limit.fromServer(l)) return;
 		process.stdout.write(`${mask.line(bridge ? bridge.fromServer(l) : l)}\n`);
 	});
 	createInterface({ input: server.stderr }).on('line', (l) => {
