@@ -222,7 +222,9 @@ async function scenario(
 		address,
 		scenarios: `${wanted.number}. ${wanted.title}`
 	});
-	if (!started.ok) return { ...result, error: started.error };
+	// A session that did not start (generator switched off, another session going) says nothing
+	// about the generator: no result for it, and no further attempts that would end the same way.
+	if (!started.ok) throw new Error(`The session for ${result.id} did not start: ${started.error}`);
 	running = started.id;
 	try {
 		return await score(started.id, result, out);

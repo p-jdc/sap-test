@@ -261,15 +261,23 @@ const cell = (text: string) => text.replaceAll('|', '\\|').replaceAll('\n', ' ')
 /** The run as a Markdown report: the numbers, then one row per scenario. */
 export function report(label: string, results: readonly ScenarioResult[]): string {
 	const s = summarize(results);
+	// With repeats every count below is one of attempts, several per scenario.
+	const repeated = results.some((r) => r.attempt !== undefined);
 	return [
 		`# Generator benchmark: ${label}`,
 		'',
+		...(repeated
+			? [
+					`Counted in attempts: ${byScenario(results).length} scenarios, ${s.scenarios} attempts.`,
+					''
+				]
+			: []),
 		`- Tests written: ${of(s.written, s.scenarios)}`,
 		`- Pass the type check and the linter: ${of(s.clean, s.scenarios)}`,
 		`- Pass on the first run: ${of(s.passed, s.scenarios)}`,
 		`- Fail when the last expected value is changed: ${of(s.canFail, s.canFailTried)}`,
 		`- Planned expectations with an assertion: ${Math.round(s.coverage * 100)} %`,
-		`- Cost: $${s.costUsd.toFixed(2)} ($${(s.costUsd / Math.max(1, s.scenarios)).toFixed(2)} per scenario)`,
+		`- Cost: $${s.costUsd.toFixed(2)} ($${(s.costUsd / Math.max(1, s.scenarios)).toFixed(2)} per ${repeated ? 'attempt' : 'scenario'})`,
 		`- Time: ${Math.round(s.seconds / 60)} min`,
 		'',
 		'| Scenario | Written | Clean | Passed | Can fail | Assertions / planned | Cost | Quality findings | Where it failed |',
@@ -293,7 +301,7 @@ export function report(label: string, results: readonly ScenarioResult[]): strin
 				.trim()
 		),
 		'',
-		...(results.some((r) => r.attempt !== undefined) ? [...rateTable(results), ''] : [])
+		...(repeated ? [...rateTable(results), ''] : [])
 	].join('\n');
 }
 
@@ -384,14 +392,21 @@ function chanceIn100(p: number): string {
 	return p < 0.01 ? 'fewer than 1' : String(Math.round(p * 100));
 }
 
-function totals(side: BenchSide) {
+function totals(results: readonly ScoredResult[]) {
 	return {
-		all: side.results.length,
-		written: side.results.filter((r) => r.written).length,
-		clean: side.results.filter((r) => r.clean).length,
-		passed: side.results.filter((r) => r.passed).length,
-		cost: side.results.reduce((sum, r) => sum + (r.costUsd ?? 0), 0)
+		all: results.length,
+		written: results.filter((r) => r.written).length,
+		clean: results.filter((r) => r.clean).length,
+		passed: results.filter((r) => r.passed).length,
+		cost: results.reduce((sum, r) => sum + (r.costUsd ?? 0), 0)
 	};
+}
+
+function verdict(shared: number, p: number): string {
+	if (shared === 0) return 'The two sides share no scenario: there is nothing to compare.';
+	return p < 0.05
+		? `Passed tests differ by more than chance explains: two equally good generators would differ this much in about ${chanceIn100(p)} of 100 comparisons.`
+		: `The difference in passed tests cannot be told from chance: two equally good generators would differ this much in about ${chanceIn100(p)} of 100 comparisons. More attempts per scenario narrow this down.`;
 }
 
 const share = (n: number, all: number) =>
@@ -404,11 +419,15 @@ const passedOf = (r: ScenarioRate | undefined) => (r ? of(r.passed, r.attempts) 
  * in passed tests is more than chance, and the scenarios side by side.
  */
 export function compare(before: BenchSide, after: BenchSide): string {
-	const a = totals(before);
-	const b = totals(after);
-	const p = byChance(a.passed, a.all, b.passed, b.all);
 	const beforeRates = byScenario(before.results);
 	const afterRates = new Map(byScenario(after.results).map((r) => [r.id, r]));
+	// Only scenarios both sides tried count: an easy or a hard one on one side alone would look
+	// like a difference between the generators.
+	const shared = new Set(beforeRates.filter((r) => afterRates.has(r.id)).map((r) => r.id));
+	const a = totals(before.results.filter((r) => shared.has(r.id)));
+	const b = totals(after.results.filter((r) => shared.has(r.id)));
+	const p = byChance(a.passed, a.all, b.passed, b.all);
+	const alone = new Set([...before.results, ...after.results].map((r) => r.id)).size - shared.size;
 	const rows = [
 		...beforeRates.map((r) => ({
 			title: `${r.id} ${r.title}`,
@@ -422,6 +441,12 @@ export function compare(before: BenchSide, after: BenchSide): string {
 	return [
 		`# Generator benchmark: ${before.label} against ${after.label}`,
 		'',
+		...(alone === 0
+			? []
+			: [
+					`${alone} ${alone === 1 ? 'scenario is' : 'scenarios are'} on one side only and left out of the numbers and of the verdict (a "–" in the table below).`,
+					''
+				]),
 		`| Measure | ${cell(before.label)} | ${cell(after.label)} |`,
 		'| --- | --- | --- |',
 		`| Tests written | ${share(a.written, a.all)} | ${share(b.written, b.all)} |`,
@@ -429,9 +454,7 @@ export function compare(before: BenchSide, after: BenchSide): string {
 		`| Pass on the first run | ${share(a.passed, a.all)} | ${share(b.passed, b.all)} |`,
 		`| Cost per attempt | ${each(a.cost, a.all)} | ${each(b.cost, b.all)} |`,
 		'',
-		p < 0.05
-			? `Passed tests differ by more than chance explains: two equally good generators would differ this much in about ${chanceIn100(p)} of 100 comparisons.`
-			: `The difference in passed tests cannot be told from chance: two equally good generators would differ this much in about ${chanceIn100(p)} of 100 comparisons. More attempts per scenario narrow this down.`,
+		verdict(shared.size, p),
 		'',
 		`| Scenario | Passed: ${cell(before.label)} | Passed: ${cell(after.label)} |`,
 		'| --- | --- | --- |',

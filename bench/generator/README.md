@@ -56,7 +56,8 @@ the session (`session.json`), the output of the static checks and Playwright's r
 - `compare <before> <after>` reads saved results and costs nothing. Each side is one label or
   several joined by commas, which are added up (`compare baseline,baseline-2 try,try-2`); a path
   to a run's folder works too. It says how often two equally good generators would differ as
-  much as the two sides do in passed tests (Fisher's exact test over all attempts). Above about
+  much as the two sides do in passed tests (Fisher's exact test over all attempts). Only
+  scenarios that both sides tried count; one that a side left out (`--only`) is named as such. Above about
   5 of 100, do not read the difference as an improvement; look at the scenarios side by side
   instead, where a scenario that goes from never to always is worth more than the total.
 - The test treats every attempt alike. Scenarios differ in difficulty, so it is a rough guard
