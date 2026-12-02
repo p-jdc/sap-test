@@ -131,6 +131,34 @@ test('ui5role: a row, a table and a field each resolve to their own element', as
 	expect(await page.getByRoleUI5('SearchField').evaluate(tag)).toBe('INPUT');
 });
 
+/** A sample of the demo kit, on a page of its own. */
+const sample = (id: string, library: string) =>
+	`https://ui5.sap.com/resources/sap/ui/documentation/sdk/index.html?sap-ui-xx-sample-id=${id}&sap-ui-xx-sample-lib=${library}&sap-ui-xx-sample-origin=.&sap-ui-xx-dk-origin=https://ui5.sap.com`;
+
+test("ui5role: a field that wraps another control resolves to that control's input", async ({
+	page
+}) => {
+	// A filter field of sap.ui.mdc (the filter bar of Fiori Elements for OData V4) has no value
+	// property and renders no input itself.
+	await page.goto(sample('sap.ui.mdc.demokit.sample.FilterbarTypes', 'sap.ui.mdc'));
+	const field = page.getByRoleUI5('FilterField').first();
+	await expect(field).toBeVisible();
+	expect(await field.evaluate(tag)).toBe('INPUT');
+	await field.fill('Everest');
+	await expect(field).toHaveValue('Everest');
+});
+
+test('ui5role: a grid table resolves to itself and its rows are found inside it', async ({
+	page
+}) => {
+	// sap.ui.table.Table renders a select-all cell of its own: the table is not that cell.
+	await page.goto(sample('sap.ui.table.sample.Selection', 'sap.ui.table'));
+	const table = page.getByRoleUI5('Table').first();
+	await expect(table).toBeVisible();
+	expect(await table.getAttribute('role')).toBeNull();
+	await expect(table.getByRoleUI5('Row').first()).toBeVisible();
+});
+
 test('ui5role: a locator chained on another one stays inside it', async ({ page }) => {
 	await page.goto(WORKLIST_PAGE);
 	const rows = page.getByRoleUI5('ColumnListItem');
@@ -159,6 +187,8 @@ test('ui5control: a selector UI5 cannot evaluate says what to add', async ({ pag
 	await expect(
 		page.locateUI5Control({ controlType: 'sap.m.ColumnListItem', bindingPath: { path } })
 	).toHaveCount(1);
+	// count() asks once, and the engine answers "nothing" while UI5 is busy: ask at rest.
+	await page.waitForUI5();
 	await expect(page.locateUI5Control({ bindingPath: { path } }).count()).rejects.toThrow(
 		/names no controlType/
 	);

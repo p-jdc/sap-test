@@ -9,8 +9,12 @@ import { isElementVisible } from '@injected/sap/domUtils';
 /** What the fork looks for inside a control: the part of it a user acts on. */
 const INTERACTABLE = 'button,select,input,[role=button],[role=checkbox],[role=radio],a,[role=link]';
 
+/** Elements that take typing or a choice themselves. */
+const TYPING = new Set(['INPUT', 'SELECT']);
+
 interface Ui5Control {
 	getMetadata(): { hasProperty(name: string): boolean };
+	isA?(type: string): boolean;
 }
 interface Ui5Window {
 	sap?: {
@@ -38,10 +42,17 @@ function controlAt(element: Element, win: Window): Ui5Control | undefined {
 	return undefined;
 }
 
-/** A control that holds one value (SmartField, StepInput): its input is another control inside. */
+/**
+ * A control a user puts a value into. UI5 marks these with the interface for form content (Input,
+ * Select, CheckBox, SmartField, the fields and filter fields of sap.ui.mdc); older ones are known
+ * by their `value` property. A table, a row, a dialog or a page is none.
+ */
 function isField(control: Ui5Control): boolean {
 	try {
-		return control.getMetadata().hasProperty('value');
+		return (
+			control.isA?.('sap.ui.core.IFormContent') === true ||
+			control.getMetadata().hasProperty('value')
+		);
 	} catch {
 		return false;
 	}
@@ -49,11 +60,13 @@ function isField(control: Ui5Control): boolean {
 
 /**
  * The element for a matched control, given the control's root element:
- * - the part a user acts on, when the control renders it itself (the <input> of an Input, the
- *   <button> inside a SearchField): `fill` and `click` need that element;
- * - for a field that wraps another control, that control's input, as the fork does;
- * - otherwise the control's root. A row, a list, a dialog or a page is not one of the buttons in
- *   it: its root has the control's text and its place on the screen.
+ * - for a field, the element that takes the typing or the click: the one the control renders
+ *   itself (the <input> of an Input), else the one of the control it wraps (SmartField, the
+ *   filter field of a filter bar), as the fork does: `fill` needs that element;
+ * - an <input> or <select> the control renders itself, whatever the control is;
+ * - otherwise the control's root. A row, a list, a table, a dialog or a page is not one of the
+ *   buttons or check boxes in it, also not one it renders itself (the select-all cell of a grid
+ *   table): its root has the control's text and its place on the screen.
  */
 export function elementOf(root: Element, win: Window): Element {
 	const candidates = [...root.querySelectorAll(INTERACTABLE)].filter((inner) =>
@@ -64,8 +77,8 @@ export function elementOf(root: Element, win: Window): Element {
 	// No control to ask (should not happen for a match): keep what the fork did.
 	if (!control) return candidates[0];
 	const own = candidates.find((inner) => controlAt(inner, win) === control);
-	if (own) return own;
-	return isField(control) ? candidates[0] : root;
+	if (isField(control)) return own ?? candidates[0];
+	return own && TYPING.has(own.tagName) ? own : root;
 }
 
 /**
