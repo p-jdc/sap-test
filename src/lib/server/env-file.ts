@@ -13,11 +13,13 @@ import {
 	readSystems,
 	secretSettings,
 	settingNames,
+	SIGNAVIO_SYSTEM,
 	signInSystems,
 	UFT_GIT_SYSTEM
 } from './systems.js';
 import { IDOC_SAP_SETTINGS } from '#lib/shared/idoc.js';
 import { OCTANE_SETTINGS } from '#lib/shared/octane.js';
+import { SIGNAVIO_SETTINGS } from '#lib/shared/signavio.js';
 import { UFT_SETTINGS } from '#lib/shared/uft.js';
 import type { EnvStatus, SettingName, SettingSource } from '#lib/shared/types.js';
 
@@ -40,14 +42,15 @@ type Resolved = {
 	withheld: Map<SettingName, SettingSource>;
 };
 
-/** The URL setting of each system (systems.json, the OData system, the IDoc targets, Octane and the UFT repository) and the credentials that belong to it. */
+/** The URL setting of each system (systems.json, the OData system, the IDoc targets, Octane, the UFT repository and Signavio) and the credentials that belong to it. */
 function credentialGroups(): { url: SettingName; credentials: SettingName[] }[] {
 	return [
 		...signInSystems().map((s) => s.env),
 		API_SYSTEM,
 		...IDOC_SYSTEMS,
 		OCTANE_SYSTEM,
-		UFT_GIT_SYSTEM
+		UFT_GIT_SYSTEM,
+		SIGNAVIO_SYSTEM
 	].map(({ url, user, password }) => ({
 		url,
 		credentials: [user, password]
@@ -183,6 +186,8 @@ function childVars({ values, withheld }: Resolved): Record<string, string> {
 	for (const name of OCTANE_SETTINGS) delete vars[name];
 	// The repository the UFT tests are read from, and its token: only the app uses them.
 	for (const name of UFT_SETTINGS) delete vars[name];
+	// The Signavio workspace process models are read from, and its technical user: only the app uses them.
+	for (const name of SIGNAVIO_SETTINGS) delete vars[name];
 	return vars;
 }
 

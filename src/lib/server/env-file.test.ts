@@ -341,6 +341,29 @@ describe('the Octane importer', () => {
 	});
 });
 
+describe('the Signavio connection', () => {
+	test('reads its technical user in the app only, never in a run, and the password is masked', async () => {
+		const env = await withEnvFile(null);
+		const { store } = fakeStore({
+			SIGNAVIO_URL: 'https://editor.signavio.com',
+			SIGNAVIO_TENANT: 'a1b2c3d4e5f60718293a4b5c6d7e8f90',
+			SIGNAVIO_USER: 'api-tests@example.com'
+		});
+		await env.changeSetting('SIGNAVIO_PASSWORD', 'signavio-secret', store);
+		expect(await env.readTestEnv(store)).toMatchObject({
+			SIGNAVIO_USER: 'api-tests@example.com',
+			SIGNAVIO_PASSWORD: 'signavio-secret'
+		});
+		expect(await env.runSettings(store)).toEqual({ env: {}, secrets: ['signavio-secret'] });
+
+		// Another workspace host: the user saved for the old one is removed.
+		expect(await env.changeSetting('SIGNAVIO_URL', 'https://app-us.signavio.com', store)).toEqual({
+			cleared: ['SIGNAVIO_USER', 'SIGNAVIO_PASSWORD']
+		});
+		expect(await env.readTestEnv(store)).not.toHaveProperty('SIGNAVIO_PASSWORD');
+	});
+});
+
 describe('the SAP systems the IDoc receiver sends into', () => {
 	test('reach the receiver, never a run, and their passwords are masked', async () => {
 		const env = await withEnvFile(null);
@@ -419,7 +442,11 @@ describe('systems from sap-tests/systems.json', () => {
 			'UFT_GIT_URL',
 			'UFT_GIT_BRANCH',
 			'UFT_GIT_USER',
-			'UFT_GIT_TOKEN'
+			'UFT_GIT_TOKEN',
+			'SIGNAVIO_URL',
+			'SIGNAVIO_TENANT',
+			'SIGNAVIO_USER',
+			'SIGNAVIO_PASSWORD'
 		]);
 		expect((await env.runSettings(NONE)).secrets).toEqual(['sf-pw']);
 

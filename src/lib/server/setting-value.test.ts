@@ -51,6 +51,18 @@ test('Octane is the server without /ui, with https, and the space and workspace 
 	expect(settingProblem('OCTANE_WORKSPACE', '1001/1002')).toMatch(/must be a number/);
 });
 
+test('Signavio is the host of the workspace alone, and the workspace ID has letters and digits', () => {
+	expect(settingProblem('SIGNAVIO_URL', 'https://editor.signavio.com')).toBeUndefined();
+	expect(
+		settingProblem('SIGNAVIO_URL', 'https://editor.signavio.com/p/explorer#/directory/a1')
+	).toBe(
+		"SIGNAVIO_URL must be the workspace's host only, without a path: https://editor.signavio.com"
+	);
+	expect(settingProblem('SIGNAVIO_URL', 'http://editor.signavio.com')).toMatch(/https/);
+	expect(settingProblem('SIGNAVIO_TENANT', 'a1b2c3d4e5f60718293a4b5c6d7e8f90')).toBeUndefined();
+	expect(settingProblem('SIGNAVIO_TENANT', 'my workspace')).toMatch(/workspace ID/);
+});
+
 test('the self-signed host is a host name or IP address only', () => {
 	expect(settingProblem('SAP_SELF_SIGNED_HOST', '203.0.113.10')).toBeUndefined();
 	expect(settingProblem('SAP_SELF_SIGNED_HOST', 'S4H.Trial.Example.com')).toBeUndefined();

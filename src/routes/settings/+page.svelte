@@ -120,6 +120,29 @@
 			]
 		},
 		{
+			title: 'SAP Signavio',
+			subtitle:
+				'Optional: only to read process models from SAP Signavio Process Manager (Processes from Signavio). Only this app uses these, never a test run',
+			fields: [
+				{
+					name: 'SIGNAVIO_URL',
+					label: 'Web address',
+					hint: 'The host you open Signavio on, for example https://editor.signavio.com'
+				},
+				{
+					name: 'SIGNAVIO_TENANT',
+					label: 'Workspace ID',
+					hint: 'In Signavio: Help > Workspace information'
+				},
+				{
+					name: 'SIGNAVIO_USER',
+					label: 'Technical user',
+					hint: 'The e-mail address of a user with the API Edition licence, not a single sign-on user'
+				},
+				{ name: 'SIGNAVIO_PASSWORD', label: 'Password', secret: true }
+			]
+		},
+		{
 			title: 'Browser',
 			subtitle: 'Optional',
 			technical: true,

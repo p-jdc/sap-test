@@ -45,6 +45,13 @@ export const UFT_GIT_SYSTEM = {
 	password: 'UFT_GIT_TOKEN'
 } as const;
 
+/** The Signavio workspace process models are read from: a technical user and its password, no sign-in. */
+export const SIGNAVIO_SYSTEM = {
+	url: 'SIGNAVIO_URL',
+	user: 'SIGNAVIO_USER',
+	password: 'SIGNAVIO_PASSWORD'
+} as const;
+
 /**
  * Where a recording for the system can be saved, and with which recorder: each of its folders
  * except those starting with `_` (reference and agent tests). An SAP system records with the UI5
@@ -161,6 +168,7 @@ export function secretSettings(systems = signInSystems()): SettingName[] {
 		API_SYSTEM.password,
 		...IDOC_SYSTEMS.map((s) => s.password),
 		OCTANE_SYSTEM.password,
-		UFT_GIT_SYSTEM.password
+		UFT_GIT_SYSTEM.password,
+		SIGNAVIO_SYSTEM.password
 	];
 }
