@@ -8,6 +8,7 @@ const wait = (id: number, args: object) =>
 		method: 'tools/call',
 		params: { name: 'browser_wait_for', arguments: args }
 	});
+const request = (id: number) => JSON.stringify({ jsonrpc: '2.0', id, method: 'roots/list' });
 const result = (id: number) => JSON.stringify({ jsonrpc: '2.0', id, result: { content: [] } });
 
 describe('the time limit for a wait for a text', () => {
@@ -74,5 +75,24 @@ describe('the time limit for a wait for a text', () => {
 		expect(sent).toEqual([]);
 		expect(limit.fromServer('not json')).toBe(true);
 		expect(limit.fromServer(result(2))).toBe(true);
+	});
+
+	test('a request of the server with the id of a wait is no answer to it', () => {
+		const limit = guard();
+		limit.fromClient(wait(3, { text: 'Saved' }));
+		expect(limit.fromServer(request(3))).toBe(true);
+		// The wait is still limited, and once it ran out the server's request still goes on.
+		vi.advanceTimersByTime(WAIT_LIMIT_MS);
+		expect(sent).toHaveLength(1);
+		expect(limit.fromServer(request(3))).toBe(true);
+		expect(limit.fromServer(result(3))).toBe(false);
+	});
+
+	test('with both texts the answer names both', () => {
+		const limit = guard();
+		limit.fromClient(wait(4, { textGone: 'Loading', text: 'Savd' }));
+		vi.advanceTimersByTime(WAIT_LIMIT_MS);
+		expect(sent.join('')).toContain('Loading');
+		expect(sent.join('')).toContain('Savd');
 	});
 });

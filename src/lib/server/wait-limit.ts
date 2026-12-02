@@ -26,7 +26,11 @@ const call = z.looseObject({
 			.optional()
 	})
 });
-const answer = z.looseObject({ id: z.union([z.string(), z.number()]) });
+/** An answer of the server. A request of the server has an id too, from a number space of its own. */
+const answer = z.looseObject({
+	id: z.union([z.string(), z.number()]),
+	method: z.undefined().optional()
+});
 
 function parsed(line: string): unknown {
 	try {
@@ -54,9 +58,11 @@ export function waitLimit(toClient: (line: string) => void, limitMs = WAIT_LIMIT
 			if (!text && !textGone) return;
 			const { id } = message.data;
 			const before = Math.min(Math.max(time ?? 0, 0), SERVER_TIME_CAP_S) * 1000;
-			const what = textGone
-				? `The text ${JSON.stringify(textGone)} was still on the page`
-				: `The text ${JSON.stringify(text)} did not appear`;
+			// With both, the server waits for one after the other: which one it is at is not known here.
+			let what = `The text ${JSON.stringify(text)} did not appear`;
+			if (textGone) what = `The text ${JSON.stringify(textGone)} was still on the page`;
+			if (text && textGone)
+				what = `Either the text ${JSON.stringify(textGone)} was still on the page or the text ${JSON.stringify(text)} did not appear`;
 			const timer = setTimeout(() => {
 				open.delete(id);
 				answered.add(id);
