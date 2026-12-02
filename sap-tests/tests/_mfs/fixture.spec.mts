@@ -89,11 +89,11 @@ const waiting = (pause: string) => ({
 	scenario: { ...contourError, steps: [{ enter: 'A' as const }, { pause }], expect: [] }
 });
 /** The run tokens of the scenarios these tests started themselves. */
-const started: string[] = [];
+const ownRuns: string[] = [];
 const runToken = async (response: Response) => {
 	const run: unknown = await response.json();
 	const token = run && typeof run === 'object' && 'token' in run ? String(run.token) : '';
-	started.push(token);
+	ownRuns.push(token);
 	return token;
 };
 const currentStatus = async () => {
@@ -105,7 +105,7 @@ const currentStatus = async () => {
 // one holding the Mock PLC for the tests after it. Each is stopped with its own token, never by force: on a
 // shared Mock PLC the scenario running by now may be someone else's. One that has ended is refused (409).
 test.afterEach(async () => {
-	for (const token of started.splice(0)) await post('/scenario/stop', {}, token);
+	for (const token of ownRuns.splice(0)) await post('/scenario/stop', {}, token);
 });
 
 test('while a scenario runs, only its run token may change anything', async ({ mfs }) => {
