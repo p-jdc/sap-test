@@ -1,6 +1,8 @@
-// Bundles the vendored Playwright-SAP selector engines (vendor/playwright-sap, Apache-2.0) into
-// standalone scripts that stock Playwright accepts in selectors.register(). The vendored files are
-// unmodified; their `@sap/…`, `@injected/…` and `@isomorphic/…` imports are resolved by alias.
+// Bundles the selector engines in entries/ into standalone scripts that stock Playwright accepts
+// in selectors.register(). They are built on the vendored Playwright-SAP code (vendor/playwright-sap,
+// Apache-2.0), whose files are unmodified; their `@sap/…`, `@injected/…` and `@isomorphic/…` imports
+// are resolved by alias. The SID engine is the fork's as it is. The two UI5 engines search as the
+// fork does, but choose the element for a control themselves (entries/element.ts).
 import { buildSync } from 'esbuild';
 import { resolve } from 'node:path';
 

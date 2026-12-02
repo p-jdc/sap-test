@@ -33,6 +33,11 @@ The tests run on stock Playwright. `sap-tests/sap-plugin` adds the SAP locators 
 unchanged under Apache-2.0 and registered as custom selector engines. Specs import `test` and
 `expect` from `sap-plugin` instead of `@playwright/test`.
 
+Two things differ from the fork. A UI5 locator stands for the control it names: a table row is the
+row with its text, not the first button inside it as in the fork (a field such as an `Input` still
+resolves to the element that takes the typing). And the UI5 locators also exist on a locator and
+then search inside it: `page.getByRoleUI5('ColumnListItem', { … }).getByRoleUI5('ObjectNumber')`.
+
 Fiori / UI5 flows are recorded with the plugin's own recorder (`sap-tests/sap-plugin/record.mjs`),
 which also runs on stock Playwright. It asks UI5 itself (`sap.ui.test.RecordReplay`) to describe each
 control and writes `page.locateUI5Control({...})`, a locator that can name a row by the record it
