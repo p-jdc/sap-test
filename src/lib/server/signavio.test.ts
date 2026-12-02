@@ -26,6 +26,13 @@ const MODELS = [
 ];
 
 const down = () => Promise.reject(new TypeError('connection refused'));
+/** A Signavio that signs anyone in and then answers every request with `body`. */
+const afterSignIn = (body: () => Response) => (input: string) =>
+	Promise.resolve(
+		input.endsWith('/p/login')
+			? new Response('token1', { headers: { 'Set-Cookie': 'JSESSIONID=s1' } })
+			: body()
+	);
 /** The sign-in page of the browser where the token should be. */
 const page = () =>
 	Promise.resolve(
@@ -67,6 +74,20 @@ describe('signavioConfig', () => {
 				SIGNAVIO_TENANT: 'a/b'
 			}).problem
 		).toMatch(/^SIGNAVIO_TENANT must be the workspace ID/);
+	});
+
+	test('refuses an address from the environment file that would send the password over http', () => {
+		const set = {
+			SIGNAVIO_URL: 'http://editor.signavio.com',
+			SIGNAVIO_TENANT: FAKE_USER.tenant,
+			SIGNAVIO_USER: FAKE_USER.user,
+			SIGNAVIO_PASSWORD: 's3cret'
+		};
+		expect(signavioConfig(set).problem).toMatch(/^SIGNAVIO_URL must start with https:\/\//);
+		// A stand-in on this computer may use http.
+		expect(signavioConfig({ ...set, SIGNAVIO_URL: 'http://127.0.0.1:5292' }).config?.url).toBe(
+			'http://127.0.0.1:5292'
+		);
 	});
 
 	test('links a model to its page in the Collaboration Hub', () => {
@@ -157,6 +178,51 @@ describe('a session', () => {
 			},
 			signavio.fetch
 		);
+	});
+
+	test('keeps a model whose data has a field of another type than expected', async () => {
+		const entries = [
+			{ rel: 'info', href: `/directory/${SALES}/info`, rep: { name: 'Sales' } },
+			{
+				rel: 'mod',
+				href: `/model/${ORDER}`,
+				rep: { name: 'Order to cash', description: null, rev: '7', updated: null, deleted: 'no' }
+			}
+		];
+		const odd = afterSignIn(() => Response.json(entries));
+		const content = await withSignavio(config, (s) => s.folder(SALES), odd);
+		expect(content.models).toEqual([
+			{
+				id: ORDER,
+				name: 'Order to cash',
+				bpmn: false,
+				link: `https://editor.signavio.com/p/hub/model/${ORDER}`
+			}
+		]);
+	});
+
+	test('refuses an answer that is too large, and says so when one stops arriving', async () => {
+		const huge = afterSignIn(
+			() => new Response('<definitions/>', { headers: { 'Content-Length': '20000001' } })
+		);
+		await expect(withSignavio(config, (s) => s.bpmnXml(ORDER), huge)).rejects.toThrow(
+			'Reading the diagram: the answer is larger than the app reads.'
+		);
+		const broken = afterSignIn(
+			() =>
+				new Response(
+					new ReadableStream({
+						pull(controller) {
+							controller.error(new Error('The operation timed out.'));
+						}
+					})
+				)
+		);
+		const run = withSignavio(config, (s) => s.bpmnXml(ORDER), broken);
+		await expect(run).rejects.toThrow(
+			"Reading the diagram: Signavio's answer did not arrive completely (The operation timed out.)."
+		);
+		await expect(run).rejects.toBeInstanceOf(SignavioError);
 	});
 
 	test('takes IDs with letters and digits only: they are written into the address', async () => {

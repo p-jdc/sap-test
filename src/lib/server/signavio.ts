@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { allowsCredentials } from './origin.js';
 import { SignavioError } from './signavio-error.js';
 import {
 	SIGNAVIO_PAGE_SIZE,
@@ -52,6 +53,12 @@ export function signavioConfig(
 			missing: [],
 			problem: 'SIGNAVIO_URL is not a web address such as https://editor.signavio.com.'
 		};
+	if (!allowsCredentials(url.href))
+		return {
+			missing: [],
+			problem:
+				'SIGNAVIO_URL must start with https://. Over http:// the password would cross the network unencrypted; only an address on this computer may use http://.'
+		};
 	if (!ID.test(value('SIGNAVIO_TENANT')))
 		return {
 			missing: [],
@@ -83,22 +90,34 @@ const Entry = z.object({
 const Entries = z.array(Entry);
 type Entry = z.infer<typeof Entry>;
 
-const FolderData = z.object({
-	name: z.string().optional(),
-	type: z.string().optional(),
-	deleted: z.boolean().optional()
-});
+// The shapes are known from SAP's description, not from our workspace. A field of another type
+// than expected (a null description, a revision number as text) costs that field, not the entry:
+// a model must not vanish from a folder because of it.
+const Text = z
+	.unknown()
+	.transform((v) => (typeof v === 'string' ? v : undefined))
+	.optional();
+const Flag = z
+	.unknown()
+	.transform((v) => (typeof v === 'boolean' ? v : undefined))
+	.optional();
+const Count = z
+	.unknown()
+	.transform((v) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : undefined))
+	.optional();
+
+const FolderData = z.object({ name: Text, type: Text, deleted: Flag });
 
 const ModelData = z.object({
-	name: z.string().default(''),
-	description: z.string().optional(),
-	type: z.string().optional(),
-	namespace: z.string().optional(),
-	rev: z.number().int().nonnegative().optional(),
-	revision: z.string().optional(),
-	updated: z.string().optional(),
-	parentName: z.string().optional(),
-	deleted: z.boolean().optional()
+	name: Text,
+	description: Text,
+	type: Text,
+	namespace: Text,
+	rev: Count,
+	revision: Text,
+	updated: Text,
+	parentName: Text,
+	deleted: Flag
 });
 
 const SearchData = z.object({ totalNrOfResults: z.number().int().nonnegative().optional() });
@@ -131,7 +150,7 @@ function model(
 	const { name, description, type, namespace, rev, revision, updated, parentName } = data.data;
 	const result: SignavioModel = {
 		id,
-		name: name.trim() || id,
+		name: name?.trim() || id,
 		bpmn: namespace?.includes('bpmn2.0') ?? false,
 		link: signavioLink(config, id)
 	};
@@ -169,19 +188,57 @@ type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 /** The most an answer may hold: a large diagram with its sub-processes is a few megabytes. */
 const MAX_ANSWER = 20_000_000;
 
+/**
+ * The body of an answer as text, read piece by piece so that it stops at the limit: an answer
+ * that is too large is refused before it is all in memory. A body that stops arriving (the
+ * request's time limit also ends the download) is reported as that, not as a wrong answer.
+ */
+async function bodyText(response: Response, what: string): Promise<string> {
+	const tooLarge = () => new SignavioError(`${what}: the answer is larger than the app reads.`);
+	if (Number(response.headers.get('content-length') ?? 0) > MAX_ANSWER) throw tooLarge();
+	if (!response.body) return '';
+	const decoder = new TextDecoder();
+	const parts: string[] = [];
+	let size = 0;
+	try {
+		for await (const chunk of response.body) {
+			size += chunk.byteLength;
+			if (size > MAX_ANSWER) throw tooLarge();
+			parts.push(decoder.decode(chunk, { stream: true }));
+		}
+	} catch (e) {
+		if (e instanceof SignavioError) throw e;
+		const reason = e instanceof Error ? e.message : String(e);
+		throw new SignavioError(`${what}: Signavio's answer did not arrive completely (${reason}).`);
+	}
+	parts.push(decoder.decode());
+	return parts.join('');
+}
+
+/** The body of an answer as JSON; null when it is not JSON. */
+async function bodyJson(response: Response, what: string): Promise<unknown> {
+	const body = await bodyText(response, what);
+	try {
+		const parsed: unknown = JSON.parse(body);
+		return parsed;
+	} catch {
+		return null;
+	}
+}
+
 /** What Signavio says in an error answer, shortened; nothing for an HTML page. */
-async function detail(response: Response): Promise<string> {
-	const text = (await response.text().catch(() => '')).trim();
-	if (!text || text.startsWith('<')) return '';
+async function detail(response: Response, what: string): Promise<string> {
+	const said = (await bodyText(response, what).catch(() => '')).trim();
+	if (!said || said.startsWith('<')) return '';
 	try {
 		const parsed = z
 			.object({ message: z.string().optional(), error: z.string().optional() })
-			.safeParse(JSON.parse(text));
+			.safeParse(JSON.parse(said));
 		if (parsed.success) return (parsed.data.message ?? parsed.data.error ?? '').slice(0, 300);
 	} catch {
 		// Not JSON: plain text. Its first characters are enough.
 	}
-	return text.slice(0, 300);
+	return said.slice(0, 300);
 }
 
 /** What to tell a person who signs in through their company's sign-in page, not with a password. */
@@ -198,7 +255,7 @@ async function failure(response: Response, what: string): Promise<SignavioError>
 		return new SignavioError(`${what}: the user has no access to this in Signavio (403).`, 403);
 	if (response.status === 404)
 		return new SignavioError(`${what}: Signavio does not know it (404).`, 404);
-	const said = await detail(response);
+	const said = await detail(response, what);
 	return new SignavioError(
 		`${what}: Signavio answered ${response.status}${said ? `: ${said}` : ''}`,
 		response.status
@@ -261,7 +318,7 @@ export class SignavioSession {
 
 	private async entries(path: string, what: string): Promise<Entry[]> {
 		const response = await this.send(path, what);
-		const parsed = Entries.safeParse(await response.json().catch(() => null));
+		const parsed = Entries.safeParse(await bodyJson(response, what));
 		if (!parsed.success)
 			throw new SignavioError(`${what}: Signavio's answer is not a list of entries.`);
 		return parsed.data;
@@ -279,7 +336,7 @@ export class SignavioSession {
 				tokenonly: 'true'
 			}).toString()
 		});
-		const token = (await response.text().catch(() => '')).trim();
+		const token = (await bodyText(response, what)).trim();
 		// A page instead of a token is the sign-in page of the browser.
 		if (!token || token.length > 4096 || /[\s<>]/.test(token))
 			throw new SignavioError(`${what}: the answer is not a session token. ${SSO_HINT}`);
@@ -342,7 +399,7 @@ export class SignavioSession {
 		if (!ID.test(id)) throw new SignavioError('A Signavio model ID has letters and digits only.');
 		const what = 'Reading the model';
 		const response = await this.send(`/p/model/${id}/info`, what);
-		const body: unknown = await response.json().catch(() => null);
+		const body = await bodyJson(response, what);
 		// The data itself, or wrapped as an entry like those of a folder.
 		const wrapped = Entry.safeParse(body);
 		const found = model(
@@ -366,9 +423,7 @@ export class SignavioSession {
 				);
 			throw e;
 		});
-		const xml = await response.text();
-		if (xml.length > MAX_ANSWER)
-			throw new SignavioError(`${what}: the diagram is larger than the app reads.`);
+		const xml = await bodyText(response, what);
 		if (!xml.includes('definitions'))
 			throw new SignavioError(`${what}: Signavio's answer is not BPMN 2.0 XML.`);
 		return xml;
