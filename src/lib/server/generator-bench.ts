@@ -194,6 +194,8 @@ export interface ScenarioResult {
 	/** `<plan>#<number>`. */
 	id: string;
 	title: string;
+	/** Which repeat of the scenario this is, from 1; absent in a run without repeats. */
+	attempt?: number;
 	/** The session ended with a test file. */
 	written: boolean;
 	/** Why there is no result for the rest: the session failed, or wrote nothing. */
@@ -275,7 +277,7 @@ export function report(label: string, results: readonly ScenarioResult[]): strin
 		...results.map((r) =>
 			[
 				'',
-				cell(`${r.id} ${r.title}`),
+				cell(`${r.id}${r.attempt === undefined ? '' : ` (${r.attempt})`} ${r.title}`),
 				mark(r.written),
 				mark(r.clean),
 				mark(r.passed),
@@ -290,6 +292,150 @@ export function report(label: string, results: readonly ScenarioResult[]): strin
 				.join(' | ')
 				.trim()
 		),
+		'',
+		...(results.some((r) => r.attempt !== undefined) ? [...rateTable(results), ''] : [])
+	].join('\n');
+}
+
+/** What a comparison needs of a result: also read from the saved results of an earlier run. */
+export type ScoredResult = Pick<
+	ScenarioResult,
+	'id' | 'title' | 'written' | 'clean' | 'passed' | 'costUsd'
+>;
+
+/** One scenario over all its attempts. */
+export interface ScenarioRate {
+	id: string;
+	title: string;
+	attempts: number;
+	written: number;
+	clean: number;
+	passed: number;
+}
+
+/** The attempts of each scenario added up, in the order the scenarios first appear. */
+export function byScenario(results: readonly ScoredResult[]): ScenarioRate[] {
+	const rates = new Map<string, ScenarioRate>();
+	for (const r of results) {
+		const rate = rates.get(r.id) ?? {
+			id: r.id,
+			title: r.title,
+			attempts: 0,
+			written: 0,
+			clean: 0,
+			passed: 0
+		};
+		rate.attempts += 1;
+		if (r.written) rate.written += 1;
+		if (r.clean) rate.clean += 1;
+		if (r.passed) rate.passed += 1;
+		rates.set(r.id, rate);
+	}
+	return [...rates.values()];
+}
+
+function rateTable(results: readonly ScoredResult[]): string[] {
+	return [
+		'| Scenario | Attempts | Written | Clean | Passed |',
+		'| --- | --- | --- | --- | --- |',
+		...byScenario(results).map(
+			(r) =>
+				`| ${cell(`${r.id} ${r.title}`)} | ${r.attempts} | ${r.written} | ${r.clean} | ${r.passed} |`
+		)
+	];
+}
+
+function logFactorial(n: number): number {
+	let sum = 0;
+	for (let i = 2; i <= n; i++) sum += Math.log(i);
+	return sum;
+}
+const logChoose = (n: number, k: number) => logFactorial(n) - logFactorial(k) - logFactorial(n - k);
+
+/**
+ * How often two generators that are equally good would differ at least as much as these counts
+ * do (Fisher's exact test, two-sided): `passedA` of `allA` against `passedB` of `allB`.
+ * 1 means no difference at all; below 0.05 chance alone is an unlikely explanation.
+ */
+export function byChance(passedA: number, allA: number, passedB: number, allB: number): number {
+	if (allA === 0 || allB === 0) return 1;
+	const passed = passedA + passedB;
+	/** The chance of `a` passes on side A when the passes fall on the two sides at random. */
+	const chance = (a: number) =>
+		Math.exp(logChoose(allA, a) + logChoose(allB, passed - a) - logChoose(allA + allB, passed));
+	const seen = chance(passedA);
+	let p = 0;
+	for (let a = Math.max(0, passed - allB); a <= Math.min(allA, passed); a++) {
+		const one = chance(a);
+		// Every split that is no more likely than the one seen (with room for rounding).
+		if (one <= seen * (1 + 1e-9)) p += one;
+	}
+	return Math.min(1, p);
+}
+
+export interface BenchSide {
+	/** The labels of the runs added up, e.g. `baseline + baseline-2`. */
+	label: string;
+	results: readonly ScoredResult[];
+}
+
+/** A chance as "n of 100", with "fewer than 1" for the small ones. */
+function chanceIn100(p: number): string {
+	return p < 0.01 ? 'fewer than 1' : String(Math.round(p * 100));
+}
+
+function totals(side: BenchSide) {
+	return {
+		all: side.results.length,
+		written: side.results.filter((r) => r.written).length,
+		clean: side.results.filter((r) => r.clean).length,
+		passed: side.results.filter((r) => r.passed).length,
+		cost: side.results.reduce((sum, r) => sum + (r.costUsd ?? 0), 0)
+	};
+}
+
+const share = (n: number, all: number) =>
+	`${of(n, all)}${all === 0 ? '' : ` (${Math.round((n / all) * 100)} %)`}`;
+const each = (cost: number, all: number) => `$${(cost / Math.max(1, all)).toFixed(2)}`;
+const passedOf = (r: ScenarioRate | undefined) => (r ? of(r.passed, r.attempts) : '–');
+
+/**
+ * Two sides compared, each one run or several runs added up: the totals, whether the difference
+ * in passed tests is more than chance, and the scenarios side by side.
+ */
+export function compare(before: BenchSide, after: BenchSide): string {
+	const a = totals(before);
+	const b = totals(after);
+	const p = byChance(a.passed, a.all, b.passed, b.all);
+	const beforeRates = byScenario(before.results);
+	const afterRates = new Map(byScenario(after.results).map((r) => [r.id, r]));
+	const rows = [
+		...beforeRates.map((r) => ({
+			title: `${r.id} ${r.title}`,
+			before: r,
+			after: afterRates.get(r.id)
+		})),
+		...[...afterRates.values()]
+			.filter((r) => !beforeRates.some((other) => other.id === r.id))
+			.map((r) => ({ title: `${r.id} ${r.title}`, before: undefined, after: r }))
+	];
+	return [
+		`# Generator benchmark: ${before.label} against ${after.label}`,
+		'',
+		`| Measure | ${cell(before.label)} | ${cell(after.label)} |`,
+		'| --- | --- | --- |',
+		`| Tests written | ${share(a.written, a.all)} | ${share(b.written, b.all)} |`,
+		`| Pass the type check and the linter | ${share(a.clean, a.all)} | ${share(b.clean, b.all)} |`,
+		`| Pass on the first run | ${share(a.passed, a.all)} | ${share(b.passed, b.all)} |`,
+		`| Cost per attempt | ${each(a.cost, a.all)} | ${each(b.cost, b.all)} |`,
+		'',
+		p < 0.05
+			? `Passed tests differ by more than chance explains: two equally good generators would differ this much in about ${chanceIn100(p)} of 100 comparisons.`
+			: `The difference in passed tests cannot be told from chance: two equally good generators would differ this much in about ${chanceIn100(p)} of 100 comparisons. More attempts per scenario narrow this down.`,
+		'',
+		`| Scenario | Passed: ${cell(before.label)} | Passed: ${cell(after.label)} |`,
+		'| --- | --- | --- |',
+		...rows.map((r) => `| ${cell(r.title)} | ${passedOf(r.before)} | ${passedOf(r.after)} |`),
 		''
 	].join('\n');
 }
