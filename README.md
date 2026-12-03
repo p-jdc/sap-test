@@ -752,7 +752,9 @@ report (the cause, test or application, what it changed) and a diff of every fil
   one that ends as an error: it masks the passwords as they are and URL- or form-encoded, login
   headers (`Cookie`, `Set-Cookie`, `Authorization`, `X-CSRF-Token`) and SAP's session cookies
   (`MYSAPSSO2`, `SAP_SESSIONID_…`). What the built-in tools return is masked the same way, and a
-  failure of that masking blocks the result. A request
+  failure of that masking blocks the result. The mask also ends a wait for a text
+  (`browser_wait_for`) after 30 seconds with an error: the server itself waits without a limit, and
+  a text that never appears left a session stuck until it was stopped. A request
   of the browser's network list can be read only for its response, not for the headers and body
   it sent. Other encodings of a password (Base64 in a hand-made header, for example) are not
   caught.
