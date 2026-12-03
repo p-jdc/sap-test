@@ -287,6 +287,14 @@ describe('startRun', () => {
 		expect(argv()).not.toContain('--headed');
 	});
 
+	test('with sign-in on, a request for a visible browser is ignored', async () => {
+		const { showsBrowser } = await freshRunner('pass');
+		expect(showsBrowser(true, false)).toBe(true);
+		expect(showsBrowser(true, true)).toBe(false);
+		expect(showsBrowser(false, false)).toBe(false);
+		expect(showsBrowser(undefined, false)).toBe(false);
+	});
+
 	test('passwords never reach the run state, the log or the stored files', async () => {
 		const runner = await freshRunner('secret');
 		// The test project reads its passwords from .env; the runner masks them wherever they are set.

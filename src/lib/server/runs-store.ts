@@ -25,6 +25,13 @@ import {
 /** Stands in for an error message that was removed; where the test failed is kept. */
 const ERROR_REMOVED = 'The error message was removed to save space.';
 
+/** The lines of output a run keeps for its page, and the most characters of one line. */
+export const LOG_LINES = 400;
+export const MAX_LOG_LINE = 4000;
+// What reading that many full lines takes: a character is at most four bytes, and a cut line
+// carries a short note.
+const LOG_BYTES = LOG_LINES * (MAX_LOG_LINE + 20) * 4;
+
 /** The run this process is executing, if any. Set by runner.ts. */
 let liveId: string | null = null;
 
@@ -275,7 +282,7 @@ export function readRunState(id: string): RunState | null {
 		for (const t of tests) t.attachments = [];
 	}
 	// The end of the log only: the file can be many megabytes.
-	const log = tailLines(join(dir, 'output.log'), 400);
+	const log = tailLines(join(dir, 'output.log'), LOG_LINES, LOG_BYTES);
 	return {
 		...toMeta(row),
 		tests,

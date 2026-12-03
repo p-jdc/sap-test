@@ -10,6 +10,7 @@ import {
 	parseEvent,
 	type ReporterEvent
 } from './run-events.js';
+import { redactor } from './redact.js';
 import type { RunState, TestStatus } from '#lib/shared/types.js';
 
 const DIR = '/data/runs/r1';
@@ -262,6 +263,25 @@ describe('parseEvent', () => {
 		const other = eventPrefix(newEventToken());
 		expect(other).not.toBe(prefix);
 		expect(parseEvent(other + JSON.stringify(ended), prefix)).toBeUndefined();
+	});
+
+	test('a secret across the limit of a step title is masked before the title is cut', () => {
+		const secret = 'Pw-of-the-test-user';
+		const begun = {
+			type: 'stepBegin',
+			testId: 't',
+			stepId: 's',
+			// The cut at 2000 characters falls into the middle of the secret.
+			title: 'x'.repeat(1990) + secret,
+			category: 'test.step',
+			startTime: '2026-01-01T00:00:00.000Z'
+		};
+		const mask = redactor([secret]);
+		const event = parseEvent(prefix + JSON.stringify(begun), prefix, mask);
+		expect(JSON.stringify(event)).not.toContain('Pw-of');
+		expect(event).toMatchObject({ title: 'x'.repeat(1990) + '***' });
+		// Without the mask the first part of the secret is what the cut leaves.
+		expect(JSON.stringify(parseEvent(prefix + JSON.stringify(begun), prefix))).toContain('Pw-of');
 	});
 
 	test("a line that is no JSON, or has no event's shape, is dropped", () => {

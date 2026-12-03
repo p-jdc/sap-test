@@ -7,6 +7,7 @@ import { runBlocker } from '#lib/server/healer.js';
 import {
 	activeRunId,
 	getLiveState,
+	showsBrowser,
 	startRun,
 	stopRun,
 	testSteps,
@@ -58,9 +59,7 @@ export const startTestRun = command(
 		// The healer runs the test it repairs itself; a run beside it would share the browser's
 		// session and the test results folder; so does the planner with its seed test. And code the
 		// healer wrote runs only after a person has read it.
-		// A visible browser opens on the machine that runs the app. With sign-in on that is a server,
-		// where nobody sees the window: the request is ignored.
-		const headed = input.headed === true && authMode() === 'off';
+		const headed = showsBrowser(input.headed, authMode() !== 'off');
 		const result = await startRun({ ...input, headed }, () => runBlocker());
 		if (!result.ok) error(409, result.error);
 		await recordActivity(

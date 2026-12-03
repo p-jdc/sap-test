@@ -115,6 +115,14 @@ const TEST_ENV = /^(SAP_|ODATA_|IDOC_|MFS_|PLAYWRIGHT_|PW_|NODE_|LC_|XDG_)/;
  */
 const EXTRA_NAMES = 'TEST_APP_CHILD_ENV';
 
+/** The names in TEST_APP_CHILD_ENV. */
+export function extraChildNames(env: NodeJS.ProcessEnv = process.env): string[] {
+	return (env[EXTRA_NAMES] ?? '')
+		.split(',')
+		.map((name) => name.trim())
+		.filter(Boolean);
+}
+
 /** The names of the settings in sap-tests/systems.json; none when that file cannot be read. */
 function knownSettings(): string[] {
 	try {
@@ -144,13 +152,7 @@ export function childEnv(
 		.split(delimiter)
 		.filter((d) => !isShim(d))
 		.join(delimiter);
-	const named = new Set([
-		...knownSettings(),
-		...(env[EXTRA_NAMES] ?? '')
-			.split(',')
-			.map((name) => name.trim())
-			.filter(Boolean)
-	]);
+	const named = new Set([...knownSettings(), ...extraChildNames(env)]);
 	const kept = Object.fromEntries(
 		Object.entries(env).filter(
 			([name]) =>

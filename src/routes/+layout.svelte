@@ -94,19 +94,23 @@
 				tooltip="Show or hide the menu"
 			></ui5-button>
 			<ui5-shellbar-spacer slot="content"></ui5-shellbar-spacer>
-			<div
-				slot="content"
-				class="bar-switch"
-				title="Open a browser window when a test runs, so you can watch it"
-			>
-				<ui5-label for="show-browser">Show browser</ui5-label>
-				<ui5-switch
-					id="show-browser"
-					accessible-name="Show browser"
-					checked={view.showBrowser || undefined}
-					onchange={(e: Event) => setShowBrowser((e.target as HTMLInputElement).checked)}
-				></ui5-switch>
-			</div>
+			<!-- The window opens on the machine that runs the app: with sign-in on that is a server,
+			     and the server ignores the request (showsBrowser in runner.ts). -->
+			{#if me?.auth === false}
+				<div
+					slot="content"
+					class="bar-switch"
+					title="Open a browser window when a test runs, so you can watch it"
+				>
+					<ui5-label for="show-browser">Show browser</ui5-label>
+					<ui5-switch
+						id="show-browser"
+						accessible-name="Show browser"
+						checked={view.showBrowser || undefined}
+						onchange={(e: Event) => setShowBrowser((e.target as HTMLInputElement).checked)}
+					></ui5-switch>
+				</div>
+			{/if}
 			<div slot="content" class="bar-switch" title="Also show file names, code and logs">
 				<ui5-label for="technical">Technical details</ui5-label>
 				<ui5-switch

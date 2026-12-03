@@ -113,12 +113,18 @@ export type ReporterEvent = z.infer<typeof ReporterEventSchema>;
 
 /**
  * The reporter event in one line of the run's output, or undefined when the line is not one: it
- * does not start with this run's prefix, is no JSON, or does not have an event's shape.
+ * does not start with this run's prefix, is no JSON, or does not have an event's shape. `mask`
+ * hides the secrets in the event's texts before the long ones are cut: a secret cut in two would
+ * no longer be recognised, and its first part would stay.
  */
-export function parseEvent(line: string, prefix: string): ReporterEvent | undefined {
+export function parseEvent(
+	line: string,
+	prefix: string,
+	mask: (value: unknown) => unknown = (value) => value
+): ReporterEvent | undefined {
 	if (!line.startsWith(prefix)) return undefined;
 	try {
-		const event = ReporterEventSchema.safeParse(JSON.parse(line.slice(prefix.length)));
+		const event = ReporterEventSchema.safeParse(mask(JSON.parse(line.slice(prefix.length))));
 		return event.success ? event.data : undefined;
 	} catch {
 		return undefined;

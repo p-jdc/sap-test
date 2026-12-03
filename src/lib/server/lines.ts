@@ -39,9 +39,13 @@ export function lineSplitter(onLine: (line: string) => void, maxLine = MAX_LINE)
 	};
 }
 
+/** Starts a line of which tailLines read only the end. */
+export const CUT_LINE = '… (line cut) ';
+
 /**
  * The last `count` lines of a text file, read from its end: at most `maxBytes` are read, however
- * large the file is. A line cut off by that limit is left out.
+ * large the file is. A line cut off by that limit is left out, unless it is the only one with
+ * text: then its end is kept, marked with CUT_LINE.
  */
 export function tailLines(path: string, count: number, maxBytes = 1_000_000): string[] {
 	let fd: number;
@@ -62,7 +66,11 @@ export function tailLines(path: string, count: number, maxBytes = 1_000_000): st
 		}
 		const lines = bytes.subarray(0, read).toString('utf8').split('\n');
 		// The read started inside a line (and maybe inside a character).
-		if (length < size) lines.shift();
+		if (length < size) {
+			const cut = lines.shift() ?? '';
+			// A character the read started inside decodes to U+FFFD: those go.
+			if (!lines.some((line) => line !== '')) lines.unshift(CUT_LINE + cut.replace(/^\uFFFD+/, ''));
+		}
 		return lines.slice(-count);
 	} finally {
 		closeSync(fd);

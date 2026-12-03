@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { lineSplitter, tailLines } from './lines.js';
+import { CUT_LINE, lineSplitter, tailLines } from './lines.js';
 
 function collect(maxLine?: number) {
 	const lines: string[] = [];
@@ -61,6 +61,15 @@ describe('tailLines', () => {
 		expect(tailLines(file, 400, 20)).toEqual(['ä-line', 'last', '']);
 		// The limit falls into the middle of "ä": no broken character comes out.
 		expect(tailLines(file, 400, 12)).toEqual(['last', '']);
+	});
+
+	test('a file whose only line is longer than the limit keeps its end, marked as cut', () => {
+		const file = join(dir, 'one-line.log');
+		writeFileSync(file, 'x'.repeat(5000) + 'the end\n');
+		expect(tailLines(file, 400, 8)).toEqual([CUT_LINE + 'the end', '']);
+		// Not when whole lines follow the cut one.
+		writeFileSync(file, 'x'.repeat(5000) + '\nwhole\n');
+		expect(tailLines(file, 400, 8)).toEqual(['whole', '']);
 	});
 
 	test('a missing file has no lines', () => {

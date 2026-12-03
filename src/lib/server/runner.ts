@@ -22,7 +22,9 @@ import {
 } from './run-events.js';
 import {
 	applyRetention,
+	LOG_LINES,
 	markLive,
+	MAX_LOG_LINE,
 	pruneRuns,
 	readRunState,
 	readRunSteps,
@@ -31,11 +33,18 @@ import {
 } from './runs-store.js';
 import type { LiveView, RunState, RunStatus, RunStep } from '#lib/shared/types.js';
 
-const LOG_TAIL = 400;
+const LOG_TAIL = LOG_LINES;
 /** The longest line of output kept, in characters; a longer one is cut. */
-export const MAX_LOG_LINE = 4000;
+export { MAX_LOG_LINE };
 /** The most output.log holds, in characters; what a run prints after that is not kept. */
 export const MAX_LOG_SIZE = 20_000_000;
+
+/**
+ * Whether a run shows its browser. The window opens on the machine that runs the app: with
+ * sign-in on that is a server, where nobody sees it, so the request is ignored there.
+ */
+export const showsBrowser = (asked: boolean | undefined, signIn: boolean) =>
+	asked === true && !signIn;
 
 type Live = { state: RunState; proc: ChildProcess; updates: EventTarget; dir: string };
 let active: Live | null = null;
@@ -179,9 +188,9 @@ export async function startRun(
 		pending = [];
 	};
 	const onLine = (raw: string) => {
-		const event = parseEvent(raw, prefix);
+		const event = parseEvent(raw, prefix, redact);
 		if (event) {
-			applyEvent(live.state, dir, redact(event));
+			applyEvent(live.state, dir, event);
 			return;
 		}
 		// An event line that is cut off or malformed is dropped. A line with the marker but not this

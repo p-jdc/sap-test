@@ -8,6 +8,7 @@ import { UFT_SETTINGS } from '#lib/shared/uft.js';
 import {
 	APP_SECRETS,
 	childEnv,
+	extraChildNames,
 	nodeWarning,
 	playwrightNode,
 	REQUIRED_NODE_MAJOR
@@ -128,6 +129,11 @@ describe('childEnv', () => {
 		expect(env.MY_FLAG).toBe('1');
 		expect(env).not.toHaveProperty('OTHER');
 		expect(env).not.toHaveProperty('BETTER_AUTH_SECRET');
+		expect(extraChildNames({ TEST_APP_CHILD_ENV: 'MY_FLAG, ,OTHER_URL' })).toEqual([
+			'MY_FLAG',
+			'OTHER_URL'
+		]);
+		expect(extraChildNames({})).toEqual([]);
 	});
 });
 
