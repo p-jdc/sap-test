@@ -12,6 +12,8 @@
 	} from '#lib/client/links.js';
 	import { errorMessage, runAndOpen } from '#lib/client/run-actions.js';
 	import { view } from '#lib/client/view.svelte.js';
+	import { failureOf } from '#lib/shared/failure-text.js';
+	import { matchFlow } from '#lib/shared/flow-match.js';
 	import { duration, scopeLabel, when } from '#lib/shared/format.js';
 	import {
 		getRun,
@@ -21,6 +23,7 @@
 		stopTestRun,
 		watchRunLive
 	} from '#lib/remote/runs.remote.js';
+	import { getSpecs } from '#lib/remote/specs.remote.js';
 	import type { RunStep, RunTest } from '#lib/shared/types.js';
 
 	const id = $derived(page.params.id ?? '');
@@ -28,6 +31,15 @@
 	const isLive = $derived(runs.current?.active === id);
 	const query = $derived(isLive ? watchRunLive({ id, log: true }) : getRun(id));
 	const run = $derived(query.current);
+	// The parsed tests name the failed step and its control; without them the error alone speaks.
+	const specs = getSpecs();
+	const specTests = $derived(specs.current?.flatMap((f) => f.tests) ?? []);
+	/** The failed step of a test and why it failed, in words. */
+	function failure(t: RunTest) {
+		// A finished test of a live run has its steps left out; they are the ones stepsOf() fetches.
+		const withSteps = t.stepsOmitted ? { ...t, steps: stepsOf(t) } : t;
+		return failureOf(matchFlow(specTests, run?.tests ?? [], t.key).test, withSteps);
+	}
 	/** The tests of a sign-in that failed did not run (Playwright skips them). */
 	const signInFailed = $derived(run?.tests.some((t) => t.setup && t.status === 'failed') ?? false);
 	/** The last action's error; cleared when the page moves to another run. */
@@ -266,11 +278,21 @@
 							: ''}.
 					</ui5-message-strip>
 				{:else if t.error}
+					{@const f = failure(t)}
 					<ui5-message-strip design="Negative" hide-close-button>
-						This test did not finish successfully. “View the steps” shows where it stopped{t
-							.attachments.length
-							? ', and the picture below shows the screen at that moment'
-							: ''}.
+						{#if f.why}
+							<strong>{f.why}</strong>
+						{:else}
+							This test did not finish successfully.
+						{/if}
+						{#if f.step}
+							<div>It stopped at this step: {f.step}</div>
+						{/if}
+						<div>
+							“View the steps” shows where it stopped{t.attachments.length
+								? ', and the picture below shows the screen at that moment'
+								: ''}.
+						</div>
 					</ui5-message-strip>
 					<details>
 						<summary>Show the error message</summary>

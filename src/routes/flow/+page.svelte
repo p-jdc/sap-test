@@ -16,6 +16,7 @@
 	} from '#lib/client/links.js';
 	import { errorMessage } from '#lib/client/run-actions.js';
 	import { view } from '#lib/client/view.svelte.js';
+	import { describeFailure, failureOf } from '#lib/shared/failure-text.js';
 	import { matchFlow } from '#lib/shared/flow-match.js';
 	import { overlaySteps } from '#lib/shared/flow-overlay.js';
 	import { duration, kindLabel, LOCATOR_LABEL, statusLabel, when } from '#lib/shared/format.js';
@@ -25,6 +26,8 @@
 
 	const nodeTypes = { step: StepNode, terminal: TerminalNode };
 	const ROW = 104;
+	/** Room below the failed step for the sentence that says why it failed. */
+	const WHY = 52;
 
 	const key = $derived(page.url.searchParams.get('key') ?? '');
 	const specs = getSpecs();
@@ -53,6 +56,8 @@
 	const runTest = $derived(flow.runTest);
 	const source = $derived(test ? getSpecSource(test.file) : undefined);
 	const overlay = $derived(test ? overlaySteps(test.steps, runTest) : {});
+	/** The failed step and why it failed, in words. */
+	const failure = $derived(test && runTest ? failureOf(test, runTest) : {});
 
 	// The live stream ends with the run; refresh the run list so `active` clears and the picker updates.
 	$effect(() => {
@@ -71,6 +76,10 @@
 		if (!test) return;
 		const steps = test.steps;
 		const end = runTest?.status ?? (runTest?.running ? 'running' : undefined);
+		const why = view.technical ? undefined : failure.why;
+		// The steps below the failed one move down by the room its sentence takes.
+		const failedAt = why ? steps.findIndex((s) => s.id === failure.stepId) : -1;
+		const y = (i: number) => (i + 1) * ROW + (failedAt >= 0 && i > failedAt ? WHY : 0);
 		nodes = [
 			{
 				id: 'start',
@@ -82,15 +91,15 @@
 			...steps.map((step, i) => ({
 				id: step.id,
 				type: 'step',
-				position: { x: 0, y: (i + 1) * ROW },
-				data: { step, overlay: overlay[step.id] },
+				position: { x: 0, y: y(i) },
+				data: { step, overlay: overlay[step.id], why: i === failedAt ? why : undefined },
 				selected: step.id === selectedId,
 				draggable: false
 			})),
 			{
 				id: 'end',
 				type: 'terminal',
-				position: { x: 0, y: (steps.length + 1) * ROW },
+				position: { x: 0, y: y(steps.length) },
 				data: {
 					label: end ? `Test ${statusLabel(end).toLowerCase()}` : 'End',
 					sub: runTest?.duration === undefined ? undefined : duration(runTest.duration),
@@ -247,6 +256,7 @@
 					{#if runTest.error && view.technical}
 						<pre class="log">{runTest.error.message}</pre>
 					{:else if runTest.error}
+						{#if failure.why}<strong class="why">{failure.why}</strong>{/if}
 						<span>
 							The test stopped at the step marked in red. The steps after it were not reached.
 						</span>
@@ -316,6 +326,13 @@
 							</div>
 						{:else}
 							<span class="muted">Run the test to see how this step goes.</span>
+						{/if}
+						{#if selectedOverlay?.status === 'failed'}
+							{@const why =
+								selected.id === failure.stepId
+									? failure.why
+									: describeFailure(selectedOverlay.error, selected)}
+							{#if why}<span>{why}</span>{/if}
 						{/if}
 					{/if}
 					<dl class:hidden={!view.technical}>
@@ -421,6 +438,9 @@
 	}
 	.hidden {
 		display: none;
+	}
+	.why {
+		overflow-wrap: anywhere;
 	}
 	.shot {
 		display: block;

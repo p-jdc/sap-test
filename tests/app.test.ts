@@ -116,6 +116,31 @@ test('running a demo test streams to a finished, passed run', async ({ page }) =
 	await expect(page.locator('.svelte-flow__node .node.passed')).toHaveCount(5);
 });
 
+test('a failed test says what was expected and what the screen showed instead', async ({
+	page
+}) => {
+	const expected =
+		'Expected the status to say “Sales order 4711 created”, but it said “Fill all fields”.';
+	await page.goto(
+		'/flow?key=' +
+			encodeURIComponent('_demo/order-form.spec.ts::demo: intentional failure (shows trace)')
+	);
+	await page.locator('ui5-button', { hasText: 'Run this test' }).click();
+	await expect(page.getByText('Test failed')).toBeVisible({ timeout: 30_000 });
+	// On the red step and next to the steps, without opening the error message.
+	await expect(page.locator('.svelte-flow__node .node.failed')).toContainText(expected);
+	await expect(page.locator('aside')).toContainText(expected);
+	await expect(page.getByText('Show the error message')).toBeVisible();
+
+	// The result page names the step too.
+	await page.getByRole('link', { name: 'Open the whole run' }).click();
+	const strip = page.locator('ui5-message-strip', { hasText: expected });
+	await expect(strip).toBeVisible();
+	await expect(strip).toContainText(
+		'It stopped at this step: Check that the status says “Sales order 4711 created”'
+	);
+});
+
 test('settings page lists the settings without showing values', async ({ page }) => {
 	await page.goto('/settings');
 	await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
