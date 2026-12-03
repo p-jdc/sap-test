@@ -79,6 +79,30 @@ describe('startRecording refuses', () => {
 		expect(recorder.recorderState().status).toBe('idle');
 	});
 
+	test('a start page that is no web address', async () => {
+		const { dir, recorder } = await recorderWith(SAP);
+		for (const url of [
+			'data:text/html,<script>window.sapRecorderReport({})</script>',
+			'file:///etc/passwd',
+			'javascript:alert(1)',
+			'chrome://settings'
+		]) {
+			// Without login any host is allowed, but only a web address.
+			// oxlint-disable-next-line no-await-in-loop
+			const result = await recorder.startRecording({
+				folder: 'fiori',
+				name: 'x',
+				url,
+				noLogin: true
+			});
+			expect(result).toEqual({
+				ok: false,
+				error: 'The start URL must start with https:// or http://.'
+			});
+		}
+		expect(existsSync(join(dir, 'tests'))).toBe(false);
+	});
+
 	test('a name without letters or digits', async () => {
 		const { recorder } = await recorderWith(SAP);
 		expect(await recorder.startRecording({ folder: 'fiori', name: ' ../ ' })).toEqual({
@@ -132,11 +156,35 @@ const mode = process.env.FAKE_RECORDER;
 // came before the handler would end the process at once.
 if (mode === 'stuck') process.on('SIGTERM', () => {});
 if (mode === 'hang') process.on('SIGTERM', () => process.exit(0));
+const output = args[args.indexOf('-o') + 1];
+// Saves when asked to stop, as a recording does.
+if (mode === 'late')
+	process.on('SIGTERM', () => {
+		writeFileSync(output, "import { test } from '@playwright/test';\n");
+		process.exit(0);
+	});
 console.log('logging in with ' + args.at(-1));
 process.stderr.write('a warning without newline');
 if (mode === 'save')
 	writeFileSync(args[args.indexOf('-o') + 1], "import { test } from '@playwright/test';\n");
-if (mode === 'stuck' || mode === 'hang') setInterval(() => {}, 1000);
+// What stock codegen writes when a person signs in in its window.
+if (mode === 'password')
+	writeFileSync(
+		output,
+		[
+			"import { test, expect } from '@playwright/test';",
+			'',
+			"test('test', async ({ page }) => {",
+			"\tawait page.goto('https://sap.example.com/fiori');",
+			"\tawait page.getByRole('textbox', { name: 'User' }).fill('U');",
+			"\tawait page.getByRole('textbox', { name: 'Password' }).fill('typed by hand');",
+			"\tawait page.getByRole('textbox', { name: 'PIN' }).fill('P');",
+			"\tawait page.getByRole('button', { name: 'Log On' }).click();",
+			'});',
+			''
+		].join('\n')
+	);
+if (mode === 'stuck' || mode === 'hang' || mode === 'late') setInterval(() => {}, 1000);
 `;
 
 // A stand-in for the UI5 recorder (sap-plugin/record.mjs): it notes its arguments and whether it
@@ -146,12 +194,13 @@ import { writeFileSync } from 'node:fs';
 const args = process.argv.slice(2);
 writeFileSync('argv.json', JSON.stringify(args));
 console.log('password: ' + (process.env.SAP_PASSWORD || 'none'));
+console.log('switches: ' + JSON.stringify([process.env.SAP_RECORD_HEADLESS, process.env.SAP_RECORD_DEBUG_PORT]));
 writeFileSync(args[1], "import { test } from '../../sap-plugin';\n");
 `;
 
 type Recorder = Awaited<ReturnType<typeof recorderWith>>['recorder'];
 
-async function installedRecorder(mode: 'save' | 'empty' | 'hang' | 'stuck') {
+async function installedRecorder(mode: 'save' | 'empty' | 'hang' | 'stuck' | 'late' | 'password') {
 	const made = await recorderWith(SAP);
 	const pkg = join(made.packages, 'playwright-sap-recorder');
 	mkdirSync(pkg, { recursive: true });
@@ -205,7 +254,8 @@ describe('startRecording', () => {
 			'--target',
 			'playwright-test',
 			'-o',
-			'tests/webgui/create-order.spec.ts',
+			// Where the recorder writes; the app saves the spec from it.
+			'tests/webgui/create-order.recording.ts',
 			// Added by recorder/codegen.cjs inside the recorder process, not on its command line.
 			'--sap-login',
 			'U',
@@ -268,7 +318,7 @@ describe('startRecording', () => {
 		expect(state.log).toContain('password: ***');
 		expect(JSON.parse(readFileSync(join(dir, 'argv.json'), 'utf8'))).toEqual([
 			'https://sap.example.com/fiori',
-			'tests/fiori/create-order.spec.ts',
+			'tests/fiori/create-order.recording.ts',
 			'--name',
 			'Create order',
 			'--login',
@@ -293,12 +343,158 @@ describe('startRecording', () => {
 		expect(state.log).toContain('password: none');
 		expect(JSON.parse(readFileSync(join(dir, 'argv.json'), 'utf8'))).toEqual([
 			'https://ui5.example.com/cart/index.html',
-			'tests/fiori/demokit/cart-demo.spec.ts',
+			'tests/fiori/demokit/cart-demo.recording.ts',
 			'--name',
 			'Cart demo',
 			'--env',
 			'SAP_URL,SAP_USERNAME,SAP_PASSWORD'
 		]);
+	});
+});
+
+describe('a recording on a shared app', () => {
+	const ANNA = { id: 'u1', name: 'Anna' };
+
+	test('is stopped only by who started it or an admin', async () => {
+		const { recorder } = await installedRecorder('hang');
+		// Nothing records: nothing to refuse.
+		expect(recorder.mayStopRecording({ id: 'u2', role: 'member' })).toBe(true);
+		await recorder.startRecording({ folder: 'webgui', name: 'x', by: ANNA });
+		expect(recorder.recorderState().startedBy).toBe('Anna');
+		expect(recorder.mayStopRecording({ id: 'u2', role: 'member' })).toBe(false);
+		expect(recorder.mayStopRecording()).toBe(false);
+		expect(recorder.mayStopRecording({ id: 'u2', role: 'admin' })).toBe(true);
+		expect(recorder.mayStopRecording({ id: 'u1', role: 'member' })).toBe(true);
+		await stateWhen(recorder, (state) => state.log.includes('logging in with ***'));
+		recorder.stopRecording();
+		await stateWhen(recorder, ended);
+		// Ended: the next recording is whoever starts it.
+		expect(recorder.mayStopRecording({ id: 'u2', role: 'member' })).toBe(true);
+	});
+
+	test('with sign-in off has no owner', async () => {
+		const { recorder } = await installedRecorder('hang');
+		await recorder.startRecording({ folder: 'webgui', name: 'x' });
+		expect(recorder.recorderState().startedBy).toBeUndefined();
+		expect(recorder.mayStopRecording()).toBe(true);
+		await stateWhen(recorder, (state) => state.log.includes('logging in with ***'));
+		recorder.stopRecording();
+		await stateWhen(recorder, ended);
+	});
+
+	test('is stopped at its time limit and saves what it has', async () => {
+		const { dir, recorder } = await installedRecorder('late');
+		// Long enough for the stand-in to start and listen for the stop.
+		await recorder.startRecording({ folder: 'webgui', name: 'x' }, 1500);
+		await vi.waitFor(
+			() => {
+				expect(ended(recorder.recorderState())).toBe(true);
+			},
+			{ timeout: 10_000 }
+		);
+		const state = recorder.recorderState();
+		expect(state.status).toBe('saved');
+		expect(state.log).toContain('The recording reached its limit of 0 minutes and was stopped.');
+		expect(existsSync(join(dir, 'tests/webgui/x.spec.ts'))).toBe(true);
+	});
+
+	test('leaves a file that appeared under its name during the recording', async () => {
+		const { dir, recorder } = await installedRecorder('late');
+		await recorder.startRecording({ folder: 'webgui', name: 'x' });
+		await stateWhen(recorder, (state) => state.log.includes('logging in with ***'));
+		const taken = join(dir, 'tests/webgui/x.spec.ts');
+		writeFileSync(taken, '// written by someone else\n');
+		recorder.stopRecording();
+		const state = await stateWhen(recorder, ended);
+		expect(state.status).toBe('saved');
+		expect(state.file).toBe('webgui/x-2.spec.ts');
+		expect(state.log.slice(-2)).toEqual([
+			'webgui/x.spec.ts appeared during the recording and was left as it is.',
+			'Saved webgui/x-2.spec.ts'
+		]);
+		expect(readFileSync(taken, 'utf8')).toBe('// written by someone else\n');
+		expect(readFileSync(join(dir, 'tests/webgui/x-2.spec.ts'), 'utf8')).toBe(
+			"import { test } from '../../sap-plugin';\n"
+		);
+		// Nothing of the recording is left next to the specs.
+		expect(existsSync(join(dir, 'tests/webgui/x.recording.ts'))).toBe(false);
+	});
+
+	test("does not pass on the switches of the UI5 recorder's own checks", async () => {
+		const { recorder } = await installedRecorder('save');
+		vi.stubEnv('SAP_RECORD_HEADLESS', '1');
+		vi.stubEnv('SAP_RECORD_DEBUG_PORT', '9222');
+		await recorder.startRecording({ folder: 'fiori', name: 'x' });
+		const state = await stateWhen(recorder, ended);
+		expect(state.log).toContain('switches: ["",""]');
+	});
+
+	test('keeps a password typed in the recording window out of the saved test', async () => {
+		const { dir, recorder } = await installedRecorder('password');
+		await recorder.startRecording({ folder: 'webgui', name: 'x' });
+		const state = await stateWhen(recorder, ended);
+		expect(state.status).toBe('saved');
+		expect(state.log.at(-2)).toContain('A password was typed during the recording.');
+		const spec = readFileSync(join(dir, 'tests/webgui/x.spec.ts'), 'utf8');
+		expect(spec).not.toContain('typed by hand');
+		expect(spec.split('\n')).toEqual([
+			"import { test, expect, fillSecret } from '../../sap-plugin';",
+			'',
+			"test('test', async ({ page }) => {",
+			"\tawait page.goto('https://sap.example.com/fiori');",
+			"\tawait page.getByRole('textbox', { name: 'User' }).fill('U');",
+			'\t// FIXME: a password was typed here. It was not recorded: set RECORDED_PASSWORD or name the variable that holds it.',
+			"\tawait fillSecret(page.getByRole('textbox', { name: 'Password' }), process.env.RECORDED_PASSWORD!);",
+			// Not a field named like a password, but the password of the settings was typed into it.
+			'\t// FIXME: a password was typed here. It was not recorded: set RECORDED_PASSWORD or name the variable that holds it.',
+			"\tawait fillSecret(page.getByRole('textbox', { name: 'PIN' }), process.env.RECORDED_PASSWORD!);",
+			"\tawait page.getByRole('button', { name: 'Log On' }).click();",
+			'});',
+			''
+		]);
+	});
+});
+
+describe('withoutTypedPasswords', () => {
+	test('replaces what was typed into a password field, however the field is found', async () => {
+		const { recorder } = await recorderWith(SAP);
+		const typed = (locator: string, how = 'fill') =>
+			recorder.withoutTypedPasswords(
+				`import { test } from '@playwright/test';\n\tawait ${locator}.${how}('it\\'s secret');\n`
+			);
+		for (const locator of [
+			`page.getByLabel('Password')`,
+			`page.getByPlaceholder('Kennwort')`,
+			`page.locator('input[type="password"]')`,
+			`page.locator('#j_password')`,
+			`page.locator('iframe').contentFrame().getByRole('textbox', { name: 'New Passcode' })`,
+			`page.locator('#pwd')`
+		]) {
+			expect(typed(locator)).toBe(
+				`import { test, fillSecret } from '@playwright/test';\n` +
+					`\t// FIXME: a password was typed here. It was not recorded: set RECORDED_PASSWORD or name the variable that holds it.\n` +
+					`\tawait fillSecret(${locator}, process.env.RECORDED_PASSWORD!);\n`
+			);
+		}
+		expect(typed(`page.getByLabel('Password')`, 'pressSequentially')).not.toContain('secret');
+		expect(typed(`page.getByLabel('Password')`, 'type')).not.toContain('secret');
+	});
+
+	test('leaves other fields and specs without a password as they are', async () => {
+		const { recorder } = await recorderWith(SAP);
+		const spec = `import { test } from '@playwright/test';\n\tawait page.getByLabel('Order').fill('4711');\n\tawait page.getByRole('button', { name: 'Reset password' }).click();\n`;
+		expect(recorder.withoutTypedPasswords(spec, ['P'])).toBe(spec);
+	});
+
+	test('replaces a known password typed into any field, also with characters codegen escapes', async () => {
+		const { recorder } = await recorderWith(SAP);
+		const spec = `import { test, fillSecret } from '@playwright/test';\n\tawait page.getByLabel('Code').fill('a\\'b\\\\c');\n`;
+		const without = recorder.withoutTypedPasswords(spec, ['', "a'b\\c"]);
+		expect(without).toBe(
+			`import { test, fillSecret } from '@playwright/test';\n` +
+				`\t// FIXME: a password was typed here. It was not recorded: set RECORDED_PASSWORD or name the variable that holds it.\n` +
+				`\tawait fillSecret(page.getByLabel('Code'), process.env.RECORDED_PASSWORD!);\n`
+		);
 	});
 });
 

@@ -2,6 +2,7 @@
 	import { errorMessage } from '#lib/client/run-actions.js';
 	import { view } from '#lib/client/view.svelte.js';
 	import {
+		allowOdataTestsOnSystem,
 		clearOdataLog,
 		getOdataEntitySets,
 		getOdataRequest,
@@ -252,6 +253,18 @@
 {#if status?.error}
 	<ui5-message-strip design="Negative" hide-close-button>{status.error}</ui5-message-strip>
 {/if}
+{#if snap?.testsBlocked}
+	<ui5-message-strip design="Critical" hide-close-button>
+		{snap.testsBlocked}
+		<ui5-button
+			design="Transparent"
+			disabled={busy || undefined}
+			onclick={() => run(() => allowOdataTestsOnSystem())}
+		>
+			Let the API tests call the SAP system
+		</ui5-button>
+	</ui5-message-strip>
+{/if}
 
 {#if !snap}
 	<ui5-busy-indicator active size="L" class="page-busy"></ui5-busy-indicator>
@@ -310,7 +323,7 @@
 			</div>
 			<p class="muted">
 				{snap.forTests
-					? 'Tests started here call the mock instead of the SAP system in the settings, until you switch this off or stop the mock.'
+					? 'Tests started here call the mock instead of the SAP system in the settings. Switching this off or stopping the mock keeps runs from starting until an admin confirms that they may call the SAP system.'
 					: 'Tests started here call the SAP system in the settings.'}
 			</p>
 		</div>

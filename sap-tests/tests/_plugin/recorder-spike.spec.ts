@@ -8,6 +8,7 @@ import {
 	recorderIdle,
 	recorderReady,
 	renderSpec,
+	reportedStep,
 	stepLocator
 } from '../../sap-plugin/recorder';
 import type { RecordedStep } from '../../sap-plugin/recorder';
@@ -454,6 +455,146 @@ test('the written spec stays valid code when a value or a hint has line breaks',
 		`\t// click was not recorded`,
 		`});`,
 		``
+	]);
+});
+
+// What a script in the recorded page could send to the recorder, to get code of its own into the
+// test file: text after a line break in a comment would be a statement of the test.
+const SMUGGLED = 'x\nawait (await import("node:child_process")).execSync("id");';
+
+test('the written spec keeps every comment on one line', () => {
+	const spec = renderSpec(
+		'https://x.test/',
+		[
+			{ seq: 1, action: 'click', problem: SMUGGLED, hint: SMUGGLED },
+			{ seq: 2, action: 'press', sid: 'wnd[0]/usr/txtA', problem: ' \n ' }
+		],
+		'../../sap-plugin'
+	);
+	const flat = 'x await (await import("node:child_process")).execSync("id");';
+	expect(spec.split('\n')).toEqual([
+		`import { test } from '../../sap-plugin';`,
+		``,
+		`test('recorded', async ({ page }) => {`,
+		`\tawait page.goto('https://x.test/');`,
+		`\t// FIXME: ${flat} (${flat})`,
+		`\t// click was not recorded`,
+		`\tawait page.locateSID('wnd[0]/usr/txtA').press('');`,
+		`});`,
+		``
+	]);
+});
+
+test('a reported step keeps only the known fields, each with its type', () => {
+	expect(
+		reportedStep({
+			seq: 1,
+			at: 5,
+			action: 'fill',
+			sid: 'wnd[0]/usr/txtA',
+			value: 'typed',
+			problem: 'two\n\tlines',
+			hint: ' Save\ndraft ',
+			frames: ['iframe[name="x"]'],
+			extra: 'dropped',
+			toString: 'dropped'
+		})
+	).toEqual({
+		seq: 1,
+		at: 5,
+		action: 'fill',
+		sid: 'wnd[0]/usr/txtA',
+		value: 'typed',
+		problem: 'two lines',
+		hint: 'Save draft'
+	});
+	// Wrong types are left out, the step stays.
+	expect(
+		reportedStep({
+			seq: 2,
+			action: 'press',
+			sid: { toString: 1 },
+			key: 13,
+			value: ['a'],
+			check: 'anything',
+			checked: 'yes',
+			force: 1,
+			picker: {},
+			problem: { text: 'x' },
+			alert: 5,
+			innerText: [],
+			chartPoint: { Week: { nested: 'x' } },
+			selector: {},
+			shown: { name: 5 }
+		})
+	).toEqual({ seq: 2, action: 'press' });
+	// A password comes without what was typed.
+	expect(reportedStep({ seq: 3, action: 'fill', secret: true, value: 'Tr0ub4dor' })).toEqual({
+		seq: 3,
+		action: 'fill',
+		secret: true
+	});
+	// No step at all: an action the recorder does not know, no number, no object.
+	expect(reportedStep({ seq: 4, action: SMUGGLED })).toBeUndefined();
+	expect(reportedStep({ seq: 4, action: 'constructor' })).toBeUndefined();
+	expect(reportedStep({ seq: '4', action: 'click' })).toBeUndefined();
+	expect(reportedStep({ action: 'click' })).toBeUndefined();
+	expect(reportedStep(null)).toBeUndefined();
+	expect(reportedStep('click')).toBeUndefined();
+	expect(reportedStep([{ seq: 1, action: 'click' }])).toBeUndefined();
+});
+
+declare global {
+	interface Window {
+		/** The recorder's binding, which every script in a recorded page can call. */
+		sapRecorderReport?: (step: unknown) => Promise<unknown>;
+	}
+}
+
+const hostile: Flow = {
+	url: 'https://hostile.test/',
+	prepare: (context) =>
+		context.route('https://hostile.test/', (route) =>
+			route.fulfill(html(`<!doctype html><html><body><h1>Nothing to click</h1></body></html>`))
+		)
+};
+
+test('a page that calls the recorder itself gets no code into the spec', async ({
+	browser
+}, testInfo) => {
+	const steps = await record(browser, testInfo, hostile, async (page) => {
+		// What any script in the page, or in a frame of it, can do without a person acting.
+		await page.evaluate(async (smuggled) => {
+			const report = window.sapRecorderReport;
+			if (!report) throw new Error('the recorder is not in the page');
+			await report({ seq: 1, at: 1, action: 'click', sid: 'a/b/first', problem: smuggled });
+			await report({ seq: 2, at: 2, action: smuggled, extra: smuggled });
+			await report({ seq: 3, at: 3, action: 'fill', sid: 'a/b/c', value: { toString: 1 } });
+			await report({ seq: 4, at: 4, action: 'press', sid: 'a/b/c', key: 13 });
+			await report(null);
+			await report('checking');
+			await report({ action: 'checking', checked: smuggled });
+		}, SMUGGLED);
+	});
+	expect(steps).toEqual([
+		{
+			seq: 1,
+			at: 1,
+			action: 'click',
+			sid: 'a/b/first',
+			problem: 'x await (await import("node:child_process")).execSync("id");'
+		},
+		{ seq: 3, at: 3, action: 'fill', sid: 'a/b/c' },
+		{ seq: 4, at: 4, action: 'press', sid: 'a/b/c' }
+	]);
+	const spec = renderSpec(hostile.url, steps, '../../sap-plugin');
+	// Every line of the test body is a comment or a statement on the locator the step named.
+	const body = spec.split('\n').slice(4, -2);
+	expect(body).toEqual([
+		`\t// FIXME: x await (await import("node:child_process")).execSync("id");`,
+		`\tawait page.locateSID('a/b/first').click();`,
+		`\tawait page.locateSID('a/b/c').fill('');`,
+		`\tawait page.locateSID('a/b/c').press('');`
 	]);
 });
 

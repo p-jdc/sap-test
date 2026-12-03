@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import {
 	acceptsSelfSigned,
@@ -28,10 +28,26 @@ export type RecorderState = {
 	file?: string;
 	log: string[];
 	startedAt?: string;
+	/** The name of who started the recording, with sign-in on. */
+	startedBy?: string;
 };
+
+/** Who asks: the signed-in user, or nobody with sign-in off. */
+type Person = { id: string; name: string; role: 'admin' | 'member' };
 
 let state: RecorderState = { status: 'idle', log: [] };
 let proc: ChildProcess | null = null;
+/** The id of who started the running recording, with sign-in on. */
+let owner: string | undefined;
+
+/**
+ * Whether `user` may stop the running recording: whoever started it, or an admin. A recording
+ * started with sign-in off has no owner, and anyone who reaches the app may stop it.
+ */
+export function mayStopRecording(user?: Pick<Person, 'id' | 'role'>): boolean {
+	if (!proc || owner === undefined) return true;
+	return user?.role === 'admin' || user?.id === owner;
+}
 
 export function recorderState(): RecorderState {
 	return state;
@@ -47,6 +63,8 @@ export type RecordInput = {
 	 * is allowed, because the recorder then gets no credentials it could type into it.
 	 */
 	noLogin?: boolean;
+	/** Who starts the recording, with sign-in on: only they and admins may stop it. */
+	by?: Pick<Person, 'id' | 'name'>;
 };
 
 const RECORDED_IMPORT = /from\s+['"]@playwright\/test['"]/;
@@ -73,6 +91,40 @@ const EMPTY_USE = /^test\.use\(\{\s*\}\);\n+/m;
 export function withoutRecordedSession(source: string): string {
 	const without = source.replace(RECORDED_SESSION, '');
 	return without === source ? source : without.replace(EMPTY_USE, '');
+}
+
+/** A field a password goes into, by what its locator says: the names sap/no-secret-fill goes by, and the input type. */
+const PASSWORD_FIELD = /pass|kennwort|pwd|secret/i;
+/** `await <locator>.fill('<text>');` as codegen writes it, one statement on a line. */
+const TYPED =
+	/^([ \t]*)await (.+)\.(?:fill|type|pressSequentially)\('((?:[^'\\\n]|\\.)*)'\);[ \t]*$/gm;
+const FIRST_IMPORT = /^import \{([^}]*)\} from /m;
+/** The variable a recorded password is read from, as in the UI5 recorder's specs (sap-plugin/recorder.ts). */
+const PASSWORD_VARIABLE = 'RECORDED_PASSWORD';
+
+/**
+ * Codegen writes whatever is typed into the spec, a password too: `.fill('the password')`. Returns
+ * the spec with every such step on a password field, and every step that types one of `secrets`
+ * (the passwords in the settings) anywhere, replaced by `fillSecret` reading an environment
+ * variable. The typed text is dropped.
+ */
+export function withoutTypedPasswords(source: string, secrets: string[] = []): string {
+	const known = new Set(secrets.filter(Boolean));
+	const without = source.replaceAll(
+		TYPED,
+		(statement: string, indent: string, locator: string, raw: string) => {
+			const typed = raw.replaceAll(/\\(.)/g, '$1');
+			if (!PASSWORD_FIELD.test(locator) && !known.has(typed)) return statement;
+			return [
+				`${indent}// FIXME: a password was typed here. It was not recorded: set ${PASSWORD_VARIABLE} or name the variable that holds it.`,
+				`${indent}await fillSecret(${locator}, process.env.${PASSWORD_VARIABLE}!);`
+			].join('\n');
+		}
+	);
+	if (without === source) return source;
+	return without.replace(FIRST_IMPORT, (line: string, names: string) =>
+		/\bfillSecret\b/.test(names) ? line : `import {${names.trimEnd()}, fillSecret } from `
+	);
 }
 
 export type Invocation = {
@@ -119,6 +171,13 @@ function blankLogins(systems: SignInSystemInfo[]): Record<string, string> {
 	];
 	return Object.fromEntries(names.map((name) => [name, '']));
 }
+
+/**
+ * The switches record.mjs has for its own automated checks, blanked: set in this app's environment,
+ * they would record without a window (so with nobody watching what the page does) or open the
+ * recording browser, signed in to SAP, to anything on this computer that connects to the port.
+ */
+const NO_TEST_SWITCHES = { SAP_RECORD_HEADLESS: '', SAP_RECORD_DEBUG_PORT: '' };
 
 /**
  * The recorder process for one recording. `file` is the spec relative to tests/, `url` the start
@@ -217,12 +276,53 @@ function webSessionNote(system: SignInSystemInfo, invocation: Invocation): strin
 	return `Starting signed out (${reason}). Sign in in the browser window, then delete the sign-in steps from the test.`;
 }
 
+/** Whether a start page is a web address: a recorder opens nothing else (file:, data:, javascript:). */
+function isWebAddress(url: string): boolean {
+	try {
+		return ['http:', 'https:'].includes(new URL(url).protocol);
+	} catch {
+		return false;
+	}
+}
+
+/** How long a recording may run. One that nobody stops would keep everyone else from recording. */
+const RECORDING_LIMIT_MS = 60 * 60_000;
+
+/**
+ * Where the recorder writes while it records, next to the spec so that relative imports are the
+ * same. Not a `.spec.ts`: no test run picks up a half-written recording.
+ */
+const recordingFile = (file: string) => file.replace(/\.spec\.ts$/, '.recording.ts');
+
+/**
+ * Writes the recorded spec where nothing is yet. The name was free when the recording started; if
+ * a file appeared there since (another person, an import, git), that file stays and the recording
+ * goes next to it as `<name>-2.spec.ts` and so on. Returns the file written, relative to tests/.
+ */
+function saveNew(file: string, source: string): string {
+	for (let n = 1; ; n++) {
+		const candidate = n === 1 ? file : file.replace(/\.spec\.ts$/, `-${n}.spec.ts`);
+		const full = within(TESTS_DIR, candidate);
+		if (!full) throw new Error('Invalid file name.');
+		try {
+			// wx: fails instead of overwriting, also for a file made since the check.
+			writeFileSync(full, source, { flag: 'wx' });
+			return candidate;
+		} catch (error) {
+			if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST') || n >= 50)
+				throw error;
+		}
+	}
+}
+
 /**
  * Starts a recording. Credentials come from the settings and never go back to the UI. The browser
- * opens on the machine running this app.
+ * opens on the machine running this app. A recording still running after `limitMs` is stopped,
+ * which saves what it has.
  */
 export async function startRecording(
-	input: RecordInput
+	input: RecordInput,
+	limitMs = RECORDING_LIMIT_MS
 ): Promise<{ ok: true; file: string } | { ok: false; error: string }> {
 	const { systems, error } = readSystems();
 	if (error) return { ok: false, error };
@@ -258,6 +358,9 @@ export async function startRecording(
 			ok: false,
 			error: `No URL given and ${urlVar} is not set (Settings page or sap-tests/.env).`
 		};
+	// Also for an address from the settings file, which no Settings page checked.
+	if (!isWebAddress(url))
+		return { ok: false, error: 'The start URL must start with https:// or http://.' };
 
 	if (target.recorder !== 'web' && !noLogin) {
 		if (!env[user] || !env[password]) {
@@ -283,17 +386,24 @@ export async function startRecording(
 			};
 		}
 	}
+	// The recorder writes next to the spec, and the app saves the spec when it is done: a recorder
+	// would overwrite a file that appeared under the spec's name in the meantime.
+	const recording = recordingFile(file);
+	const recordingFull = within(TESTS_DIR, recording);
+	if (!recordingFull) return { ok: false, error: 'Invalid file name.' };
 	const invocation = recorderInvocation(
 		{ name: input.name, noLogin, recorder: target.recorder },
 		system,
 		systems,
-		file,
+		recording,
 		url,
 		env
 	);
 	// Checked last, so a wrong name, URL or missing credentials are reported first.
 	if (!existsSync(invocation.needs.path)) return { ok: false, error: invocation.needs.hint };
 	mkdirSync(dirname(full), { recursive: true });
+	// What an earlier recording that never finished left behind.
+	rmSync(recordingFull, { force: true });
 
 	// The fork's recorder is the one part that still needs the tested Node; say so where a hang
 	// would show.
@@ -308,13 +418,15 @@ export async function startRecording(
 			...sessionNote,
 			...(nodeWarning ? [`Warning: ${nodeWarning}`] : [])
 		],
-		startedAt: new Date().toISOString()
+		startedAt: new Date().toISOString(),
+		...(input.by ? { startedBy: input.by.name } : {})
 	};
+	owner = input.by?.id;
 	proc = spawn(invocation.cmd, invocation.args, {
 		cwd: TESTS_ROOT,
 		// The recorders load their packages from the install checked above (needs.path), not from
 		// one they would find on their own.
-		env: childEnv({ ...invocation.env, TEST_APP_PACKAGES_DIR: PACKAGES_DIR }),
+		env: childEnv({ ...invocation.env, ...NO_TEST_SWITCHES, TEST_APP_PACKAGES_DIR: PACKAGES_DIR }),
 		stdio: ['ignore', 'pipe', 'pipe']
 	});
 	// A recording must not outlive the app: its browser would stay open with nobody to save it, and
@@ -324,7 +436,25 @@ export async function startRecording(
 		recorder.kill('SIGTERM');
 	};
 	process.once('exit', stopWithApp);
+	const limit = setTimeout(() => {
+		if (proc !== recorder) return;
+		const minutes = Math.round(limitMs / 60_000);
+		state = {
+			...state,
+			log: [
+				...state.log,
+				`The recording reached its limit of ${minutes} minutes and was stopped.`
+			].slice(-200)
+		};
+		stopRecording();
+	}, limitMs);
+	// The timer alone must not keep the app alive.
+	limit.unref();
 	const secret = env[password];
+	// Every password in the settings: none may stay in a spec, whichever field it was typed into.
+	const passwords = [...systems.map((s) => env[s.env.password]), env[API_SYSTEM.password]].filter(
+		(value): value is string => !!value
+	);
 	const onLine = (line: string) => {
 		if (!line) return;
 		// Never echo the password back: the recorder process holds it in its environment. Masked per
@@ -346,22 +476,46 @@ export async function startRecording(
 	});
 	proc.on('close', (code) => {
 		process.off('exit', stopWithApp);
+		clearTimeout(limit);
 		proc = null;
+		owner = undefined;
 		for (const lines of outputs) lines.flush();
-		const saved = existsSync(full);
-		if (saved)
-			writeFileSync(
-				full,
-				withPluginImport(withoutRecordedSession(readFileSync(full, 'utf8')), full)
+		if (!existsSync(recordingFull)) {
+			state = {
+				...state,
+				status: 'error',
+				log: [...state.log, `The recorder exited with code ${code} and wrote no file.`]
+			};
+			return;
+		}
+		try {
+			const recorded = readFileSync(recordingFull, 'utf8');
+			const spec = withPluginImport(
+				withoutTypedPasswords(withoutRecordedSession(recorded), passwords),
+				full
 			);
-		state = {
-			...state,
-			status: saved ? 'saved' : 'error',
-			log: [
-				...state.log,
-				saved ? `Saved ${file}` : `The recorder exited with code ${code} and wrote no file.`
-			]
-		};
+			const savedAs = saveNew(file, spec);
+			rmSync(recordingFull, { force: true });
+			const notes = [
+				...(savedAs === file
+					? []
+					: [`${file} appeared during the recording and was left as it is.`]),
+				...(spec.includes(PASSWORD_VARIABLE) && !recorded.includes(PASSWORD_VARIABLE)
+					? [
+							`A password was typed during the recording. It was left out of the test, which reads it from ${PASSWORD_VARIABLE}: see the FIXME in the test.`
+						]
+					: []),
+				`Saved ${savedAs}`
+			];
+			state = { ...state, status: 'saved', file: savedAs, log: [...state.log, ...notes] };
+		} catch (failure) {
+			const reason = failure instanceof Error ? failure.message : String(failure);
+			state = {
+				...state,
+				status: 'error',
+				log: [...state.log, `The recording could not be saved (${reason}). It is in ${recording}.`]
+			};
+		}
 	});
 	return { ok: true, file };
 }

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import type { OdataSnapshot } from '#lib/shared/odata.js';
 import { must } from '../../test/must.js';
 import {
+	allowTestsOnSystem,
 	clearOdataRequests,
 	odataEntitySets,
 	odataMockPid,
@@ -51,6 +52,7 @@ const limiting = (s: OdataSnapshot) => {
 
 afterEach(async () => {
 	if (stopOdataMock()) await waitFor(stopped);
+	allowTestsOnSystem();
 });
 
 /** The address the mock serves at, from the live view. */
@@ -129,15 +131,55 @@ describe('OData mock', () => {
 		expect((await waitFor((s) => s.forTests)).forTests).toBe(true);
 		useOdataMockForTests(false);
 		expect(odataTestEnv()).toEqual({});
+		allowTestsOnSystem();
 
-		// Stopped, tests go back to the system in the settings, and a new start doesn't remember the choice.
+		// A new start doesn't remember the choice.
 		useOdataMockForTests(true);
 		stopOdataMock();
 		await waitFor(stopped);
 		expect(odataTestEnv()).toEqual({});
-		expect(odataTestProblem()).toBeUndefined();
 		await started();
 		expect(odataTestEnv()).toEqual({});
+		expect(odataTestProblem()).toBeUndefined();
+	});
+
+	test('switching the mock off for tests keeps runs from starting until that is confirmed', async () => {
+		await started();
+		// Never on: nothing changes for the tests, so nothing to confirm.
+		useOdataMockForTests(false);
+		expect(odataTestProblem()).toBeUndefined();
+
+		useOdataMockForTests(true);
+		useOdataMockForTests(false);
+		expect(odataTestProblem()).toContain('no run starts until that is confirmed');
+		expect((await waitFor((s) => !!s.testsBlocked)).testsBlocked).toContain(
+			'have an admin confirm'
+		);
+		// Back on the mock: the tests no longer reach the SAP system.
+		useOdataMockForTests(true);
+		expect(odataTestProblem()).toBeUndefined();
+
+		useOdataMockForTests(false);
+		allowTestsOnSystem();
+		expect(odataTestProblem()).toBeUndefined();
+	});
+
+	test('stopping the mock while the API tests call it keeps runs from starting', async () => {
+		await started();
+		useOdataMockForTests(true);
+		expect(stopOdataMock()).toBe(true);
+		const snapshot = await waitFor(stopped);
+		expect(odataTestEnv()).toEqual({});
+		expect(odataTestProblem()).toContain('was stopped while the API tests were set to call it');
+		expect(snapshot.testsBlocked).toBe(odataTestProblem());
+		allowTestsOnSystem();
+		expect(odataTestProblem()).toBeUndefined();
+
+		// Not used for tests: stopping it changes nothing for them.
+		await started();
+		stopOdataMock();
+		await waitFor(stopped);
+		expect(odataTestProblem()).toBeUndefined();
 	});
 
 	test('a mock that stops unexpectedly while the API tests call it keeps runs from starting', async () => {

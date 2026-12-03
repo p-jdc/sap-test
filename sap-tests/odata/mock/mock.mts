@@ -239,6 +239,23 @@ export type RunningOdataMock = {
 	close(): Promise<void>;
 };
 
+/**
+ * Whether a request's Host header names this computer. The OData endpoint has no login and listens here only, but a
+ * web page can still reach it: it points a name of its own at 127.0.0.1 (DNS rebinding) and the browser then lets
+ * it read and change the mock's data. Such a request carries the page's name as its host. Whatever port: tests and
+ * apps reach the mock through whichever one it was given.
+ */
+export function namesThisComputer(host: string | undefined): boolean {
+	if (!host) return false;
+	try {
+		// Drops the port and lowercases; an IPv6 address keeps its brackets.
+		const name = new URL(`http://${host}`).hostname.replace(/\.$/, '');
+		return name.endsWith('.localhost') || isLoopback(name.replaceAll(/^\[|\]$/g, ''));
+	} catch {
+		return false;
+	}
+}
+
 function listen(server: Server, host: string, port: number): Promise<string> {
 	return new Promise((done, failed) => {
 		server.once('error', failed);
@@ -496,6 +513,14 @@ export async function startOdataMock(options: OdataMockOptions = {}): Promise<Ru
 	}
 
 	const odataServer = createServer((request, response) => {
+		if (!namesThisComputer(request.headers.host)) {
+			// Not logged: the log is for what tests and apps sent, and this is neither.
+			fail(
+				response,
+				new UserError("The OData mock answers only to this computer's own names.", 403)
+			);
+			return;
+		}
 		serveOdata(request, response).catch((error: unknown) => {
 			if (!response.headersSent) fail(response, error);
 			else response.destroy();
