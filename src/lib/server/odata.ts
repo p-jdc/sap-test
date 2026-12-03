@@ -45,7 +45,10 @@ type Running = {
 	token: string;
 	startedAt: string;
 	stopping: boolean;
-	/** Whether the API tests this app starts call the mock. Off at every start: it is chosen on the page. */
+	/**
+	 * Whether the API tests this app starts call the mock. Chosen on the page and off at a start, except a start
+	 * that follows a block: that one goes on where the lost mock left off (see `testsBlocked`).
+	 */
 	forTests: boolean;
 };
 
@@ -56,12 +59,13 @@ let lastError: string | undefined;
  * Why no run may start, set when the API tests were set to call the mock and then lost it: the mock stopped
  * (unexpectedly or because someone stopped it), or someone switched "use for tests" off. Without the mock,
  * `odataTestEnv` is empty and those tests would call the SAP system in the settings, which the person who chose the
- * mock did not want. No run starts until the mock is started again or an admin confirms that the tests may call the
- * system (`allowTestsOnSystem`).
+ * mock did not want. No run starts until the mock is started again, which puts the tests back on it, or an admin
+ * confirms that the tests may call the system (`allowTestsOnSystem`). A new start alone must never lift the block
+ * and leave the tests on the system: starting and stopping the mock is open to everyone, the confirmation is not.
  */
 let testsBlocked: string | undefined;
 const UNBLOCK =
-	'Start the mock again on the Mock OData page, or have an admin confirm there that the API tests may call the SAP system.';
+	'Start the mock again on the Mock OData page, which puts the API tests back on it, or have an admin confirm there that they may call the SAP system.';
 const blocked = (what: string) =>
 	`${what} while the API tests were set to call it, so no run starts: they would call the SAP system in the settings instead. ${UNBLOCK}`;
 const LOST_FOR_TESTS = blocked('The OData mock stopped');
@@ -113,7 +117,9 @@ export function odataMockPid(): number | undefined {
  * keeps runs from starting until it is confirmed (`allowTestsOnSystem`): whoever starts the next run may not know.
  */
 export function useOdataMockForTests(use: boolean): void {
-	if (!running) throw new Error('The OData mock is not running.');
+	// A mock that was told to stop is as good as gone: switching it on now would lift the block of that stop, and
+	// the mock would then go away without one.
+	if (!running || running.stopping) throw new Error('The OData mock is not running.');
 	if (use) testsBlocked = undefined;
 	else if (running.forTests) testsBlocked = SWITCHED_OFF_FOR_TESTS;
 	running.forTests = use;
@@ -204,7 +210,8 @@ async function launch(): Promise<void> {
 		token,
 		startedAt: new Date().toISOString(),
 		stopping: false,
-		forTests: false
+		// After a block the tests go back to the mock; only so is lifting the block safe.
+		forTests: testsBlocked !== undefined
 	};
 	running = current;
 	testsBlocked = undefined;

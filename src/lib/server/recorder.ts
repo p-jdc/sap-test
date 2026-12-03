@@ -1,11 +1,12 @@
 import { z } from 'zod';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, relative, resolve } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
 import {
 	acceptsSelfSigned,
 	SELF_SIGNED_SETTING
 } from '../../../sap-tests/sap-plugin/self-signed.js';
+import { authMode, listensLocally } from './auth/policy.js';
 import { readTestEnv } from './env-file.js';
 import { lineSplitter } from './lines.js';
 import { allowsCredentials, sameOrigin } from './origin.js';
@@ -53,6 +54,16 @@ export function recorderState(): RecorderState {
 	return state;
 }
 
+/**
+ * Whether starting a recording is an admin's: always, unless the app is local in the app's usual
+ * sense, sign-in off and listening on this computer only. The recording browser opens on the app's
+ * computer, signed in with the stored SAP login; with sign-in on, the people using the app may sit
+ * elsewhere (behind a proxy on the same machine HOST is still local), and nobody is in front of it.
+ */
+export function recordingNeedsAdmin(mode = authMode(), local = listensLocally()): boolean {
+	return !(mode === 'off' && local);
+}
+
 export type RecordInput = {
 	/** The folder under tests/ to save in: one of a system's record targets (systems.ts). */
 	folder: string;
@@ -93,35 +104,91 @@ export function withoutRecordedSession(source: string): string {
 	return without === source ? source : without.replace(EMPTY_USE, '');
 }
 
-/** A field a password goes into, by what its locator says: the names sap/no-secret-fill goes by, and the input type. */
-const PASSWORD_FIELD = /pass|kennwort|pwd|secret/i;
-/** `await <locator>.fill('<text>');` as codegen writes it, one statement on a line. */
-const TYPED =
-	/^([ \t]*)await (.+)\.(?:fill|type|pressSequentially)\('((?:[^'\\\n]|\\.)*)'\);[ \t]*$/gm;
+/** A field that is a password field for certain: its locator says so by the input type. */
+const PASSWORD_TYPE = /type\s*=\s*["']?password/i;
+/** Words that name a password field (the names sap/no-secret-fill goes by); `pwd` also as the prefix of a WebGUI id. */
+const PASSWORD_WORDS = new Set(['password', 'passwort', 'kennwort', 'passcode', 'pwd']);
+/**
+ * Whether a locator names a password field: one of the words above as a whole word. "Passenger",
+ * "Passport", "txtSBOOK-PASSNAME" and "Secretary" are none; `#j_password`, `pwdRSYST-BCODE` and
+ * `newPasscode` are.
+ */
+function namedLikePassword(locator: string): boolean {
+	return locator
+		.replaceAll(/([a-z])([A-Z])/g, '$1 $2')
+		.split(/[^A-Za-z]+/)
+		.some((word) => PASSWORD_WORDS.has(word.toLowerCase()));
+}
+/** A quoted text as the recorders write it. */
+const QUOTED = String.raw`'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"`;
+/**
+ * `await <locator>.fill('<text>');`, on one line as codegen writes it or wrapped over several by
+ * the formatter (sap-plugin/record.mjs runs it). The locator part never crosses a statement's end.
+ */
+const TYPED = new RegExp(
+	String.raw`^([ \t]*)await ((?:(?!;[ \t]*\n)[\s\S])*?)\.(?:fill|type|pressSequentially)\(\s*(${QUOTED})\s*,?\s*\);[ \t]*$`,
+	'gm'
+);
 const FIRST_IMPORT = /^import \{([^}]*)\} from /m;
 /** The variable a recorded password is read from, as in the UI5 recorder's specs (sap-plugin/recorder.ts). */
 const PASSWORD_VARIABLE = 'RECORDED_PASSWORD';
 
+/** The text between a literal's quotes, as it was typed. */
+const unquoted = (literal: string) => literal.slice(1, -1).replaceAll(/\\(.)/g, '$1');
+/** `secret` between quotes as a recorder writes it, for both kinds of quote. */
+function quotedForms(secret: string): string[] {
+	const escaped = (quote: string) =>
+		quote + secret.replaceAll('\\', '\\\\').replaceAll(quote, `\\${quote}`) + quote;
+	return [escaped("'"), escaped('"')];
+}
+/** From this length on a password is also looked for inside longer texts; a shorter one would match ordinary words. */
+const MIN_EMBEDDED = 8;
+
 /**
  * Codegen writes whatever is typed into the spec, a password too: `.fill('the password')`. Returns
- * the spec with every such step on a password field, and every step that types one of `secrets`
- * (the passwords in the settings) anywhere, replaced by `fillSecret` reading an environment
- * variable. The typed text is dropped.
+ * the spec without the typed text of
+ *
+ * - a step on a password field by its input type: replaced by `fillSecret` reading an environment
+ *   variable;
+ * - a step on a field that is only named like a password field, and a step that types one of
+ *   `secrets` (the passwords in the settings) into any other field: replaced by a comment with the
+ *   `fillSecret` line to take over. `fillSecret` refuses a field that is no password field, so a
+ *   live step there could never pass, and the name alone does not say what the field is.
+ *
+ * A password of the settings that is left anywhere else (another call, part of an address) is
+ * replaced by `***`: none may stay in a spec, whatever the statement looks like.
  */
 export function withoutTypedPasswords(source: string, secrets: string[] = []): string {
 	const known = new Set(secrets.filter(Boolean));
-	const without = source.replaceAll(
+	let without = source.replaceAll(
 		TYPED,
-		(statement: string, indent: string, locator: string, raw: string) => {
-			const typed = raw.replaceAll(/\\(.)/g, '$1');
-			if (!PASSWORD_FIELD.test(locator) && !known.has(typed)) return statement;
+		(statement: string, indent: string, wrapped: string, literal: string) => {
+			const locator = wrapped.replaceAll(/\s*\n\s*/g, '');
+			const typedKnown = known.has(unquoted(literal));
+			const byType = PASSWORD_TYPE.test(locator);
+			if (!byType && !typedKnown && !namedLikePassword(locator)) return statement;
+			const step = `await fillSecret(${locator}, process.env.${PASSWORD_VARIABLE}!);`;
+			if (byType) {
+				return [
+					`${indent}// FIXME: a password was typed here. It was not recorded: set ${PASSWORD_VARIABLE} or name the variable that holds it.`,
+					`${indent}${step}`
+				].join('\n');
+			}
+			const why = namedLikePassword(locator)
+				? 'what was typed into this field was not recorded, because the field is named like a password field'
+				: 'a password of the settings was typed into this field, which is not named like a password field, and was not recorded';
 			return [
-				`${indent}// FIXME: a password was typed here. It was not recorded: set ${PASSWORD_VARIABLE} or name the variable that holds it.`,
-				`${indent}await fillSecret(${locator}, process.env.${PASSWORD_VARIABLE}!);`
+				`${indent}// FIXME: ${why}. If it is a password field, use the next line and set ${PASSWORD_VARIABLE}; if not, type its value with fill().`,
+				`${indent}// ${step}`
 			].join('\n');
 		}
 	);
-	if (without === source) return source;
+	for (const secret of known) {
+		for (const form of quotedForms(secret)) without = without.replaceAll(form, "'***'");
+		if (secret.length >= MIN_EMBEDDED) without = without.replaceAll(secret, '***');
+	}
+	// The import only for a step that calls it: a comment needs none, and an unused one fails the lint.
+	if (without === source || !/^[ \t]*await fillSecret\(/m.test(without)) return without;
 	return without.replace(FIRST_IMPORT, (line: string, names: string) =>
 		/\bfillSecret\b/.test(names) ? line : `import {${names.trimEnd()}, fillSecret } from `
 	);
@@ -294,6 +361,31 @@ const RECORDING_LIMIT_MS = 60 * 60_000;
  */
 const recordingFile = (file: string) => file.replace(/\.spec\.ts$/, '.recording.ts');
 
+/** A recording as the app keeps it: without the path of a saved session and without typed passwords. */
+const cleaned = (recorded: string, passwords: string[]) =>
+	withoutTypedPasswords(withoutRecordedSession(recorded), passwords);
+
+/**
+ * Takes typed passwords out of the recordings an earlier recorder left under tests/: one whose
+ * app went away before it could save (the recorder writes what was typed, as it is), or whose
+ * spec could not be saved. A file that cannot be read is removed. No recording runs when this is
+ * called, so none of these files is being written.
+ */
+function cleanLeftRecordings(passwords: string[]): void {
+	if (!existsSync(TESTS_DIR)) return;
+	for (const entry of readdirSync(TESTS_DIR, { recursive: true, encoding: 'utf8' })) {
+		if (!entry.endsWith('.recording.ts')) continue;
+		const left = join(TESTS_DIR, entry);
+		try {
+			const recorded = readFileSync(left, 'utf8');
+			const without = cleaned(recorded, passwords);
+			if (without !== recorded) writeFileSync(left, without);
+		} catch {
+			rmSync(left, { force: true });
+		}
+	}
+}
+
 /**
  * Writes the recorded spec where nothing is yet. The name was free when the recording started; if
  * a file appeared there since (another person, an import, git), that file stays and the recording
@@ -402,8 +494,14 @@ export async function startRecording(
 	// Checked last, so a wrong name, URL or missing credentials are reported first.
 	if (!existsSync(invocation.needs.path)) return { ok: false, error: invocation.needs.hint };
 	mkdirSync(dirname(full), { recursive: true });
-	// What an earlier recording that never finished left behind.
+	// Every password in the settings: none may stay in a spec, whichever field it was typed into.
+	const passwords = [...systems.map((s) => env[s.env.password]), env[API_SYSTEM.password]].filter(
+		(value): value is string => !!value
+	);
+	// What an earlier recording that never finished left behind: under this name it goes, under
+	// another it stays, without what was typed into password fields.
 	rmSync(recordingFull, { force: true });
+	cleanLeftRecordings(passwords);
 
 	// The fork's recorder is the one part that still needs the tested Node; say so where a hang
 	// would show.
@@ -451,10 +549,6 @@ export async function startRecording(
 	// The timer alone must not keep the app alive.
 	limit.unref();
 	const secret = env[password];
-	// Every password in the settings: none may stay in a spec, whichever field it was typed into.
-	const passwords = [...systems.map((s) => env[s.env.password]), env[API_SYSTEM.password]].filter(
-		(value): value is string => !!value
-	);
 	const onLine = (line: string) => {
 		if (!line) return;
 		// Never echo the password back: the recorder process holds it in its environment. Masked per
@@ -488,12 +582,10 @@ export async function startRecording(
 			};
 			return;
 		}
+		let spec: string | undefined;
 		try {
 			const recorded = readFileSync(recordingFull, 'utf8');
-			const spec = withPluginImport(
-				withoutTypedPasswords(withoutRecordedSession(recorded), passwords),
-				full
-			);
+			spec = withPluginImport(cleaned(recorded, passwords), full);
 			const savedAs = saveNew(file, spec);
 			rmSync(recordingFull, { force: true });
 			const notes = [
@@ -502,7 +594,7 @@ export async function startRecording(
 					: [`${file} appeared during the recording and was left as it is.`]),
 				...(spec.includes(PASSWORD_VARIABLE) && !recorded.includes(PASSWORD_VARIABLE)
 					? [
-							`A password was typed during the recording. It was left out of the test, which reads it from ${PASSWORD_VARIABLE}: see the FIXME in the test.`
+							`What was typed into a password field during the recording was left out of the test: see the FIXME in the test (${PASSWORD_VARIABLE}).`
 						]
 					: []),
 				`Saved ${savedAs}`
@@ -510,10 +602,26 @@ export async function startRecording(
 			state = { ...state, status: 'saved', file: savedAs, log: [...state.log, ...notes] };
 		} catch (failure) {
 			const reason = failure instanceof Error ? failure.message : String(failure);
+			// The recorder's own file holds what was typed, a password too: it stays only without.
+			let kept = false;
+			try {
+				if (spec === undefined) rmSync(recordingFull, { force: true });
+				else {
+					writeFileSync(recordingFull, spec);
+					kept = true;
+				}
+			} catch {
+				rmSync(recordingFull, { force: true });
+			}
 			state = {
 				...state,
 				status: 'error',
-				log: [...state.log, `The recording could not be saved (${reason}). It is in ${recording}.`]
+				log: [
+					...state.log,
+					kept
+						? `The recording could not be saved (${reason}). It is in ${recording}, without typed passwords.`
+						: `The recording could not be saved (${reason}) and was removed.`
+				]
 			};
 		}
 	});

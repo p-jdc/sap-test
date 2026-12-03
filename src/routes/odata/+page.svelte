@@ -323,7 +323,7 @@
 			</div>
 			<p class="muted">
 				{snap.forTests
-					? 'Tests started here call the mock instead of the SAP system in the settings. Switching this off or stopping the mock keeps runs from starting until an admin confirms that they may call the SAP system.'
+					? 'Tests started here call the mock instead of the SAP system in the settings. Switching this off or stopping the mock keeps runs from starting until the mock is started again, which puts the tests back on it, or an admin confirms that they may call the SAP system.'
 					: 'Tests started here call the SAP system in the settings.'}
 			</p>
 		</div>
