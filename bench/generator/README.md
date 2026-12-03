@@ -7,6 +7,8 @@ guess. Run it before and after such a change.
 ```sh
 TEST_APP_GENERATOR=on bun run bench:generator --label baseline
 TEST_APP_GENERATOR=on bun run bench:generator --label try --only worklist#1.1,people
+TEST_APP_GENERATOR=on bun run bench:generator --label try --repeats 3
+bun run bench:generator compare baseline try
 ```
 
 Each scenario is one session of the generator and **costs money** (the label's report says how
@@ -46,9 +48,20 @@ the session (`session.json`), the output of the static checks and Playwright's r
 
 ## Reading the numbers
 
-- One run is one sample. The generator does not write the same test twice, so with a dozen
-  scenarios a difference of one or two tests between two runs means nothing. Repeat a run before
-  drawing a conclusion from a small difference.
+- One attempt is one sample. The generator does not write the same test twice: in two runs of the
+  same generator, 8 and then 4 of 12 tests passed. A difference of a few tests between two single
+  runs means nothing.
+- `--repeats 3` starts every scenario three times, each attempt a session of its own. The report
+  then also shows per scenario how many attempts passed. It costs three times as much.
+- `compare <before> <after>` reads saved results and costs nothing. Each side is one label or
+  several joined by commas, which are added up (`compare baseline,baseline-2 try,try-2`); a path
+  to a run's folder works too. It says how often two equally good generators would differ as
+  much as the two sides do in passed tests (Fisher's exact test over all attempts). Only
+  scenarios that both sides tried count; one that a side left out (`--only`) is named as such. Above about
+  5 of 100, do not read the difference as an improvement; look at the scenarios side by side
+  instead, where a scenario that goes from never to always is worth more than the total.
+- The test treats every attempt alike. Scenarios differ in difficulty, so it is a rough guard
+  against reading chance as progress, not a measurement of how much better a change is.
 - "Passed" on a demo app with mock data says the locators and the order of steps are right. It
   says nothing about sign-in, test data or waiting times of a real SAP system.
 - "Can fail" changes one value only, the last. It finds a test whose end result is not checked,
