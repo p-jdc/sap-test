@@ -519,6 +519,15 @@ function writtenOf(item: Item): string {
 	return item.kind === 'statement' ? written([item]) : item.source;
 }
 
+/** The statements as the import writes them into the comment of the test file. */
+const sourceOf = (script: string) => translate(script).items.map((i) => i.source);
+
+// Addresses with a password, put together here: written out, the linter takes them for real ones.
+const HOST = 'sap.example.com';
+const SAP_PW = 'sap-password';
+const PWD = 'pwd';
+const BEFORE_HOST = 'alice:Secret1';
+
 describe('passwords in a script', () => {
 	const SECRET = 'S3cret!pw';
 
@@ -604,6 +613,182 @@ describe('passwords in a script', () => {
 		const spec = JSON.stringify(t.body);
 		expect(spec).toContain('OpenSystem \\"***\\", \\"***\\"');
 		expect(spec).toContain('Other \\"ALICE\\", \\"x1y2\\"');
+	});
+
+	test.each([
+		['a variable with a number', 'strPwd1'],
+		['capitals with a number', 'PWD2'],
+		['one word in capitals', 'USERPWD'],
+		['one word in small letters', 'userpw'],
+		['a short form', 'pswd'],
+		['a short form with a prefix', 'strPswd'],
+		['a passcode', 'passcode']
+	])('%s is the name of a password', (_, name) => {
+		expect(sourceOf(`${name} = "hunter2"`)).toEqual([`${name} = "***"`]);
+	});
+
+	test('names that only look alike are no passwords', () => {
+		const names = ['bypass', 'compass', 'micPass', 'pwm', 'spwx', 'shipTo1', 'update', 'power'];
+		expect(sourceOf(names.map((n) => `${n} = "hunter2"`).join('\n'))).toEqual(
+			names.map((n) => `${n} = "hunter2"`)
+		);
+	});
+
+	test('a password of digits is left out, and a value written before the name', () => {
+		const { items } = translate('pw = 123456\ncount = 123456');
+		expect(items[0]?.source).toBe('pw = ***');
+		expect(items[0]?.code).toEqual([]);
+		expect(items[1]?.source).toBe('count = 123456');
+		expect(items[1]?.code).toHaveLength(1);
+		expect(sourceOf('If "Secret1" = strPassword Then\nEnd If')).toEqual([
+			'If "***" = strPassword Then'
+		]);
+		expect(sourceOf('If "Sec" & "ret1" <> strPassword Then\nEnd If')).toEqual([
+			'If "***" & "***" <> strPassword Then'
+		]);
+		expect(
+			sourceOf('SAPGuiSession("S").SAPGuiWindow("W").SAPGuiEdit("Password").Set 4711')
+		).toEqual(['SAPGuiSession("S").SAPGuiWindow("W").SAPGuiEdit("Password").Set ***']);
+	});
+
+	test.each([
+		['strPassword = Trim("hunter2")', 'strPassword = Trim("***")'],
+		['Login "user", Trim("hunter2")', 'Login "***", Trim("***")'],
+		['Call Login("user", CStr("hunter2"))', 'Call Login("***", CStr("***"))'],
+		['strPassword = "hun" & Trim("ter2")', 'strPassword = "***" & Trim("***")'],
+		['ok = Login("user", UCase("hunter2"))', 'ok = Login("***", UCase("***"))']
+	])('a value inside a function is left out: %s', (script, masked) => {
+		const { items } = translate(script);
+		expect(items[0]?.source).toBe(masked);
+		expect(items[0]?.code).toEqual([]);
+		expect(written(items)).not.toContain('hunter2');
+		expect(written(items)).not.toContain('ter2');
+	});
+
+	test('the values of an action that signs in are left out, its name stays', () => {
+		const ctx = newContext(readRepository(REPOSITORY_XML));
+		const items = translateLines(
+			scriptLines('RunAction "Login [Common]", oneIteration, "user", Trim("hunter2")'),
+			ctx
+		);
+		expect(items.map((i) => writtenOf(i)).join('\n')).toContain(
+			'RunAction "Login [Common]", oneIteration, "***", Trim("***")'
+		);
+	});
+
+	test('the name of a value read from the data sheet stays, and the statement is translated', () => {
+		const { items } = translate('strPassword = DataTable("Password", dtGlobalSheet)');
+		expect(items[0]?.source).toBe('strPassword = DataTable("Password", dtGlobalSheet)');
+		expect(items[0]?.code.join(' ')).toContain('DATA.Password');
+	});
+
+	test.each([
+		['Environment("Password") = "hunter2"', 'Environment("Password") = "***"'],
+		['Environment.Value("Password") = "hunter2"', 'Environment.Value("Password") = "***"'],
+		[
+			'DataTable.Value("Password", dtGlobalSheet) = "hunter2"',
+			'DataTable.Value("Password", dtGlobalSheet) = "***"'
+		],
+		['Parameter("Password") = "hunter2"', 'Parameter("Password") = "***"'],
+		['dict("password") = "hunter2"', 'dict("password") = "***"'],
+		['dict.Add "password", "hunter2"', 'dict.Add "password", "***"']
+	])('a password put under a key is left out: %s', (script, masked) => {
+		const { items } = translate(script);
+		expect(items[0]?.source).toBe(masked);
+		expect(written(items)).not.toContain('hunter2');
+		// Under another key the value stays.
+		const other = script.replace(/password/i, 'Plant');
+		expect(sourceOf(other)).toEqual([other]);
+	});
+
+	test('a password in a variable with any name, by the sign-in it is handed to', () => {
+		const { items, ctx } = translate(
+			['sKey = "Secret1"', 'plant = "1010"', 'SAP_Logon sUser, sKey', 'other = "Secret1"'].join(
+				'\n'
+			)
+		);
+		expect(items.map((i) => i.source)).toEqual([
+			'sKey = "***"',
+			'plant = "1010"',
+			'SAP_Logon sUser, sKey',
+			'other = "***"'
+		]);
+		expect(items[0]?.open).toContain('a password or sign-in value written in the script');
+		expect(ctx.vars.has('skey')).toBe(false);
+		expect(items[1]?.code).toEqual(["let plant = '1010';"]);
+		expect(written(items)).not.toContain('Secret1');
+	});
+
+	test.each([
+		['SetSecure', 'k = "Secret1"\nBrowser("B").Page("P").WebEdit("Field 7").SetSecure k'],
+		[
+			'a password field',
+			'k = "Secret1"\nSAPGuiSession("S").SAPGuiWindow("W").SAPGuiEdit("Password").Set k'
+		],
+		['an action that signs in', 'k = "Secret1"\nRunAction "Login [Common]", oneIteration, u, k'],
+		['a sign-in call in a value', 'k = "Secret1"\nok = Login(u, k)'],
+		['a one-line If', 'k = "Secret1"\nIf ready Then SAP_Logon u, k'],
+		['a call after the variable is set twice', 'k = "a"\nk = "Secret1"\nLogin u, k']
+	])('a variable handed to %s is a password', (_, script) => {
+		const { items } = translate(script);
+		expect(written(items)).not.toContain('Secret1');
+	});
+
+	test('the value of a password is left out wherever it is written again', () => {
+		expect(
+			sourceOf('Password = "Secret1"\nx = "Secret1"\nMsgBox "Secret1" & y\nz = "Secret"')
+		).toEqual(['Password = "***"', 'x = "***"', 'MsgBox "***" & y', 'z = "Secret"']);
+		// A user and a client of a sign-in call with several values stay elsewhere, and so does a
+		// value too short to tell.
+		expect(sourceOf('Login "ALICE", "Secret1"\nuser = "ALICE"\npw = "X"\nmark = "X"')).toEqual([
+			'Login "***", "***"',
+			'user = "ALICE"',
+			'pw = "***"',
+			'mark = "X"'
+		]);
+	});
+
+	test.each([
+		[
+			'a query parameter',
+			`Browser("B").Navigate "https://${HOST}/sap/bc/gui/sap/its/webgui?sap-client=100&sap-user=ALICE&${SAP_PW}=Secret1"`,
+			`Browser("B").Navigate "https://${HOST}/sap/bc/gui/sap/its/webgui?sap-client=100&sap-user=ALICE&${SAP_PW}=***"`
+		],
+		[
+			'a user and password before the host',
+			`Browser("B").Navigate "https://${BEFORE_HOST}@${HOST}/ui#Shell-home"`,
+			`Browser("B").Navigate "https://***@${HOST}/ui#Shell-home"`
+		],
+		[
+			'a browser started with the address',
+			`SystemUtil.Run "chrome.exe", "https://${HOST}/ui?${PWD}=Secret1&x=1"`,
+			`SystemUtil.Run "chrome.exe", "https://${HOST}/ui?${PWD}=***&x=1"`
+		],
+		[
+			'a browser started with a user before the host',
+			`SystemUtil.Run "iexplore.exe", "https://${BEFORE_HOST}@${HOST}/ui"`,
+			`SystemUtil.Run "iexplore.exe", "https://***@${HOST}/ui"`
+		],
+		[
+			'an address kept in a variable',
+			`url = "https://${HOST}/ui?${SAP_PW}=Secret1"`,
+			`url = "https://${HOST}/ui?${SAP_PW}=***"`
+		]
+	])('a password in an address is left out: %s', (_, script, masked) => {
+		const { items } = translate(script);
+		expect(items[0]?.source).toBe(masked);
+		expect(items[0]?.code).toEqual([]);
+		expect(items[0]?.open).toContain('a password or sign-in value written in the script');
+		expect(written(items)).not.toContain('Secret1');
+	});
+
+	test('an address without a password is opened as before', () => {
+		const { items } = translate(
+			'Browser("B").Navigate "https://sap.example.com/ui?sap-client=100#Shell-home"'
+		);
+		expect(items[0]?.code).toEqual([
+			"await page.goto(new URL('/ui?sap-client=100#Shell-home', process.env.SAP_URL).href);"
+		]);
 	});
 
 	test('ordinary values stay as they are', () => {

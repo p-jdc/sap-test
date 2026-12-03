@@ -559,9 +559,12 @@ const SECRET_PARTS = new Set([
 	'password',
 	'passwort',
 	'passphrase',
+	'passcode',
 	'kennwort',
 	'pw',
 	'pwd',
+	'psw',
+	'pswd',
 	'secret',
 	'bcode',
 	'newcode'
@@ -570,18 +573,23 @@ const SECRET_PARTS = new Set([
 const NOT_A_PASS = /(?:by|com|encom|sur|tres|under|over)pass$/;
 
 /**
- * Whether a name says it holds a password: a variable (`strPassword`, `sPwd`, `user_pw`), a
- * parameter, a logical name ("Password"), a field (`RSYST-BCODE`) or a description
+ * Whether a name says it holds a password: a variable (`strPassword`, `sPwd`, `user_pw`, `strPwd1`,
+ * `USERPWD`), a parameter, a logical name ("Password"), a field (`RSYST-BCODE`) or a description
  * (`type:=password`). UFT's own `micPass` (a passed step) is none.
  */
 export function isSecretName(name: string): boolean {
 	if (name.length > 200 || /^mic/i.test(name)) return false;
 	const lower = name.toLowerCase();
-	if (/passw|passphrase|kennwort/.test(lower)) return true;
+	if (/passw|passphrase|passcode|kennwort/.test(lower)) return true;
 	if (/^[a-z]+pass$/.test(lower) && !NOT_A_PASS.test(lower)) return true;
-	// The words of the name: split at everything that is no letter or digit, and at camelCase.
+	// The words of the name: split at everything that is no letter or digit, and at camelCase. A
+	// number at the end of a word is a count (`strPwd1`, `PWD2`), and a word written in one case
+	// may end in the short form (`USERPWD`, `userpw`, `strpswd`).
 	const parts = name.split(/[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])/);
-	return parts.some((part) => SECRET_PARTS.has(part.toLowerCase()));
+	return parts.some((part) => {
+		const word = part.toLowerCase().replace(/\d+$/, '');
+		return SECRET_PARTS.has(word) || /[a-z](?:pw|pwd|pswd)$/.test(word);
+	});
 }
 
 /**
@@ -596,12 +604,18 @@ const takesSecrets = (name: string, ctx: Context) =>
 
 /** What to leave out of a statement's text: literals by their value, and all from an offset on. */
 interface Secrets {
-	values: Set<string>;
+	/** Literals with these values, wherever they stand. */
+	values?: Set<string>;
 	/** Every literal that starts at or after this offset of the source. */
 	from?: number;
+	/** Numbers from that offset on as well: `pw = 123456`. */
+	numbers?: boolean;
+	/**
+	 * Every value from the offset on is a password (a variable, a field, a keyed value), not maybe
+	 * a user or a client as in a sign-in call with several values.
+	 */
+	sure?: boolean;
 }
-
-const hasSecrets = (secrets: Secrets) => secrets.from !== undefined || secrets.values.size > 0;
 
 interface Span {
 	start: number;
@@ -642,34 +656,81 @@ function literalSpans(text: string): Span[] {
 	}
 }
 
-/** The statement with its secret literals replaced by "***". */
-function maskLiterals(source: string, secrets: Secrets): string {
-	if (!hasSecrets(secrets)) return source;
-	let out = '';
-	let at = 0;
-	for (const span of literalSpans(source)) {
-		const secret =
-			secrets.values.has(span.value) || (secrets.from !== undefined && span.start >= secrets.from);
-		if (!secret) continue;
-		out += `${source.slice(at, span.start)}"***"`;
-		at = span.end;
-	}
-	return out + source.slice(at);
+/**
+ * An address without the password in it: the part before `@` (`https://user:pw@host`) and the
+ * value of a query parameter called like a password (`sap-password=`, `pwd=`).
+ */
+function withoutUrlSecret(address: string): string {
+	if (!address.includes('=') && !address.includes('@')) return address;
+	return address
+		.replace(/^(\s*[A-Za-z][A-Za-z0-9+.-]{0,30}:\/\/)[^/?#@\s]+@/, '$1***@')
+		.replaceAll(/(^|[?&;])([^=&;#?\s]{1,60})=([^&;#\s]+)/g, (all, lead: string, key: string) =>
+			isSecretName(key) ? `${lead}${key}=***` : all
+		);
 }
 
-/** The strings written out in a value: a string, and the strings of one joined with `&`. */
-function plainStrings(expr: Expr, out: Set<string>) {
-	if (expr.kind === 'string') out.add(expr.value);
-	else if (expr.kind === 'concat') for (const part of expr.parts) plainStrings(part, out);
+/**
+ * The name of a value read from the data sheet, a parameter or the environment: the literal
+ * behind `DataTable(`, `Parameter(`, `Environment.Value(` names where the value is, it is none.
+ */
+const STORE_KEY =
+	/(?:\b(?:datatable|parameter|environment|testargs)\s*(?:\.\s*\w+\s*)*|\.\s*(?:getparameter|getsheet)\s*)\(\s*$/i;
+
+/** The spans of a statement that are left out, each with what is written in its place. */
+function secretSpans(source: string, secrets: Secrets, keys: boolean): (Span & { put: string })[] {
+	const found: (Span & { put: string })[] = [];
+	const { from, values } = secrets;
+	let at = 0;
+	for (const span of literalSpans(source)) {
+		const before = at;
+		at = span.end;
+		if (values?.has(span.value)) {
+			found.push({ ...span, put: '"***"' });
+			continue;
+		}
+		if (
+			from !== undefined &&
+			span.start >= from &&
+			!(keys && STORE_KEY.test(source.slice(Math.max(before, span.start - 80), span.start)))
+		) {
+			found.push({ ...span, put: '"***"' });
+			continue;
+		}
+		const address = withoutUrlSecret(span.value);
+		if (address !== span.value) found.push({ ...span, put: `"${address.replaceAll('"', '""')}"` });
+	}
+	return found;
+}
+
+/**
+ * The statement with its secret literals replaced by "***". With `keys`, the names of values read
+ * from the data sheet, a parameter or the environment stay.
+ */
+function maskLiterals(source: string, secrets: Secrets, keys = false): string {
+	const { from } = secrets;
+	const code = (to: number, at: number) => {
+		const piece = source.slice(at, to);
+		if (!secrets.numbers || from === undefined || to <= from) return piece;
+		return piece.replaceAll(/(?<![\w.])\d+(?:\.\d+)?(?![\w.])/g, (n, index: number) =>
+			at + index >= from ? '***' : n
+		);
+	};
+	let out = '';
+	let at = 0;
+	for (const span of secretSpans(source, secrets, keys)) {
+		out += code(span.start, at) + span.put;
+		at = span.end;
+	}
+	return out + code(source.length, at);
 }
 
 /** The plain arguments of sign-in calls inside a value: `Login("user", "pw")`, `Crypt.Encrypt("pw")`. */
-function signInArguments(expr: Expr, ctx: Context, out: Set<string>) {
+function signInArguments(expr: Expr, ctx: Context, out: Expr[]) {
 	if (expr.kind === 'concat') for (const part of expr.parts) signInArguments(part, ctx, out);
 	if (expr.kind !== 'path') return;
 	for (const segment of expr.segments)
 		for (const arg of segment.args ?? []) {
-			if (takesSecrets(segment.name, ctx)) plainStrings(arg, out);
+			if (takesSecrets(segment.name, ctx)) out.push(arg);
 			signInArguments(arg, ctx, out);
 		}
 }
@@ -694,62 +755,207 @@ function secretObject(segments: Segment[], ctx: Context): boolean {
 	);
 }
 
+interface Word {
+	word: string;
+	at: number;
+	/** The character after the word and the blanks behind it, '' at the end. */
+	next: string;
+}
+
+/** The words of a statement outside its literals, from left to right. */
+function codeWords(text: string): Word[] {
+	const words: Word[] = [];
+	let at = 0;
+	const scan = (to: number) => {
+		for (const m of text.slice(at, to).matchAll(/[A-Za-z_]\w*\s*/g))
+			words.push({
+				word: m[0].trimEnd(),
+				at: at + m.index,
+				next: text[at + m.index + m[0].length] ?? ''
+			});
+	};
+	for (const span of literalSpans(text)) {
+		scan(span.start);
+		at = span.end;
+	}
+	scan(text.length);
+	return words;
+}
+
 const AFTER_OBJECT = /\s*\)\s*\.\s*[A-Za-z_]/y;
+/** Behind the key of a keyed value that is assigned or compared: `("Password", sheet) = `. */
+const KEY_ASSIGNED = /^[^"=]*\)\s*=/;
+/** Between a value and the name it is compared with: `"pw" = strPassword`. */
+const COMPARED = /^[\s()]*(?:=|<>|<=?|>=?)[\s()]*$/;
 
 /**
- * For a statement the import cannot take apart (`If x Then Field.Set "pw"`, a condition, a loop):
- * the offset from which its literals are left out, going by the words in it. A name that holds a
- * password, a sign-in function or SetSecure: from that word on. A field called like a password
- * with a method after it: from behind its name on.
+ * For a statement the import cannot take apart (`If x Then Field.Set "pw"`, a condition, a loop, a
+ * keyed value `Environment("Password") = "pw"`): the offset from which its literals are left out,
+ * going by the words in it. A name that holds a password, a sign-in function or SetSecure: from
+ * that word on, and from the value before it when the two are compared. A field or a key called
+ * like a password with a method or `=` after it: from behind its name on.
  */
-function secretFrom(text: string, ctx: Context): number | undefined {
-	/** The offset of the first such word in a piece of code outside the literals. */
-	const word = (code: string, offset: number): number | undefined => {
-		for (const m of code.matchAll(/[A-Za-z_]\w*/g))
-			if (m[0].toLowerCase() === 'setsecure' || takesSecrets(m[0], ctx)) return offset + m.index;
-		return undefined;
-	};
+function secretFrom(text: string, ctx: Context, names: Set<string>): Secrets | undefined {
+	const spans = literalSpans(text);
 	let at = 0;
-	for (const span of literalSpans(text)) {
-		const found = word(text.slice(at, span.start), at);
-		if (found !== undefined) return found;
+	// Where the literals joined with `&` that end at `at` begin.
+	let run = -1;
+	for (let i = 0; i <= spans.length; i++) {
+		const span = spans[i];
+		const piece = text.slice(at, span?.start ?? text.length);
+		for (const m of piece.matchAll(/[A-Za-z_]\w*/g)) {
+			const name = isSecretName(m[0]) || names.has(m[0].toLowerCase());
+			if (!name && m[0].toLowerCase() !== 'setsecure' && !takesSecrets(m[0], ctx)) continue;
+			if (run >= 0 && name && COMPARED.test(piece.slice(0, m.index)))
+				return { from: run, numbers: true, sure: true };
+			return {
+				from: at + m.index,
+				numbers: true,
+				sure: name || m[0].toLowerCase() === 'setsecure'
+			};
+		}
+		if (!span) break;
+		if (run < 0 || !/^\s*&\s*$/.test(piece)) run = span.start;
 		at = span.end;
-		AFTER_OBJECT.lastIndex = span.end;
-		if (isSecretName(span.value) && AFTER_OBJECT.test(text)) return span.end;
+		if (!isSecretName(span.value)) continue;
+		AFTER_OBJECT.lastIndex = at;
+		if (AFTER_OBJECT.test(text) || KEY_ASSIGNED.test(text.slice(at, at + 200)))
+			return { from: at, sure: true };
 	}
-	return word(text.slice(at), at);
+	return undefined;
 }
 
-/** What of a statement is a password, by its parts where the import could take it apart. */
-function secretsOf(line: Line, statement: Statement | undefined, ctx: Context): Secrets {
-	const values = new Set<string>();
-	if (!statement || statement.kind === 'other') {
-		const from = secretFrom(line.source, ctx);
-		if (from !== undefined) return { values, from };
-		// The object of a `With` around the statement is in `text` only.
-		return line.text !== line.source && secretFrom(line.text, ctx) !== undefined
-			? { values, from: 0 }
-			: { values };
-	}
-	if (statement.kind === 'assign') {
-		if (isSecretName(statement.target)) plainStrings(statement.value, values);
-		signInArguments(statement.value, ctx, values);
-		return { values };
-	}
+/** Methods that put a value under a key: `dict.Add "password", "pw"`. */
+const KEYED_METHOD = /^(?:add|item|put|set|setitem|setvalue|setproperty|value)$/i;
+
+/** How a call takes passwords: as the values of an action, of the method, or behind a key. */
+type Takes = 'action' | 'sign-in' | 'field' | 'key' | undefined;
+
+function callTakes(statement: Extract<Statement, { kind: 'call' }>, ctx: Context): Takes {
 	const { segments, method, args } = statement;
 	const m = method.toLowerCase();
-	if (m === 'runaction') {
-		// The values handed to an action that signs in: `RunAction "Login [Common]", oneIteration, "pw"`.
-		if (takesSecrets(literal(args[0]) ?? '', ctx))
-			for (const arg of args.slice(1)) plainStrings(arg, values);
-	} else if (m === 'setsecure' || takesSecrets(method, ctx) || secretObject(segments, ctx)) {
-		for (const arg of args) plainStrings(arg, values);
-	}
-	for (const arg of args) signInArguments(arg, ctx, values);
-	for (const segment of segments)
-		for (const arg of segment.args ?? []) signInArguments(arg, ctx, values);
-	return { values };
+	// The values handed to an action that signs in: `RunAction "Login [Common]", oneIteration, "pw"`.
+	if (m === 'runaction') return takesSecrets(literal(args[0]) ?? '', ctx) ? 'action' : undefined;
+	if (m === 'setsecure' || isSecretName(method) || secretObject(segments, ctx)) return 'field';
+	if (takesSecrets(method, ctx)) return 'sign-in';
+	if (KEYED_METHOD.test(m) && args.length > 1 && isSecretName(literal(args[0]) ?? '')) return 'key';
+	return undefined;
 }
+
+const hasNumber = (expr: Expr): boolean =>
+	expr.kind === 'number' || (expr.kind === 'concat' && expr.parts.some((part) => hasNumber(part)));
+
+/** What of a statement is a password, by its parts where the import could take it apart. */
+function secretsOf(
+	line: Line,
+	statement: Statement | undefined,
+	takes: Takes,
+	ctx: Context,
+	names: Set<string>
+): Secrets {
+	const source = line.source;
+	if (!statement || statement.kind === 'other') {
+		const found = secretFrom(source, ctx, names);
+		if (found) return found;
+		// The object of a `With` around the statement is in `text` only.
+		const outer = line.text === source ? undefined : secretFrom(line.text, ctx, names);
+		return outer ? { ...outer, from: 0 } : {};
+	}
+	const words = codeWords(source);
+	/** The first sign-in call in the statement from an offset on: `Login(`, `Crypt.Encrypt(`. */
+	const call = (start: number) =>
+		words.find((w) => w.at >= start && w.next === '(' && takesSecrets(w.word, ctx))?.at;
+	if (statement.kind === 'assign') {
+		// The target is one name without arguments: the first `=` outside the literals follows it.
+		// A name in brackets may hold anything, also a `=`: it ends at its bracket.
+		const plain = /^[A-Za-z_]\w*$/.test(statement.target);
+		const equals = source.indexOf('=', plain ? (words[0]?.at ?? 0) : source.indexOf(']') + 1);
+		if (isSecretName(statement.target) || names.has(statement.target.toLowerCase()))
+			return {
+				from: Math.max(equals, 0),
+				numbers: plain && hasNumber(statement.value),
+				sure: true
+			};
+		const from = call(Math.max(equals, 0));
+		return from === undefined ? {} : { from };
+	}
+	const method = statement.method.toLowerCase();
+	const at = words.find((w) => w.word.toLowerCase() === method)?.at ?? 0;
+	if (takes === 'field' || takes === 'sign-in')
+		return {
+			from: at,
+			// A number is a password where a value is typed, not in `.Exist(10)`.
+			numbers:
+				(takes === 'sign-in' || /^(?:set|setsecure|type)$/.test(method)) &&
+				statement.args.some((arg) => hasNumber(arg)),
+			sure: takes === 'field'
+		};
+	const nested = call(0);
+	if (takes) {
+		// Behind the name of the action or the key, which stays.
+		const first = literalSpans(source).find((span) => span.start >= at);
+		const from = Math.min(first?.end ?? at, nested ?? Infinity);
+		return { from, sure: takes === 'key' && nested === undefined };
+	}
+	return nested === undefined ? {} : { from: nested };
+}
+
+/** Words of a statement that are no variable of the script. */
+const NO_VARIABLE =
+	/^(?:mic\w*|dt\w*|vb\w*|true|false|nothing|empty|null|me|oneiteration|alliterations|and|or|not|xor|is|mod|then|else|elseif|end|if|call|set|new|to|step)$/i;
+
+/** The variables handed over as they are: `sKey`, and those of a value joined with `&`. */
+function variablesIn(expr: Expr, out: Set<string>) {
+	if (expr.kind === 'concat') for (const part of expr.parts) variablesIn(part, out);
+	if (expr.kind !== 'path' || expr.segments.length !== 1) return;
+	const [only] = expr.segments;
+	if (only && !only.args && !NO_VARIABLE.test(only.name)) out.add(only.name.toLowerCase());
+}
+
+/**
+ * The variables a statement hands to a sign-in call, SetSecure, an action that signs in or a
+ * password field: what they are set to elsewhere in the action is a password, whatever their name.
+ */
+function secretVariables(
+	line: Line,
+	statement: Statement | undefined,
+	takes: Takes,
+	ctx: Context,
+	out: Set<string>
+) {
+	if (!statement || statement.kind === 'other') {
+		if (/^(?:(?:public|private)\s+)?(?:function|sub)\b/i.test(line.source)) return;
+		const found = secretFrom(line.source, ctx, out);
+		if (found?.from === undefined) return;
+		const words = codeWords(line.source);
+		const start = words.findIndex((w) => w.at >= (found.from ?? 0));
+		const trigger = words[start];
+		// A name that is compared or assigned is no call that takes values.
+		if (trigger?.at === found.from && /^[=<>&+\-*/),]?$/.test(trigger.next)) return;
+		for (let i = start; i >= 0 && i < words.length; i++) {
+			const w = words[i];
+			if (!w || /^(?:then|else|elseif)$/i.test(w.word)) return;
+			if (w === trigger && w.at === found.from) continue;
+			if (w.next === '(' || w.next === '.' || line.source[w.at - 1] === '.') continue;
+			if (!NO_VARIABLE.test(w.word)) out.add(w.word.toLowerCase());
+		}
+		return;
+	}
+	const handed: Expr[] = [];
+	if (statement.kind === 'assign') {
+		signInArguments(statement.value, ctx, handed);
+	} else {
+		if (takes === 'action') handed.push(...statement.args.slice(1));
+		else if (takes === 'field' || takes === 'sign-in') handed.push(...statement.args);
+		for (const arg of statement.args) signInArguments(arg, ctx, handed);
+		for (const segment of statement.segments)
+			for (const arg of segment.args ?? []) signInArguments(arg, ctx, handed);
+	}
+	for (const expr of handed) variablesIn(expr, out);
+}
+
+/** A value shorter than this is not looked for in other statements: "", "X" and "1" are everywhere. */
+const MIN_SECRET_VALUE = 3;
 
 /** Whether a comment of the script talks about a password: such a comment is not copied. */
 function mentionsSecret(comment: string): boolean {
@@ -775,7 +981,7 @@ function openSecret(line: Line, reason: string): Item {
 		at = span.end;
 	}
 	find(line.source.slice(at), at);
-	const masked = maskLiterals(line.source, { values: new Set(), from: Math.max(method, 0) });
+	const masked = maskLiterals(line.source, { from: Math.max(method, 0) });
 	return {
 		kind: 'statement',
 		line: line.line,
@@ -804,6 +1010,48 @@ export function translateLines(lines: Line[], ctx: Context): Item[] {
 		const l = lines[i];
 		if (l && l.comment === undefined && !l.structure) upcoming = i;
 	}
+	// Three passes, each once over the lines. The first takes the statements apart and collects the
+	// variables handed to a sign-in: a password may be set to a variable with any name, lines before
+	// the call that says what it is.
+	const statements: (Statement | undefined)[] = [];
+	const taking: Takes[] = [];
+	const names = new Set<string>();
+	for (let i = 0; i < lines.length; i++) {
+		const l = lines[i];
+		if (!l || l.comment !== undefined) continue;
+		// Taken apart once, and never at the price of the whole import: a statement the parser
+		// fails on is one the import does not understand.
+		let statement: Statement | undefined;
+		if (!l.structure) {
+			try {
+				statement = parseStatement(l.text);
+			} catch {
+				statement = { kind: 'other' };
+			}
+		}
+		statements[i] = statement;
+		taking[i] = statement?.kind === 'call' ? callTakes(statement, ctx) : undefined;
+		secretVariables(l, statement, taking[i], ctx, names);
+	}
+	// The second finds what each statement holds, and collects the values that are passwords: the
+	// same value written anywhere else in the action is left out as well.
+	const found: (Secrets | undefined)[] = [];
+	const values = new Set<string>();
+	for (let i = 0; i < lines.length; i++) {
+		const l = lines[i];
+		if (!l || l.comment !== undefined) continue;
+		const secrets = secretsOf(l, statements[i], taking[i], ctx, names);
+		found[i] = secrets;
+		if (secrets.from === undefined) continue;
+		const spans = secretSpans(l.source, secrets, true).filter(
+			(s) => s.start >= (secrets.from ?? 0)
+		);
+		// A sign-in call with several values has a user and a client among them: only its own text
+		// goes without them.
+		if (secrets.sure || spans.length === 1)
+			for (const span of spans)
+				if (span.value.trim().length >= MIN_SECRET_VALUE) values.add(span.value);
+	}
 	for (let i = 0; i < lines.length; i++) {
 		const written = lines[i];
 		if (!written) continue;
@@ -818,23 +1066,12 @@ export function translateLines(lines: Line[], ctx: Context): Item[] {
 				});
 			continue;
 		}
-		// Taken apart once, and never at the price of the whole import: a statement the parser
-		// fails on is one the import does not understand.
-		let statement: Statement | undefined;
-		if (!written.structure) {
-			try {
-				statement = parseStatement(written.text);
-			} catch {
-				statement = { kind: 'other' };
-			}
-		}
+		const statement = statements[i];
 		// From here on only the statement without its passwords: whatever is written about it (a
 		// comment in the test file, a step of the plan) is written from `line`.
-		const secrets = secretsOf(written, statement, ctx);
-		const secret = hasSecrets(secrets);
-		const line: Line = secret
-			? { ...written, source: maskLiterals(written.source, secrets) }
-			: written;
+		const masked = maskLiterals(written.source, { ...found[i], values }, true);
+		const secret = masked !== written.source;
+		const line: Line = secret ? { ...written, source: masked } : written;
 		if (line.structure) {
 			// The lines that open a block are what a person has to translate by hand, with what is inside.
 			if (/^(?:if|for|do|while|select)\b/i.test(line.source) && line.blocks.length === 0)
@@ -1408,6 +1645,13 @@ function navigate(line: Line, url: string, ctx: Context): Item {
 	} catch {
 		return open(line, 'an address the import cannot read');
 	}
+	// A password in the address stays out of the code and the plan: the sign-in is page.SAPLogin's.
+	if (
+		parsed.username ||
+		parsed.password ||
+		[...parsed.searchParams.keys()].some((key) => isSecretName(key))
+	)
+		return open(line, SECRET_REASON);
 	// One leading slash: `//host/x` would be another host, not a path on SAP_URL.
 	const path = `/${parsed.pathname.replace(/^\/+/, '')}${parsed.search}${parsed.hash}`;
 	return done(

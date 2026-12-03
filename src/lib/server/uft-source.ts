@@ -96,7 +96,9 @@ function foldersIn(dir: string): { dir: string; name: string; time: number }[] {
 		.map((name) => {
 			const path = join(dir, name);
 			try {
-				return { dir: path, name, time: statSync(path).mtimeMs };
+				const stat = statSync(path);
+				// A stray file (.DS_Store) is no folder of uploads.
+				return stat.isDirectory() ? { dir: path, name, time: stat.mtimeMs } : null;
 			} catch {
 				// Removed meanwhile.
 				return null;
@@ -256,10 +258,11 @@ export function gitEnv(cfg: GitConfig, allowLocal: boolean): NodeJS.ProcessEnv {
 	// holding the link's text (readFolder skips links all the same).
 	const config: [string, string][] = [
 		['credential.helper', ''],
-		['core.symlinks', 'false'],
-		// No redirects: git would go on with the address it was sent to, for every later request.
-		['http.followRedirects', 'false']
+		['core.symlinks', 'false']
 	];
+	// Redirects stay as git has them (http.followRedirects=initial): a server may send the first
+	// request on (GitLab without .git, a renamed repository). The token does not go along to another
+	// host, because the header below belongs to the repository's own.
 	if (cfg.token) {
 		const basic = Buffer.from(`${cfg.user || 'git'}:${cfg.token}`).toString('base64');
 		// For the repository's own host only (http.<url>.extraHeader): no other host that a

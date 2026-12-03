@@ -71,6 +71,17 @@ describe('upload', () => {
 		expect(existsSync(uploadPath('local', old))).toBe(false);
 		expect(existsSync(join(data, 'uft/uploads'))).toBe(true);
 	});
+
+	test('a stray file among the uploads does not stop a new upload', async () => {
+		const { startUpload, uploadFiles } = await source();
+		const first = startUpload();
+		writeFileSync(join(data, 'uft/uploads/.DS_Store'), 'x');
+		writeFileSync(join(uploadPath('local', first), '../.DS_Store'), 'x');
+		const second = startUpload();
+		expect(uploadFiles(second)).toEqual([]);
+		expect(existsSync(uploadPath('local', first))).toBe(true);
+		expect(existsSync(join(data, 'uft/uploads/.DS_Store'))).toBe(true);
+	});
 });
 
 describe('uploads of several people', () => {
@@ -142,7 +153,7 @@ function settings(env: NodeJS.ProcessEnv): Map<string, string> {
 }
 
 describe('gitEnv', () => {
-	test("the token is a header for the repository's host only, and redirects are not followed", async () => {
+	test("the token is a header for the repository's host only, and redirects stay as git has them", async () => {
 		const { gitEnv } = await source();
 		const config = settings(
 			gitEnv({ url: 'https://git.example.com:8443/org/uft.git', user: 'me', token: 't0ken' }, false)
@@ -152,7 +163,8 @@ describe('gitEnv', () => {
 		);
 		// Not for every host, as plain http.extraHeader would be.
 		expect([...config.keys()].map((k) => k.toLowerCase())).not.toContain('http.extraheader');
-		expect(config.get('http.followRedirects')).toBe('false');
+		// git's own default (initial): an address the server sends on still works.
+		expect(config.has('http.followRedirects')).toBe(false);
 	});
 
 	test("git gives the header to the repository's host and to no other", async () => {
