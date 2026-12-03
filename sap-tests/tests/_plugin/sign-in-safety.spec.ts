@@ -16,7 +16,7 @@ import {
 	signInSystems
 } from '../../sap-plugin';
 import { acceptsSelfSigned, selfSignedHostProblem } from '../../sap-plugin/self-signed';
-import { sessionFile } from '../../sap-plugin/session';
+import { ownsSession, sessionFile } from '../../sap-plugin/session';
 import {
 	forgetBroker,
 	isHeld,
@@ -59,6 +59,11 @@ test('the run holds the passwords: out of the environment, and back when it ends
 			fetch(`http://127.0.0.1:${port}/${name}`, { headers: { authorization: `Bearer ${token}` } });
 		expect((await ask('ONE_PASS', 'guess')).status).toBe(404);
 		expect((await ask('OTHER', runToken ?? '')).status).toBe(404);
+		// A path that cannot be decoded is an unknown name, with or without the token: an error in
+		// the handler would end the process that runs the tests.
+		expect((await ask('%', 'guess')).status).toBe(404);
+		expect((await ask('%E0%A4%A', runToken ?? '')).status).toBe(404);
+		expect(await signInPassword(one, env)).toBe('pw "1"');
 
 		// A worker loads the environment file again: what it brings back is taken out again.
 		const worker: NodeJS.ProcessEnv = { ...env, TEST_WORKER_INDEX: '0', ONE_PASS: 'from the file' };
@@ -187,6 +192,34 @@ test('signingIn: a failed sign-in leaves no password in a frame either', async (
 });
 
 const names = { url: 'S4_URL', user: 'S4_USER', password: 'S4_PASS' };
+test('the sign-out leaves a session alone that another test run has saved since', async ({
+	page
+}) => {
+	const id = 'plugin-test-owner';
+	const mine: NodeJS.ProcessEnv = { SAP_SIGNIN_RUN: 'run-a' };
+	const other: NodeJS.ProcessEnv = { SAP_SIGNIN_RUN: 'run-b' };
+	try {
+		// Nothing saved, or a session from before runs were noted: as before, it is ended.
+		removeSession(id);
+		expect(ownsSession(id, mine)).toBe(true);
+		await saveSession(page, id, mine);
+		expect(ownsSession(id, mine)).toBe(true);
+		// The other run's sign-in starts by emptying the file: from then on it is that run's.
+		clearSession(id, other);
+		expect(ownsSession(id, mine)).toBe(false);
+		await saveSession(page, id, other);
+		expect(ownsSession(id, mine)).toBe(false);
+		expect(ownsSession(id, other)).toBe(true);
+		// Without the global setup no run has a name, and every process counts as the one.
+		await saveSession(page, id, {});
+		expect(ownsSession(id, {})).toBe(true);
+		expect(mode(`${sessionFile(id)}.run`)).toBe(0o600);
+	} finally {
+		removeSession(id);
+	}
+	expect(() => statSync(`${sessionFile(id)}.run`)).toThrow();
+});
+
 const targeted = {
 	id: 's4',
 	env: names,
@@ -228,6 +261,18 @@ test('target: an address on the system gets its client', () => {
 	expect(withClient('https://s4-test.example.com/fiori', open)).toBe(
 		'https://s4-test.example.com/fiori'
 	);
+	// An address without a host is read against the system's own, and gets the client as well.
+	const home = 'https://s4-test.example.com/sap/bc/ui2/flp?sap-language=EN';
+	expect(withClient('/sap/bc/gui/sap/its/webgui?~transaction=VA01', targeted, home)).toBe(
+		'https://s4-test.example.com/sap/bc/gui/sap/its/webgui?%7Etransaction=VA01&sap-client=100'
+	);
+	expect(withClient('#Shell-home', targeted, home)).toBe(
+		'https://s4-test.example.com/sap/bc/ui2/flp?sap-language=EN&sap-client=100#Shell-home'
+	);
+	// Not on a host of the target (a stand-in on this computer), or nothing to read it against.
+	expect(withClient('/start', targeted, 'http://localhost:4010/')).toBe('/start');
+	expect(withClient('/start', targeted)).toBe('/start');
+	expect(withClient('/start', open, home)).toBe('/start');
 });
 
 test('target: the API tests call the same system and client as the UI tests', () => {

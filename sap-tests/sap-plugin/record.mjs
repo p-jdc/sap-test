@@ -16,7 +16,7 @@
 import { chromium, selectors } from '@playwright/test';
 import { buildSync } from 'esbuild';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -157,7 +157,15 @@ browser.once('disconnected', finish);
 
 if (options.login) {
 	const { sapLogin } = await load('login.ts');
-	await sapLogin(page, username, password, url);
+	// The system's login page may be on another host it names (systems.json, `loginHosts`), as for
+	// the sign-in of a test run.
+	const { loginHostsFor, parseSystems } = await load('systems-schema.ts');
+	const systemsFile = resolve(here, '../systems.json');
+	const loginHosts = loginHostsFor(
+		parseSystems(readFileSync(systemsFile, 'utf8'), systemsFile),
+		options.env
+	);
+	await sapLogin(page, username, password, url, { loginHosts });
 	loginSteps = (await steps()).length;
 } else {
 	await page.goto(url);

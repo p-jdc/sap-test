@@ -41,15 +41,16 @@ export async function startBroker(
 		if (value) held.set(names.password, value);
 		delete env[names.password];
 	}
+	const paths = new Map([...held].map(([name, value]) => [`/${encodeURIComponent(name)}`, value]));
 	const token = randomBytes(24).toString('hex');
 	const server = createServer((request, response) => {
-		const name = decodeURIComponent((request.url ?? '/').slice(1));
-		const value = held.get(name);
-		if (
-			request.method !== 'GET' ||
-			!sameText(request.headers.authorization ?? '', `Bearer ${token}`) ||
-			value === undefined
-		) {
+		// The token first: who has none learns nothing, not even whether a path can be read. The path
+		// is compared as it came, never decoded: a malformed one is then just another unknown name,
+		// not an error in this process, which runs the tests.
+		const allowed =
+			request.method === 'GET' && sameText(request.headers.authorization ?? '', `Bearer ${token}`);
+		const value = allowed ? paths.get(request.url ?? '') : undefined;
+		if (value === undefined) {
 			response.writeHead(404).end();
 			return;
 		}

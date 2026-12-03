@@ -37,12 +37,16 @@ export function targetWarning(system: Targeted, address: string | undefined): st
 
 /**
  * `address` with the target's client as sap-client, when it is on one of the target's hosts: the
- * session then belongs to that client, not to the system's default client.
+ * session then belongs to that client, not to the system's default client. An address without a
+ * host (`/sap/bc/ui2/flp`) is read against `base`, the system's own address, and comes back whole:
+ * a base address cannot carry the client, since a path resolved against it loses its query.
  */
-export function withClient(address: string, system: Targeted): string {
+export function withClient(address: string, system: Targeted, base?: string): string {
 	const { target } = system;
-	if (!target?.client || !URL.canParse(address)) return address;
-	const url = new URL(address);
+	if (!target?.client) return address;
+	const absolute = URL.canParse(address);
+	if (!absolute && !(base && URL.canParse(address, base))) return address;
+	const url = absolute ? new URL(address) : new URL(address, base);
 	if (!target.hosts.includes(url.hostname.toLowerCase())) return address;
 	url.searchParams.set(CLIENT_PARAM, target.client);
 	return url.href;

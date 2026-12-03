@@ -13,7 +13,8 @@ import {
 	type SignInSystem
 } from '../../sap-plugin';
 import { parseSystems } from '../../sap-plugin/systems';
-import { systemOfFile } from '../../sap-plugin/systems-schema';
+import { sapLogin } from '../../sap-plugin/login';
+import { loginHostsFor, systemOfFile } from '../../sap-plugin/systems-schema';
 
 const APP = 'https://app.test';
 const IAS = 'https://ias.test';
@@ -293,6 +294,23 @@ test("signIn sapLogin: the password goes to the system's own host or a named log
 	await expect(page.locator('#user')).toHaveValue('');
 	await expect(page.locator('#password')).toHaveValue('');
 	await signIn(page, system({ method: 'sapLogin', loginHosts: ['ias.test'] }));
+	await expectSignedIn(page);
+});
+
+test('the recorder signs in on a login host its system names', async ({ page }) => {
+	// record.mjs knows its system by the names of its settings (--env) and signs in with sapLogin.
+	const systems = [
+		system({ method: 'sapLogin', loginHosts: ['ias.test'] }),
+		{ ...system({ method: 'sapLogin' }), env: { url: 'B_URL', user: 'B_USER', password: 'B_PASS' } }
+	];
+	expect(loginHostsFor(systems, { user: 'B_USER', password: 'B_PASS' })).toBeUndefined();
+	expect(loginHostsFor(systems, { user: 'STANDIN_USER', password: 'B_PASS' })).toBeUndefined();
+	const loginHosts = loginHostsFor(systems, env);
+	expect(loginHosts).toEqual(['ias.test']);
+
+	await standIns(page, 'ias');
+	await page.route(`${IAS}/**`, (route) => route.fulfill(SAP_LOGIN_PAGE));
+	await sapLogin(page, 'tester', PASSWORD, `${APP}/start`, { loginHosts });
 	await expectSignedIn(page);
 });
 

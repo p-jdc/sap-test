@@ -178,6 +178,18 @@ export function systemOfFile<T extends Pick<SignInSystem, 'tests' | 'exclude'>>(
 }
 
 /**
+ * The login hosts of the system whose user and password settings have these names, which is how
+ * the recorder is told its system (record.mjs, `--env`). Undefined when it names none.
+ */
+export function loginHostsFor(
+	systems: readonly Pick<SignInSystem, 'env' | 'signIn'>[],
+	names: { user: string; password: string }
+): string[] | undefined {
+	return systems.find((s) => s.env.user === names.user && s.env.password === names.password)?.signIn
+		.loginHosts;
+}
+
+/**
  * The settings of the test project that belong to no system. A system must not use their names.
  */
 export const FIXED_SETTINGS = [

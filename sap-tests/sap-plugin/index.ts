@@ -173,10 +173,14 @@ function rulesFor(
 	};
 }
 
-/** An address on the running test's system gets that system's client (systems.json, `target`). */
-function inClient(url: string | undefined, system: string | undefined): string | undefined {
+/**
+ * An address on the running test's system gets that system's client (systems.json, `target`). One
+ * without a host (`/sap/bc/ui2/flp`) too: it is read against the system's address, which is the
+ * project's base address.
+ */
+function inClient<T extends string | undefined>(url: T, system: string | undefined): T | string {
 	const found = system ? signInSystems().find((s) => s.id === system) : undefined;
-	return url && found ? withClient(url, found) : url;
+	return url && found ? withClient(url, found, process.env[found.env.url]) : url;
 }
 
 export function withSapMethods(page: Page): Page {
@@ -195,7 +199,13 @@ export function withSapMethods(page: Page): Page {
 		ui5ModelProperty,
 		ui5HasPendingChanges
 	};
-	return Object.assign(page, methods);
+	// page.goto as well: a test that opens a path of its system would otherwise land in the
+	// system's default client. Without a client in systems.json the address stays as it is.
+	const goto = page.goto.bind(page);
+	const inSystemClient: Pick<Page, 'goto'> = {
+		goto: (url, options) => goto(inClient(url, currentTest?.system), options)
+	};
+	return Object.assign(page, methods, inSystemClient);
 }
 
 const onContext = (context: BrowserContext) => context.on('page', withSapMethods);

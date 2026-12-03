@@ -125,6 +125,7 @@ export async function signIn(
 
 /** Where an SAP system ends the session of the browser that opens it. */
 const LOGOFF = '/sap/public/bc/icf/logoff';
+const LOGOFF_TIMEOUT = 15_000;
 
 /**
  * Ends the session the tests ran with, for a system that signs in with the SAP login: its cookies,
@@ -136,6 +137,11 @@ export async function signOut(page: Page, system: SignInSystem): Promise<boolean
 	const address = process.env[system.env.url];
 	if (!address || !URL.canParse(address)) return false;
 	if ((await page.context().cookies()).length === 0) return false;
-	await page.goto(withClient(new URL(LOGOFF, address).href, system));
+	// Only the request has to arrive: a logoff page that never finishes loading, or a system that
+	// no longer answers, must not hold the run until the test's own time limit.
+	await page.goto(withClient(new URL(LOGOFF, address).href, system), {
+		timeout: LOGOFF_TIMEOUT,
+		waitUntil: 'commit'
+	});
 	return true;
 }
