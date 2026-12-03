@@ -1,7 +1,7 @@
 import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
-import { recordActivity } from '#lib/server/auth/access.js';
+import { recordActivity, requireAdmin } from '#lib/server/auth/access.js';
 import { IDOC_SAP_SYSTEMS } from '#lib/shared/idoc.js';
 import {
 	clearInbox,
@@ -12,6 +12,8 @@ import {
 	SAMPLE_NAME,
 	sendSample,
 	sendSampleToSap,
+	sendsIntoSap,
+	sentSummary,
 	setPartnerReply,
 	startReceiver,
 	stopReceiver,
@@ -39,11 +41,24 @@ export const getIdocSamples = query(() => listSamples());
 
 export const getRawIdoc = query(z.number().int().positive(), (seq) => act(() => rawRequest(seq)));
 
-export const startIdocReceiver = command(() => act(() => startReceiver()));
+// The receiver is one for everyone, and it holds the logins for SAP: an admin starts and stops it.
+export const startIdocReceiver = command(async () => {
+	requireAdmin();
+	await act(() => startReceiver());
+	await recordActivity('Started the IDoc receiver');
+});
 
-export const stopIdocReceiver = command(() => ({ stopped: stopReceiver() }));
+export const stopIdocReceiver = command(async () => {
+	requireAdmin();
+	const stopped = stopReceiver();
+	if (stopped) await recordActivity('Stopped the IDoc receiver');
+	return { stopped };
+});
 
-export const clearIdocInbox = command(() => act(() => clearInbox()));
+export const clearIdocInbox = command(async () => {
+	await act(() => clearInbox());
+	await recordActivity('Cleared the IDoc inbox');
+});
 
 /** How the receiver answers a partner's IDocs, for everyone using it, until it is set back. */
 export const setIdocReply = command(
@@ -61,8 +76,14 @@ export const setIdocReply = command(
 			])
 			.nullable()
 	}),
-	({ partner, reply }) =>
-		act(() => setPartnerReply(partner, reply?.mode === 'accept' ? null : reply))
+	async ({ partner, reply }) => {
+		const inEffect = reply?.mode === 'accept' ? null : reply;
+		await act(() => setPartnerReply(partner, inEffect));
+		await recordActivity(
+			'Set an IDoc partner’s reply',
+			`${partner}: ${inEffect?.mode ?? 'accept'}`
+		);
+	}
 );
 
 /** Posts a sample IDoc to the receiver in SAP's place, for trying it without an SAP system. */
@@ -71,18 +92,30 @@ export const sendIdocSample = command(
 	({ name, partner }) => act(() => sendSample(name, partner))
 );
 
-/** Sends a sample IDoc into SAP through the receiver, in CPI's place. */
+/**
+ * Sends a sample IDoc into SAP through the receiver, in CPI's place. Into an SAP system only an admin may: it
+ * creates documents there under the receiver's login, as any partner that login may post for. Into a stand-in
+ * for SAP everyone may.
+ */
 export const sendIdocSampleToSap = command(
 	z.object({ name: z.string().regex(SAMPLE_NAME), to: z.enum(IDOC_SAP_SYSTEMS) }),
 	async ({ name, to }) => {
+		const intoSap = await act(() => sendsIntoSap(to));
+		if (intoSap) requireAdmin();
 		const sent = await act(() => sendSampleToSap(name, to));
-		// It acts in SAP under the receiver's login: who did it belongs in the activity log, like starting a run.
+		// The receiver says itself what took the IDocs. Had the stand-in given way to an SAP system between the
+		// question and the send, the log would say so.
+		// Who did it belongs in the activity log, like starting a run; and what went out, since the sample can be
+		// changed or deleted afterwards.
 		await recordActivity(
-			'Sent an IDoc into SAP',
-			`${name} to ${to}: ${sent.result.ok ? 'taken' : `refused (${sent.result.status})`}`
+			sent.standIn ? 'Sent an IDoc to the stand-in for SAP' : 'Sent an IDoc into SAP',
+			`${name} to ${to}: ${sent.result.ok ? 'taken' : `refused (${sent.result.status})`}; ${sentSummary(sent)}`
 		);
 		return sent;
 	}
 );
 
-export const clearSentIdocs = command(() => act(() => clearSent()));
+export const clearSentIdocs = command(async () => {
+	await act(() => clearSent());
+	await recordActivity('Cleared the list of sent IDocs');
+});

@@ -3,7 +3,7 @@
 // storage follows with the app's database.
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import type { Idoc, Segment } from './idoc.mts';
+import { oneLine, type Idoc, type Segment } from './idoc.mts';
 import { SAP_SYSTEMS, type SendResult } from './sender.mts';
 import type { ParsedIdocXml } from './xml.mts';
 
@@ -125,11 +125,33 @@ export interface InboxLimits {
 	/** Bytes of raw request bodies kept, over all requests. */
 	rawBudget: number;
 	failures: number;
+	/** Of those, how many may be requests refused before their sender was known (wrong address, no or wrong
+	 * login): anyone on the network can cause these, and they must not push the others out of the list. */
+	earlyFailures: number;
+	/** Refusals before the login listed per minute; beyond that they are only counted. */
+	earlyFailuresPerMinute: number;
+	/** Sends kept. */
+	sent: number;
+	/** Characters of sends kept (as JSON), over all sends. */
+	sentBudget: number;
 }
 
-const DEFAULT_LIMITS: InboxLimits = { keep: 1000, rawBudget: 50_000_000, failures: 100 };
-/** Sends kept. */
-const KEEP_SENT = 200;
+const DEFAULT_LIMITS: InboxLimits = {
+	keep: 1000,
+	rawBudget: 50_000_000,
+	failures: 100,
+	earlyFailures: 30,
+	earlyFailuresPerMinute: 10,
+	sent: 200,
+	sentBudget: 20_000_000
+};
+/** A partner name and an error text in the list of refused requests are cut off after this many characters. */
+const FAILURE_PARTNER = 60;
+const FAILURE_TEXT = 300;
+const MINUTE = 60_000;
+
+/** A refused request, and whether it was refused before its sender was known. */
+type LoggedFailure = Failure & { early: boolean };
 
 export class IdocInbox {
 	readonly limits: InboxLimits;
@@ -138,8 +160,11 @@ export class IdocInbox {
 	private rawSize = 0;
 	/** Per partner: the reply set without an owner, and the ones tests set for as long as they run. */
 	private replies = new Map<string, { base?: Reply; leases: Map<string, Reply> }>();
-	private failureLog: Failure[] = [];
-	private sentLog: SentIdocs[] = [];
+	private failureLog: LoggedFailure[] = [];
+	/** The minute the early refusals are counted in, how many it listed and how many it left out. */
+	private earlyWindow = { from: 0, listed: 0, leftOut: 0 };
+	private sentLog: { entry: SentIdocs; size: number }[] = [];
+	private sentSize = 0;
 	private nextSent = 1;
 	private nextSeq = 1;
 	private nextRequest = 1;
@@ -234,42 +259,111 @@ export class IdocInbox {
 
 	/** The slow answer went out: SAP waited for it. */
 	markAnswered(seqs: number[]): void {
-		for (const idoc of this.idocs) if (seqs.includes(idoc.seq)) idoc.answered = true;
+		const wanted = new Set(seqs);
+		for (const idoc of this.idocs) if (wanted.has(idoc.seq)) idoc.answered = true;
 	}
 
 	/** SAP hung up before the slow answer: for SAP these IDocs were not sent. */
 	markUnanswered(seqs: number[]): void {
+		const wanted = new Set(seqs);
 		for (const idoc of this.idocs)
-			if (seqs.includes(idoc.seq)) {
+			if (wanted.has(idoc.seq)) {
 				idoc.accepted = false;
 				idoc.answered = true;
 			}
 	}
 
-	fail(failure: Omit<Failure, 'at'>): void {
-		this.failureLog.push({ at: new Date().toISOString(), ...failure });
+	/**
+	 * Records a refused request. `early` marks one refused before its sender was known (wrong address, no or wrong
+	 * login): what it says is the caller's own text, and anyone who reaches the endpoint can send any number of
+	 * them. So its texts are cut short, only a few per minute are listed (the rest are counted in one line), and
+	 * they never take more than their share of the list.
+	 */
+	fail(failure: Omit<Failure, 'at'>, early = false, now = Date.now()): void {
+		const entry: LoggedFailure = {
+			at: new Date(now).toISOString(),
+			partner: oneLine(failure.partner, FAILURE_PARTNER),
+			status: failure.status,
+			error: oneLine(failure.error, FAILURE_TEXT),
+			bytes: failure.bytes,
+			early
+		};
+		if (early) {
+			const window = this.earlyWindow;
+			if (now - window.from >= MINUTE) {
+				if (window.leftOut > 0)
+					this.pushFailure({
+						at: new Date(window.from + MINUTE).toISOString(),
+						partner: '',
+						status: 0,
+						error: `${window.leftOut} more request(s) refused before the login within a minute; not listed`,
+						bytes: 0,
+						early: true
+					});
+				this.earlyWindow = { from: now, listed: 0, leftOut: 0 };
+			}
+			if (this.earlyWindow.listed >= this.limits.earlyFailuresPerMinute) {
+				this.earlyWindow.leftOut++;
+				return;
+			}
+			this.earlyWindow.listed++;
+		}
+		this.pushFailure(entry);
+	}
+
+	private pushFailure(entry: LoggedFailure): void {
+		this.failureLog.push(entry);
+		if (entry.early) {
+			let early = 0;
+			for (const logged of this.failureLog) if (logged.early) early++;
+			if (early > this.limits.earlyFailures)
+				this.failureLog.splice(
+					this.failureLog.findIndex((logged) => logged.early),
+					1
+				);
+		}
 		if (this.failureLog.length > this.limits.failures) this.failureLog.shift();
 	}
 
 	failures(): Failure[] {
-		return [...this.failureLog];
+		return this.failureLog.map(({ at, partner, status, error, bytes }) => ({
+			at,
+			partner,
+			status,
+			error,
+			bytes
+		}));
 	}
 
-	/** Records a send into SAP, whatever SAP answered. */
+	/** Records a send into SAP, whatever SAP answered. The oldest sends go when there are too many, or when
+	 * together they are too large; the newest always stays. */
 	recordSent(entry: Omit<SentIdocs, 'seq' | 'sentAt'>): SentIdocs {
 		const sent = { seq: this.nextSent++, sentAt: new Date().toISOString(), ...entry };
-		this.sentLog.push(sent);
-		if (this.sentLog.length > KEEP_SENT) this.sentLog.shift();
+		const size = JSON.stringify(sent).length;
+		this.sentLog.push({ entry: sent, size });
+		this.sentSize += size;
+		while (
+			this.sentLog.length > this.limits.sent ||
+			(this.sentSize > this.limits.sentBudget && this.sentLog.length > 1)
+		)
+			this.sentSize -= this.sentLog.shift()!.size;
 		return sent;
 	}
 
 	clearSent(): void {
 		this.sentLog = [];
+		this.sentSize = 0;
 	}
 
 	/** The sends after the given seq, oldest first. */
 	sent(after = 0): SentIdocs[] {
-		return this.sentLog.filter((entry) => entry.seq > after);
+		return this.sentLog.flatMap(({ entry }) => (entry.seq > after ? [entry] : []));
+	}
+
+	/** The seq of the oldest and of the newest send kept, for a client that asks only for newer ones: what it
+	 * holds from before `oldest` is gone here (cleared, or pushed out). */
+	sentRange(): { oldest: number | null; newest: number } {
+		return { oldest: this.sentLog[0]?.entry.seq ?? null, newest: this.nextSent - 1 };
 	}
 
 	list(filter: IdocFilter = {}): ReceivedIdoc[] {

@@ -95,6 +95,33 @@ describe('IDoc types', () => {
 		expect(existsSync(join(root, `idoc/types/Z${'X'.repeat(40)}.xsd`))).toBe(false);
 	});
 
+	test('no more types are imported than the app keeps; one of a name already there is still replaced', async () => {
+		const { root, importIdocSchema, listIdocTypes, MAX_TYPES } = await editor();
+		const text = schema('ZPWMOCK01.xsd');
+		const have = listIdocTypes().length;
+		for (let n = have; n < MAX_TYPES; n++)
+			writeFileSync(
+				join(root, `idoc/types/ZFILL${n}.xsd`),
+				text.replaceAll('ZPWMOCK01', `ZFILL${n}`)
+			);
+		expect(listIdocTypes()).toHaveLength(MAX_TYPES);
+		expect(() => importIdocSchema(packed(text.replaceAll('ZPWMOCK01', 'ZONEMORE')))).toThrow(
+			/200 IDoc types already/
+		);
+		expect(existsSync(join(root, 'idoc/types/ZONEMORE.xsd'))).toBe(false);
+		expect(importIdocSchema(packed(text))).toEqual({ name: 'ZPWMOCK01', replaced: true });
+	});
+
+	test('a type file changed on disk is listed as it is now', async () => {
+		const { root, listIdocTypes } = await editor();
+		const file = join(root, 'idoc/types/ZPWMOCK01.xsd');
+		expect(listIdocTypes().find((t) => t.file === 'ZPWMOCK01.xsd')?.name).toBe('ZPWMOCK01');
+		writeFileSync(file, '<root/>');
+		expect(listIdocTypes().find((t) => t.file === 'ZPWMOCK01.xsd')?.error).toBeDefined();
+		rmSync(file);
+		expect(listIdocTypes().some((t) => t.file === 'ZPWMOCK01.xsd')).toBe(false);
+	});
+
 	test('a type that is not imported, or not a type name, is refused', async () => {
 		const { readIdocType } = await editor();
 		expect(() => readIdocType('DESADV01')).toThrow(
@@ -234,6 +261,13 @@ describe('samples', () => {
 		expect(() =>
 			save('ok.xml', 'x', { ...idoc, control: { ...idoc.control, IDOCTYP: 'DESADV01' } })
 		).toThrow(/DESADV01 is not imported/);
+		// A line break in the control record could pass for a line of its own in a log.
+		expect(() =>
+			save('ok.xml', 'x', { ...idoc, control: { ...idoc.control, MESTYP: 'X\nIDOC_READY {' } })
+		).toThrow(/control field MESTYP holds a line break/);
+		expect(() =>
+			save('ok.xml', 'x', { ...idoc, control: { ...idoc.control, SNDPRN: 'A\tB' } })
+		).toThrow(/control field SNDPRN holds a line break/);
 	});
 
 	test('deleted, a sample is gone', async () => {

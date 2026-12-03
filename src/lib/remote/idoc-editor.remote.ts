@@ -2,7 +2,7 @@ import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
 import { IdocError } from '../../../sap-tests/idoc/idoc.mts';
-import { recordActivity } from '#lib/server/auth/access.js';
+import { recordActivity, requireAdmin } from '#lib/server/auth/access.js';
 import { SAMPLE_NAME } from '#lib/server/idoc.js';
 import {
 	deleteSample,
@@ -41,6 +41,8 @@ export const getIdocType = query(z.string().regex(TYPE_NAME), (name) =>
 export const importIdocType = command(
 	z.string().min(1).max(MAX_PACKED_SCHEMA),
 	async (gzipBase64) => {
+		// A type says what a sample may hold, for everyone, and replaces one of its name: an admin's to import.
+		requireAdmin();
 		const imported = act(() => importIdocSchema(gzipBase64));
 		await recordActivity(
 			imported.replaced ? 'Replaced an IDoc type' : 'Imported an IDoc type',
