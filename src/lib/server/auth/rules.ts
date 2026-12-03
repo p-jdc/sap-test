@@ -22,8 +22,25 @@ export interface Refusal {
 	message: string;
 }
 
-/** A signed-in person adds a passkey only shortly after signing in (a taken-over session cannot keep one). */
+/**
+ * A signed-in person adds a passkey, or invites an admin, only shortly after signing in: a
+ * taken-over session can then neither keep a passkey nor make itself a new admin account.
+ */
 export const FRESH_SESSION_MS = 10 * 60_000;
+
+/**
+ * Why an invite is refused, or null. An admin invite needs a fresh sign-in, as adding a passkey
+ * does; a session whose age is not known counts as old. Member invites need none.
+ */
+export function inviteRefusal(
+	role: 'admin' | 'member',
+	sessionAgeMs: number | null
+): string | null {
+	if (role !== 'admin') return null;
+	return sessionAgeMs !== null && sessionAgeMs <= FRESH_SESSION_MS
+		? null
+		: 'Sign in again to invite an admin.';
+}
 
 /** What the People settings call (people.remote.ts). Every other admin endpoint is refused. */
 const ADMIN_CALLS = new Set([

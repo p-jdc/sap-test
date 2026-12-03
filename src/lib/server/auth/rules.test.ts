@@ -134,6 +134,17 @@ describe('endpoints', () => {
 		}
 		expect(refusal(store, call('/sign-in/passkey', {}, { sessionAgeMs: 1e9 }))).toBeNull();
 	});
+
+	test('inviting an admin needs a recent sign-in; inviting a member does not', async () => {
+		const { inviteRefusal } = await import('./rules.js');
+		expect(inviteRefusal('admin', 0)).toBeNull();
+		expect(inviteRefusal('admin', FRESH_SESSION_MS)).toBeNull();
+		expect(inviteRefusal('admin', FRESH_SESSION_MS + 1)).toBe('Sign in again to invite an admin.');
+		// A session whose age is not known counts as old.
+		expect(inviteRefusal('admin', null)).toBe('Sign in again to invite an admin.');
+		expect(inviteRefusal('member', FRESH_SESSION_MS + 1)).toBeNull();
+		expect(inviteRefusal('member', null)).toBeNull();
+	});
 });
 
 describe('invites', () => {

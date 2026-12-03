@@ -517,7 +517,8 @@ app's database, `<data dir>/app.sqlite` (Bun's built-in SQLite through
   connection, never `X-Forwarded-For` (a client could set that itself). Behind a reverse proxy
   every connection comes from the proxy, so all clients then share one limit and one of them can
   use it up for everyone: set `TEST_APP_CLIENT_IP_HEADER` to the one header your proxy sets.
-- **Adding a passkey** while signed in needs a sign-in in the last 10 minutes.
+- **Adding a passkey** while signed in, and **inviting an admin**, need a sign-in in the last 10
+  minutes. Inviting a member does not.
 - **Activity** (Settings): sign-ins, registrations, invites, removals, runs, recordings and changed
   settings (the name, never the value), newest first. It stays in the same database; nothing is
   sent elsewhere.

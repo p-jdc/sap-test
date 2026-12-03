@@ -3,6 +3,7 @@ import { error } from '@sveltejs/kit';
 import { z } from 'zod';
 import { currentUser, requireAdmin } from '#lib/server/auth/access.js';
 import { authMode } from '#lib/server/auth/policy.js';
+import { inviteRefusal } from '#lib/server/auth/rules.js';
 
 /** Bun's SQLite and Better Auth, loaded only with sign-in on. */
 async function signedIn() {
@@ -63,7 +64,12 @@ export const createInvite = command(
 	z.object({ name: z.string().trim().min(1).max(80), role: z.enum(['admin', 'member']) }),
 	async ({ name, role }) => {
 		requireAdmin();
-		const { store } = await signedIn();
+		const { store, auth } = await signedIn();
+		// An admin invite is a way to a new admin account, so it needs a fresh sign-in (rules.ts).
+		const session = role === 'admin' ? await auth.api.getSession(asMe()) : null;
+		const age = session ? Date.now() - new Date(session.session.createdAt).getTime() : null;
+		const refused = inviteRefusal(role, age);
+		if (refused) error(403, refused);
 		const me = currentUser() ?? null;
 		const invite = store.createInvite(name, role, me?.id ?? null);
 		store.record(me, 'Invited', `${name} as ${role}`);
