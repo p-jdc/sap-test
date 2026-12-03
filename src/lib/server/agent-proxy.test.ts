@@ -1,7 +1,13 @@
 import http from 'node:http';
 import net from 'node:net';
 import { afterEach, describe, expect, test } from 'vitest';
-import { endpoint, endpointOf, startHostProxy, type HostProxy } from './agent-proxy.js';
+import {
+	endpoint,
+	endpointOf,
+	internalKind,
+	startHostProxy,
+	type HostProxy
+} from './agent-proxy.js';
 
 const closers: (() => void)[] = [];
 
@@ -217,6 +223,94 @@ describe('the proxy and a connection that breaks', () => {
 		proxy.close();
 		await expect.poll(() => slow.open()).toBe(0);
 		await pending;
+	});
+});
+
+describe('internalKind', () => {
+	test.each([
+		['127.0.0.1', 'loopback'],
+		['127.8.9.10', 'loopback'],
+		['0.0.0.0', 'loopback'],
+		['::1', 'loopback'],
+		['[::1]', 'loopback'],
+		['::', 'loopback'],
+		['::ffff:127.0.0.1', 'loopback'],
+		['::ffff:7f00:1', 'loopback'],
+		['169.254.169.254', 'link-local'],
+		['fe80::1', 'link-local'],
+		['::ffff:169.254.169.254', 'link-local'],
+		['10.1.2.3', 'private'],
+		['172.16.0.1', 'private'],
+		['172.31.255.255', 'private'],
+		['192.168.1.1', 'private'],
+		['100.64.0.1', 'private'],
+		['fd00:ec2::254', 'private'],
+		['64:ff9b::10.0.0.1', 'private'],
+		['172.32.0.1', null],
+		['100.128.0.1', null],
+		['8.8.8.8', null],
+		['2001:4860:4860::8888', null],
+		['sap.example', null]
+	] as const)('%s is %s', (address, kind) => {
+		expect(internalKind(address)).toBe(kind);
+	});
+});
+
+/** A session whose hosts must all be public ones. */
+const publicOnly = () => false;
+
+describe('a session that may not reach the app’s own server or network', () => {
+	test('refuses a name that answers with an address of this computer, and connects to nothing', async () => {
+		const app = await site('app');
+		const proxy = await startHostProxy(
+			new Set([`rebound.example:${app.port}`]),
+			() => Promise.resolve('127.0.0.1'),
+			publicOnly
+		);
+		closers.push(proxy.close);
+		expect(proxy.internal).toEqual(['rebound.example']);
+		expect((await through(proxy, `http://rebound.example:${app.port}/`)).status).toBe(403);
+		expect(app.hits).toEqual([]);
+	});
+
+	test('refuses the metadata service and a private address given as numbers', async () => {
+		const proxy = await startHostProxy(
+			new Set(['169.254.169.254:80', '10.0.0.5:443', 'public.example:443']),
+			() => Promise.resolve('93.184.216.34'),
+			publicOnly
+		);
+		closers.push(proxy.close);
+		expect(proxy.internal.toSorted()).toEqual(['10.0.0.5', '169.254.169.254']);
+		expect(await connect(proxy, '169.254.169.254:80')).toBe('HTTP/1.1 403 Forbidden');
+		expect(await connect(proxy, '10.0.0.5:443')).toBe('HTTP/1.1 403 Forbidden');
+	});
+
+	test('reaches the hosts the caller allows there, and asks with the kind of address', async () => {
+		const app = await site('app');
+		const asked: string[] = [];
+		const ADDRESSES = new Map([
+			['localhost', '127.0.0.1'],
+			['other.example', '10.0.0.5']
+		]);
+		const proxy = await startHostProxy(
+			new Set([app.host, 'other.example:443']),
+			(host) => Promise.resolve(String(ADDRESSES.get(host))),
+			(host, kind) => {
+				asked.push(`${host} ${kind}`);
+				return host === 'localhost';
+			}
+		);
+		closers.push(proxy.close);
+		expect(asked.toSorted()).toEqual(['localhost loopback', 'other.example private']);
+		expect(proxy.internal).toEqual(['other.example']);
+		expect((await through(proxy, `http://${app.host}/x`)).status).toBe(200);
+	});
+
+	test('without a rule, every host of the session is reached as before', async () => {
+		const app = await site('app');
+		const proxy = await proxyFor([app.host]);
+		expect(proxy.internal).toEqual([]);
+		expect((await through(proxy, `http://${app.host}/x`)).status).toBe(200);
 	});
 });
 

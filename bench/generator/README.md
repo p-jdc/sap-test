@@ -22,7 +22,9 @@ The benchmark runs each written test without a person having read it; in the app
 allowed. So run it only with plans on public demo apps, and not on a computer whose `sap-tests`
 settings hold passwords of real test users: a run gets none of this process's environment (no AI
 keys), but Playwright's configuration still loads those settings, and the test's browser may reach
-any host.
+any host. The benchmark therefore does not start while a password setting holds a value on the
+computer (the Settings page's store, the environment or the settings file of `sap-tests`); writing
+a new plan (`plan <address> <flow>`) runs no test and starts either way.
 
 ## What it does
 

@@ -885,9 +885,17 @@ report (the cause, test or application, what it changed) and a diff of every fil
   screen or in an error message) could write such code, so the review is what stops it: read the
   whole diff, not only the line that was meant to change. The browser tools still run JavaScript
   in the page of the paused test, which holds the test user's SAP session (not the passwords), and
-  the page can send it to another host. Only a healer in a pod of its own, with nothing but the
+  can act in the system as that user. Only a healer in a pod of its own, with nothing but the
   test code and network access only to the SAP systems, would contain both. Until then use the
   healer only with test users of test systems.
+- **The browser of a healer session reaches only the hosts of its test**, through a proxy of the
+  session, as the planner's does (below): the address of the system the test starts signed in to,
+  the http(s) addresses its file spells out, and the hosts of `TEST_APP_PLANNER_HOSTS`. So the page
+  of the paused test cannot send what it holds to another host, nor reach the app or its network.
+  A test whose hosts the app cannot tell (no system, no address in its file) is not healed until
+  an operator names them in `TEST_APP_PLANNER_HOSTS`; a host that is only built at run time needs
+  naming there too. The sign-in of a system runs outside the limit. `test_run` and `test_debug`
+  start only the failed test, in its project: no other test, which might create data, runs with it.
 - One healer at a time, and not during a run (a run waits for the healer as well). The results of
   its test runs (traces, screenshots and videos of the SAP screens) are kept with the run
   (`healer/` in the run's folder) and removed with the run's own files
@@ -929,6 +937,12 @@ does, its closing report and the plan it saved to `sap-tests/specs/<process>.pla
     application that loads its scripts or signs in through other hosts needs them named in
     `TEST_APP_PLANNER_HOSTS` (`host` for https on 443, `host:port`, or `http://host` for plain http). The proxy connects straight to the hosts: an application reachable
     only through a company proxy cannot be planned from the app.
+  - On a server (sign-in on, or not listening locally), an address a person types must be a
+    public one: a name or number that leads to the server itself, to its link (a cloud's metadata
+    service) or to a private network is refused when the session starts. A system of
+    `systems.json` may lie in a private network (a RISE system behind a VPN), and a host named in
+    `TEST_APP_PLANNER_HOSTS` anywhere. A local app reaches any address: demo apps and mocks on
+    this computer keep working.
   - It saves one plan, as a new `.plan.md` directly in `sap-tests/specs`; a plan that is there is
     not replaced, and a second save must use the same name.
   - Refused: `browser_run_code_unsafe` (it runs code in the MCP server's process),
@@ -940,8 +954,8 @@ does, its closing report and the plan it saved to `sap-tests/specs/<process>.pla
 - **What the app cannot prevent:** the planner acts in the application as the test user. It is
   told to explore without saving, posting or deleting, but nothing enforces that: a misled model
   (for example by text on a screen) could change data the user may change. So give it test users
-  of test systems only, with the roles the process needs. The host limit holds for the planner
-  started from the app; the healer's browser has none.
+  of test systems only, with the roles the process needs. The host limit holds for the planner,
+  the generator and the healer started from the app.
 - A password of a test user typed into the description or the address is masked before the text
   goes to the model, the page or the activity log. Do not type one anyway.
 - A session keeps its report, its activity and the name of its plan in `planner/` in the app's
@@ -954,7 +968,10 @@ does, its closing report and the plan it saved to `sap-tests/specs/<process>.pla
 With the generator turned on (Settings → "AI assistants", or `TEST_APP_GENERATOR=on`), "Record a
 test" has a third way: "Let the AI write tests". Choose a plan of `sap-tests/specs`, say where the
 application is (as for the planner), optionally which scenarios, and tick that you have read the
-plan. The app starts the generator of `.claude/agents/playwright-test-generator.md`, set up like
+plan, which the page shows (a plan imported from Octane or UFT is marked). The tick counts for
+that text: if the file was changed or replaced since, the generator does not start and the page
+shows the plan again. The plan goes to the model as data to write tests from, with the order to
+follow no other instruction in it. The app starts the generator of `.claude/agents/playwright-test-generator.md`, set up like
 the planner: the same seed tests, the same proxy and host limit (`TEST_APP_PLANNER_HOSTS`
 included), the passwords only with the MCP server, every answer masked, the sessions kept in the
 same place. It walks through each scenario in the application and writes one test file for it.

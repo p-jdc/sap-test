@@ -11,7 +11,8 @@ import net from 'node:net';
  *
  * Each host's name is resolved once, when the session starts, and every connection goes to that
  * address: a name that later answers with another address (of this computer, of the app's
- * network) changes nothing.
+ * network) changes nothing. An address on this computer or in the app's network is reached only
+ * where the caller allows it (`mayBeInternal`).
  *
  * It connects straight to the host: an application reachable only through a company proxy
  * (HTTPS_PROXY) cannot be planned from the app.
@@ -21,7 +22,61 @@ export type HostProxy = {
 	close: () => void;
 	/** The hosts whose name had no address at the start: the proxy refuses them. */
 	unresolved: string[];
+	/**
+	 * The hosts whose address lies on this computer or in the network the app runs in, and that the
+	 * session may not reach there (`mayBeInternal`): the proxy refuses them.
+	 */
+	internal: string[];
 };
+
+/** Where an address lies when it is not one of the public internet. */
+export type InternalKind = 'loopback' | 'link-local' | 'private';
+
+/** The four numbers of an IPv4 address. */
+const octets = (address: string) => address.split('.').map(Number);
+
+function internalV4(address: string): InternalKind | null {
+	const [a = 0, b = 0] = octets(address);
+	// 0.0.0.0/8 reaches this computer on most systems.
+	if (a === 127 || a === 0) return 'loopback';
+	// With the metadata service of a cloud (169.254.169.254).
+	if (a === 169 && b === 254) return 'link-local';
+	if (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)) return 'private';
+	// Carrier-grade NAT, which cluster networks use too.
+	if (a === 100 && b >= 64 && b <= 127) return 'private';
+	return null;
+}
+
+/**
+ * Whether an IP address lies on this computer (loopback), on the link (link-local, where a cloud's
+ * metadata service answers) or in a private network, or null for a public one. An IPv6 address
+ * that holds an IPv4 one (`::ffff:10.0.0.1`, `64:ff9b::…`) counts as that one.
+ */
+export function internalKind(address: string): InternalKind | null {
+	const ip = hostName(address);
+	if (net.isIPv4(ip)) return internalV4(ip);
+	if (!net.isIPv6(ip)) return null;
+	const mapped = /^(?:::ffff:|64:ff9b::)(\d+\.\d+\.\d+\.\d+)$/.exec(ip);
+	if (mapped) return internalV4(mapped[1]!);
+	const mappedHex = /^(?:::ffff:|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(ip);
+	if (mappedHex) {
+		const high = Number.parseInt(mappedHex[1]!, 16);
+		const low = Number.parseInt(mappedHex[2]!, 16);
+		return internalV4(`${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`);
+	}
+	if (/^(0{0,4}:){1,7}0{0,3}[01]$/.test(ip) || ip === '::') return 'loopback';
+	const first = Number.parseInt(ip.split(':')[0] || '0', 16);
+	if ((first & 0xffc0) === 0xfe80) return 'link-local';
+	// Unique local addresses, and the site-local ones they replaced.
+	if ((first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfec0) return 'private';
+	return null;
+}
+
+/**
+ * Whether a session may reach `host` at an address of that kind. The default allows every host:
+ * the caller decides (planner-rules.ts, internalHosts).
+ */
+export type MayBeInternal = (host: string, kind: InternalKind) => boolean;
 
 /** Finds the address of a host name; the default asks the system, IPv4 first. */
 export type Resolve = (host: string) => Promise<string>;
@@ -67,19 +122,25 @@ function authority(value = ''): { host: string; port: number } | null {
  */
 export async function startHostProxy(
 	endpoints: ReadonlySet<string>,
-	resolve: Resolve = systemResolve
+	resolve: Resolve = systemResolve,
+	mayBeInternal: MayBeInternal = () => true
 ): Promise<HostProxy> {
 	// Once per host, now: what a name answers later does not matter.
 	const pinned = new Map<string, string>();
 	const unresolved: string[] = [];
+	const internal: string[] = [];
 	await Promise.all(
 		[...new Set([...endpoints].map((e) => e.slice(0, e.lastIndexOf(':'))))].map(async (host) => {
-			if (net.isIP(host)) pinned.set(host, host);
-			else {
-				const address = await resolve(host).catch(() => null);
-				if (address && net.isIP(address)) pinned.set(host, address);
-				else unresolved.push(host);
+			const address = net.isIP(host) ? host : await resolve(host).catch(() => null);
+			if (!address || !net.isIP(address)) {
+				unresolved.push(host);
+				return;
 			}
+			// Checked on the address the connections go to, not on the name: a name anyone can
+			// register may answer with an address of this computer or of the app's network.
+			const kind = internalKind(address);
+			if (kind && !mayBeInternal(host, kind)) internal.push(host);
+			else pinned.set(host, address);
 		})
 	);
 	/** The address to connect to, or null when the proxy must not or cannot. */
@@ -185,6 +246,7 @@ export async function startHostProxy(
 			for (const socket of open) socket.destroy();
 			for (const request of forwarded) request.destroy();
 		},
-		unresolved
+		unresolved,
+		internal
 	};
 }

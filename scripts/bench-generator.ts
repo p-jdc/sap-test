@@ -217,8 +217,12 @@ async function scenario(
 		plan: { steps: wanted.steps, expectations: wanted.expectations }
 	};
 	mkdirSync(out, { recursive: true });
+	// The benchmark takes the place of the person who read the plan: the text as it is now.
+	const plan = planner.planToRead(PREFIX + planName);
+	if (!plan) return { ...result, error: `The plan ${PREFIX + planName} cannot be read.` };
 	const started = await planner.startGenerating({
 		plan: PREFIX + planName,
+		hash: plan.hash,
 		address,
 		scenarios: `${wanted.number}. ${wanted.title}`
 	});
@@ -375,6 +379,21 @@ function side(labels: string) {
 	};
 }
 
+/**
+ * The benchmark runs tests the model wrote without a person having read them, and their browser
+ * may reach any host: with a test user's password in reach, a page that tells the model what to
+ * write could have it sent anywhere. So it does not start while any password setting holds a value
+ * (the credential store, the environment, the settings file of sap-tests).
+ */
+async function refuseWithPasswords() {
+	const { runSettings } = await import('../src/lib/server/env-file.ts');
+	const { secrets } = await runSettings();
+	if (secrets.length === 0) return;
+	console.error(
+		`The benchmark does not start: ${secrets.length === 1 ? 'a password setting holds' : `${secrets.length} password settings hold`} a value on this computer (Settings page, the environment or the settings file of sap-tests). It runs tests nobody has read, on demo apps only: use a checkout and a user account without the passwords of test users (bench/generator/README.md).`
+	);
+	process.exit(1);
+}
 if (process.argv[2] === 'compare') {
 	const [before, after] = process.argv.slice(3);
 	if (!before || !after)
@@ -384,6 +403,9 @@ if (process.argv[2] === 'compare') {
 	const [address, flow] = process.argv.slice(3);
 	if (!address || !flow) throw new Error('Usage: bench-generator.ts plan <address> <flow>');
 	await newPlan(address, flow);
-} else await generate();
+} else {
+	await refuseWithPasswords();
+	await generate();
+}
 // The app's modules keep timers and servers that would hold the process open.
 process.exit(0);

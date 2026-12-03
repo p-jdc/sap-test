@@ -1,7 +1,8 @@
 // The hosts a test agent's browser may reach, when its session limits them. The Test Lab app
 // starts the planner on an address a person typed and sets SAP_AGENT_HOSTS to that address's host
-// (and those of SAP_AGENT_EXTRA_HOSTS): the seed tests then block every request of the browser to
-// another host. A page the agent visits, or the agent itself through JavaScript in the page, can
+// (and those of SAP_AGENT_EXTRA_HOSTS): every test of the session (sap-plugin's `test`) then blocks
+// every request of the browser to another host. The healer's session is limited the same way, to
+// the hosts of the test it repairs. A page the agent visits, or the agent itself through JavaScript in the page, can
 // so reach neither this computer, nor the network the app runs in, nor a site to send what it saw
 // to. Without SAP_AGENT_HOSTS (Claude Code, VS Code, Codex) nothing is limited.
 // The limit is held by a proxy the app starts for the session (SAP_AGENT_PROXY,
@@ -33,6 +34,14 @@ export function hostAllowed(address: string, hosts: ReadonlySet<string>): boolea
 	if (['about:', 'data:', 'blob:'].includes(url.protocol)) return true;
 	if (!['http:', 'https:', 'ws:', 'wss:'].includes(url.protocol)) return false;
 	return hosts.has(url.host.toLowerCase());
+}
+
+/**
+ * Whether the tests of a project are kept on the session's hosts: the session limits them
+ * (SAP_AGENT_HOSTS) and the project is not a sign-in (`testDir` is its folder, setup/ for those).
+ */
+export function agentLimited(testDir: string, setting = process.env.SAP_AGENT_HOSTS): boolean {
+	return agentHosts(setting).size > 0 && !/[\\/]setup[\\/]?$/.test(testDir);
 }
 
 /**
