@@ -137,6 +137,13 @@ function secretPath(abs: string): boolean {
 export type OnlyTest = {
 	/** Its file, absolute. */
 	file: string;
+	/**
+	 * The line the test starts at in the file as it is now, or undefined when the file no longer
+	 * holds it (renamed or removed since the run).
+	 */
+	line: number | undefined;
+	/** Whether it is the only test of its file, so that the file alone selects it. */
+	alone: boolean;
 	/** Its id in the run, which is Playwright's. */
 	testId: string;
 	/** The project it runs in. */
@@ -150,20 +157,26 @@ const strings = (value: unknown): string[] | null =>
 
 /**
  * Why a call of test_run or test_debug is not for the one test, or undefined. Playwright reads a
- * location as a pattern: only the test's own file is accepted, with or without a line, so that
- * no folder and no other file runs with it.
+ * location as a pattern: only the test's own file with the test's line is accepted, so that no
+ * folder, no other file and no other test of the file runs with it. The file without a line is
+ * enough only when the test is the one test in it.
  */
 function otherTest(tool: string, input: ToolInput, only: OnlyTest): string | undefined {
-	const name = `${only.file} (project "${only.project}")`;
 	if (tool === 'mcp__playwright-test__test_run') {
 		const locations = input.locations === undefined ? [] : strings(input.locations);
 		const projects = input.projects === undefined ? [] : strings(input.projects);
 		const same = (location: string) => {
-			const file = location.replace(/(:\d+){1,2}$/, '');
-			return only.roots.some((root) => nodePath.resolve(root, file) === only.file);
+			const [, file = location, line] = /^(.*?):(\d+)(?::\d+)?$/.exec(location) ?? [];
+			if (!only.roots.some((root) => nodePath.resolve(root, file) === only.file)) return false;
+			return line === undefined ? only.alone : Number(line) === only.line;
 		};
-		if (!locations || locations.length === 0 || !locations.every((l) => same(l)))
-			return `Run only the failing test: give test_run the location ${name} and no other.`;
+		if (!locations || locations.length === 0 || !locations.every((l) => same(l))) {
+			if (only.line === undefined && !only.alone)
+				return `The failing test is no longer found in ${only.file}, which holds other tests, so it cannot be run alone. Finish with your report and say so.`;
+			const at = only.line === undefined ? only.file : `${only.file}:${only.line}`;
+			const whole = only.alone ? '' : ' The file without that line would run its other tests too.';
+			return `Run only the failing test: give test_run the location ${at} (project "${only.project}") and no other.${whole}`;
+		}
 		if (!projects || projects.some((p) => p !== only.project))
 			return `Run the failing test only in its project "${only.project}".`;
 		return undefined;
@@ -172,7 +185,7 @@ function otherTest(tool: string, input: ToolInput, only: OnlyTest): string | und
 		const test = toolInput(input.test);
 		return test.id === only.testId
 			? undefined
-			: `Debug only the failing test (id ${only.testId}). If its id changed since the run, run it with test_run at ${name}.`;
+			: `Debug only the failing test (id ${only.testId}). If its id changed since the run, run it with test_run at ${only.file} (project "${only.project}").`;
 	}
 	return undefined;
 }

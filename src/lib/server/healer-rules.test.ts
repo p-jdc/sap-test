@@ -42,6 +42,16 @@ describe('parseAgentFile', () => {
 	});
 });
 
+/** The one test of a healer session, in the repository at `root`. */
+const onlyTest = (root: string) => ({
+	file: join(root, 'sap-tests/tests/fiori/a.spec.ts'),
+	line: 12 as number | undefined,
+	alone: false,
+	testId: 'abc123-def456',
+	project: 'sap',
+	roots: [root, join(root, 'sap-tests')]
+});
+
 describe('toolDecision', () => {
 	let root = '';
 	const allowed = new Set([
@@ -232,25 +242,58 @@ describe('toolDecision', () => {
 		const RUN = 'mcp__playwright-test__test_run';
 		const DEBUG = 'mcp__playwright-test__test_debug';
 		const tools = new Set([...allowed, DEBUG, 'mcp__playwright-test__test_list']);
-		const decideOnly = (tool: string, input: ToolInput) =>
-			toolDecision(tool, input, root, tools, output, false, {
-				file: join(root, 'sap-tests/tests/fiori/a.spec.ts'),
-				testId: 'abc123-def456',
-				project: 'sap',
-				roots: [root, join(root, 'sap-tests')]
-			});
+		const decideOnly = (
+			tool: string,
+			input: ToolInput,
+			own: Partial<ReturnType<typeof onlyTest>> = {}
+		) => toolDecision(tool, input, root, tools, output, false, { ...onlyTest(root), ...own });
 
-		test('runs that test, by its file from the repository or the test project, with or without a line', () => {
+		test('runs that test, by its file from the repository or the test project and its line', () => {
 			for (const location of [
 				join(root, 'sap-tests/tests/fiori/a.spec.ts:12'),
-				join(root, 'sap-tests/tests/fiori/a.spec.ts'),
 				'sap-tests/tests/fiori/a.spec.ts:12:5',
 				'tests/fiori/a.spec.ts:12'
 			])
 				expect(decideOnly(RUN, { locations: [location] })).toEqual({ allow: true });
-			expect(decideOnly(RUN, { locations: ['tests/fiori/a.spec.ts'], projects: ['sap'] })).toEqual({
+			expect(
+				decideOnly(RUN, { locations: ['tests/fiori/a.spec.ts:12'], projects: ['sap'] })
+			).toEqual({ allow: true });
+		});
+
+		test('in a file with a second test, refuses the file alone and the line of the other', () => {
+			for (const location of ['tests/fiori/a.spec.ts', 'tests/fiori/a.spec.ts:30']) {
+				const decision = decideOnly(RUN, { locations: [location] });
+				expect(decision).toHaveProperty(
+					'reason',
+					expect.stringMatching(/a\.spec\.ts:12 .*would run its other tests too/)
+				);
+			}
+			// Both, as one call: the other test would run with it.
+			expect(
+				decideOnly(RUN, { locations: ['tests/fiori/a.spec.ts:12', 'tests/fiori/a.spec.ts:30'] })
+					.allow
+			).toBe(false);
+		});
+
+		test('takes the file alone when the test is the only one in it', () => {
+			const alone = { alone: true };
+			expect(decideOnly(RUN, { locations: ['tests/fiori/a.spec.ts'] }, alone)).toEqual({
 				allow: true
 			});
+			// Also when its line is no longer known.
+			expect(
+				decideOnly(RUN, { locations: ['tests/fiori/a.spec.ts'] }, { ...alone, line: undefined })
+			).toEqual({ allow: true });
+			expect(decideOnly(RUN, { locations: ['tests/fiori/a.spec.ts:30'] }, alone).allow).toBe(false);
+		});
+
+		test('runs nothing of a file that no longer holds the test beside others', () => {
+			const gone = { line: undefined };
+			for (const location of ['tests/fiori/a.spec.ts', 'tests/fiori/a.spec.ts:12'])
+				expect(decideOnly(RUN, { locations: [location] }, gone)).toHaveProperty(
+					'reason',
+					expect.stringMatching(/no longer found/)
+				);
 		});
 
 		test.each([
@@ -258,16 +301,16 @@ describe('toolDecision', () => {
 			['every test, with an empty list', { locations: [] }],
 			['a folder', { locations: ['tests/fiori'] }],
 			['another test', { locations: ['tests/fiori/create-order.spec.ts:3'] }],
-			['another test beside it', { locations: ['tests/fiori/a.spec.ts', 'tests/api'] }],
+			['another test beside it', { locations: ['tests/fiori/a.spec.ts:12', 'tests/api'] }],
 			['a pattern that matches more', { locations: ['a.spec.ts'] }],
 			['a location that is no text', { locations: [{ file: 'tests/fiori/a.spec.ts' }] }],
 			[
 				'the test in another project',
-				{ locations: ['tests/fiori/a.spec.ts'], projects: ['ariba'] }
+				{ locations: ['tests/fiori/a.spec.ts:12'], projects: ['ariba'] }
 			],
 			[
 				'the test in a further project',
-				{ locations: ['tests/fiori/a.spec.ts'], projects: ['sap', 'chromium'] }
+				{ locations: ['tests/fiori/a.spec.ts:12'], projects: ['sap', 'chromium'] }
 			]
 		])('refuses to run %s', (_what, input) => {
 			const decision = decideOnly(RUN, input);

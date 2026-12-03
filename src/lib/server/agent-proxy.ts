@@ -73,10 +73,11 @@ export function internalKind(address: string): InternalKind | null {
 }
 
 /**
- * Whether a session may reach `host` at an address of that kind. The default allows every host:
- * the caller decides (planner-rules.ts, internalHosts).
+ * Whether a session may reach the endpoint `at` (`host:port`) at an address of that kind. The
+ * default allows every endpoint: the caller decides (planner-rules.ts, internalHosts). It is asked
+ * per endpoint, not per host: a host named for one port is not open on its other ports.
  */
-export type MayBeInternal = (host: string, kind: InternalKind) => boolean;
+export type MayBeInternal = (at: string, kind: InternalKind) => boolean;
 
 /** Finds the address of a host name; the default asks the system, IPv4 first. */
 export type Resolve = (host: string) => Promise<string>;
@@ -108,6 +109,9 @@ export function endpointOf(address?: string): string | null {
 	}
 }
 
+/** The host of an endpoint (`host:port`). */
+const hostOfEndpoint = (e: string) => e.slice(0, e.lastIndexOf(':'));
+
 const REFUSED = 'HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n';
 
 /** `host:port` of a CONNECT request (`[address]:port` for IPv6), or null when it is not one. */
@@ -128,24 +132,30 @@ export async function startHostProxy(
 	// Once per host, now: what a name answers later does not matter.
 	const pinned = new Map<string, string>();
 	const unresolved: string[] = [];
-	const internal: string[] = [];
+	const internal = new Set<string>();
+	/** The endpoints the proxy connects to: those of `endpoints` it may reach where they lie. */
+	const reachable = new Set<string>();
 	await Promise.all(
-		[...new Set([...endpoints].map((e) => e.slice(0, e.lastIndexOf(':'))))].map(async (host) => {
+		[...new Set([...endpoints].map((e) => hostOfEndpoint(e)))].map(async (host) => {
 			const address = net.isIP(host) ? host : await resolve(host).catch(() => null);
 			if (!address || !net.isIP(address)) {
 				unresolved.push(host);
 				return;
 			}
+			pinned.set(host, address);
 			// Checked on the address the connections go to, not on the name: a name anyone can
 			// register may answer with an address of this computer or of the app's network.
 			const kind = internalKind(address);
-			if (kind && !mayBeInternal(host, kind)) internal.push(host);
-			else pinned.set(host, address);
+			for (const at of endpoints) {
+				if (hostOfEndpoint(at) !== host) continue;
+				if (kind && !mayBeInternal(at, kind)) internal.add(host);
+				else reachable.add(at);
+			}
 		})
 	);
 	/** The address to connect to, or null when the proxy must not or cannot. */
 	const target = (host: string, port: number) =>
-		endpoints.has(endpoint(host, port)) ? (pinned.get(hostName(host)) ?? null) : null;
+		reachable.has(endpoint(host, port)) ? (pinned.get(hostName(host)) ?? null) : null;
 
 	const open = new Set<net.Socket>();
 	/** The requests to hosts over plain http that are under way. */
@@ -247,6 +257,6 @@ export async function startHostProxy(
 			for (const request of forwarded) request.destroy();
 		},
 		unresolved,
-		internal
+		internal: [...internal]
 	};
 }

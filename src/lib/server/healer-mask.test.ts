@@ -78,6 +78,24 @@ describe('masker, where a password is escaped or encoded', () => {
 		});
 	});
 
+	test('masks a base64 login that follows other characters of the base64 alphabet', () => {
+		const strong = masker(['S3cret!Pass']);
+		const login = base64('user:S3cret!Pass');
+		expect(strong.text(`Authorization: Basic ${login}`)).not.toContain(login);
+		expect(strong.text(`https://h.example/login/${login}`)).toBe('https://h.example/login/***');
+		expect(strong.text(`x_auth_${login}`)).toBe('x_auth_***');
+		expect(strong.text(`?next=/sso/${login}`)).toBe('?next=/sso/***');
+		// At each position in a group of three bytes, and in the alphabet of URLs.
+		for (const user of ['u', 'us', 'use', 'user'])
+			for (const alphabet of ['base64', 'base64url'] as const) {
+				const found = Buffer.from(`${user}:S3cret!Pass and more`).toString(alphabet);
+				expect(strong.text(`/path/${found}`)).toBe('/path/***');
+			}
+		// Ordinary words and paths stay.
+		const plain = 'https://h.example/login/overview_of-orders/SalesOrderManage';
+		expect(strong.text(plain)).toBe(plain);
+	});
+
 	test('masks a Basic or Bearer login wherever it is printed, and keeps a screen that only says Basic', () => {
 		expect(text(`failed: Basic ${base64('APIUSER:other-password')} was refused`)).toBe(
 			'failed: Basic *** was refused'
@@ -98,8 +116,12 @@ function sessions() {
 		JSON.stringify({
 			cookies: [
 				{ name: 'ARIBA_SID', value: 'q7Hk2mZp9XvB4nLs', domain: 'x' },
-				{ name: 'idp.session', value: 'aaaabbbbccccdddd' },
-				{ name: 'lang', value: 'en' }
+				{ name: 'idp.session', value: 'aaaabbbbccccdddd', httpOnly: true },
+				{ name: 'lang', value: 'en', httpOnly: true },
+				// Settings, not sessions: masking them would blank addresses and test code.
+				{ name: 'sap-usercontext', value: 'sap-client=100', httpOnly: true },
+				{ name: 'client', value: 'sap-language=EN&sap-client=100' },
+				{ name: 'theme', value: 'sap_horizon_dark' }
 			],
 			origins: []
 		})
@@ -110,9 +132,9 @@ function sessions() {
 }
 
 describe('the cookies of the saved sessions', () => {
-	test('are read by name and by value, short values left out', () => {
+	test('are read by name and by value, those that hold no session left out', () => {
 		expect(sessionCookies(sessions())()).toEqual({
-			names: ['ARIBA_SID', 'idp.session', 'lang'],
+			names: ['ARIBA_SID', 'idp.session'],
 			values: ['q7Hk2mZp9XvB4nLs', 'aaaabbbbccccdddd']
 		});
 		expect(sessionCookies(join(tmpdir(), 'no-such-folder-of-sessions'))()).toEqual({
@@ -132,13 +154,21 @@ describe('the cookies of the saved sessions', () => {
 		expect(text('idpXsession=kept')).toBe('idpXsession=kept');
 	});
 
+	test('a cookie that holds a setting keeps addresses and test code readable', () => {
+		const { text } = masker([], sessionCookies(sessions()));
+		const address = 'https://sap.example/sap/bc/ui2/flp?sap-client=100&sap-language=EN&lang=en';
+		expect(text(address)).toBe(address);
+		const code = "await page.goto('/app?client=100&theme=sap_horizon_dark');";
+		expect(text(code)).toBe(code);
+	});
+
 	test('are read again after a while: a sign-in during the session saves new ones', () => {
 		const dir = sessions();
 		const cookies = sessionCookies(dir, 0);
 		expect(cookies().names).not.toContain('NEW_SID');
 		writeFileSync(
 			join(dir, 'sap-session.json'),
-			JSON.stringify({ cookies: [{ name: 'NEW_SID', value: 'zzzzyyyyxxxxwwww' }] })
+			JSON.stringify({ cookies: [{ name: 'NEW_SID', value: 'zzzzyyyyxxxxwwww', httpOnly: true }] })
 		);
 		expect(cookies().names).toContain('NEW_SID');
 		expect(masker([], cookies).text('zzzzyyyyxxxxwwww')).toBe('***');

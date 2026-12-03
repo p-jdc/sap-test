@@ -188,7 +188,8 @@ export const hostOf = (at: string) => at.slice(0, at.lastIndexOf(':'));
  * server: a host the deployer named in TEST_APP_PLANNER_HOSTS at any such address, and a system
  * of systems.json at a private one (a RISE system behind a VPN), but not on the server itself nor
  * on the link, where a cloud's metadata service answers. An address a person typed into the page
- * is none of these: it must be a public one.
+ * is none of these: it must be a public one. Each holds for the port that was named, not for the
+ * host: another service of the same host is not reached with it.
  */
 export function internalHosts(o: {
 	local: boolean;
@@ -197,9 +198,43 @@ export function internalHosts(o: {
 	/** The endpoints of the session's system, from its setting. */
 	system?: Iterable<string>;
 }): MayBeInternal {
-	const named = new Set([...o.named].map((at) => hostOf(at)));
-	const system = new Set([...(o.system ?? [])].map((at) => hostOf(at)));
-	return (host, kind) => o.local || named.has(host) || (kind === 'private' && system.has(host));
+	const named = new Set(o.named);
+	const system = new Set(o.system ?? []);
+	return (at, kind) => o.local || named.has(at) || (kind === 'private' && system.has(at));
+}
+
+/**
+ * A test file's code without its comments. Strings are kept as they are, so the `//` of an address
+ * in one is no comment; a template's `${…}` is read as part of the string, which is enough here.
+ */
+function withoutComments(source: string): string {
+	let code = '';
+	let i = 0;
+	while (i < source.length) {
+		const two = source.slice(i, i + 2);
+		const char = source.charAt(i);
+		if (two === '//') {
+			const end = source.indexOf('\n', i);
+			i = end === -1 ? source.length : end;
+		} else if (two === '/*') {
+			const end = source.indexOf('*/', i + 2);
+			code += ' ';
+			i = end === -1 ? source.length : end + 2;
+		} else if (char === "'" || char === '"' || char === '`') {
+			let end = i + 1;
+			while (end < source.length && source.charAt(end) !== char) {
+				// A plain string ends with its line at the latest.
+				if (char !== '`' && source.charAt(end) === '\n') break;
+				end += source.charAt(end) === '\\' ? 2 : 1;
+			}
+			code += source.slice(i, end + 1);
+			i = end + 1;
+		} else {
+			code += char;
+			i += 1;
+		}
+	}
+	return code;
 }
 
 /** What to tell the person when the proxy refused hosts for their address (HostProxy.internal). */
@@ -208,10 +243,11 @@ export const internalRefusal = (hosts: readonly string[]) =>
 
 /**
  * The hosts a test's browser needs, as far as the app can know them before the test runs: the
- * address of the system it starts signed in to (its setting), and the http(s) addresses its file
+ * address of the system it starts signed in to (its setting), and the http(s) addresses its code
  * spells out. `hosts` holds them as the browser names them, `endpoints` as the proxy does. An
- * address built at run time (a template, a setting read in the test) is not found: an operator
- * names such hosts in TEST_APP_PLANNER_HOSTS.
+ * address in a comment is not one the test opens: a link to an issue or a wiki must not become a
+ * host the session can send to. An address built at run time (a template, a setting read in the
+ * test) is not found: an operator names such hosts in TEST_APP_PLANNER_HOSTS.
  */
 export function testHosts(
 	source: string,
@@ -229,7 +265,8 @@ export function testHosts(
 		return at;
 	};
 	const system = add(systemAddress);
-	for (const [literal] of source.matchAll(/https?:\/\/[^\s'"`<>\\)]+/g)) add(literal);
+	for (const [literal] of withoutComments(source).matchAll(/https?:\/\/[^\s'"`<>\\)]+/g))
+		add(literal);
 	return { hosts: [...hosts], endpoints: [...endpoints], system: system ? [system] : [] };
 }
 

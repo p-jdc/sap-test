@@ -295,15 +295,29 @@ describe('a session that may not reach the app’s own server or network', () =>
 		const proxy = await startHostProxy(
 			new Set([app.host, 'other.example:443']),
 			(host) => Promise.resolve(String(ADDRESSES.get(host))),
-			(host, kind) => {
-				asked.push(`${host} ${kind}`);
-				return host === 'localhost';
+			(at, kind) => {
+				asked.push(`${at} ${kind}`);
+				return at === app.host;
 			}
 		);
 		closers.push(proxy.close);
-		expect(asked.toSorted()).toEqual(['localhost loopback', 'other.example private']);
+		expect(asked.toSorted()).toEqual([`${app.host} loopback`, 'other.example:443 private']);
 		expect(proxy.internal).toEqual(['other.example']);
 		expect((await through(proxy, `http://${app.host}/x`)).status).toBe(200);
+	});
+
+	test('a host allowed there on one port is not reached on another', async () => {
+		const app = await site('app');
+		const other = await site('other');
+		const proxy = await startHostProxy(
+			new Set([app.host, other.host]),
+			() => Promise.resolve('127.0.0.1'),
+			(at) => at === app.host
+		);
+		closers.push(proxy.close);
+		expect(proxy.internal).toEqual(['localhost']);
+		expect((await through(proxy, `http://${app.host}/x`)).status).toBe(200);
+		expect((await through(proxy, `http://${other.host}/x`)).status).toBe(403);
 	});
 
 	test('without a rule, every host of the session is reached as before', async () => {

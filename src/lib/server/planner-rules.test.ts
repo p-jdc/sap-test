@@ -230,28 +230,35 @@ describe('internalHosts', () => {
 
 	test('a local app reaches any address: its user owns the computer', () => {
 		const may = internalHosts({ local: true, named: [] });
-		expect(may('localhost', 'loopback')).toBe(true);
-		expect(may('typed.example', 'link-local')).toBe(true);
+		expect(may('localhost:5173', 'loopback')).toBe(true);
+		expect(may('typed.example:443', 'link-local')).toBe(true);
 	});
 
 	test('on a server, an address a person typed must be a public one', () => {
 		const may = internalHosts({ local: false, named, system });
-		expect(may('typed.example', 'loopback')).toBe(false);
-		expect(may('169.254.169.254', 'link-local')).toBe(false);
-		expect(may('typed.example', 'private')).toBe(false);
+		expect(may('typed.example:443', 'loopback')).toBe(false);
+		expect(may('169.254.169.254:80', 'link-local')).toBe(false);
+		expect(may('typed.example:443', 'private')).toBe(false);
 	});
 
 	test('on a server, a system of systems.json may lie in a private network, but not on the server or the link', () => {
 		const may = internalHosts({ local: false, named, system });
-		expect(may('sap.corp', 'private')).toBe(true);
-		expect(may('sap.corp', 'loopback')).toBe(false);
-		expect(may('sap.corp', 'link-local')).toBe(false);
+		expect(may('sap.corp:44300', 'private')).toBe(true);
+		expect(may('sap.corp:44300', 'loopback')).toBe(false);
+		expect(may('sap.corp:44300', 'link-local')).toBe(false);
 	});
 
 	test('on a server, a host the operator named is reached wherever it lies', () => {
 		const may = internalHosts({ local: false, named, system });
-		expect(may('mock.internal', 'loopback')).toBe(true);
-		expect(may('mock.internal', 'private')).toBe(true);
+		expect(may('mock.internal:8443', 'loopback')).toBe(true);
+		expect(may('mock.internal:8443', 'private')).toBe(true);
+	});
+
+	test('on a server, a host named or set for one port is not reached there on another', () => {
+		const may = internalHosts({ local: false, named, system });
+		expect(may('mock.internal:5173', 'loopback')).toBe(false);
+		expect(may('mock.internal:443', 'private')).toBe(false);
+		expect(may('sap.corp:8080', 'private')).toBe(false);
 	});
 
 	test('says which of the two an address of a session is', () => {
@@ -274,19 +281,30 @@ describe('internalHosts', () => {
 });
 
 describe('testHosts', () => {
-	test("finds the system's address and the addresses the test file spells out", () => {
+	test("finds the system's address and the addresses the test's code spells out", () => {
 		const source = [
 			"const APP = 'https://ui5.sap.com/test-resources/cart/index.html?sap-ui-theme=x';",
 			'await page.goto("http://localhost:8080/start");',
-			'// see https://help.sap.com/docs (not opened, but named)',
 			'await page.goto(`https://${host}/built-at-run-time`);',
 			"await page.goto('/relative');"
 		].join('\n');
 		expect(testHosts(source, 'https://sap.corp:44300/sap/bc/ui2/flp')).toEqual({
-			hosts: ['sap.corp:44300', 'ui5.sap.com', 'localhost:8080', 'help.sap.com'],
-			endpoints: ['sap.corp:44300', 'ui5.sap.com:443', 'localhost:8080', 'help.sap.com:443'],
+			hosts: ['sap.corp:44300', 'ui5.sap.com', 'localhost:8080'],
+			endpoints: ['sap.corp:44300', 'ui5.sap.com:443', 'localhost:8080'],
 			system: ['sap.corp:44300']
 		});
+	});
+
+	test('an address in a comment is not a host of the test', () => {
+		const source = [
+			'// see https://github.com/org/repo/issues/12',
+			'/* notes: https://wiki.example/page',
+			'   and https://pastebin.example/x */',
+			"await page.goto('https://app.example/start'); // was http://old.example/",
+			"const text = 'not a comment: // https://kept.example/';",
+			'/** https://docs.example */ await page.goto("https://second.example");'
+		].join('\n');
+		expect(testHosts(source).hosts).toEqual(['app.example', 'kept.example', 'second.example']);
 	});
 
 	test('knows no host for a test that names none and starts signed in nowhere', () => {

@@ -849,8 +849,10 @@ report (the cause, test or application, what it changed) and a diff of every fil
   before (a file someone changed since is left alone). "Diagnose again" on a repair that was run
   and not discarded goes on from it: the diff and the discard still go back to before the first
   session.
-- With sign-in on, only an admin can start or stop the healer, or run or discard its repair. Off (the
-  default), the run page shows no healer, only what it did before it was turned off.
+- With sign-in on, only an admin can start or stop the healer, or run or discard its repair, and
+  only an admin sees its session, also as the files it keeps with the run (`healer/` among the
+  run's files). Off (the default), the run page shows no healer, only what it did before it was
+  turned off.
 - The app, not only the instructions, limits the tools: it reads and searches only in
   `sap-tests/tests`, `helpers`, `sap-plugin`, `specs` and `setup` and in `.playwright-mcp`, and it reads the files the tools name in the results of its own test runs,
   but not Playwright's raw network, trace or video files (never a settings file or the saved
@@ -890,12 +892,16 @@ report (the cause, test or application, what it changed) and a diff of every fil
   healer only with test users of test systems.
 - **The browser of a healer session reaches only the hosts of its test**, through a proxy of the
   session, as the planner's does (below): the address of the system the test starts signed in to,
-  the http(s) addresses its file spells out, and the hosts of `TEST_APP_PLANNER_HOSTS`. So the page
-  of the paused test cannot send what it holds to another host, nor reach the app or its network.
-  A test whose hosts the app cannot tell (no system, no address in its file) is not healed until
-  an operator names them in `TEST_APP_PLANNER_HOSTS`; a host that is only built at run time needs
-  naming there too. The sign-in of a system runs outside the limit. `test_run` and `test_debug`
-  start only the failed test, in its project: no other test, which might create data, runs with it.
+  the http(s) addresses its code spells out (not those in comments), and the hosts of
+  `TEST_APP_PLANNER_HOSTS`. The session's first activity line lists them. So the page of the
+  paused test cannot send what it holds to another host, nor reach the app or its network. A test
+  that opens no address (an API, IDoc or Mock PLC test, a page set in the test) is healed with a
+  browser that reaches no host; a host that is only built at run time is blocked until an
+  operator names it in `TEST_APP_PLANNER_HOSTS`. A test of a system that has no address yet, or
+  whose address this computer cannot find, is not healed. The sign-in of a system runs outside
+  the limit. `test_run` starts only the failed test, by its file and line and in its project,
+  and `test_debug` only by its id: no other test, also none of the same file, which might create
+  data, runs with it. The file without a line is enough only when it holds that one test.
 - One healer at a time, and not during a run (a run waits for the healer as well). The results of
   its test runs (traces, screenshots and videos of the SAP screens) are kept with the run
   (`healer/` in the run's folder) and removed with the run's own files
@@ -941,7 +947,8 @@ does, its closing report and the plan it saved to `sap-tests/specs/<process>.pla
     public one: a name or number that leads to the server itself, to its link (a cloud's metadata
     service) or to a private network is refused when the session starts. A system of
     `systems.json` may lie in a private network (a RISE system behind a VPN), and a host named in
-    `TEST_APP_PLANNER_HOSTS` anywhere. A local app reaches any address: demo apps and mocks on
+    `TEST_APP_PLANNER_HOSTS` anywhere, each on the port that was set or named: another port of
+    the same host is not opened with it. A local app reaches any address: demo apps and mocks on
     this computer keep working.
   - It saves one plan, as a new `.plan.md` directly in `sap-tests/specs`; a plan that is there is
     not replaced, and a second save must use the same name.
