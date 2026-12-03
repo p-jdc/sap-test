@@ -227,8 +227,8 @@ export interface Failure {
 	why?: string;
 }
 
-const within = (line: number | undefined, step: FlowStep) =>
-	line !== undefined && line >= step.line && line <= step.endLine;
+const within = (at: number | undefined, step: FlowStep) =>
+	at !== undefined && at >= step.line && at <= step.endLine;
 
 /**
  * Whether the run itself says this step failed: the error or a failed or unfinished call lies on
