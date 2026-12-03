@@ -27,7 +27,7 @@ async function signInState(signedIn: boolean, tokens: Tokens): Promise<Response>
 	});
 }
 
-/** Without a link's tokens. They are never read from the address, which access logs keep. */
+/** Without a link's tokens. Here they are never read from the address, which access logs keep. */
 export const GET: RequestHandler = ({ locals }) => signInState(!!locals.user, {});
 
 /** With the tokens of a sign-in link, in the body: `{ setup, invite, recover }`. */

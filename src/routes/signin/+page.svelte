@@ -83,6 +83,8 @@
 
 	const signInWithPasskey = () => attempt(() => authClient.signIn.passkey());
 
+	// The passkey client sends `context`, and with it the token, in the query string of
+	// /api/auth/passkey/generate-register-options: an access log in front of the app keeps it.
 	const register = (context: object) =>
 		attempt(() =>
 			authClient.passkey.addPasskey({

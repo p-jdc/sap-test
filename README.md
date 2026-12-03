@@ -489,6 +489,11 @@ app's database, `<data dir>/app.sqlite` (Bun's built-in SQLite through
 - **Everyone else** gets an invite link from an admin (Settings → People). It works once, for 72
   hours, and is not shown again. The invite sets the role: admins also change the settings
   (which hold the SAP passwords) and manage people; members run, record and read results.
+- **Links and access logs.** The token of a setup, recovery or invite link is in the part after
+  `#`, which a browser does not send, so opening the link leaves no token in an access log. The
+  request that registers the passkey still carries the token in its query string. Until it is used
+  or expires, whoever reads the access log of a proxy in front of the app could register with it:
+  keep that log from people who must not.
 - **Managing people** (Settings → People, through Better Auth's admin plugin): make someone admin
   or member, block them (signed out at once, cannot sign in until unblocked) or remove them with
   their passkeys and sessions. Nobody blocks or removes themselves, and the last admin keeps the

@@ -26,8 +26,10 @@ export type SignInTokens = { setup: string | null; invite: string | null; recove
 
 /**
  * The tokens of a sign-in link. They belong in the fragment (`/signin#invite=…`), which a browser
- * never sends to a server, so they stay out of access logs. The query string is read as well, for
- * links made before that.
+ * never sends to a server, so opening the link leaves no token in an access log. The query string
+ * is read as well, for links made before that. Registering the passkey still sends the token in a
+ * query string: Better Auth's passkey client puts `context` into the address of
+ * `/api/auth/passkey/generate-register-options`.
  */
 export function signInTokens(url: Link): SignInTokens {
 	const fragment = new URLSearchParams(url.hash.replace(/^#/, ''));
