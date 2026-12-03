@@ -1,7 +1,9 @@
 // Playwright reporter loaded by the Test-App into the sap-tests run (by absolute path).
 // It runs inside the Playwright process of sap-tests, which transpiles it: type-only imports and
 // no runtime dependencies.
-// Every event is one stdout line prefixed with PREFIX; the app parses those and ignores the rest.
+// Every event is one stdout line that starts with PREFIX and the run's token; the app parses those
+// and treats every other line as output. The token keeps a test, or data a test prints, from
+// passing a line of its own off as an event.
 import type {
 	FullConfig,
 	FullResult,
@@ -14,7 +16,12 @@ import type {
 	TestStep
 } from '@playwright/test/reporter';
 
-const PREFIX = '@@pwlive@@';
+// The app hands the token over in PW_LIVE_TOKEN (run-events.ts). This file is loaded before the
+// test files and before any worker starts, so removing the variable here keeps the token out of
+// the environment that test code sees.
+const TOKEN = process.env.PW_LIVE_TOKEN ?? '';
+delete process.env.PW_LIVE_TOKEN;
+const PREFIX = `@@pwlive@@${TOKEN}@@`;
 const KEEP = new Set(['pw:api', 'expect', 'test.step']);
 
 function emit(type: string, fields: object = {}) {

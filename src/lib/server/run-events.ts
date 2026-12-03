@@ -1,9 +1,26 @@
+import { randomBytes } from 'node:crypto';
 import { relative } from 'node:path';
+import { z } from 'zod';
 import { SETUP_DIR, TESTS_DIR, toPosix, within } from './paths.js';
-import type { Attachment, LiveView, RunState, RunTest, TestStatus } from '#lib/shared/types.js';
+import type { Attachment, LiveView, RunState, RunTest } from '#lib/shared/types.js';
 
-/** Marks a reporter event line in the Playwright process's stdout. */
+/** Starts a reporter event line in the Playwright process's stdout; the run's token follows. */
 export const PREFIX = '@@pwlive@@';
+
+/**
+ * The environment variable that hands the run's token to reporter/live-reporter.ts, which removes
+ * it from the environment before a test file is loaded.
+ */
+export const TOKEN_VARIABLE = 'PW_LIVE_TOKEN';
+
+/** A token for one run: only lines that carry it are reporter events. */
+export const newEventToken = () => randomBytes(24).toString('hex');
+
+/**
+ * What a reporter event line of the run with this token starts with. A test, or data a test
+ * prints, can write any line to the run's output; without the token it is output, not an event.
+ */
+export const eventPrefix = (token: string) => `${PREFIX}${token}@@`;
 
 // Strips terminal colour codes from Playwright output; matching ESC is the point.
 // oxlint-disable-next-line no-control-regex
@@ -20,39 +37,93 @@ function isSetup(file: string): boolean {
 	return within(SETUP_DIR, relative(SETUP_DIR, file)) !== null;
 }
 
-type Loc = { file: string; line: number; column: number };
-type ReporterError = { message: string; stack?: string; location?: Loc };
+/** The most tests one run lists, and the most steps kept for one test. */
+const MAX_TESTS = 50_000;
+export const MAX_STEPS = 5000;
 
-/** Line protocol of reporter/live-reporter.ts (one JSON object per `@@pwlive@@` line). */
-export type ReporterEvent =
-	| {
-			type: 'begin';
-			rootDir: string;
-			tests: { id: string; title: string; titlePath: string[]; location?: Loc }[];
-	  }
-	| { type: 'testBegin'; testId: string; retry: number; startTime: string }
-	| {
-			type: 'stepBegin';
-			testId: string;
-			stepId: string;
-			parentId?: string;
-			title: string;
-			category: string;
-			location?: Loc;
-			startTime: string;
-	  }
-	| { type: 'stepEnd'; testId: string; stepId: string; duration: number; error?: ReporterError }
-	| {
-			type: 'testEnd';
-			testId: string;
-			status: TestStatus;
-			expectedStatus: TestStatus;
-			duration: number;
-			retry: number;
-			error?: ReporterError;
-			attachments: Attachment[];
-	  }
-	| { type: 'end'; status: string; duration: number };
+/** A text of the reporter, cut at `max` characters: a long one is shortened, not refused. */
+const text = (max: number) =>
+	z.string().transform((s) => (s.length > max ? s.slice(0, max) + ' …' : s));
+const Id = z.string().min(1).max(200);
+const Loc = z.object({ file: z.string().max(4000), line: z.number(), column: z.number() });
+const ReporterError = z.object({
+	message: text(100_000),
+	stack: text(100_000).optional(),
+	location: Loc.optional()
+});
+const Status = z.enum(['passed', 'failed', 'timedOut', 'skipped', 'interrupted']);
+
+/** Line protocol of reporter/live-reporter.ts (one JSON object per event line, see eventPrefix). */
+const ReporterEventSchema = z.discriminatedUnion('type', [
+	z.object({
+		type: z.literal('begin'),
+		rootDir: z.string().max(4000),
+		tests: z
+			.array(
+				z.object({
+					id: Id,
+					title: text(2000),
+					titlePath: z.array(text(2000)).max(50),
+					location: Loc.optional()
+				})
+			)
+			.max(MAX_TESTS)
+	}),
+	z.object({
+		type: z.literal('testBegin'),
+		testId: Id,
+		retry: z.number(),
+		startTime: z.string().max(100)
+	}),
+	z.object({
+		type: z.literal('stepBegin'),
+		testId: Id,
+		stepId: Id,
+		parentId: Id.optional(),
+		title: text(2000),
+		category: z.string().max(100),
+		location: Loc.optional(),
+		startTime: z.string().max(100)
+	}),
+	z.object({
+		type: z.literal('stepEnd'),
+		testId: Id,
+		stepId: Id,
+		duration: z.number(),
+		error: ReporterError.optional()
+	}),
+	z.object({
+		type: z.literal('testEnd'),
+		testId: Id,
+		status: Status,
+		expectedStatus: Status,
+		duration: z.number(),
+		retry: z.number(),
+		error: ReporterError.optional(),
+		attachments: z
+			.array(
+				z.object({ name: text(500), contentType: z.string().max(200), path: z.string().max(4000) })
+			)
+			.max(1000)
+	}),
+	z.object({ type: z.literal('end'), status: z.string().max(50), duration: z.number() })
+]);
+
+export type ReporterEvent = z.infer<typeof ReporterEventSchema>;
+
+/**
+ * The reporter event in one line of the run's output, or undefined when the line is not one: it
+ * does not start with this run's prefix, is no JSON, or does not have an event's shape.
+ */
+export function parseEvent(line: string, prefix: string): ReporterEvent | undefined {
+	if (!line.startsWith(prefix)) return undefined;
+	try {
+		const event = ReporterEventSchema.safeParse(JSON.parse(line.slice(prefix.length)));
+		return event.success ? event.data : undefined;
+	} catch {
+		return undefined;
+	}
+}
 
 /** Applies one reporter event to the run state. `dir` is the run directory attachments live in. */
 export function applyEvent(state: RunState, dir: string, ev: ReporterEvent) {
@@ -89,6 +160,8 @@ export function applyEvent(state: RunState, dir: string, ev: ReporterEvent) {
 		}
 		case 'stepBegin': {
 			const t = test(ev.testId);
+			// A test that reports steps without end must not grow the state without limit.
+			if (t && t.steps.length >= MAX_STEPS) break;
 			t?.steps.push({
 				stepId: ev.stepId,
 				parentId: ev.parentId,
@@ -128,7 +201,7 @@ export function applyEvent(state: RunState, dir: string, ev: ReporterEvent) {
 			} else {
 				t.status = ev.status;
 			}
-			t.attachments = ev.attachments.flatMap((a) => {
+			t.attachments = ev.attachments.flatMap((a): Attachment[] => {
 				const rel = relative(dir, a.path);
 				return rel.startsWith('..') ? [] : [{ ...a, path: toPosix(rel) }];
 			});

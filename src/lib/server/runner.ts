@@ -12,22 +12,30 @@ import { systemsProblem } from './systems.js';
 import {
 	ANSI,
 	applyEvent,
+	eventPrefix,
 	liveSnapshot,
+	newEventToken,
+	parseEvent,
 	PREFIX,
 	recount,
-	type ReporterEvent
+	TOKEN_VARIABLE
 } from './run-events.js';
 import {
 	applyRetention,
 	markLive,
 	pruneRuns,
 	readRunState,
+	readRunSteps,
 	rememberFinished,
 	saveRun
 } from './runs-store.js';
 import type { LiveView, RunState, RunStatus, RunStep } from '#lib/shared/types.js';
 
 const LOG_TAIL = 400;
+/** The longest line of output kept, in characters; a longer one is cut. */
+export const MAX_LOG_LINE = 4000;
+/** The most output.log holds, in characters; what a run prints after that is not kept. */
+export const MAX_LOG_SIZE = 20_000_000;
 
 type Live = { state: RunState; proc: ChildProcess; updates: EventTarget; dir: string };
 let active: Live | null = null;
@@ -86,7 +94,7 @@ export async function startRun(
 	const settings = await runSettings();
 	// Playwright writes typed values into step titles (`Fill "…"`) and errors; a password must not
 	// reach the run state, the log or the UI that way.
-	const redact = redactor(settings.secrets);
+	const redact = redactor(settings.secrets, settings.logins);
 	if (activeRunId()) return { ok: false, error: `Run ${activeRunId()} is still running.` };
 	const other = busy?.();
 	if (other) return { ok: false, error: other };
@@ -110,6 +118,9 @@ export async function startRun(
 	// The OData mock this app started, when the Mock OData page points the API tests at it. Last in the
 	// environment, so it wins over SAP_API_* from the settings; named in the log, so the run shows it.
 	const mock = odataTestEnv();
+	// Only lines with this run's token are reporter events (run-events.ts).
+	const token = newEventToken();
+	const prefix = eventPrefix(token);
 	const command = playwrightCommand(args);
 	const proc = spawn(command.cmd, command.args, {
 		cwd: TESTS_ROOT,
@@ -120,7 +131,8 @@ export async function startRun(
 			...mock,
 			PLAYWRIGHT_HTML_OUTPUT_DIR: join(dir, 'report'),
 			PLAYWRIGHT_HTML_OPEN: 'never',
-			FORCE_COLOR: '0'
+			FORCE_COLOR: '0',
+			[TOKEN_VARIABLE]: token
 		}),
 		stdio: ['ignore', 'pipe', 'pipe']
 	});
@@ -153,24 +165,38 @@ export async function startRun(
 	saveRun(live.state);
 
 	const logFile = join(dir, 'output.log');
-	const onLine = (raw: string) => {
-		if (raw.startsWith(PREFIX)) {
-			try {
-				// The line comes from reporter/live-reporter.ts in this repo, so its shape is trusted.
-				// oxlint-disable-next-line typescript/no-unsafe-type-assertion
-				const event = JSON.parse(raw.slice(PREFIX.length)) as ReporterEvent;
-				applyEvent(live.state, dir, redact(event));
-			} catch {
-				// a malformed line must not kill the run
-			}
-			return;
-		}
-		const line = redact(raw.replaceAll(ANSI, '').replaceAll('\r', ''));
-		if (!line.trim()) return;
-		appendFileSync(logFile, line + '\n');
+	// Lines wait here until the chunk they came in is done: one write per chunk, not per line.
+	let pending: string[] = [];
+	let logged = 0;
+	const keep = (line: string) => {
 		live.state.log.push(line);
 		if (live.state.log.length > LOG_TAIL)
 			live.state.log.splice(0, live.state.log.length - LOG_TAIL);
+	};
+	const writeLog = () => {
+		if (pending.length === 0) return;
+		appendFileSync(logFile, pending.join('\n') + '\n');
+		pending = [];
+	};
+	const onLine = (raw: string) => {
+		const event = parseEvent(raw, prefix);
+		if (event) {
+			applyEvent(live.state, dir, redact(event));
+			return;
+		}
+		// An event line that is cut off or malformed is dropped. A line with the marker but not this
+		// run's token is not the reporter's: it stays output, and changes nothing in the results.
+		if (raw.startsWith(prefix)) return;
+		let line = redact(raw.replaceAll(ANSI, '').replaceAll('\r', ''));
+		if (!line.trim()) return;
+		if (line.length > MAX_LOG_LINE) line = line.slice(0, MAX_LOG_LINE) + ' … (line cut)';
+		if (line.startsWith(PREFIX)) line = `(not from the reporter) ${line}`;
+		if (logged > MAX_LOG_SIZE) return;
+		logged += line.length + 1;
+		if (logged > MAX_LOG_SIZE)
+			line = `The output is cut here: a run keeps ${MAX_LOG_SIZE / 1_000_000} MB of it.`;
+		pending.push(line);
+		keep(line);
 	};
 	// setEncoding decodes across chunk boundaries, so a multi-byte character (ä, ›) split between
 	// two chunks stays intact.
@@ -179,6 +205,7 @@ export async function startRun(
 		stream.setEncoding('utf8');
 		stream.on('data', (chunk: string) => {
 			lines.push(chunk);
+			writeLog();
 			notify(live);
 		});
 		return lines;
@@ -197,6 +224,7 @@ export async function startRun(
 		process.off('exit', killWithApp);
 		// Output that ended without a newline is still a line.
 		for (const lines of outputs) lines.flush();
+		writeLog();
 		finish(live, code);
 	});
 	return { ok: true, id };
@@ -244,8 +272,9 @@ export function getLiveState(id: string): RunState | null {
 
 /** The steps of one test of a run, running or finished. */
 export function testSteps(id: string, testId: string): RunStep[] {
-	const state = getLiveState(id) ?? readRunState(id);
-	return state?.tests.find((t) => t.testId === testId)?.steps ?? [];
+	const live = getLiveState(id);
+	if (live) return live.tests.find((t) => t.testId === testId)?.steps ?? [];
+	return readRunSteps(id, testId);
 }
 
 function notify(live: Live) {

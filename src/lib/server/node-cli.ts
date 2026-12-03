@@ -6,6 +6,7 @@ import { OCTANE_SETTINGS } from '#lib/shared/octane.js';
 import { SIGNAVIO_SETTINGS } from '#lib/shared/signavio.js';
 import { UFT_SETTINGS } from '#lib/shared/uft.js';
 import { PACKAGES_DIR, TESTS_ROOT } from './paths.js';
+import { settingNames } from './systems.js';
 
 /**
  * Playwright (and the Playwright-SAP recorder) must run on Node. When the app runs under `bun --bun`,
@@ -33,8 +34,9 @@ function realNode(): string {
 
 /**
  * The app's own secrets. Tests, the recorders and the mock servers never need them, so they are
- * not handed on. This is not isolation: a child of the same user can still read the app's own
- * environment (/proc/<pid>/environ on Linux). Only a separate pod or user keeps them from a test.
+ * not handed on, whatever the lists below allow. This is not isolation: a child of the same user
+ * can still read the app's own environment (/proc/<pid>/environ on Linux). Only a separate pod or
+ * user keeps them from a test.
  */
 export const APP_SECRETS = [
 	'BETTER_AUTH_SECRET',
@@ -48,9 +50,91 @@ export const APP_SECRETS = [
 ];
 
 /**
- * The app's environment for a child process: without Bun's node shim and the app's secrets, and with the IDoc
- * receiver's SAP systems, the Octane importer's settings, the UFT repository's settings and the Signavio connection's settings empty. Those only the receiver gets, through `extra`. Empty rather than left out, so that a
- * test run's dotenv doesn't fill them from sap-tests/.env either.
+ * What the system needs to start node, bun and a browser, to find its files and to reach the
+ * network through a company proxy. Compared without regard to case (`http_proxy`, Windows' `Path`).
+ */
+const SYSTEM_ENV = new Set([
+	'PATH',
+	'HOME',
+	'USER',
+	'LOGNAME',
+	'SHELL',
+	'HOSTNAME',
+	'LANG',
+	'LANGUAGE',
+	'TZ',
+	'TMPDIR',
+	'TEMP',
+	'TMP',
+	'TERM',
+	'COLORTERM',
+	'NO_COLOR',
+	'FORCE_COLOR',
+	'CI',
+	'DEBUG',
+	'DISPLAY',
+	'WAYLAND_DISPLAY',
+	'XAUTHORITY',
+	'DBUS_SESSION_BUS_ADDRESS',
+	'CHROMIUM_PATH',
+	'SSL_CERT_FILE',
+	'SSL_CERT_DIR',
+	'HTTP_PROXY',
+	'HTTPS_PROXY',
+	'ALL_PROXY',
+	'NO_PROXY',
+	// Where the Claude and Google logins of this computer are kept (the healer's model process).
+	'CLAUDE_CONFIG_DIR',
+	'CLOUDSDK_CONFIG',
+	// Windows
+	'SYSTEMROOT',
+	'SYSTEMDRIVE',
+	'WINDIR',
+	'COMSPEC',
+	'PATHEXT',
+	'APPDATA',
+	'LOCALAPPDATA',
+	'PROGRAMDATA',
+	'PROGRAMFILES',
+	'PROGRAMFILES(X86)',
+	'USERPROFILE',
+	'USERNAME',
+	'HOMEDRIVE',
+	'HOMEPATH',
+	'OS',
+	'PROCESSOR_ARCHITECTURE',
+	'NUMBER_OF_PROCESSORS'
+]);
+
+/** Settings of the test project and of its tools, by their prefix. */
+const TEST_ENV = /^(SAP_|ODATA_|IDOC_|MFS_|PLAYWRIGHT_|PW_|NODE_|LC_|XDG_)/;
+
+/**
+ * More names to hand on, separated by commas, for a variable a test project of your own reads:
+ * TEST_APP_CHILD_ENV=MY_FLAG,OTHER_URL.
+ */
+const EXTRA_NAMES = 'TEST_APP_CHILD_ENV';
+
+/** The names of the settings in sap-tests/systems.json; none when that file cannot be read. */
+function knownSettings(): string[] {
+	try {
+		return settingNames();
+	} catch {
+		return [];
+	}
+}
+
+/**
+ * The app's environment for a child process (a test run, a recorder, a mock server, the healer's
+ * tools). Only what is on a list is handed on: what the system needs (SYSTEM_ENV), the settings of
+ * the test project (the names in systems.json, the fixed settings, the prefixes of TEST_ENV) and
+ * the names in TEST_APP_CHILD_ENV. Everything else the app was started with stays in the app: a
+ * variable nobody thought of is not passed to a test. The app's secrets are never handed on, Bun's
+ * node shim is taken off PATH, and the IDoc receiver's SAP systems, the Octane importer's settings,
+ * the UFT repository's settings and the Signavio connection's settings are empty. Those only the
+ * receiver gets, through `extra`.
+ * Empty rather than left out, so that a test run's dotenv doesn't fill them from the test
+ * project's environment file either.
  */
 export function childEnv(
 	extra: Record<string, string> = {},
@@ -60,8 +144,19 @@ export function childEnv(
 		.split(delimiter)
 		.filter((d) => !isShim(d))
 		.join(delimiter);
+	const named = new Set([
+		...knownSettings(),
+		...(env[EXTRA_NAMES] ?? '')
+			.split(',')
+			.map((name) => name.trim())
+			.filter(Boolean)
+	]);
 	const kept = Object.fromEntries(
-		Object.entries(env).filter(([name]) => !APP_SECRETS.includes(name))
+		Object.entries(env).filter(
+			([name]) =>
+				!APP_SECRETS.includes(name) &&
+				(SYSTEM_ENV.has(name.toUpperCase()) || TEST_ENV.test(name) || named.has(name))
+		)
 	);
 	const noSapSystems = Object.fromEntries(
 		[...IDOC_SAP_SETTINGS, ...OCTANE_SETTINGS, ...UFT_SETTINGS, ...SIGNAVIO_SETTINGS].map(

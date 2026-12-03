@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { database, type AppDatabase } from './db/database.js';
 import { run, runTest } from './db/schema.js';
+import { tailLines } from './lines.js';
 import { RUNS_DIR, within } from './paths.js';
 import { unreviewed } from './healer-review.js';
 import { healingRun } from './healing-run.js';
@@ -12,6 +13,7 @@ import {
 	RUNS_PER_PAGE,
 	type RunMeta,
 	type RunState,
+	type RunStep,
 	type RunTest,
 	type StabilityRow
 } from '#lib/shared/types.js';
@@ -272,9 +274,8 @@ export function readRunState(id: string): RunState | null {
 		// The files the attachments point at are gone.
 		for (const t of tests) t.attachments = [];
 	}
-	const log = existsSync(join(dir, 'output.log'))
-		? readFileSync(join(dir, 'output.log'), 'utf8').split('\n').slice(-400)
-		: [];
+	// The end of the log only: the file can be many megabytes.
+	const log = tailLines(join(dir, 'output.log'), 400);
 	return {
 		...toMeta(row),
 		tests,
@@ -282,6 +283,18 @@ export function readRunState(id: string): RunState | null {
 		hasReport: existsSync(join(dir, 'report/index.html')),
 		...(row.artifactsRemovedAt ? { artifactsRemoved: true } : {})
 	};
+}
+
+/** The steps of one test of a stored run, without reading the run's log. */
+export function readRunSteps(id: string, testId: string): RunStep[] {
+	const dir = within(RUNS_DIR, id);
+	if (!dir || dir === RUNS_DIR) return [];
+	const tests = history()
+		.select({ result: runTest.result })
+		.from(runTest)
+		.where(eq(runTest.runId, id))
+		.all();
+	return tests.find((t) => t.result.testId === testId)?.result.steps ?? [];
 }
 
 /** Pilot exit criterion (guide §4.8): ten consecutive passes per flow. */

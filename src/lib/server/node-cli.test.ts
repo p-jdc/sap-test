@@ -64,11 +64,70 @@ describe('childEnv', () => {
 		expect(run.stdout.trim().split('\n').at(-1)).toBe('[]');
 	});
 
-	test('everything else is passed on, without the node shim, plus the extras', () => {
-		const env = childEnv({ SYSTEM: 'sap' }, parent);
-		expect(env.SAP_URL).toBe('https://sap.example.com');
-		expect(env.SYSTEM).toBe('sap');
-		expect(env.PATH).toBe('/usr/bin');
+	test('the settings and the system are passed on, without the node shim, plus the extras', () => {
+		const env = childEnv(
+			{ SYSTEM: 'sap' },
+			{
+				...parent,
+				HOME: '/home/app',
+				https_proxy: 'http://proxy:8080',
+				LC_ALL: 'de_CH.UTF-8',
+				MFS_HOST: '0.0.0.0',
+				PLAYWRIGHT_BROWSERS_PATH: '/browsers',
+				NODE_EXTRA_CA_CERTS: '/ca.pem'
+			}
+		);
+		expect(env).toMatchObject({
+			SAP_URL: 'https://sap.example.com',
+			SYSTEM: 'sap',
+			PATH: '/usr/bin',
+			HOME: '/home/app',
+			https_proxy: 'http://proxy:8080',
+			LC_ALL: 'de_CH.UTF-8',
+			MFS_HOST: '0.0.0.0',
+			PLAYWRIGHT_BROWSERS_PATH: '/browsers',
+			NODE_EXTRA_CA_CERTS: '/ca.pem'
+		});
+	});
+
+	test('a variable on no list stays in the app', () => {
+		const env = childEnv(
+			{},
+			{
+				...parent,
+				AWS_SECRET_ACCESS_KEY: 'cloud',
+				KUBERNETES_SERVICE_HOST: '10.0.0.1',
+				DATABASE_URL: 'postgres://u:p@db',
+				TEST_APP_AUTH: 'passkey',
+				GOOGLE_VERTEX_PROJECT: 'company-ai'
+			}
+		);
+		expect(Object.keys(env).toSorted()).toEqual(
+			[
+				'PATH',
+				'SAP_URL',
+				...IDOC_SAP_SETTINGS,
+				...OCTANE_SETTINGS,
+				...UFT_SETTINGS,
+				...SIGNAVIO_SETTINGS
+			].toSorted()
+		);
+	});
+
+	test('a system of systems.json keeps its settings, whatever they are called', () => {
+		// ARIBA_URL matches no prefix: it is passed on because systems.json names it.
+		const env = childEnv({}, { ...parent, ARIBA_URL: 'https://ariba.example.com' });
+		expect(env.ARIBA_URL).toBe('https://ariba.example.com');
+	});
+
+	test('TEST_APP_CHILD_ENV names more variables to pass on, but never a secret of the app', () => {
+		const env = childEnv(
+			{},
+			{ ...parent, MY_FLAG: '1', OTHER: '2', TEST_APP_CHILD_ENV: 'MY_FLAG, BETTER_AUTH_SECRET' }
+		);
+		expect(env.MY_FLAG).toBe('1');
+		expect(env).not.toHaveProperty('OTHER');
+		expect(env).not.toHaveProperty('BETTER_AUTH_SECRET');
 	});
 });
 
