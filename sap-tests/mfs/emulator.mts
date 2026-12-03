@@ -10,7 +10,7 @@ import {
 } from 'node:http';
 import { createServer, type Server } from 'node:net';
 import { z } from 'zod';
-import { fail, json, readBody, requestTarget, UserError } from './http.mts';
+import { authorize, fail, json, readBody, requestTarget, UserError } from './http.mts';
 import {
 	Channel,
 	faultRuleProblems,
@@ -206,6 +206,11 @@ export interface EmulatorOptions {
 	speed?: number;
 	timing?: Partial<ChannelTiming>;
 	logSize?: number;
+	/**
+	 * The addresses that may connect to the PLC ports (EWM's application servers), exactly as written. MFS has
+	 * no sign-in of its own: without this list, whoever reaches a port is taken for EWM.
+	 */
+	allowedPeers?: string[];
 }
 
 /** A channel that was silent for this many life intervals is taken for dead. */
@@ -222,6 +227,7 @@ export class Emulator {
 	#speed: number;
 	#timing: ChannelTiming;
 	#logSize: number;
+	#allowedPeers: Set<string> | undefined;
 	#plcs = new Map<string, PlcState>();
 	#devices = new Map<string, DeviceState>();
 	#hus = new Map<string, HuState>();
@@ -240,6 +246,7 @@ export class Emulator {
 		this.#speed = options.speed ?? 1;
 		this.#timing = { ...defaultTiming, ...options.timing };
 		this.#logSize = options.logSize ?? 5000;
+		if (options.allowedPeers?.length) this.#allowedPeers = new Set(options.allowedPeers);
 		for (const def of this.setup.devices)
 			this.#devices.set(def.id, { def, status: 'UP', active: 0, queue: [] });
 	}
@@ -258,6 +265,17 @@ export class Emulator {
 				faults: {}
 			};
 			state.server.on('connection', (socket) => {
+				// An IPv4 peer on a dual-stack port shows as ::ffff:10.0.0.5.
+				const peer = (socket.remoteAddress ?? '').replace(/^::ffff:/, '');
+				if (this.#allowedPeers && !this.#allowedPeers.has(peer)) {
+					this.#event(
+						'connection-refused',
+						`${plc.id}: connection from ${peer || 'an unknown address'} refused, it is not in MFS_ALLOWED_PEERS`,
+						{ plc: plc.id }
+					);
+					socket.destroy();
+					return;
+				}
 				if (state.channel?.open) {
 					// EWM can vanish without closing its connection (a pod or the network goes away). The
 					// old channel then looks open for good, and EWM could never connect again. A channel
@@ -761,10 +779,17 @@ export class Emulator {
 
 	// --- control API ------------------------------------------------------------------------------------------
 
-	/** Starts the HTTP control API used by tests, the app and testers. Resolves with its port. */
-	async listenControl(port = 0): Promise<number> {
+	/**
+	 * Starts the HTTP control API used by tests, the app and testers. Resolves with its port. With a `token`
+	 * every request must carry it; without one only requests of this computer are answered (http.mts).
+	 */
+	async listenControl(port = 0, token?: string): Promise<number> {
+		const answer = async (request: IncomingMessage, response: ServerResponse) => {
+			authorize(request, token);
+			await this.handle(request, response);
+		};
 		this.#control = createHttpServer((request, response) => {
-			this.handle(request, response).catch((error: unknown) => fail(response, error));
+			answer(request, response).catch((error: unknown) => fail(response, error));
 		});
 		await new Promise<void>((resolve) => this.#control?.listen(port, this.#host, () => resolve()));
 		const address = this.#control.address();

@@ -35,6 +35,16 @@ Every request then needs `Authorization: Bearer <token>`, except `GET /health`. 
 must be JSON (`content-type: application/json`). The app makes up a token for each emulator it starts; for one
 that runs elsewhere (`MFS_EMULATOR_URL`), give the app its token as `MFS_EMULATOR_TOKEN`.
 
+The token needs at least 32 characters (`openssl rand -hex 24`). The app and the test fixture do not send it over
+plain http to another computer: give `MFS_EMULATOR_URL` as https, or set `MFS_EMULATOR_ALLOW_HTTP=1` when the
+network encrypts the connection itself (a service mesh). Without a token the control API answers this computer
+only: a request that names another host, or comes from a web page of another site, gets 403.
+
+MFS has no sign-in: whoever reaches a PLC port is taken for EWM. `MFS_ALLOWED_PEERS` lists the addresses that may
+connect (EWM's application servers, comma-separated, exact addresses); on the cluster, restrict the PLC ports
+with a NetworkPolicy as well. A telegram whose sender and receiver are not the setup's EWM and the PLC of the
+port is logged and ignored, and so is one with characters outside printable ASCII.
+
 ## What's real and what's made up
 
 | Part                                         | Status                                                                                                                                                                                                           |

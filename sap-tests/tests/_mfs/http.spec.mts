@@ -2,7 +2,7 @@
 // Who may use the Mock PLC's control API (mfs/http.mts).
 import type { IncomingMessage } from 'node:http';
 import { test, expect } from '../../sap-plugin';
-import { authorize, isLoopback, UserError } from '../../mfs/http.mts';
+import { authorize, isLoopback, printable, UserError } from '../../mfs/http.mts';
 
 /** A request as far as the check looks at it. */
 const request = (method: string, url: string, headers: Record<string, string> = {}) =>
@@ -60,4 +60,37 @@ test('only this computer counts as local', () => {
 		false,
 		false
 	]);
+});
+
+test('without a token, only requests of this computer are answered', () => {
+	const from = (headers: Record<string, string>) =>
+		status(() => authorize(request('GET', '/state', headers), undefined));
+	expect(from({ host: '127.0.0.1:47100' })).toBe(200);
+	expect(from({ host: 'localhost:47100' })).toBe(200);
+	expect(from({ host: '[::1]:47100' })).toBe(200);
+	expect(from({ host: '127.0.0.1:47100', origin: 'http://localhost:5173' })).toBe(200);
+	// A page whose own name was pointed at 127.0.0.1 (DNS rebinding) still sends that name as its host.
+	expect(from({ host: 'evil.example:47100' })).toBe(403);
+	expect(from({ host: '127.0.0.1.evil.example:47100' })).toBe(403);
+	// A page of another site that reaches the port directly says where it comes from.
+	expect(from({ host: '127.0.0.1:47100', origin: 'https://evil.example' })).toBe(403);
+	expect(from({ host: '127.0.0.1:47100', origin: 'null' })).toBe(403);
+	// The health check stays open for probes, and with a token the service name of a cluster is fine.
+	expect(status(() => authorize(request('GET', '/health', { host: 'mfs:47100' }), undefined))).toBe(
+		200
+	);
+	expect(
+		status(() =>
+			authorize(
+				request('GET', '/state', { host: 'mfs:47100', authorization: 'Bearer s3cret' }),
+				's3cret'
+			)
+		)
+	).toBe(200);
+});
+
+test('text for a log line stays one line', () => {
+	expect(printable('task 1 \nMFS_READY {} \r\u2028 → ok')).toBe(
+		'task 1 \\u000aMFS_READY {} \\u000d\\u2028 → ok'
+	);
 });

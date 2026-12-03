@@ -348,3 +348,34 @@ test.describe('a layout with a one-digit sequence number', () => {
 		expect(plc.log.filter((entry) => entry.note?.startsWith('repeated'))).toEqual([]);
 	});
 });
+
+test('a telegram that is not from the other side to this side is ignored and proves no life', async ({
+	pair
+}) => {
+	const { ewm, plc } = pair;
+	const heard = plc.channel.lastHeardAt;
+	// Written to the connection as they are: a task under another sender's name, one for another PLC, and bytes
+	// that are no telegram at all.
+	const forged = (sender: string, receiver: string, seq: string) =>
+		encode(demoLayout, 'WT', { sender, receiver, seq }, task('1'));
+	ewm.channel.sendRaw(forged('EVIL', 'CONS', '901'));
+	ewm.channel.sendRaw(forged('EWM1', 'SRM1', '902'));
+	ewm.channel.sendRaw('x'.repeat(5000));
+
+	const ignored = () => plc.log.filter((entry) => entry.note?.endsWith('ignored'));
+	await expect.poll(() => ignored().length).toBe(2);
+	const garbage = () => plc.log.find((entry) => entry.note === 'bytes outside a telegram');
+	await expect.poll(garbage).toBeDefined();
+	expect(plc.received).toEqual([]);
+	// Not acknowledged either: an acknowledgement would tell the sender it was taken.
+	expect(plc.log.filter((entry) => entry.from === 'CONS' && entry.type === 'ACK')).toEqual([]);
+	expect(plc.channel.lastHeardAt).toBe(heard);
+	// The log keeps the beginning of the bytes and says how many there were.
+	expect(garbage()?.fields.bytes?.length).toBeLessThan(300);
+	expect(garbage()?.fields.bytes).toContain('(5000 bytes)');
+
+	// A telegram of this channel is taken as before, and shows the other side is alive.
+	ewm.channel.send('WT', task('2'));
+	await expect.poll(() => plc.received.length).toBe(1);
+	expect(plc.channel.lastHeardAt).toBeGreaterThanOrEqual(heard);
+});

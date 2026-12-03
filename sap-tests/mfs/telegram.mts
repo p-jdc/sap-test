@@ -297,6 +297,9 @@ export function decode(layout: TelegramLayout, raw: string): Telegram {
 			`telegram shorter than its header (${raw.length} < ${headerLength})`,
 			raw
 		);
+	// As strict as encode: field values end up in logs and in telegrams sent back.
+	if (!/^[\x20-\x7e]*$/.test(raw))
+		throw new TelegramError('telegram contains characters outside printable ASCII', raw);
 	const [header, offset] = readFields(layout.header, raw, 0, layout.fill);
 	const type = header[layout.roles.typeField] ?? '';
 	const defs = layout.telegrams[type];
@@ -313,13 +316,20 @@ export function decode(layout: TelegramLayout, raw: string): Telegram {
  * Splits a TCP byte stream into frames. TCP has no message boundaries: one read can hold half a telegram or
  * several, so the framer keeps the rest until a telegram is complete. A telegram ends at the end character; a
  * layout without one gives every telegram the same length, or the length of its type. Bytes outside a frame are
- * reported as garbage instead of being silently dropped.
+ * reported as garbage instead of being silently dropped. A start character that no end character follows
+ * within the longest telegram of the layout starts no telegram: the bytes are garbage too, not kept.
  */
 export class Framer {
 	#buffer = '';
 	#layout: TelegramLayout;
+	/** The longest telegram of the layout, without start and end characters. */
+	#longest: number;
 	constructor(layout: TelegramLayout) {
 		this.#layout = layout;
+		this.#longest =
+			layout.length ??
+			totalLength(layout.header) +
+				Math.max(0, ...Object.values(layout.telegrams).map((defs) => totalLength(defs)));
 	}
 
 	push(chunk: string): { frames: string[]; garbage: string[] } {
@@ -341,7 +351,13 @@ export class Framer {
 			}
 			if (end !== undefined) {
 				const to = this.#buffer.indexOf(end, skip);
-				if (to === -1) break;
+				if (to === -1) {
+					if (this.#buffer.length - skip <= this.#longest) break;
+					// Too long for a telegram: without this, a peer that never sends the end fills the memory.
+					garbage.push(this.#buffer);
+					this.#buffer = '';
+					break;
+				}
 				frames.push(this.#buffer.slice(skip, to));
 				this.#buffer = this.#buffer.slice(to + 1);
 				continue;
