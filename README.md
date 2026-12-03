@@ -101,8 +101,47 @@ without MFA.
 URL. A login page there means the session has expired, which fails the test instead of typing the
 password into its trace. A sign-in project runs only when a selected test needs it (also with a
 file or `--grep` filter). If it fails, the tests that need it do not run, and the Results page says
-so. With `--no-deps`, or for a second test user signing in within a test, the password is typed in
-a traced test again.
+so. Without a saved session (`--no-deps`, a browser context the test opens itself, a test in a
+folder of no system) `page.SAPLogin` types nothing in a test that records a trace and says why. A
+test against a stand-in login page with a made-up password allows it with
+`test.use({ allowPasswordInTrace: true })`. A second test user needs a row of its own in
+`systems.json`.
+
+**The tests get no password.** Before the first worker starts, Playwright's main process takes the
+systems' passwords out of the environment (`sap-plugin/global-setup.ts`) and holds them; only the
+sign-in asks for one. A test, a helper or a program a test starts finds none in `process.env`, so
+`process.env.SAP_PASSWORD!` in a spec is undefined, which `page.SAPLogin` with a saved session never
+uses. `requireEnv('SAP_PASSWORD')` still tells whether it is set. This keeps a password out of
+what a test prints, sends or attaches by accident. It does not stop test code that is out to get
+one: it runs as the same user and can read `sap-tests/.env`. The API user (`SAP_API_PASSWORD`)
+stays in the environment, because the API tests send it with every request.
+
+**The session is ended after the tests.** The saved session file is readable by its owner only.
+For a system with the SAP login, `<id>-sign-out` runs after the last test that needs the session:
+it opens `/sap/public/bc/icf/logoff` with the session and deletes the file, so the cookies in the
+trace of a failed test open nothing afterwards. Systems with `ias` or `form` keep their session
+file: they have no address in common that ends it, and the recorder for those systems starts from
+it.
+
+**Where the tests may run.** A row's `target` names the hosts and the client its tests are meant
+for:
+
+```json
+"target": { "hosts": ["s4-test.example.com"], "client": "100", "role": "test" }
+```
+
+The sign-in refuses, before it types anything, an address in the system's URL setting that is on
+no host of the list, and adds the client to the address as `sap-client`. The API tests refuse an
+`SAP_API_URL` on no listed host and an `SAP_CLIENT` other than the listed one. `role` is `test`,
+`development`, `sandbox`, `demo` or `training`; there is no value for a productive system. A system
+on this computer (a mock) is always allowed. Without `target` nothing is checked and the sign-in
+prints a warning. This checks the address, not what the system says about itself: nothing reads
+the client's role from SAP.
+
+**Where the password is typed.** With `sapLogin`, only on the host of the system's address: if that
+address sends the browser to a login page elsewhere, nothing is typed. `"loginHosts": ["…"]` in
+`signIn` names further hosts (an identity service); with `ias` and `form` the login page is checked
+against the system's host and that list when the list is given.
 
 #### Adding a system
 
@@ -127,8 +166,11 @@ start with `await page.goto(process.env.SF_URL!)`, already signed in. The Settin
 new system's fields, and the app masks its password in everything a run records and does not send
 the user and password from `.env` to another address saved in the app, as for SAP. `optional`
 leaves the system out of the Home page's getting started. A row's `exclude` lists folders inside
-its `tests` folders that belong to no system (like `fiori/demokit`). The test project refuses a
-table with an unknown method, a variable used twice, or a folder claimed by two systems.
+its `tests` folders that belong to no system (like `fiori/demokit`). The variables are named by
+what they hold: `<NAME>_URL`, `<NAME>_USER` or `_USERNAME`, `<NAME>_PASS` or `_PASSWORD`. The test
+project refuses a table with an unknown method or key, a variable of another shape or used twice, a
+title with `@`, or a folder claimed by two systems. `target` and `loginHosts` are described under
+"Signing in once per run".
 
 The Tests page groups the tests by system, and "Record a test" offers each folder of each system
 (except folders starting with `_`). Which recorder records it follows from the row:
@@ -544,7 +586,9 @@ In `sap-tests/.env`, `CHROMIUM_PATH` lets the tests use an already installed Chr
 **A trial system with a self-signed certificate.** An SAP system reached by its IP address, such as
 an SAP Cloud Appliance Library appliance, has a certificate no browser trusts, and Playwright stops
 at it. Set `SAP_SELF_SIGNED_HOST` to that system's host (e.g. `203.0.113.10`, without `https://`,
-port or path; Settings, Technical details, or `sap-tests/.env`). The browsers of systems that sign
+port or path; Settings, Technical details, or `sap-tests/.env`). It must be an IP address or a name
+inside your network (one word, or ending in `.local`, `.internal` or the like): a host with a public
+name gets a certificate for that name instead. The browsers of systems that sign
 in with the SAP login (`sapLogin` in `systems.json`) then skip the certificate check in runs and in
 the UI5 and WebGUI recorders, but only while the system's address is on that host: point `SAP_URL`
 at another system and the exception no longer applies. Ariba and other systems where a person signs

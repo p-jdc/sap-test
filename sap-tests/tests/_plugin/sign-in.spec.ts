@@ -6,6 +6,7 @@ import {
 	expect,
 	signIn,
 	signingIn,
+	signOut,
 	testFiles,
 	type Page,
 	type SignInMethod,
@@ -138,7 +139,58 @@ test('systems.json: refuses rows that would not sign in or would run a test twic
 	const bad: [unknown[], RegExp][] = [
 		[[row({ signIn: { method: 'sso' } })], /method must be "sapLogin", "ias" or "form"/],
 		[[row({ signIn: { method: 'form', user: 'User' } })], /needs "user", "password" and "submit"/],
-		[[row({ env: { url: 'SAP_HOST', user: 'U', password: 'P' } })], /must end with _URL/],
+		[
+			[row({ env: { url: 'SAP_HOST', user: 'X_USER', password: 'X_PASS' } })],
+			/env\.url must be a name that ends with _URL/
+		],
+		// A name of another shape could be any variable of the run, typed into a login page.
+		[
+			[row({ env: { url: 'SAP_URL', user: 'AWS_SECRET_ACCESS_KEY', password: 'X_PASS' } })],
+			/env\.user must be a name that ends with _USER or _USERNAME/
+		],
+		[
+			[row({ env: { url: 'SAP_URL', user: 'X_USER', password: 'X_TOKEN' } })],
+			/env\.password must be a name that ends with _PASS or _PASSWORD/
+		],
+		[
+			[row({ env: { url: 'GIT_PROXY_URL', user: 'X_USER', password: 'X_PASS' } })],
+			/"GIT_PROXY_URL" is a variable other programs read/
+		],
+		[
+			[row({ env: { url: 'SAP_URL', user: 'X_USER', password: 'LD_PASS' } })],
+			/"LD_PASS" is a variable other programs read/
+		],
+		// A typo would change which tests start signed in without a word.
+		[[row({ exlude: ['fiori/demokit'] })], /unknown key "exlude"/],
+		[[row({ signIn: { method: 'sapLogin', user: 'User' } })], /signIn: unknown key "user"/],
+		[
+			[row({ env: { url: 'SAP_URL', user: 'X_USER', password: 'X_PASS', client: 'X' } })],
+			/env: unknown key "client"/
+		],
+		// "@" starts a tag in a test title: another system's tag would run this sign-in there.
+		[[row({ title: 'SAP @sign-in-ariba ' })], /title must not contain "@"/],
+		[[row({ id: 'sap-sign-in' })], /not ending with -sign-in or -sign-out/],
+		[
+			[row({ target: { hosts: ['s4.example.com'], role: 'production' } })],
+			/never run on a productive system/
+		],
+		[[row({ target: { hosts: [], role: 'test' } })], /target\.hosts must be a list of host names/],
+		[
+			[row({ target: { hosts: ['https://s4.example.com'], role: 'test' } })],
+			/target\.hosts must be a list of host names/
+		],
+		[
+			[row({ target: { hosts: ['s4.example.com'], client: '1', role: 'test' } })],
+			/three digits of the client/
+		],
+		[
+			[row({ target: { hosts: ['s4.example.com'], role: 'test', system: 'S4H' } })],
+			/target: unknown key "system"/
+		],
+		[
+			[row({ signIn: { method: 'ias', loginHosts: ['accounts.example.com/login'] } })],
+			/loginHosts must be a list of host names/
+		],
 		[[row({ id: 'chromium' })], /not "chromium"/],
 		[[row({ tests: ['../x'] })], /list of folders under tests/],
 		[[row({ exclude: ['webgui/x'] })], /not inside one of its tests folders/],
@@ -155,16 +207,114 @@ test('systems.json: refuses rows that would not sign in or would run a test twic
 			],
 			/the setting SAP_PASSWORD is used twice/
 		],
-		[[row({ env: { url: 'SAP_API_URL', user: 'U', password: 'P' } })], /SAP_API_URL is used twice/],
-		[[row({ env: { url: 'SAP_URL', user: 'U', password: 'U' } })], /the setting U is used twice/],
 		[
-			[row({ env: { url: 'SAP_URL', user: 'NODE_OPTIONS', password: 'P' } })],
+			[row({ env: { url: 'SAP_API_URL', user: 'X_USER', password: 'X_PASS' } })],
+			/SAP_API_URL is used twice/
+		],
+		[
+			[row({ env: { url: 'SAP_URL', user: 'NODE_OPTIONS', password: 'X_PASS' } })],
 			/"NODE_OPTIONS" is a variable other programs read/
 		],
 		[[row(), row({ id: 'other', tests: ['fiori/x'] })], /both claim tests\/fiori\/x/]
 	];
 	for (const [systems, message] of bad) expect(() => parseSystems(table(systems))).toThrow(message);
 	expect(parseSystems(table([row()]))).toEqual([row()]);
+	const full = row({
+		signIn: { method: 'ias', loginHosts: ['Accounts.Example.com'] },
+		target: { hosts: ['S4-Test.example.com', '203.0.113.10'], client: '100', role: 'test' }
+	});
+	expect(parseSystems(table([full]))).toEqual([
+		{
+			...full,
+			signIn: { method: 'ias', loginHosts: ['accounts.example.com'] },
+			target: { hosts: ['s4-test.example.com', '203.0.113.10'], client: '100', role: 'test' }
+		}
+	]);
+});
+
+test("signIn: an address that is not on the system's target hosts gets nothing typed", async ({
+	page
+}) => {
+	await standIns(page, 'form');
+	const requests: string[] = [];
+	page.on('request', (request) => requests.push(request.url()));
+	const how: SignInMethod = {
+		method: 'form',
+		user: 'User Name',
+		password: 'Password',
+		submit: 'Login'
+	};
+	await expect(
+		signIn(page, { ...system(how), target: { hosts: ['s4-test.example.com'], role: 'test' } })
+	).rejects.toThrow(
+		/STANDIN_URL points at app\.test, which is not a host systems\.json allows for "standin"/
+	);
+	expect(requests).toEqual([]);
+	// On an allowed host it signs in, in the target's client.
+	await signIn(page, {
+		...system(how),
+		target: { hosts: ['app.test'], client: '100', role: 'test' }
+	});
+	await expectSignedIn(page);
+	expect(requests[0]).toBe(`${APP}/start?sap-client=100`);
+});
+
+test('signIn: with loginHosts, a login page on another host gets nothing typed', async ({
+	page
+}) => {
+	await standIns(page, 'ias');
+	await expect(
+		signIn(page, system({ method: 'ias', loginHosts: ['accounts.example.com'] }))
+	).rejects.toThrow(
+		/login page of Stand-in is at https:\/\/ias\.test, which is neither STANDIN_URL nor one of its "loginHosts"/
+	);
+	await expect(page.locator('input[name="j_username"]')).toHaveValue('');
+	await expect(page.locator('input[name="j_password"]')).toHaveValue('');
+	await signIn(page, system({ method: 'ias', loginHosts: ['ias.test'] }));
+	await expectSignedIn(page);
+});
+
+// The NetWeaver login page as the SAP login finds it.
+// oxlint-disable-next-line browser-security/no-credentials-in-query-params -- a stand-in for the redirect of a login page; "ok" is no credential
+const SIGNED_IN = `${APP}/acs?token=ok`;
+const SAP_LOGIN_PAGE = html(`<label>User <span>Required</span> <input id="user" /></label>
+<label>Password <span>Required</span> <input id="password" type="password" /></label>
+<button onclick="location.href = '${SIGNED_IN}'">Log On <span>Emphasized</span></button>`);
+
+test("signIn sapLogin: the password goes to the system's own host or a named login host only", async ({
+	page
+}) => {
+	// The system's address sends the browser to a login page on another host.
+	await standIns(page, 'ias');
+	await page.route(`${IAS}/**`, (route) => route.fulfill(SAP_LOGIN_PAGE));
+	await expect(signIn(page, system({ method: 'sapLogin' }))).rejects.toThrow(
+		/the login page is at https:\/\/ias\.test, not at https:\/\/app\.test/
+	);
+	await expect(page.locator('#user')).toHaveValue('');
+	await expect(page.locator('#password')).toHaveValue('');
+	await signIn(page, system({ method: 'sapLogin', loginHosts: ['ias.test'] }));
+	await expectSignedIn(page);
+});
+
+test('signOut: ends the session of a system with the SAP login, in its client', async ({
+	page
+}) => {
+	const opened: string[] = [];
+	await page.route(`${APP}/**`, (route) => {
+		opened.push(route.request().url());
+		return route.fulfill(html('<h1>Logged off</h1>'));
+	});
+	const sap = {
+		...system({ method: 'sapLogin' }),
+		target: { hosts: ['app.test'], client: '100', role: 'test' as const }
+	};
+	// Without a session there is nothing to end.
+	expect(await signOut(page, sap)).toBe(false);
+	await page.context().addCookies([{ name: 'SAP_SESSIONID', value: 'ok', url: APP }]);
+	expect(await signOut(page, sap)).toBe(true);
+	expect(opened).toEqual([`${APP}/sap/public/bc/icf/logoff?sap-client=100`]);
+	// Applications with a login page of their own have no address in common for it.
+	expect(await signOut(page, system({ method: 'ias' }))).toBe(false);
 });
 
 test('systems.json: a system holds the tests of its folders, without the excluded ones', () => {
