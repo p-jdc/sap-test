@@ -479,10 +479,10 @@ app's database, `<data dir>/app.sqlite` (Bun's built-in SQLite through
 `drizzle/`, which the app applies when it starts.
 
 - **First admin.** While nobody is registered, the server logs a one-time link
-  (`/signin?setup=…`). Whoever opens it registers a passkey and becomes the admin. On a cluster,
+  (`/signin#setup=…`). Whoever opens it registers a passkey and becomes the admin. On a cluster,
   read it with `kubectl logs`, or set `TEST_APP_SETUP_TOKEN`.
 - **Lost admin access.** If no admin can sign in any more (a lost passkey, a new computer),
-  restart the app with `TEST_APP_RECOVERY=on`. The server logs a link (`/signin?recover=…`)
+  restart the app with `TEST_APP_RECOVERY=on`. The server logs a link (`/signin#recover=…`)
   that registers a passkey as a new admin. It works once, for an hour after the start, and the
   Activity log shows it. Remove the old account under Settings → People, then unset
   `TEST_APP_RECOVERY`. Only who starts the server and reads its log gets the link.

@@ -23,6 +23,17 @@ export function hostAllowed(host: string | null, allowed: readonly string[] = []
 	return allowed.includes(name);
 }
 
+/**
+ * Whether a host name is a name of its own: not localhost and not an IP address. Only such a host
+ * gets Strict-Transport-Security. A browser keeps that per name, for every port, so sent for
+ * localhost it would turn every other local http server away for a year.
+ */
+export function namedHost(hostname: string): boolean {
+	const name = hostname.toLowerCase().replace(/\.$/, '');
+	if (name === 'localhost' || name.endsWith('.localhost')) return false;
+	return isIP(name.replaceAll(/^\[|\]$/g, '')) === 0;
+}
+
 /** `TEST_APP_ALLOWED_HOSTS=lab.example.com, sap-lab` → the extra names the app answers to. */
 export function configuredHosts(value = process.env.TEST_APP_ALLOWED_HOSTS): string[] {
 	return (value ?? '')

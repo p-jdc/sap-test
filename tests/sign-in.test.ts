@@ -85,10 +85,10 @@ test('signed out, the app shows only the sign-in page and answers data requests 
 
 test('the setup link registers the first admin, who signs out and in again with the passkey', async () => {
 	// A wrong setup token gives no form.
-	await admin.goto(`${APP}/signin?setup=wrong`);
+	await admin.goto(`${APP}/signin#setup=wrong`);
 	await expect(admin.getByText('shows a link to create the first account')).toBeVisible();
 
-	await admin.goto(`${APP}/signin?setup=${SETUP}`);
+	await admin.goto(`${APP}/signin#setup=${SETUP}`);
 	await admin.locator('#name').locator('input').fill('Ada Admin');
 	await button(admin, 'Create a passkey').click();
 	await expect(admin).toHaveURL(`${APP}/`);
@@ -116,7 +116,7 @@ test('an admin invites a member, who registers once, cannot change settings, is 
 	await admin.locator('#invite-name').locator('input').fill('Max Member');
 	await button(admin, 'Create invite link').click();
 	const link = (await admin.locator('[data-invite-link]').textContent())?.trim() ?? '';
-	expect(link).toMatch(/^http:\/\/localhost:4181\/signin\?invite=[\w-]{20,}$/);
+	expect(link).toMatch(/^http:\/\/localhost:4181\/signin#invite=[\w-]{20,}$/);
 
 	const member = await person(browser);
 	await member.goto(link);
@@ -190,10 +190,10 @@ test('a recovery link registers a new admin once, for when no admin can sign in'
 }) => {
 	// Another computer: the admin's passkey is lost.
 	const again = await person(browser);
-	await again.goto(`${APP}/signin?recover=wrong`);
+	await again.goto(`${APP}/signin#recover=wrong`);
 	await expect(again.getByText('This recovery link is not valid any more.')).toBeVisible();
 
-	await again.goto(`${APP}/signin?recover=${RECOVER}`);
+	await again.goto(`${APP}/signin#recover=${RECOVER}`);
 	await expect(again.getByText('Recover admin access')).toBeVisible();
 	await again.locator('#name').locator('input').fill('Ada Again');
 	await button(again, 'Create a passkey').click();

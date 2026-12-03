@@ -65,9 +65,21 @@ test('every answer names its type as final and forbids framing by other pages', 
 	expect(Object.fromEntries(page.headers)).toMatchObject({
 		'x-content-type-options': 'nosniff',
 		'referrer-policy': 'no-referrer',
-		'x-frame-options': 'DENY',
-		'strict-transport-security': 'max-age=31536000; includeSubDomains'
+		'x-frame-options': 'DENY'
 	});
+	// A browser keeps this per name for every port: never for localhost or an address.
+	expect(page.headers.has('strict-transport-security')).toBe(false);
+	const byAddress = await request('https://127.0.0.1:5180/tests');
+	expect(byAddress.status).toBe(200);
+	expect(byAddress.headers.has('strict-transport-security')).toBe(false);
+	// A name of its own gets it, also on the refusal (the name is not configured in this test).
+	const named = await request('https://lab.example.com/tests');
+	expect(named.headers.get('strict-transport-security')).toBe(
+		'max-age=31536000; includeSubDomains'
+	);
+	expect(
+		(await request('http://lab.example.com/tests')).headers.has('strict-transport-security')
+	).toBe(false);
 	const refused = await request('http://localhost:4180/', 'evil.example:4180');
 	expect(refused.headers.get('x-content-type-options')).toBe('nosniff');
 	expect(refused.headers.has('strict-transport-security')).toBe(false);

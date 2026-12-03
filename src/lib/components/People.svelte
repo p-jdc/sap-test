@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { errorMessage } from '#lib/client/run-actions.js';
+	import { signInLink } from '#lib/shared/redirect.js';
 	import {
 		blockPerson,
 		createInvite,
@@ -29,7 +30,7 @@
 		try {
 			const who = name.trim();
 			const { token, expiresAt } = await createInvite({ name: who, role });
-			link = { url: `${location.origin}/signin?invite=${token}`, name: who, expiresAt };
+			link = { url: signInLink(location.origin, 'invite', token), name: who, expiresAt };
 			name = '';
 		} catch (e) {
 			error = errorMessage(e);

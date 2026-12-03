@@ -35,6 +35,14 @@ export function signInTokens(url: Link): SignInTokens {
 	return { setup: read('setup'), invite: read('invite'), recover: read('recover') };
 }
 
+/**
+ * A sign-in link the app hands out, with its token in the fragment. `base` is the app's address
+ * without a slash at the end.
+ */
+export function signInLink(base: string, kind: keyof SignInTokens, token: string): string {
+	return `${base}/signin#${kind}=${encodeURIComponent(token)}`;
+}
+
 /** What follows the path of the same link with its tokens in the fragment, none in the query. */
 export function tokensInFragment(url: Link): string {
 	const tokens = signInTokens(url);

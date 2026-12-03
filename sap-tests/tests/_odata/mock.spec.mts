@@ -585,3 +585,31 @@ test('a write without a body is answered, not crashed, and logged as it was sent
 	expect(entry).toMatchObject({ method: 'POST', status: response.status });
 	expect(entry).not.toHaveProperty('requestType');
 });
+
+// The mock server's body parser is pinned higher than the mock asks for (overrides in package.json).
+// It leaves a request without a body undefined where the older one gave {}: these are the shapes
+// that reach it that way.
+test('an action posted without a body and a JSON create are answered as before', async () => {
+	const m = await mock();
+	const json = { accept: 'application/json', 'content-type': 'application/json' };
+	const shapes: Record<string, string>[] = [{}, json, { 'content-length': '0' }];
+	for (const headers of shapes) {
+		const action = await odata(m, '/RegenerateAllData?NoOfSalesOrders=1', {
+			method: 'POST',
+			headers
+		});
+		expect(action.status).toBe(501);
+		expect(await action.text()).toContain('not mocked');
+	}
+	const created = await odata(m, '/SalesOrderSet', {
+		method: 'POST',
+		headers: json,
+		body: JSON.stringify({ SalesOrderID: 'X1', Note: 'from a test' })
+	});
+	expect(created.status).toBe(201);
+	expect(
+		z
+			.object({ d: z.object({ SalesOrderID: z.string(), Note: z.string() }) })
+			.parse(await created.json()).d
+	).toEqual({ SalesOrderID: 'X1', Note: 'from a test' });
+});

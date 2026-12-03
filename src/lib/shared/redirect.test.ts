@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { safeRedirect, signInTokens, tokensInFragment } from './redirect.js';
+import { safeRedirect, signInLink, signInTokens, tokensInFragment } from './redirect.js';
 
 describe('safeRedirect', () => {
 	test('a path on this app is kept, with its query and fragment', () => {
@@ -29,6 +29,16 @@ describe('sign-in tokens', () => {
 			recover: null
 		});
 		expect(signInTokens(new URL('http://localhost/signin?setup=old')).setup).toBe('old');
+	});
+
+	test('are put in the fragment of the links the app hands out', () => {
+		const link = signInLink('https://lab.example.com', 'invite', 'a-b_c');
+		expect(link).toBe('https://lab.example.com/signin#invite=a-b_c');
+		expect(new URL(link).search).toBe('');
+		expect(signInTokens(new URL(link)).invite).toBe('a-b_c');
+		expect(signInTokens(new URL(signInLink('', 'setup', 'a+b c'), 'http://localhost')).setup).toBe(
+			'a+b c'
+		);
 	});
 
 	test('move out of the query string and leave the rest of it alone', () => {

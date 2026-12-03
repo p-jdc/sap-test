@@ -9,7 +9,7 @@ import {
 	localPeer,
 	signedOutResponse
 } from '#lib/server/auth/policy.js';
-import { configuredHosts, hostAllowed } from '#lib/server/host-check.js';
+import { configuredHosts, hostAllowed, namedHost } from '#lib/server/host-check.js';
 import { oldLayoutProblem } from '#lib/server/paths.js';
 import { applyRetention } from '#lib/server/runs-store.js';
 
@@ -97,7 +97,7 @@ const secureHeaders: Handle = async ({ event, resolve }) => {
 		set('referrer-policy', 'no-referrer');
 		// A run's trace viewer shows its snapshots in frames of its own; nothing else is framed.
 		set('x-frame-options', event.url.pathname.startsWith('/runs/') ? 'SAMEORIGIN' : 'DENY');
-		if (event.url.protocol === 'https:')
+		if (event.url.protocol === 'https:' && namedHost(event.url.hostname))
 			set('strict-transport-security', 'max-age=31536000; includeSubDomains');
 	} catch {
 		// A response whose headers cannot be changed (a redirect made by fetch) goes out as it is.

@@ -23,6 +23,13 @@
 	// Only a path on this app (the server checks the same before redirecting here).
 	const back = safeRedirect(page.url.searchParams.get('redirect'), page.url.origin);
 
+	// A link opened in the tab that already shows this page changes only the fragment, which loads
+	// nothing: load the page again for the new tokens.
+	function fragmentChanged() {
+		const now = signInTokens(new URL(location.href));
+		if (now.setup !== setup || now.invite !== invite || now.recover !== recover) location.reload();
+	}
+
 	let info = $state<State | null>(null);
 	let name = $state('');
 	let busy = $state(false);
@@ -85,6 +92,8 @@
 			})
 		);
 </script>
+
+<svelte:window onhashchange={fragmentChanged} />
 
 <div class="signin">
 	<ui5-card>
