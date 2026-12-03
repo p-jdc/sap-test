@@ -102,9 +102,9 @@ export const sendIdocSampleToSap = command(
 	async ({ name, to }) => {
 		const intoSap = await act(() => sendsIntoSap(to));
 		if (intoSap) requireAdmin();
-		const sent = await act(() => sendSampleToSap(name, to));
-		// The receiver says itself what took the IDocs. Had the stand-in given way to an SAP system between the
-		// question and the send, the log would say so.
+		// Without the admin check the send is marked for a stand-in only, and the receiver refuses it if an SAP
+		// system would take it: the answer to the question above and the send are two requests.
+		const sent = await act(() => sendSampleToSap(name, to, !intoSap));
 		// Who did it belongs in the activity log, like starting a run; and what went out, since the sample can be
 		// changed or deleted afterwards.
 		await recordActivity(

@@ -431,7 +431,12 @@ test('refusals before the login are cut short, limited per minute and never crow
 	inbox.fail({ partner: 'PWMOCK', status: 400, error: 'holds no IDOC', bytes: 14 }, false, start);
 	for (let n = 0; n < 8; n++) inbox.fail(guess, true, start + n);
 	const first = inbox.failures();
-	expect(first.map((f) => f.status)).toEqual([400, 401, 401, 401]);
+	// A burst that ends is shown with its size, without waiting for a later refusal; reading does not count twice.
+	expect(first.map((f) => f.status)).toEqual([400, 401, 401, 401, 0]);
+	expect(first[4].error).toBe(
+		'5 more request(s) refused before the login within a minute; not listed'
+	);
+	expect(inbox.failures()).toEqual(first);
 	expect(first[1].partner).toBe(`${'x'.repeat(60)}…`);
 	expect(first[1].error).toHaveLength(301);
 	expect(hasControlChars(first[1].error)).toBe(false);
@@ -439,6 +444,7 @@ test('refusals before the login are cut short, limited per minute and never crow
 	// The next minute says how many were left out, and lists a few again; the oldest of them go first.
 	for (let n = 0; n < 3; n++) inbox.fail(guess, true, start + 60_000 + n);
 	const second = inbox.failures();
+	// The count is in the list once, where its minute ended.
 	expect(second.map((f) => f.status)).toEqual([400, 0, 401, 401, 401]);
 	expect(second[1].error).toBe(
 		'5 more request(s) refused before the login within a minute; not listed'
@@ -455,7 +461,8 @@ test('a wrong login is a refusal before the login; a bad IDoc from a known sende
 	const r = await receiver({ inbox, basicAuth: { user: 'SAPIDOC', password: 'secret-1' } });
 	for (let n = 0; n < 5; n++) await send(r, 'PWMOCK', orders, basic('SAPIDOC:guess'));
 	for (let n = 0; n < 5; n++) await send(r, 'PWMOCK', '<not-an-idoc/>', basic('SAPIDOC:secret-1'));
-	expect(inbox.failures().map((f) => f.status)).toEqual([401, 401, 400, 400, 400, 400, 400]);
+	// Two wrong logins are listed and three counted; the count is the last line while its minute runs.
+	expect(inbox.failures().map((f) => f.status)).toEqual([401, 401, 400, 400, 400, 400, 400, 0]);
 });
 
 /** A send into a stand-in, of a size that follows the note. */

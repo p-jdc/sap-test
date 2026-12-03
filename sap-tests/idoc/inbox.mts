@@ -291,15 +291,7 @@ export class IdocInbox {
 		if (early) {
 			const window = this.earlyWindow;
 			if (now - window.from >= MINUTE) {
-				if (window.leftOut > 0)
-					this.pushFailure({
-						at: new Date(window.from + MINUTE).toISOString(),
-						partner: '',
-						status: 0,
-						error: `${window.leftOut} more request(s) refused before the login within a minute; not listed`,
-						bytes: 0,
-						early: true
-					});
+				if (window.leftOut > 0) this.pushFailure({ ...this.leftOutLine(), early: true });
 				this.earlyWindow = { from: now, listed: 0, leftOut: 0 };
 			}
 			if (this.earlyWindow.listed >= this.limits.earlyFailuresPerMinute) {
@@ -309,6 +301,18 @@ export class IdocInbox {
 			this.earlyWindow.listed++;
 		}
 		this.pushFailure(entry);
+	}
+
+	/** The line that stands for the refusals the current minute counted but did not list. */
+	private leftOutLine(): Failure {
+		const window = this.earlyWindow;
+		return {
+			at: new Date(window.from + MINUTE).toISOString(),
+			partner: '',
+			status: 0,
+			error: `${window.leftOut} more request(s) refused before the login within a minute; not listed`,
+			bytes: 0
+		};
 	}
 
 	private pushFailure(entry: LoggedFailure): void {
@@ -325,14 +329,18 @@ export class IdocInbox {
 		if (this.failureLog.length > this.limits.failures) this.failureLog.shift();
 	}
 
+	/** The refused requests. The count of those the current minute left out is its last line: it joins the list
+	 * itself only when a later minute begins, and a burst that simply ends must show its size too. */
 	failures(): Failure[] {
-		return this.failureLog.map(({ at, partner, status, error, bytes }) => ({
+		const listed: Failure[] = this.failureLog.map(({ at, partner, status, error, bytes }) => ({
 			at,
 			partner,
 			status,
 			error,
 			bytes
 		}));
+		if (this.earlyWindow.leftOut > 0) listed.push(this.leftOutLine());
+		return listed;
 	}
 
 	/** Records a send into SAP, whatever SAP answered. The oldest sends go when there are too many, or when

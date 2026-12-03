@@ -116,7 +116,10 @@ const SendBodySchema = z.object({
 	idocs: z.array(IdocBodySchema).min(1).optional(),
 	/** The SAP system to send them into. */
 	to: z.enum(SAP_SYSTEMS).default('s4'),
-	by: z.enum(['test', 'person']).default('person')
+	by: z.enum(['test', 'person']).default('person'),
+	/** Send only if a stand-in takes them: refused (409) when `to` is an SAP system. For a caller that decided
+	 * from `GET /info` that nothing reaches SAP, so that the decision and the send can't disagree. */
+	standInOnly: z.boolean().default(false)
 });
 /** Largest send body: IDocs for a test are small, but a pasted document may hold several. */
 const MAX_SEND = 5 * 1024 * 1024;
@@ -425,6 +428,11 @@ function controlHandler(
 			if (!destination)
 				throw new UserError(
 					`no ${SAP_SYSTEM_TITLES[body.to]} system to send to: start the receiver with IDOC_${body.to.toUpperCase()}_URL (or IDOC_FAKE_SAP=1)`,
+					409
+				);
+			if (body.standInOnly && !destination.standIn)
+				throw new UserError(
+					`${SAP_SYSTEM_TITLES[body.to]} is an SAP system here, not a stand-in: not sent`,
 					409
 				);
 			return json(response, 200, await sendAndRecord(inbox, destination, body, limits));

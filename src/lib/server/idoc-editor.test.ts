@@ -3,7 +3,15 @@
  * copy of sap-tests/idoc of its own (SAP_TESTS_DIR), so the samples of the repository stay as they are.
  */
 import { gzipSync } from 'node:zlib';
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	cpSync,
+	existsSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -120,6 +128,14 @@ describe('IDoc types', () => {
 		expect(listIdocTypes().find((t) => t.file === 'ZPWMOCK01.xsd')?.error).toBeDefined();
 		rmSync(file);
 		expect(listIdocTypes().some((t) => t.file === 'ZPWMOCK01.xsd')).toBe(false);
+	});
+
+	test('a type file that cannot be read is listed with why, and the others as they are', async () => {
+		const { root, listIdocTypes } = await editor();
+		symlinkSync(join(root, 'idoc/types/nowhere'), join(root, 'idoc/types/GONE.xsd'));
+		const types = listIdocTypes();
+		expect(types.find((t) => t.file === 'GONE.xsd')?.error).toContain('ENOENT');
+		expect(types.filter((t) => t.name)).toHaveLength(2);
 	});
 
 	test('a type that is not imported, or not a type name, is refused', async () => {

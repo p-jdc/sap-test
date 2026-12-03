@@ -418,6 +418,19 @@ test.describe('the receiver’s POST /send', () => {
 		);
 		expect(sent).toMatchObject({ to: 'ewm', standIn: true, result: { ok: true } });
 
+		// A send meant only for a stand-in goes to one, and is refused where an SAP system would take it.
+		const only = await control(withFake, 'POST', '/send', {
+			idocs: [bare],
+			to: 'ewm',
+			standInOnly: true
+		});
+		expect(only.status).toBe(200);
+		const sentBefore = sap.received.length;
+		const refused = await control(withFake, 'POST', '/send', { idocs: [bare], standInOnly: true });
+		expect(refused.status).toBe(409);
+		expect(refused.body).toEqual({ error: expect.stringContaining('not a stand-in') });
+		expect(sap.received).toHaveLength(sentBefore);
+
 		expect((await control(withFake, 'PUT', '/fake-sap/s4/reply', { mode: 'accept' })).status).toBe(
 			409
 		);

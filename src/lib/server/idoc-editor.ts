@@ -60,8 +60,15 @@ const listed = new Map<string, { stamp: string; info: IdocTypeInfo }>();
 
 function typeInfo(file: string): IdocTypeInfo {
 	const path = resolve(TYPES_DIR, file);
-	const { mtimeMs, size } = statSync(path);
-	const stamp = `${mtimeMs}:${size}`;
+	let stamp: string;
+	try {
+		const { mtimeMs, size } = statSync(path);
+		stamp = `${mtimeMs}:${size}`;
+	} catch (error) {
+		// Gone since the folder was read, or a link to nothing: listed with why, and looked at again next time.
+		listed.delete(file);
+		return { file, error: error instanceof Error ? error.message : String(error) };
+	}
 	const known = listed.get(file);
 	if (known?.stamp === stamp) return known.info;
 	let info: IdocTypeInfo;

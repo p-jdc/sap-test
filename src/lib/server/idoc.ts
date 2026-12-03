@@ -379,9 +379,14 @@ export async function sendSample(name: string, partner: string): Promise<IdocSam
 /**
  * Sends a sample IDoc into an SAP system through the receiver, in CPI's place: S/4HANA or EWM, as the receiver was
  * started with them (IDOC_S4_URL, IDOC_EWM_URL, or a stand-in for one without an address). Returns the send with
- * SAP's answer; it also appears in the list of sends.
+ * SAP's answer; it also appears in the list of sends. With `standInOnly` the receiver refuses the send unless a
+ * stand-in takes it.
  */
-export function sendSampleToSap(name: string, to: IdocSapSystem): Promise<SentIdocs> {
+export function sendSampleToSap(
+	name: string,
+	to: IdocSapSystem,
+	standInOnly = false
+): Promise<SentIdocs> {
 	if (!listSamples().some((sample) => sample.name === name))
 		return Promise.reject(new Error(`There is no sample "${name}".`));
 	return call('/send', SentIdocsSchema, {
@@ -389,7 +394,8 @@ export function sendSampleToSap(name: string, to: IdocSapSystem): Promise<SentId
 		body: JSON.stringify({
 			xml: readFileSync(resolve(SAMPLES_DIR, name), 'utf8'),
 			to,
-			by: 'person'
+			by: 'person',
+			standInOnly
 		})
 	});
 }
