@@ -157,8 +157,9 @@ Playwright itself; it starts the CLIs with real Node.
 ## What the app does
 
 The app speaks plain language by default, so people who do not write tests can run them and read
-the results: steps read as sentences ("Enter “1000” in “Sold-To Party”"), a failed test shows the
-screen it stopped on, and the home page walks through the first steps. The **Technical details**
+the results: steps read as sentences ("Enter “1000” in “Sold-To Party”"), a failed test says what
+it expected and what the screen showed instead ("Expected the status to say “Sales order 4711
+created”, but it said “Fill all fields”") and shows the screen it stopped on, and the home page walks through the first steps. The **Technical details**
 switch in the top bar (remembered per browser) adds what test authors need: file names and lines,
 locators, source code, timelines, logs and the references to the guide. The table lists both.
 
