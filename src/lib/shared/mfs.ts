@@ -149,7 +149,12 @@ export const MfsScenarioRunSchema = z.object({
 	hus: z.record(z.string(), z.string()),
 	startedAt: z.string(),
 	finishedAt: z.string().optional(),
-	error: z.string().optional()
+	error: z.string().optional(),
+	/**
+	 * Whether this app started the run. A Mock PLC lets only the one who started a scenario pause or stop it;
+	 * someone else's (a test's, or this app's before it was restarted) can only be stopped by force.
+	 */
+	own: z.boolean().optional()
 });
 
 export type MfsScenarioInfo = z.infer<typeof MfsScenarioInfoSchema>;

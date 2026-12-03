@@ -73,6 +73,18 @@ async function ewmRoute(
 }
 
 const scenarios = new ScenarioRunner({ emulator, ewm, speed });
+
+/**
+ * A scenario belongs to whoever started it. The start answers with a run token, and while the run goes on every
+ * request that changes something must carry it in this header, or is refused with 423: another person's test
+ * on a shared Mock PLC cannot stop the run or move HUs under it. Reading stays open to all.
+ */
+const RUN_HEADER = 'x-mfs-run';
+const StopBody = z.strictObject({ force: z.boolean().optional() });
+function runToken(request: Parameters<typeof readBody>[0]): string | undefined {
+	const value = request.headers[RUN_HEADER];
+	return typeof value === 'string' && value ? value : undefined;
+}
 /**
  * A scenario file by name, or a whole scenario written by the caller (a test's own, one-off situation). `hus`
  * gives its HUs their numbers: needed against a real EWM, which must know an HU before it arrives.
@@ -90,25 +102,38 @@ async function scenarioRoute(
 ) {
 	const { method, path } = requestTarget(request);
 	if (method === 'GET' && path === '/scenarios') return json(response, 200, scenarios.available());
-	if (method === 'GET' && path === '/scenario')
-		return json(response, 200, scenarios.state() ?? null);
+	if (method === 'GET' && path === '/scenario') {
+		// The current or last run, for everyone. `own` tells a caller that sends its run token whether this
+		// run is the one it started (the app offers pause and stop only then).
+		const run = scenarios.state();
+		return json(response, 200, run ? { ...run, own: scenarios.owns(runToken(request)) } : null);
+	}
+	if (method === 'GET' && path === '/scenario/own') {
+		// The caller's own run, also after someone else's has started: `GET /scenario` then shows the other one.
+		const run = scenarios.own(runToken(request));
+		if (!run) throw new UserError('no scenario was started with this run token', 404);
+		return json(response, 200, run);
+	}
 	if (method === 'POST' && path === '/scenario/start') {
 		const body = await readBody(request, StartScenarioBody);
-		return json(
-			response,
-			201,
-			scenarios.start(
-				'scenario' in body ? { name: body.name ?? 'inline', ...body.scenario } : body.name,
-				body.hus
-			)
+		const run = scenarios.start(
+			'scenario' in body ? { name: body.name ?? 'inline', ...body.scenario } : body.name,
+			body.hus
 		);
+		// Only this answer carries the run token; GET /scenario shows the run to everyone without it.
+		return json(response, 201, { ...run, token: scenarios.token });
 	}
+	if (method === 'POST' && path === '/scenario/stop') {
+		// `force` is the way out when the run token is lost (the test process was killed, the app restarted
+		// with a paused run): said explicitly, anyone with access to the control API may stop the run.
+		if (!(await readBody(request, StopBody)).force) scenarios.claim(runToken(request));
+		return json(response, 200, (scenarios.stop(), { ok: true }));
+	}
+	if (method === 'POST') scenarios.claim(runToken(request));
 	if (method === 'POST' && path === '/scenario/pause')
 		return json(response, 200, (scenarios.pause(), { ok: true }));
 	if (method === 'POST' && path === '/scenario/resume')
 		return json(response, 200, (scenarios.resume(), { ok: true }));
-	if (method === 'POST' && path === '/scenario/stop')
-		return json(response, 200, (scenarios.stop(), { ok: true }));
 	throw new UserError(`no route ${method} ${path}`, 404);
 }
 
@@ -120,6 +145,8 @@ async function route(
 	authorize(request, controlToken);
 	const [first = ''] = requestTarget(request).parts;
 	if (first === 'scenario' || first === 'scenarios') return scenarioRoute(request, response);
+	// HUs, device states, faults, telegrams and the fake EWM's actions: not under someone else's scenario.
+	if (request.method !== 'GET') scenarios.claim(runToken(request));
 	if (first !== 'ewm') return emulator.handle(request, response);
 	if (!ewm) throw new UserError('no fake EWM in this emulator (MFS_FAKE_EWM=1)', 404);
 	return ewmRoute(ewm, request, response);

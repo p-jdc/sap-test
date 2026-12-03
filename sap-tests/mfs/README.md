@@ -211,6 +211,27 @@ would always pass. The event's own `count` (how many telegrams were kept or drop
 Control API: `GET /scenarios` (what this Mock PLC can run), `GET /scenario` (current or last run),
 `POST /scenario/start {"name":…, "hus": {"A": "<HU number>"}}` (`hus` is optional in the demo), `POST /scenario/pause`, `/resume`, `/stop`.
 
+A Mock PLC runs one scenario at a time, and the run belongs to whoever started it, so that several people can
+share one Mock PLC (one per EWM system on the cluster):
+
+- `POST /scenario/start` answers with the run and a `token`. Only this answer carries it; `GET /scenario` does not.
+- While the run goes on (running or paused), every request that changes something needs the header
+  `x-mfs-run: <token>`: pause, resume, stop, and also HUs, device states, faults, telegrams and the fake EWM's
+  actions. Without it the answer is `423`, also for a second `POST /scenario/start`. Reading is open to all.
+- Once the run has ended, the Mock PLC is free for all again.
+- `GET /scenario` with the header says in `own` whether the current run is the caller's. `GET /scenario/own`
+  answers with the caller's run also after the next one has started (the last 20 runs are kept).
+- A lost token (the test process was killed, the app restarted with a paused run):
+  `POST /scenario/stop {"force": true}` stops the run without it. The app's page offers this as "Stop anyway" for
+  a run it did not start.
+
+The `mfs` fixture and the app do this by themselves. Both must be at least as new as the Mock PLC: an older
+fixture or app sends no run token, so its own stop and pause are refused, and the old fixture does not show
+that. On a shared Mock PLC, update the app and the branches that test against it first, or together with it.
+
+Two runs against the same EWM still share its HUs and warehouse tasks: the token keeps the Mock PLC to one
+scenario, not EWM.
+
 ## In tests: the `mfs` fixture
 
 ```ts
@@ -239,7 +260,9 @@ test('putaway against EWM Dev', async ({ mfs, page }) => {
 - Each scenario step is a step in the Playwright report. The run is attached to the test.
 - The test fails with the failed step or the unmet expectation. `{ expectPass: false }` returns the failed run
   instead.
-- A scenario still running when the test ends is stopped.
+- When the Mock PLC is running someone else's scenario, `runScenario` waits for it to end (a step in the report),
+  within `timeout`.
+- A scenario of this test still running when the test ends is stopped.
 - Which Mock PLC: `MFS_EMULATOR_URL` (and `MFS_EMULATOR_TOKEN` when it needs one), the same settings the app uses.
   With `MFS_MOCK=1` (`bun run test:mfs`), Playwright starts a local one with the simulated EWM. Without either, tests
   with the fixture are skipped.

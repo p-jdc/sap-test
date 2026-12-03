@@ -64,14 +64,27 @@ function connection(): Connection | undefined {
 	return url ? { url, token: process.env.MFS_EMULATOR_TOKEN || undefined } : undefined;
 }
 
+/** A refusal of the Mock PLC, with its status: 423 means another scenario has it for now. */
+class MockPlcError extends Error {
+	status: number;
+	constructor(message: string, status: number) {
+		super(message);
+		this.status = status;
+	}
+}
+const TAKEN = 423;
+
+/** `run` is the run token of the scenario this test started: only with it may the run be stopped. */
 async function call(
 	to: Connection,
 	method: string,
 	path: string,
-	body?: unknown
+	body?: unknown,
+	run?: string
 ): Promise<unknown> {
 	const headers = new Headers();
 	if (to.token) headers.set('authorization', `Bearer ${to.token}`);
+	if (run) headers.set('x-mfs-run', run);
 	if (body !== undefined) headers.set('content-type', 'application/json');
 	const response = await fetch(to.url + path, {
 		method,
@@ -81,8 +94,9 @@ async function call(
 	const data: unknown = await response.json();
 	if (!response.ok) {
 		const message = z.object({ error: z.string() }).safeParse(data);
-		throw new Error(
-			`Mock PLC: ${message.success ? message.data.error : `answered ${response.status}`}`
+		throw new MockPlcError(
+			`Mock PLC: ${message.success ? message.data.error : `answered ${response.status}`}`,
+			response.status
 		);
 	}
 	return data;
@@ -112,6 +126,8 @@ export const test = base.extend<{ mfs: MockPlc }>({
 		);
 		if (!to) return;
 		let running = false;
+		// The run token of the scenario this test started: only with it may the run be stopped.
+		let token: string | undefined;
 		await use({
 			async runScenario(scenario, { timeout = 120_000, expectPass = true, hus } = {}) {
 				const deadline = Date.now() + timeout;
@@ -122,10 +138,40 @@ export const test = base.extend<{ mfs: MockPlc }>({
 						: { scenario: { ...scenario, name: undefined }, name: scenario.name }),
 					...(hus ? { hus } : {})
 				};
-				let run = RunSchema.parse(await call(to, 'POST', '/scenario/start', body));
-				running = true;
+				// A shared Mock PLC runs one scenario at a time. While another test's is going on, the start
+				// is refused with 423: wait for it within this run's timeout instead of failing.
+				const start = async () => {
+					try {
+						const answer = await call(to, 'POST', '/scenario/start', body);
+						// Noted at once, not after the wait below: should that time out while this start is
+						// on its way, the run is still stopped when the test ends.
+						running = true;
+						token = z.object({ token: z.string().optional() }).parse(answer).token;
+						return answer;
+					} catch (error) {
+						if (error instanceof MockPlcError && error.status === TAKEN) return error;
+						throw error;
+					}
+				};
+				let started = await start();
+				if (started instanceof MockPlcError)
+					await base.step('Mock PLC: wait for the running scenario to end', async () => {
+						await expect
+							.poll(async () => (started = await start()) instanceof MockPlcError, {
+								timeout: left(),
+								intervals: [500],
+								message: started instanceof Error ? started.message : undefined
+							})
+							.toBe(false);
+					});
+				let run = RunSchema.parse(started);
+				// This run by its token, not "the current run": on a shared Mock PLC the next caller's
+				// scenario can start the moment this one ends, before it was read here.
 				const refresh = async () => {
-					run = RunSchema.nullable().parse(await call(to, 'GET', '/scenario')) ?? run;
+					const state = token
+						? await call(to, 'GET', '/scenario/own', undefined, token)
+						: await call(to, 'GET', '/scenario');
+					run = RunSchema.nullable().parse(state) ?? run;
 					return run;
 				};
 
@@ -167,7 +213,7 @@ export const test = base.extend<{ mfs: MockPlc }>({
 		});
 		// A scenario still running when the test ends (timeout, failed check in the test) is
 		// stopped, so the next test finds the Mock PLC free.
-		if (running) await call(to, 'POST', '/scenario/stop', {}).catch(() => undefined);
+		if (running) await call(to, 'POST', '/scenario/stop', {}, token).catch(() => undefined);
 	}
 });
 

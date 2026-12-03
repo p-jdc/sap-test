@@ -46,6 +46,12 @@ type Running = {
 };
 
 let running: Running | null = null;
+/**
+ * The run token of the scenario this app started last. A Mock PLC lets only the one who started a scenario
+ * stop it or change anything while it runs (sap-tests/mfs/server.mts), so the app sends it with every request.
+ * A token of a run that has ended does no harm: the Mock PLC is free for all again.
+ */
+let runToken: string | undefined;
 let starting = false;
 let lastError: string | undefined;
 
@@ -249,6 +255,7 @@ async function call<T>(path: string, schema: z.ZodType<T>, init?: RequestInit): 
 	const token = externalUrl() ? process.env.MFS_EMULATOR_TOKEN : running?.token;
 	const headers = new Headers(init?.headers);
 	if (token) headers.set('authorization', `Bearer ${token}`);
+	if (runToken) headers.set('x-mfs-run', runToken);
 	const response = await fetch(baseUrl() + path, { ...init, headers });
 	const body: unknown = await response.json();
 	if (!response.ok) {
@@ -262,11 +269,13 @@ async function call<T>(path: string, schema: z.ZodType<T>, init?: RequestInit): 
 
 /** Sends an action to the emulator (or, under /ewm, to its fake EWM). Throws with the emulator's message. */
 export async function mfsAction(path: string, body: unknown): Promise<void> {
-	await call(path, z.unknown(), {
+	const answer = await call(path, z.unknown(), {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify(body)
 	});
+	if (path === '/scenario/start')
+		runToken = z.object({ token: z.string() }).safeParse(answer).data?.token;
 }
 
 /** The number of the newest entry, for asking only for newer ones. */

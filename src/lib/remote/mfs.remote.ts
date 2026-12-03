@@ -100,3 +100,5 @@ export const startScenario = command(
 export const pauseScenario = command(() => act('/scenario/pause', {}));
 export const resumeScenario = command(() => act('/scenario/resume', {}));
 export const stopScenario = command(() => act('/scenario/stop', {}));
+/** Stops a scenario this app did not start (or lost the run token of): the Mock PLC's way out. */
+export const forceStopScenario = command(() => act('/scenario/stop', { force: true }));
