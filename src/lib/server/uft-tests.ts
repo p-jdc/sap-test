@@ -1,5 +1,6 @@
 import { isRepositoryXml, readRepository, type Repository } from './uft-repository.js';
 import {
+	isSecretName,
 	newContext,
 	OPEN_MARKER,
 	str,
@@ -40,8 +41,12 @@ const baseOf = (p: string) => p.split('/').at(-1) ?? p;
 /** The number of an action folder: 0 for Action0, the flow. */
 const number = (folder: string) => Number(/\d+/.exec(folder)?.[0] ?? 0);
 
-/** Actions as the flow calls them: `RunAction "Create order [VA01]", oneIteration`. */
-const RUN_ACTION = /^\s*RunAction\s+"([^"[]+?)\s*(?:\[([^\]]*)\])?"/gim;
+/**
+ * Actions as the flow calls them: `RunAction "Create order [VA01]", oneIteration`. Blanks and tabs
+ * only before and after the word: `\s` would also take line breaks, and a run of blank lines would
+ * be read again from each of its lines.
+ */
+const RUN_ACTION = /^[ \t]*RunAction[ \t]+"([^"[\n]+)(?:\[([^\]\n]*)\])?"/gim;
 
 /** The tests of a source: every folder with Action<n>/Script.mts in it. */
 export function findTests(files: UftFile[]): UftTest[] {
@@ -113,6 +118,8 @@ export interface SourceIndex {
 	problems: string[];
 	/** The functions of the function libraries (.qfl, .vbs), by lower-case name. */
 	functions: Map<string, string>;
+	/** Those of them (lower case) that take a password, going by the names of their parameters. */
+	secretFunctions: Set<string>;
 }
 
 export function indexSource(files: UftFile[]): SourceIndex {
@@ -126,7 +133,7 @@ export function indexSource(files: UftFile[]): SourceIndex {
 			problems.push(`${posix(file.path)}: ${e instanceof Error ? e.message : String(e)}`);
 		}
 	}
-	return { repositories, problems, functions: libraryFunctions(files) };
+	return { repositories, problems, ...libraryFunctions(files) };
 }
 
 /** The objects a test looks up: its own repositories first, they win over shared ones. */
@@ -139,15 +146,30 @@ function repositoryFor(index: SourceIndex, test: UftTest): { repo: Repository; u
 	return { repo, used: ordered.map((r) => r.path) };
 }
 
-/** The functions defined in the function libraries of a source (.qfl, .vbs), by lower-case name. */
-function libraryFunctions(files: UftFile[]): Map<string, string> {
+/**
+ * A function or sub of a library: its name, and its parameters when they are on the same line.
+ * Matched line by line (blanks and tabs only), so that blank lines are read once.
+ */
+const LIBRARY_FUNCTION =
+	/^[ \t]*(?:(?:public|private)[ \t]+)?(?:function|sub)[ \t]+(\w+)[ \t]*(?:\(([^)\n]*)\))?/gim;
+
+/**
+ * The functions defined in the function libraries of a source (.qfl, .vbs), by lower-case name,
+ * and which of them take a password.
+ */
+function libraryFunctions(files: UftFile[]): Pick<SourceIndex, 'functions' | 'secretFunctions'> {
 	const functions = new Map<string, string>();
+	const secretFunctions = new Set<string>();
 	for (const file of files) {
 		if (!/\.(qfl|vbs)$/i.test(file.path)) continue;
-		for (const m of file.text.matchAll(/^\s*(?:(?:public|private)\s+)?(?:function|sub)\s+(\w+)/gim))
-			if (m[1]) functions.set(m[1].toLowerCase(), posix(file.path));
+		for (const m of file.text.matchAll(LIBRARY_FUNCTION)) {
+			if (!m[1]) continue;
+			functions.set(m[1].toLowerCase(), posix(file.path));
+			const parameters = (m[2] ?? '').split(',').map((p) => p.trim().split(/\s+/).at(-1) ?? '');
+			if (parameters.some((p) => isSecretName(p))) secretFunctions.add(m[1].toLowerCase());
+		}
 	}
-	return functions;
+	return { functions, secretFunctions };
 }
 
 // ---- Translating a whole test ------------------------------------------------------------------
@@ -192,7 +214,7 @@ const MAX_DEPTH = 8;
 /** Translates one test: its flow with each called action as a step, or its actions in order. */
 export function translateTest(test: UftTest, all: UftTest[], index: SourceIndex): Translation {
 	const { repo, used } = repositoryFor(index, test);
-	const ctx = newContext(repo, index.functions);
+	const ctx = newContext(repo, index.functions, index.secretFunctions);
 	const notes = [...test.notes, ...index.problems.map((p) => `Object repository not read: ${p}`)];
 	const iterationNotes = new Set<string>();
 

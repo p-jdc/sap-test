@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { readRepository, descriptive } from './uft-repository.js';
 import { newContext, sendKeyName, sidLocator, translateLines, type Item } from './uft-translate.js';
 import { findTests, indexSource, renderPlan, renderSpec, translateTest } from './uft-tests.js';
-import { parseStatement, scriptLines } from './uft-vbscript.js';
+import { MAX_SCRIPT_LINES, parseStatement, scriptLines } from './uft-vbscript.js';
 import { REPOSITORY_XML, SAP_GUI_ACTION, uftSource } from '../../test/uft/fixtures.js';
 import { decodeUftFile } from '#lib/shared/uft.js';
 
@@ -415,5 +415,211 @@ describe('decodeUftFile', () => {
 		expect(decodeUftFile(utf16)).toBe('Größe');
 		expect(decodeUftFile(new TextEncoder().encode('Größe'))).toBe('Größe');
 		expect(decodeUftFile(new Uint8Array([0x47, 0x72, 0xf6, 0xdf, 0x65]))).toBe('Größe');
+	});
+});
+
+/** Milliseconds `work` takes. */
+const timed = (work: () => unknown) => {
+	const start = performance.now();
+	work();
+	return performance.now() - start;
+};
+
+describe('a hostile script', () => {
+	const LINES = 80_000;
+
+	test('blank lines in a function library are read once', () => {
+		const files = [{ path: 'lib/Common.vbs', text: '\n'.repeat(LINES) }];
+		expect(timed(() => indexSource(files))).toBeLessThan(1000);
+	});
+
+	test('blank lines in a flow are read once', () => {
+		const files = [
+			{ path: 'T/Action0/Script.mts', text: '\n'.repeat(LINES) },
+			{ path: 'T/Action1/Script.mts', text: 'Wait 1' }
+		];
+		expect(timed(() => findTests(files))).toBeLessThan(1000);
+	});
+
+	test('a statement continued over every line is joined once', () => {
+		const script = 'x _\n'.repeat(LINES);
+		let lines: ReturnType<typeof scriptLines> = [];
+		expect(timed(() => (lines = scriptLines(script, Infinity)))).toBeLessThan(1000);
+		expect(lines).toHaveLength(1);
+	});
+
+	test('many statements are translated in one pass', () => {
+		const lines = scriptLines('Wait 1\n'.repeat(LINES), Infinity);
+		const ctx = newContext(new Map());
+		let items: Item[] = [];
+		expect(timed(() => (items = translateLines(lines, ctx)))).toBeLessThan(1000);
+		expect(items).toHaveLength(LINES);
+	});
+
+	test('blocks opened and never closed do not grow with every line', () => {
+		const script = 'If x Then\n'.repeat(LINES);
+		let lines: ReturnType<typeof scriptLines> = [];
+		expect(timed(() => (lines = scriptLines(script, Infinity)))).toBeLessThan(1000);
+		expect(lines.at(-1)?.blocks.length).toBeLessThanOrEqual(64);
+	});
+
+	test('a line of nothing but quotes is masked in one pass', () => {
+		const script = `strPassword = ${'"'.repeat(400_001)}`;
+		expect(timed(() => translate(script))).toBeLessThan(1000);
+	});
+
+	test('a script beyond the line limit is read to the limit, with a note', () => {
+		const lines = scriptLines('Wait 1\n'.repeat(MAX_SCRIPT_LINES + 10));
+		expect(lines).toHaveLength(MAX_SCRIPT_LINES + 1);
+		expect(lines.at(-1)?.source).toContain(`reads the first ${MAX_SCRIPT_LINES}`);
+		// Also the statements of one line, with `:` between them.
+		const one = scriptLines('a:'.repeat(MAX_SCRIPT_LINES + 10));
+		expect(one).toHaveLength(MAX_SCRIPT_LINES + 1);
+		expect(one.at(-1)?.source).toContain(`reads the first ${MAX_SCRIPT_LINES}`);
+	});
+
+	test('a chain of a hundred thousand objects is looked up no further than objects go', () => {
+		const script = `a${'.b("x")'.repeat(100_000)}.Set "1"`;
+		expect(timed(() => translate(script))).toBeLessThan(1000);
+	});
+
+	test('parentheses nested too deep are not parsed, and the scan goes on', () => {
+		const deep = `x = ${'('.repeat(200_000)}1${')'.repeat(200_000)}`;
+		expect(parseStatement(deep)).toEqual({ kind: 'other' });
+		const { items } = translate(`${deep}\nSAPGuiSession("Session").Reset`);
+		expect(items.map((i) => result(i))).toEqual([
+			'not understood by the import',
+			'Back to the start: each Playwright test starts on its own anyway'
+		]);
+		// Up to the limit a nested value is still read.
+		expect(parseStatement('x = ((("a")))')).toEqual({
+			kind: 'assign',
+			target: 'x',
+			value: { kind: 'string', value: 'a' }
+		});
+	});
+
+	test('names that every object inherits are no values of the lookup tables', () => {
+		const { items } = translate('x = constructor\ny = __proto__\nz = toString');
+		expect(items.map((i) => i.code)).toEqual([[], [], []]);
+		expect(items.every((i) => i.open === 'a value the import cannot translate')).toBe(true);
+		expect(sidLocator('wnd[0]/usr/constructor[1]')).toBe(
+			"page.locateSID('wnd[0]/usr/constructor[1]')"
+		);
+	});
+});
+
+/** Everything the import writes about a statement: the comment, the plan step, the code. */
+const written = (items: Statement[]) =>
+	items.map((i) => [i.source, i.describe, i.open ?? '', ...i.code].join('\n')).join('\n');
+
+/** Everything the import writes about any item: also a comment, and a call of an action. */
+function writtenOf(item: Item): string {
+	if (item.kind === 'comment') return item.text;
+	return item.kind === 'statement' ? written([item]) : item.source;
+}
+
+describe('passwords in a script', () => {
+	const SECRET = 'S3cret!pw';
+
+	test.each([
+		[
+			'a field not in a repository',
+			`SAPGuiSession("S").SAPGuiWindow("W").SAPGuiEdit("Password").Set "${SECRET}"`
+		],
+		[
+			'a field described in the script',
+			`Browser("B").Page("P").WebEdit("type:=password").Set "${SECRET}"`
+		],
+		[
+			'SetSecure on any field',
+			`SAPGuiSession("S").SAPGuiWindow("W").SAPGuiEdit("Field 7").SetSecure "${SECRET}"`
+		],
+		[
+			'inside a condition',
+			`If ok Then\n  SAPGuiSession("S").SAPGuiWindow("W").SAPGuiEdit("Kennwort").Set "${SECRET}"\nEnd If`
+		],
+		[
+			'a one-line If',
+			`If ok Then SAPGuiSession("S").SAPGuiWindow("W").SAPGuiEdit("Password").Set "${SECRET}"`
+		],
+		[
+			'inside With',
+			`With SAPGuiSession("S").SAPGuiWindow("W").SAPGuiEdit("Password")\n  .Set "${SECRET}"\nEnd With`
+		],
+		[
+			'With inside a condition',
+			`If ok Then\nWith SAPGuiSession("S").SAPGuiWindow("W").SAPGuiEdit("Password")\n  .Set "${SECRET}"\nEnd With\nEnd If`
+		],
+		['a library call', `Login "ALICE", "${SECRET}"`],
+		['a call with parentheses', `Call SapLogon("ALICE", "${SECRET}")`],
+		['a sign-in call in a value', `ok = Login("ALICE", "${SECRET}")`],
+		['an action that signs in', `RunAction "Login [Common]", oneIteration, "ALICE", "${SECRET}"`],
+		['a variable', `strPassword = "${SECRET}"`],
+		['a short variable', `pw = "${SECRET}"`],
+		['a variable in parts', `sPwd = "S3cret" & "!pw" & "${SECRET}"`],
+		['a comparison', `If strPassword = "${SECRET}" Then\n  Wait 1\nEnd If`],
+		['a comment', `' the password is ${SECRET}`],
+		['an encrypted value', `x = Crypt.Encrypt("${SECRET}")`]
+	])('%s: the value is left out', (_, script) => {
+		const ctx = newContext(readRepository(REPOSITORY_XML));
+		const items = translateLines(scriptLines(script), ctx);
+		const text = items.map((i) => writtenOf(i)).join('\n');
+		expect(text).not.toContain(SECRET);
+		expect(text).not.toContain('S3cret');
+		expect(items.length).toBeGreaterThan(0);
+	});
+
+	test('every literal of a value in parts is left out, the name of the field stays', () => {
+		const { items } = translate(
+			'SAPGuiSession("S").SAPGuiWindow("W").SAPGuiEdit("Password").Set "part1" & "part2"'
+		);
+		expect(items[0]?.source).toBe(
+			'SAPGuiSession("S").SAPGuiWindow("W").SAPGuiEdit("Password").Set "***" & "***"'
+		);
+		expect(items[0]?.code).toEqual([]);
+	});
+
+	test('a password a variable is set to is no variable of the test', () => {
+		const { items, ctx } = translate('strPassword = "x1"\nuser = "ALICE"');
+		expect(items[0]?.code).toEqual([]);
+		expect(items[0]?.open).toContain('a password or sign-in value written in the script');
+		expect(items[0]?.source).toBe('strPassword = "***"');
+		expect(ctx.vars.has('strpassword')).toBe(false);
+		expect(items[1]?.code).toEqual(["let user = 'ALICE';"]);
+	});
+
+	test('a function of a library that takes a password, by its parameters', () => {
+		const files = [
+			{
+				path: 'lib/Common.qfl',
+				text: 'Public Function OpenSystem(ByVal user, ByVal sPwd)\nEnd Function'
+			},
+			{ path: 'T/Action1/Script.mts', text: 'OpenSystem "ALICE", "x1y2"\nOther "ALICE", "x1y2"' }
+		];
+		const index = indexSource(files);
+		expect([...index.secretFunctions]).toEqual(['opensystem']);
+		const [uft] = findTests(files);
+		const t = translateTest(uft!, [uft!], index);
+		const spec = JSON.stringify(t.body);
+		expect(spec).toContain('OpenSystem \\"***\\", \\"***\\"');
+		expect(spec).toContain('Other \\"ALICE\\", \\"x1y2\\"');
+	});
+
+	test('ordinary values stay as they are', () => {
+		const { items } = translate(
+			[
+				'Reporter.ReportEvent micPass, "Order", "Saved"',
+				'x = DataTable("Password", dtGlobalSheet)',
+				'Browser("Login").Page("Login").WebButton("Log in").Click',
+				'If CatalogInfo("A1") = "B2" Then',
+				'End If',
+				'name = "ALICE"'
+			].join('\n')
+		);
+		const text = written(items);
+		expect(text).not.toContain('***');
+		expect(text).toContain('DATA.Password');
+		expect(text).toContain('If CatalogInfo("A1") = "B2" Then');
 	});
 });

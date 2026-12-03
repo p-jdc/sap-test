@@ -163,13 +163,21 @@ const ENTITIES: Record<string, string> = {
 	nbsp: ' '
 };
 
-/** The text of an Octane rich-text field (HTML): paragraphs and list items on lines of their own. */
+/** Characters of a rich-text field that are read: a description is a few paragraphs. */
+export const MAX_HTML = 100_000;
+
+/**
+ * The text of an Octane rich-text field (HTML): paragraphs and list items on lines of their own.
+ * A tag ends at its `>` and holds no other `<`: a text of nothing but `<` is then read once, not
+ * again from each of them.
+ */
 export function htmlToText(html: string): string {
-	return html
+	const read = html.length > MAX_HTML ? `${html.slice(0, MAX_HTML)} …` : html;
+	return read
 		.replaceAll(/<\s*br\s*\/?>/gi, '\n')
-		.replaceAll(/<\s*li[^>]*>/gi, '\n- ')
+		.replaceAll(/<\s*li[^<>]*>/gi, '\n- ')
 		.replaceAll(/<\/\s*(p|div|h[1-6]|tr|ul|ol)\s*>/gi, '\n')
-		.replaceAll(/<[^>]*>/g, '')
+		.replaceAll(/<[^<>]*>/g, '')
 		.replaceAll(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (entity: string, code: string) => {
 			const lower = code.toLowerCase();
 			if (lower.startsWith('#')) {

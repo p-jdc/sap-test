@@ -235,7 +235,12 @@ export function renderPlan(input: RenderInput): string {
 function tsString(text: string): string {
 	const plain = text.replaceAll(/[\u2028\u2029]/g, ' ');
 	const quote = plain.split("'").length > plain.split('"').length ? '"' : "'";
-	const escaped = plain.replaceAll('\\', '\\\\').replaceAll(quote, `\\${quote}`);
+	// A line break would end the literal in the middle: the file would no longer parse.
+	const escaped = plain
+		.replaceAll('\\', '\\\\')
+		.replaceAll(quote, `\\${quote}`)
+		.replaceAll('\n', '\\n')
+		.replaceAll('\r', '\\r');
 	return `${quote}${escaped}${quote}`;
 }
 
@@ -259,7 +264,7 @@ export function renderSpec(input: RenderInput): string {
 	const scenarios =
 		parsed.scenarios.length > 0
 			? distinct(parsed.scenarios)
-			: [{ name: test.name || `Octane test ${test.id}`, steps: [], examples: [] }];
+			: [{ name: oneLine(test.name) || `Octane test ${test.id}`, steps: [], examples: [] }];
 	for (const scenario of scenarios) {
 		const title = tsString(scenario.name);
 		const tag = `{ tag: ${tsString(`@octane-${test.id}`)} }`;

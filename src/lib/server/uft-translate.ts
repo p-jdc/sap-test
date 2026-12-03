@@ -33,6 +33,8 @@ export interface Context {
 	vars: Map<string, string>;
 	/** Functions of the function libraries in the source (lower case), and their file. */
 	functions: Map<string, string>;
+	/** Those of them that take a password (a parameter is named like one). */
+	secretFunctions: Set<string>;
 	/** The action being translated, for its local data sheet. */
 	action: string;
 	/** Statements that drive SAP GUI and Fiori: which folder the test goes to. */
@@ -41,7 +43,11 @@ export interface Context {
 	sapSteps: number;
 }
 
-export function newContext(repo: Repository, functions: Map<string, string> = new Map()): Context {
+export function newContext(
+	repo: Repository,
+	functions: Map<string, string> = new Map(),
+	secretFunctions: Set<string> = new Set()
+): Context {
 	return {
 		repo,
 		webgui: new Set(),
@@ -49,6 +55,7 @@ export function newContext(repo: Repository, functions: Map<string, string> = ne
 		data: new Map(),
 		vars: new Map(),
 		functions,
+		secretFunctions,
 		action: '',
 		surface: { sapgui: 0, fiori: 0 },
 		sapSteps: 0
@@ -168,6 +175,14 @@ function value(expr: Expr, ctx: Context): string | undefined {
 	return undefined;
 }
 
+/**
+ * A value of a lookup table by a key that comes from the script or the repository. Only the
+ * table's own entries: `constructor` or `__proto__` as a key would otherwise find what every
+ * object inherits.
+ */
+const own = <T>(table: Record<string, T>, key: string): T | undefined =>
+	Object.hasOwn(table, key) ? table[key] : undefined;
+
 const VB_CONSTANTS: Record<string, string> = {
 	vbcrlf: "'\\r\\n'",
 	vbnewline: "'\\r\\n'",
@@ -225,7 +240,7 @@ function pathValue(segments: Segment[], ctx: Context): string | undefined {
 	if (segments.length === 1 && !first.args) {
 		const known = ctx.vars.get(head);
 		if (known) return known;
-		return VB_CONSTANTS[head];
+		return own(VB_CONSTANTS, head);
 	}
 	return undefined;
 }
@@ -243,6 +258,13 @@ interface TestObject {
 	known: boolean;
 }
 
+/**
+ * Objects inside one another that are looked up in the repository. UFT's objects are a handful
+ * deep (session, window, field); a longer chain is no repository object, and looking each of its
+ * parts up by the whole path before it would take the longer the longer it is.
+ */
+const MAX_CHAIN = 16;
+
 function resolveChain(segments: Segment[], ctx: Context): TestObject[] | undefined {
 	const objects: TestObject[] = [];
 	const chain: { className: string; name: string }[] = [];
@@ -259,7 +281,8 @@ function resolveChain(segments: Segment[], ctx: Context): TestObject[] | undefin
 		}
 		const logical = texts[0] ?? '';
 		chain.push({ className: segment.name, name: logical });
-		const found = logicalPath ? ctx.repo.get(objectKey(chain)) : undefined;
+		const found =
+			logicalPath && chain.length <= MAX_CHAIN ? ctx.repo.get(objectKey(chain)) : undefined;
 		objects.push({
 			className: segment.name,
 			logical,
@@ -374,13 +397,13 @@ export function sidLocator(sid: string): string {
 	let name: string | undefined;
 	let pos: number | undefined;
 	const split = /^([^A-Z]*)(.*)$/.exec(type);
-	if (split && !type.includes(':') && SID_ROLES[split[1] ?? ''] && split[2]) {
-		role = SID_ROLES[split[1] ?? ''];
+	if (split && !type.includes(':') && own(SID_ROLES, split[1] ?? '') && split[2]) {
+		role = own(SID_ROLES, split[1] ?? '');
 		name = split[2];
 	}
 	const indexed = /^([a-z]+)\[(\d+)\]$/.exec(type);
-	if (!role && indexed && SID_ROLES[indexed[1] ?? '']) {
-		role = SID_ROLES[indexed[1] ?? ''];
+	if (!role && indexed && own(SID_ROLES, indexed[1] ?? '')) {
+		role = own(SID_ROLES, indexed[1] ?? '');
 		pos = Number(indexed[2]);
 	}
 	if (!role) return fallback;
@@ -417,8 +440,8 @@ function sapTarget(objects: TestObject[]): SapTarget {
 	const p = control.properties;
 	const type =
 		p.type ||
-		COMPONENT_TYPES[p.guicomponenttype ?? ''] ||
-		CLASS_TYPE[control.className.toLowerCase()] ||
+		own(COMPONENT_TYPES, p.guicomponenttype ?? '') ||
+		own(CLASS_TYPE, control.className.toLowerCase()) ||
 		'';
 	const label = control.logical ? `"${control.logical}"` : control.className;
 	if (p.id && !control.patterns.includes('id')) {
@@ -435,7 +458,7 @@ function sapTarget(objects: TestObject[]): SapTarget {
 				: `${label} is not in an object repository the import could read: export the test's object repository to XML (Object Repository Manager › File › Export to XML) and import again`
 		};
 	}
-	const prefix = SID_PREFIX[type];
+	const prefix = own(SID_PREFIX, type);
 	const vkey = /^btn\[(\d+)\]$/.exec(name)?.[1];
 	if (vkey !== undefined) return { kind: 'vkey', vkey: Number(vkey), type: 'GuiButton' };
 	if (name.includes('['))
@@ -522,12 +545,237 @@ const open = (line: Line, reason: string): Item => ({
 	describe: `Not translated: \`${line.source}\``
 });
 
+// ---- Passwords ---------------------------------------------------------------------------------
+//
+// The test file and the plan are checked in and shown to every member, and the plan goes to the AI
+// provider when the generator runs. A password a UFT script holds must reach neither: its string
+// literals are replaced by "***" in whatever the import writes, and the statement is never turned
+// into code. What counts as a password is decided by names (of the field, the variable, the
+// function, its parameters) and by the kind of field: ordinary values stay as they are.
+
+const SECRET_PARTS = new Set([
+	'pass',
+	'passwd',
+	'password',
+	'passwort',
+	'passphrase',
+	'kennwort',
+	'pw',
+	'pwd',
+	'secret',
+	'bcode',
+	'newcode'
+]);
+/** Words that end in "pass" and are no password. */
+const NOT_A_PASS = /(?:by|com|encom|sur|tres|under|over)pass$/;
+
 /**
- * An open statement that holds a password or an encrypted value: the value is left out of the
- * comment in the test file and the plan, which are checked in and shown to every member.
+ * Whether a name says it holds a password: a variable (`strPassword`, `sPwd`, `user_pw`), a
+ * parameter, a logical name ("Password"), a field (`RSYST-BCODE`) or a description
+ * (`type:=password`). UFT's own `micPass` (a passed step) is none.
+ */
+export function isSecretName(name: string): boolean {
+	if (name.length > 200 || /^mic/i.test(name)) return false;
+	const lower = name.toLowerCase();
+	if (/passw|passphrase|kennwort/.test(lower)) return true;
+	if (/^[a-z]+pass$/.test(lower) && !NOT_A_PASS.test(lower)) return true;
+	// The words of the name: split at everything that is no letter or digit, and at camelCase.
+	const parts = name.split(/[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])/);
+	return parts.some((part) => SECRET_PARTS.has(part.toLowerCase()));
+}
+
+/**
+ * A function or method that signs in or encrypts: its plain arguments are a user and a password.
+ * Not the words that only hold the letters (CatalogInfo, DialogName, DesignInput, AssignIndex).
+ */
+const SIGN_IN_NAME =
+	/(?<!cata|dia|ana|back|pro|epi|mono|b)log[io]n|(?<!de|as|re)sign_?in|anmeld|authenti|credential|crypt/i;
+
+const takesSecrets = (name: string, ctx: Context) =>
+	SIGN_IN_NAME.test(name) || isSecretName(name) || ctx.secretFunctions.has(name.toLowerCase());
+
+/** What to leave out of a statement's text: literals by their value, and all from an offset on. */
+interface Secrets {
+	values: Set<string>;
+	/** Every literal that starts at or after this offset of the source. */
+	from?: number;
+}
+
+const hasSecrets = (secrets: Secrets) => secrets.from !== undefined || secrets.values.size > 0;
+
+interface Span {
+	start: number;
+	end: number;
+	value: string;
+}
+
+/**
+ * The string literals of a statement (`"…"`, with `""` for a quote inside), each found once from
+ * left to right: no regular expression, which a line of nothing but quotes would hold up.
+ */
+function literalSpans(text: string): Span[] {
+	const spans: Span[] = [];
+	let at = 0;
+	for (;;) {
+		const start = text.indexOf('"', at);
+		if (start < 0) return spans;
+		let inner = '';
+		let from = start + 1;
+		let end = text.length;
+		for (;;) {
+			const quote = text.indexOf('"', from);
+			if (quote < 0) {
+				inner += text.slice(from);
+				break;
+			}
+			if (text[quote + 1] === '"') {
+				inner += text.slice(from, quote + 1);
+				from = quote + 2;
+				continue;
+			}
+			inner += text.slice(from, quote);
+			end = quote + 1;
+			break;
+		}
+		spans.push({ start, end, value: inner });
+		at = end;
+	}
+}
+
+/** The statement with its secret literals replaced by "***". */
+function maskLiterals(source: string, secrets: Secrets): string {
+	if (!hasSecrets(secrets)) return source;
+	let out = '';
+	let at = 0;
+	for (const span of literalSpans(source)) {
+		const secret =
+			secrets.values.has(span.value) || (secrets.from !== undefined && span.start >= secrets.from);
+		if (!secret) continue;
+		out += `${source.slice(at, span.start)}"***"`;
+		at = span.end;
+	}
+	return out + source.slice(at);
+}
+
+/** The strings written out in a value: a string, and the strings of one joined with `&`. */
+function plainStrings(expr: Expr, out: Set<string>) {
+	if (expr.kind === 'string') out.add(expr.value);
+	else if (expr.kind === 'concat') for (const part of expr.parts) plainStrings(part, out);
+}
+
+/** The plain arguments of sign-in calls inside a value: `Login("user", "pw")`, `Crypt.Encrypt("pw")`. */
+function signInArguments(expr: Expr, ctx: Context, out: Set<string>) {
+	if (expr.kind === 'concat') for (const part of expr.parts) signInArguments(part, ctx, out);
+	if (expr.kind !== 'path') return;
+	for (const segment of expr.segments)
+		for (const arg of segment.args ?? []) {
+			if (takesSecrets(segment.name, ctx)) plainStrings(arg, out);
+			signInArguments(arg, ctx, out);
+		}
+}
+
+/** Whether the object a statement works on is a password field: by its kind, or by what it is called. */
+function secretObject(segments: Segment[], ctx: Context): boolean {
+	const last = segments.at(-1);
+	if (!last) return false;
+	// What the script itself calls it: a logical name or a description (`type:=password`).
+	if ((last.args ?? []).some((arg) => isSecretName(literal(arg) ?? ''))) return true;
+	const objects = resolveChain(segments, ctx);
+	const control = objects?.at(-1);
+	if (!objects || !control) return false;
+	const p = control.properties;
+	if ([p.name, p['html id'], p.placeholder, control.logical].some((n) => n && isSecretName(n)))
+		return true;
+	if (p.type?.toLowerCase() === 'password' || p.guicomponenttype === '33') return true;
+	if (!objects.some((o) => isSapGui(o.className))) return false;
+	const target = sapTarget(objects);
+	return (
+		target.type === 'GuiPasswordField' || (target.kind === 'sid' && target.sid.includes('/pwd'))
+	);
+}
+
+const AFTER_OBJECT = /\s*\)\s*\.\s*[A-Za-z_]/y;
+
+/**
+ * For a statement the import cannot take apart (`If x Then Field.Set "pw"`, a condition, a loop):
+ * the offset from which its literals are left out, going by the words in it. A name that holds a
+ * password, a sign-in function or SetSecure: from that word on. A field called like a password
+ * with a method after it: from behind its name on.
+ */
+function secretFrom(text: string, ctx: Context): number | undefined {
+	/** The offset of the first such word in a piece of code outside the literals. */
+	const word = (code: string, offset: number): number | undefined => {
+		for (const m of code.matchAll(/[A-Za-z_]\w*/g))
+			if (m[0].toLowerCase() === 'setsecure' || takesSecrets(m[0], ctx)) return offset + m.index;
+		return undefined;
+	};
+	let at = 0;
+	for (const span of literalSpans(text)) {
+		const found = word(text.slice(at, span.start), at);
+		if (found !== undefined) return found;
+		at = span.end;
+		AFTER_OBJECT.lastIndex = span.end;
+		if (isSecretName(span.value) && AFTER_OBJECT.test(text)) return span.end;
+	}
+	return word(text.slice(at), at);
+}
+
+/** What of a statement is a password, by its parts where the import could take it apart. */
+function secretsOf(line: Line, statement: Statement | undefined, ctx: Context): Secrets {
+	const values = new Set<string>();
+	if (!statement || statement.kind === 'other') {
+		const from = secretFrom(line.source, ctx);
+		if (from !== undefined) return { values, from };
+		// The object of a `With` around the statement is in `text` only.
+		return line.text !== line.source && secretFrom(line.text, ctx) !== undefined
+			? { values, from: 0 }
+			: { values };
+	}
+	if (statement.kind === 'assign') {
+		if (isSecretName(statement.target)) plainStrings(statement.value, values);
+		signInArguments(statement.value, ctx, values);
+		return { values };
+	}
+	const { segments, method, args } = statement;
+	const m = method.toLowerCase();
+	if (m === 'runaction') {
+		// The values handed to an action that signs in: `RunAction "Login [Common]", oneIteration, "pw"`.
+		if (takesSecrets(literal(args[0]) ?? '', ctx))
+			for (const arg of args.slice(1)) plainStrings(arg, values);
+	} else if (m === 'setsecure' || takesSecrets(method, ctx) || secretObject(segments, ctx)) {
+		for (const arg of args) plainStrings(arg, values);
+	}
+	for (const arg of args) signInArguments(arg, ctx, values);
+	for (const segment of segments)
+		for (const arg of segment.args ?? []) signInArguments(arg, ctx, values);
+	return { values };
+}
+
+/** Whether a comment of the script talks about a password: such a comment is not copied. */
+function mentionsSecret(comment: string): boolean {
+	return (comment.match(/[A-Za-z_][\w-]*/g) ?? []).some((word) => isSecretName(word));
+}
+
+const SECRET_REASON =
+	'a password or sign-in value written in the script: put it into a setting and read it from there (fillSecret(locator, process.env.<SETTING>!) for a field), never a value in the code';
+
+/**
+ * An open statement on a password field or with an encrypted value: every value it sets is left
+ * out of the comment in the test file and the plan, whatever its name.
  */
 function openSecret(line: Line, reason: string): Item {
-	const masked = line.source.replace(/"(?:[^"]|"")*"(?=[^"]*$)/, '"***"');
+	// From the method on (`.Set`, `.SetSecure`); the names of the objects before it stay.
+	let method = -1;
+	let at = 0;
+	const find = (code: string, offset: number) => {
+		for (const m of code.matchAll(/\.\s*(?:set|setsecure|type)\b/gi)) method = offset + m.index;
+	};
+	for (const span of literalSpans(line.source)) {
+		find(line.source.slice(at, span.start), at);
+		at = span.end;
+	}
+	find(line.source.slice(at), at);
+	const masked = maskLiterals(line.source, { values: new Set(), from: Math.max(method, 0) });
 	return {
 		kind: 'statement',
 		line: line.line,
@@ -547,15 +795,46 @@ const DECLARES = /^(?:option\s+explicit|dim\b|const\b)/i;
 /** Translates the lines of one action. `next` lets a statement take the one after it (OK code + Enter). */
 export function translateLines(lines: Line[], ctx: Context): Item[] {
 	const items: Item[] = [];
-	const statements = lines.filter((l) => !l.comment && !l.structure);
+	// For each line, the index of the next statement after it (no comment, no block line): found
+	// once from the end, not searched for from each statement.
+	const following = Array.from<number>({ length: lines.length }).fill(-1);
+	let upcoming = -1;
+	for (let i = lines.length - 1; i >= 0; i--) {
+		following[i] = upcoming;
+		const l = lines[i];
+		if (l && l.comment === undefined && !l.structure) upcoming = i;
+	}
 	for (let i = 0; i < lines.length; i++) {
-		const line = lines[i];
-		if (!line) continue;
-		if (line.comment !== undefined) {
-			if (line.blocks.length === 0 && line.comment)
-				items.push({ kind: 'comment', line: line.line, text: line.comment });
+		const written = lines[i];
+		if (!written) continue;
+		if (written.comment !== undefined) {
+			if (written.blocks.length === 0 && written.comment)
+				items.push({
+					kind: 'comment',
+					line: written.line,
+					text: mentionsSecret(written.comment)
+						? '(a comment of the UFT script that mentions a password was left out)'
+						: written.comment
+				});
 			continue;
 		}
+		// Taken apart once, and never at the price of the whole import: a statement the parser
+		// fails on is one the import does not understand.
+		let statement: Statement | undefined;
+		if (!written.structure) {
+			try {
+				statement = parseStatement(written.text);
+			} catch {
+				statement = { kind: 'other' };
+			}
+		}
+		// From here on only the statement without its passwords: whatever is written about it (a
+		// comment in the test file, a step of the plan) is written from `line`.
+		const secrets = secretsOf(written, statement, ctx);
+		const secret = hasSecrets(secrets);
+		const line: Line = secret
+			? { ...written, source: maskLiterals(written.source, secrets) }
+			: written;
 		if (line.structure) {
 			// The lines that open a block are what a person has to translate by hand, with what is inside.
 			if (/^(?:if|for|do|while|select)\b/i.test(line.source) && line.blocks.length === 0)
@@ -583,17 +862,37 @@ export function translateLines(lines: Line[], ctx: Context): Item[] {
 			});
 			continue;
 		}
-		const statement = parseStatement(line.text);
+		if (!statement) continue;
+		// A password a variable is set to never becomes a variable of the test.
+		if (secret && statement.kind === 'assign') {
+			items.push(open(line, SECRET_REASON));
+			continue;
+		}
 		// The statement after this one, which it may take (OK code + Enter), when only comments and
 		// declarations stand between them: a block or a loop between them must not be skipped.
-		const following = statements[statements.indexOf(line) + 1];
-		const between = following ? lines.slice(i + 1, lines.indexOf(following)) : [];
-		const nextLine = between.every((l) => l.comment !== undefined || DECLARES.test(l.source))
-			? following
-			: undefined;
-		const result = translateStatement(line, statement, ctx, nextLine);
+		const nextIndex = following[i] ?? -1;
+		let nextLine = lines[nextIndex];
+		for (let k = i + 1; k < nextIndex && nextLine; k++) {
+			const between = lines[k];
+			if (between && between.comment === undefined && !DECLARES.test(between.source))
+				nextLine = undefined;
+		}
+		let result: { item: Item; consumedNext?: boolean };
+		try {
+			result = translateStatement(line, statement, ctx, nextLine);
+		} catch {
+			result = { item: open(line, 'not understood by the import') };
+		}
+		// Translated, but with a password in the code: it stays for a person, without the value.
+		if (
+			secret &&
+			result.item.kind === 'statement' &&
+			!result.item.open &&
+			result.item.code.length > 0
+		)
+			result = { item: open(line, SECRET_REASON) };
 		items.push(result.item);
-		if (result.consumedNext && nextLine) i = lines.indexOf(nextLine);
+		if (result.consumedNext && nextLine) i = nextIndex;
 	}
 	return items;
 }
