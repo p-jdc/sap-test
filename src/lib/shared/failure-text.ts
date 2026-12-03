@@ -163,7 +163,7 @@ function host(address: string | undefined): string {
 /** A step that could not be done: opening a page, or clicking, filling and so on. */
 function actionText(message: string, step: FlowStep | undefined): string | undefined {
 	const goto =
-		/page\.goto: (?:net::(?<net>ERR_\w+) at (?<at>\S+)|Timeout (?<ms>\d+)ms exceeded)/.exec(
+		/page\.goto: (?:net::(?<net>ERR_\w+) at (?<at>\S+)|(?:Test timeout of|Timeout) (?<ms>\d+)ms exceeded)/.exec(
 			message
 		)?.groups;
 	if (goto) {
@@ -181,7 +181,9 @@ function actionText(message: string, step: FlowStep | undefined): string | undef
 			`${target} is on the screen ${several} times, so the test could not tell which one is meant.`
 		);
 	}
-	if (!/(?:locator|frame|page)\.\w+: Timeout \d+ms exceeded/.test(message)) return undefined;
+	// Without a time limit of its own, a step waits until the test's limit: "Test timeout of …".
+	if (!/(?:locator|frame|page)\.\w+: (?:Test timeout of|Timeout) \d+ms exceeded/.test(message))
+		return undefined;
 	if (!message.includes('locator resolved to')) {
 		return sentence(`${target} did not appear, so the step could not be done.`);
 	}
@@ -225,6 +227,54 @@ export interface Failure {
 	why?: string;
 }
 
+const within = (line: number | undefined, step: FlowStep) =>
+	line !== undefined && line >= step.line && line <= step.endLine;
+
+/**
+ * Whether the run itself says this step failed: the error or a failed or unfinished call lies on
+ * its lines. The overlay also marks a step when nothing says which one failed (an error from a
+ * hook or a fixture, a live run whose steps have not arrived), and that step is a guess.
+ */
+function reported(step: FlowStep, run: RunTest): boolean {
+	if (run.error?.file === run.file && within(run.error.line, step)) return true;
+	return run.steps.some(
+		(rs) =>
+			(rs.error !== undefined || rs.duration === undefined) &&
+			// Calls from a helper file carry no spec file; they belong to a helper step.
+			(rs.file === run.file
+				? within(rs.line, step)
+				: rs.file === undefined && step.kind === 'helper')
+	);
+}
+
+const LITERALS = /(['"`])((?:\\.|(?!\1).)*?)\1/g;
+const literals = (code: string) => [...code.matchAll(LITERALS)].map((m) => m[2]);
+
+/**
+ * Whether the error can be about this step: it names the same check or action, and where both
+ * name the control with the same texts, the same control. A run is matched to the test file as it
+ * is now, so after the file changed a line can be another step than the one that failed.
+ */
+function agrees(step: FlowStep, error: string): boolean {
+	if (step.kind !== 'assert' && step.kind !== 'action' && step.kind !== 'navigate') return true;
+	const message = error.replaceAll(ANSI, '');
+	const check = /expect\((?:locator|page|received)\)\.(?<matcher>(?:not\.)?\w+)\(/.exec(message)
+		?.groups?.matcher;
+	const action = /(?:locator|frame|page)\.(?<method>\w+): /.exec(message)?.groups?.method;
+	if (check) {
+		if (step.kind !== 'assert' || step.action !== check) return false;
+	} else if (action) {
+		const same = action === 'goto' ? step.kind === 'navigate' : step.action === action;
+		if (!same) return false;
+	}
+	const named = line(message, /Locator/) ?? /^\s*- waiting for (.+)$/m.exec(message)?.[1];
+	if (!named || !step.locator || !NAMING.test(named) || !NAMING.test(step.locator.display))
+		return true;
+	// A variable in the step's locator leaves fewer texts to compare; then nothing is concluded.
+	const [mine, theirs] = [literals(step.locator.display), literals(named)];
+	return mine.length !== theirs.length || mine.every((text, i) => text === theirs[i]);
+}
+
 /**
  * The failed step of a run's test and why it failed, in words. `test` is the parsed test the run
  * result belongs to; without it only the error message speaks.
@@ -234,10 +284,18 @@ export function failureOf(test: SpecTest | undefined, runTest: RunTest): Failure
 	if (!test) return { why: describeFailure(runTest.error.message) };
 	const overlay = overlaySteps(test.steps, runTest);
 	// A group (test.step) fails with the step inside it; the last failed step is the innermost.
-	const failed = test.steps.findLast((s) => overlay[s.id]?.status === 'failed');
+	const marked = test.steps.findLast((s) => overlay[s.id]?.status === 'failed');
+	const { message } = runTest.error;
+	const stepError = overlay[marked?.id ?? '']?.error;
+	// The step is named, and names the control, only where the run and the message both point at it.
+	const failed =
+		marked && reported(marked, runTest) && agrees(marked, stepError ?? message)
+			? marked
+			: undefined;
 	return {
 		stepId: failed?.id,
 		step: failed ? describeStep(failed) : undefined,
-		why: describeFailure(overlay[failed?.id ?? '']?.error ?? runTest.error.message, failed)
+		// A step that waited until the test's time ran out may say less than the test's own error.
+		why: describeFailure(stepError, failed) ?? describeFailure(message, failed)
 	};
 }

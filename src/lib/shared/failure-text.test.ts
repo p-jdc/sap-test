@@ -155,6 +155,16 @@ test.each<[string, string, string]>([
 		'The page on sap.example.com took too long to open.'
 	],
 	[
+		'a click that waited until the time of the test ran out',
+		`Error: locator.click: Test timeout of 120000ms exceeded.\nCall log:\n  - waiting for getByRole('button', { name: 'Save' })\n`,
+		'The “Save” button did not appear, so the step could not be done.'
+	],
+	[
+		'a page that did not open before the time of the test ran out',
+		'Error: page.goto: Test timeout of 120000ms exceeded.\nCall log:\n  - navigating to "https://sap.example.com/ui", waiting until "load"\n',
+		'The page on sap.example.com took too long to open.'
+	],
+	[
 		'a test that ran out of time',
 		'Test timeout of 30000ms exceeded.',
 		'The test took longer than the 30 seconds it is allowed and was stopped.'
@@ -280,4 +290,106 @@ test('failureOf finds the failed step of a run and says why', () => {
 		why: 'Expected the status to say “Done”, but it said “Open”.'
 	});
 	expect(failureOf(spec, { ...run, status: 'passed', error: undefined })).toEqual({});
+});
+
+const save = step({
+	kind: 'action',
+	action: 'click',
+	line: 4,
+	locator: { kind: 'role', display: `getByRole('button', { name: 'Save' })` }
+});
+const next = step({
+	kind: 'action',
+	action: 'click',
+	line: 5,
+	locator: { kind: 'role', display: `getByRole('button', { name: 'Next' })` }
+});
+const clicks: SpecTest = {
+	key: 'b.spec.ts::t',
+	file: 'b.spec.ts',
+	title: 't',
+	titlePath: ['t'],
+	line: 3,
+	surface: 'demo',
+	steps: [save, next],
+	issues: []
+};
+const ran = (line: number, error?: string, duration: number | undefined = 5) => ({
+	stepId: `r${line}`,
+	title: 'click',
+	category: 'pw:api',
+	line,
+	file: 'b.spec.ts',
+	startTime: '',
+	duration,
+	error
+});
+const clickRun = (partial: Partial<RunTest>): RunTest => ({
+	testId: '1',
+	key: clicks.key,
+	file: clicks.file,
+	title: 't',
+	line: 3,
+	status: 'failed',
+	steps: [],
+	attachments: [],
+	...partial
+});
+const waitingFor = (name: string, limit = 'Timeout 300ms') =>
+	`TimeoutError: locator.click: ${limit} exceeded.\nCall log:\n  - waiting for getByRole('button', { name: '${name}' })\n`;
+
+test('a step that waited until the test ran out of time still gets its sentence', () => {
+	const stepError = waitingFor('Next', 'Test timeout of 120000ms');
+	const run = clickRun({
+		status: 'timedOut',
+		error: { message: 'Test timeout of 120000ms exceeded.' },
+		steps: [ran(4), ran(5, stepError)]
+	});
+	expect(failureOf(clicks, run)).toEqual({
+		stepId: 's5',
+		step: 'Click the “Next” button',
+		why: 'The “Next” button did not appear, so the step could not be done.'
+	});
+});
+
+test('an error nothing ties to a step names no step, and the control as the message has it', () => {
+	// Thrown after both steps passed, from a hook: the overlay marks the last step it saw.
+	const run = clickRun({ error: { message: waitingFor('Post') }, steps: [ran(4), ran(5)] });
+	expect(failureOf(clicks, run)).toEqual({
+		stepId: undefined,
+		step: undefined,
+		why: 'The “Post” button did not appear, so the step could not be done.'
+	});
+});
+
+test('a live run whose steps have not arrived names no step', () => {
+	const run = clickRun({
+		status: 'timedOut',
+		error: { message: 'Test timeout of 30000ms exceeded.' },
+		stepsOmitted: true
+	});
+	expect(failureOf(clicks, run)).toEqual({
+		stepId: undefined,
+		step: undefined,
+		why: 'The test took longer than the 30 seconds it is allowed and was stopped.'
+	});
+});
+
+test('a run of an older version of the test file does not borrow the step now on that line', () => {
+	// The run failed on line 5 when that line held a check; today it holds the click on Next.
+	const message = check('toHaveText', [STATUS, 'Expected: "Done"', 'Received: "Open"']);
+	const run = clickRun({
+		error: { message, line: 5, file: 'b.spec.ts' },
+		steps: [ran(4), ran(5, message)]
+	});
+	expect(failureOf(clicks, run)).toEqual({
+		stepId: undefined,
+		step: undefined,
+		why: 'Expected the status to say “Done”, but it said “Open”.'
+	});
+	// The same kind of step on that line, but another control.
+	const other = waitingFor('Post');
+	expect(
+		failureOf(clicks, clickRun({ error: { message: other, line: 5, file: 'b.spec.ts' } })).why
+	).toBe('The “Post” button did not appear, so the step could not be done.');
 });
