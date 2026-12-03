@@ -3,11 +3,11 @@
 // password: a passkey is registered with the one-time setup link the server logs while nobody is
 // registered (the first person becomes admin), with an invite link an admin creates, or with a
 // recovery link the server logs when started with TEST_APP_RECOVERY=on (a new admin, for when no
-// admin can sign in any more).
+// admin can sign in any more; `force` while an admin still could).
 // Runs on Bun only; hooks.server.ts loads it when sign-in is on.
 import { passkey } from '@better-auth/passkey';
 import { APIError, betterAuth, type BetterAuthOptions } from 'better-auth';
-import { createAuthMiddleware } from 'better-auth/api';
+import { createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
 import { admin } from 'better-auth/plugins/admin';
 import { createAccessControl } from 'better-auth/plugins/access';
 import { defaultStatements } from 'better-auth/plugins/admin/access';
@@ -23,6 +23,7 @@ import { DATA_DIR } from '../paths.js';
 import { configuredHosts } from '../host-check.js';
 import { signInLink } from '../../shared/redirect.js';
 import { foreignOrigin, localAuthHosts } from './policy.js';
+import { refusal } from './rules.js';
 import { openStore, type Role, type Store } from './store.js';
 
 const SECRET_FILE = join(DATA_DIR, 'auth-secret');
@@ -137,27 +138,26 @@ function createAuth(db: AppDatabase, store: Store, setup: { token: string | null
 		advanced: {
 			// Secure cookies with an https address, also behind a proxy that ends TLS.
 			...(appUrl?.protocol === 'https:' ? { useSecureCookies: true } : {}),
-			// By default the client address comes from X-Forwarded-For, which a client can set itself.
-			...(clientIpHeader ? { ipAddress: { ipAddressHeaders: [clientIpHeader] } } : {})
+			// By default the client address comes from X-Forwarded-For, which a client can set itself
+			// to get a rate limit of its own. Without a header the proxy is known to set, no header
+			// is read and all clients share one limit per path.
+			ipAddress: { ipAddressHeaders: clientIpHeader ? [clientIpHeader] : [] }
 		},
 		hooks: {
-			// On a laptop, only the app's own origin, not another local port (foreignOrigin). The admin
-			// plugin stops admins from blocking or removing themselves; this also keeps the last admin
-			// from giving up the role.
-			before: createAuthMiddleware((ctx) => {
+			// On a laptop, only the app's own origin, not another local port (foreignOrigin). Then the
+			// app's own rules (rules.ts): plain roles only, the last admin stays, no renaming, admin
+			// endpoints only through the People settings, a fresh sign-in to add a passkey.
+			before: createAuthMiddleware(async (ctx) => {
 				if (!appUrl && ctx.request && foreignOrigin(ctx.request.url, ctx.request.headers))
-					return Promise.reject(new APIError('FORBIDDEN', { message: 'Invalid origin' }));
-				if (ctx.path !== '/admin/set-role') return Promise.resolve();
-				const body: unknown = ctx.body;
-				const fields = typeof body === 'object' && body ? body : {};
-				const userId: unknown = 'userId' in fields ? fields.userId : null;
-				const role: unknown = 'role' in fields ? fields.role : null;
-				const target = store.people().find((p) => p.id === userId);
-				if (target?.role === 'admin' && role !== 'admin' && store.adminCount() <= 1)
-					return Promise.reject(
-						new APIError('BAD_REQUEST', { message: 'The last admin keeps the role.' })
-					);
-				return Promise.resolve();
+					throw new APIError('FORBIDDEN', { message: 'Invalid origin' });
+				const session = ctx.path.startsWith('/passkey/') ? await getSessionFromCtx(ctx) : null;
+				const refused = refusal(store, {
+					path: ctx.path,
+					body: ctx.body,
+					direct: !!ctx.request,
+					sessionAgeMs: session ? Date.now() - new Date(session.session.createdAt).getTime() : null
+				});
+				if (refused) throw new APIError(refused.status, { message: refused.message });
 			})
 		},
 		databaseHooks: {
@@ -254,17 +254,25 @@ const fixedToken = (name: string) => {
 
 /**
  * Logs a recovery link when started with TEST_APP_RECOVERY=on: whoever opens it within the hour
- * registers a passkey as a new admin, once. For when no admin can sign in any more (a lost
- * passkey); only who starts the server and reads its log gets it. TEST_APP_RECOVERY_TOKEN fixes
- * its token, for automation; a fixed token works once, also across restarts.
+ * registers a passkey as a new admin, once. For when no admin can sign in any more; only who
+ * starts the server and reads its log gets it. While an admin who is not blocked exists, `on`
+ * stops the start: left on by mistake, every restart would hand a new admin link to whoever reads
+ * the log. `force` opens the link all the same (that admin lost the passkey).
+ * TEST_APP_RECOVERY_TOKEN fixes its token, for automation; a fixed token works once, and only in
+ * the hour after the start that first opened it.
  */
 function openRecovery(store: Store, base: string) {
-	if (process.env.TEST_APP_RECOVERY !== 'on') return;
+	const recovery = process.env.TEST_APP_RECOVERY;
+	if (recovery !== 'on' && recovery !== 'force') return;
+	if (recovery === 'on' && store.activeAdminCount() > 0)
+		throw new Error(
+			'TEST_APP_RECOVERY=on, but an admin who can sign in exists. Unset TEST_APP_RECOVERY if it was left on. If that admin lost the passkey, start once with TEST_APP_RECOVERY=force.'
+		);
 	const token = fixedToken('TEST_APP_RECOVERY_TOKEN') ?? randomBytes(24).toString('base64url');
 	const { opened, expiresAt } = store.openRecovery(token);
 	if (!opened) {
 		console.warn(
-			'TEST_APP_RECOVERY is on, but TEST_APP_RECOVERY_TOKEN was used already. Set another token, or unset it for a random one.'
+			'TEST_APP_RECOVERY is set, but TEST_APP_RECOVERY_TOKEN was used already or its hour is over. Set another token, or unset it for a random one.'
 		);
 		return;
 	}
@@ -285,6 +293,9 @@ export function signIn() {
 		const db = database();
 		const setup = { token: null as string | null };
 		const store = openStore(db);
+		// Roles written before only plain ones were accepted (rules.ts).
+		for (const name of store.normalizeRoles())
+			store.record(null, 'Made member', `${name}: the stored role was not a plain one`);
 		const { auth } = createAuth(db, store, setup);
 		const base = process.env.BETTER_AUTH_URL?.replace(/\/$/, '') ?? '';
 		if (store.userCount() === 0) {
