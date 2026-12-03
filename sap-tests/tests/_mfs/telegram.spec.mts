@@ -137,6 +137,16 @@ test('decoding rejects a telegram with characters outside printable ASCII', () =
 	expect(() => decode(layout, frame.replace('IP', '\u00e4P'))).toThrow(/printable ASCII/);
 });
 
+test('a layout that fills with a character outside printable ASCII still decodes its own telegrams', () => {
+	const zeroFilled = TelegramLayoutSchema.parse({ ...layout, fill: '\u0000' });
+	const fields = { cp: 'IP', hu: '1', result: 'OK' };
+	const frame = encode(zeroFilled, 'SCAN', header, fields).slice(1, -1);
+	expect(frame).toContain('\u0000');
+	expect(decode(zeroFilled, frame).fields).toEqual(fields);
+	// Only the fill is let through: another control character in a field is refused as before.
+	expect(() => decode(zeroFilled, frame.replace('IP', '\nP'))).toThrow(/printable ASCII/);
+});
+
 test('the framer does not keep a start that no end follows within a telegram length', () => {
 	const framer = new Framer(layout);
 	const one = encode(layout, 'LIFE', header);

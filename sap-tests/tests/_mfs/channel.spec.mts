@@ -353,6 +353,8 @@ test('a telegram that is not from the other side to this side is ignored and pro
 	pair
 }) => {
 	const { ewm, plc } = pair;
+	// Without EWM's life telegrams: one of them would prove life in the middle of the test.
+	ewm.channel.faults = { stopLife: true };
 	const heard = plc.channel.lastHeardAt;
 	// Written to the connection as they are: a task under another sender's name, one for another PLC, and bytes
 	// that are no telegram at all.
@@ -375,7 +377,38 @@ test('a telegram that is not from the other side to this side is ignored and pro
 	expect(garbage()?.fields.bytes).toContain('(5000 bytes)');
 
 	// A telegram of this channel is taken as before, and shows the other side is alive.
+	await expect.poll(() => Date.now()).toBeGreaterThan(heard);
 	ewm.channel.send('WT', task('2'));
 	await expect.poll(() => plc.received.length).toBe(1);
-	expect(plc.channel.lastHeardAt).toBeGreaterThanOrEqual(heard);
+	expect(plc.channel.lastHeardAt).toBeGreaterThan(heard);
+});
+
+test('a connection whose other side does not read is closed, and the last telegram is handed back too', async () => {
+	const server = createServer();
+	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+	const address = server.address();
+	const port = typeof address === 'object' && address ? address.port : 0;
+	const accepted = new Promise<Socket>((resolve) => server.once('connection', resolve));
+	// Connected, but nothing ever reads from it: what the PLC writes piles up on the PLC's side.
+	const deaf = connect(port, '127.0.0.1');
+	deaf.pause();
+	const plc = side(await accepted, 'CONS', 'EWM1', demoLayout);
+	try {
+		let last = 0;
+		// Written in one go, so nothing is acknowledged or resent in between.
+		while (plc.channel.open && last < 500_000)
+			plc.channel.send('WTCO', { ...task(String(++last)), result: 'OK' });
+
+		expect(plc.channel.open).toBe(false);
+		expect(plc.log.some((entry) => entry.note === 'the other side does not read: closed')).toBe(
+			true
+		);
+		await expect.poll(() => plc.closedWith()).toBeDefined();
+		// The telegram whose write closed the connection is among those to send again after a reconnect.
+		expect(plc.closedWith()?.map((telegram) => Number(telegram.fields.tanum))).toContain(last);
+	} finally {
+		plc.channel.close();
+		deaf.destroy();
+		await new Promise<void>((resolve) => server.close(() => resolve()));
+	}
 });

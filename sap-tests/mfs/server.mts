@@ -7,7 +7,7 @@
 //   MFS_CONTROL_TOKEN token every control API request must carry (at least 32 characters); required
 //                     when MFS_CONTROL_HOST is not this computer
 //   MFS_ALLOWED_PEERS addresses that may connect to the PLC ports, comma-separated (EWM's application
-//                     servers); without it any address may
+//                     servers); without it any address may. Not applied with MFS_FAKE_EWM=1
 //   MFS_BASE_PORT     first PLC port, the others follow (default 47101; 0 = free ports)
 //   MFS_CONTROL_PORT  HTTP control API (default 47100; 0 = a free port)
 //   MFS_SPEED         time factor (default 1)
@@ -15,7 +15,7 @@
 // When ready it prints one line `MFS_READY {"control":…,"plcs":{…},"fakeEwm":…}` for programs that start it.
 import { createServer } from 'node:http';
 import { z } from 'zod';
-import { Emulator } from './emulator.mts';
+import { allowedPeersFrom, Emulator } from './emulator.mts';
 import { FakeEwm } from './fake-ewm.mts';
 import {
 	authorize,
@@ -59,9 +59,7 @@ const emulator = new Emulator({
 	host,
 	basePort: port(env.MFS_BASE_PORT, 47101),
 	speed,
-	allowedPeers: env.MFS_ALLOWED_PEERS?.split(',')
-		.map((peer) => peer.trim())
-		.filter(Boolean)
+	allowedPeers: allowedPeersFrom(env)
 });
 const plcs = await emulator.start();
 const ewm = env.MFS_FAKE_EWM === '1' ? new FakeEwm({ setup }) : undefined;

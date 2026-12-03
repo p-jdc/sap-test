@@ -395,6 +395,12 @@ export class Channel {
 	}
 
 	#expectAck(seq: string, type: string, fields: Fields, tries: number) {
+		// The write itself closed the connection (the other side does not read): nobody will acknowledge this
+		// telegram, so it is handed back with the others.
+		if (this.#closed) {
+			this.#unacknowledged.push({ type, fields });
+			return;
+		}
 		const key = bare(seq);
 		const timer = setTimeout(() => {
 			this.#pending.delete(key);

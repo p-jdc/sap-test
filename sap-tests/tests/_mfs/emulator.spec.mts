@@ -4,7 +4,7 @@
 // are shortened.
 import { connect, type Socket } from 'node:net';
 import { test as base, expect } from '../../sap-plugin';
-import { Emulator } from '../../mfs/emulator.mts';
+import { allowedPeersFrom, Emulator } from '../../mfs/emulator.mts';
 import { FakeEwm } from '../../mfs/fake-ewm.mts';
 import { loadSetup, type LoadedSetup } from '../../mfs/setup.mts';
 import { foreignLayout } from './foreign-layout.mts';
@@ -582,4 +582,53 @@ test('control API started by the emulator: not for a web page of another site, a
 		(await fetch(`${api}/state`, { headers: { origin: 'https://evil.example' } })).status
 	).toBe(403);
 	expect((await fetch(`${api}/hus`, { method: 'POST', body: '{"hu":"1"}' })).status).toBe(415);
+});
+
+test('control API started by the emulator with a token: only requests that carry it', async ({
+	setup
+}) => {
+	const token = 't'.repeat(48);
+	const emulator = new Emulator({ setup, timing });
+	try {
+		await emulator.start();
+		const api = `http://127.0.0.1:${await emulator.listenControl(0, token)}`;
+		expect((await fetch(`${api}/state`)).status).toBe(401);
+		expect(
+			(await fetch(`${api}/state`, { headers: { authorization: 'Bearer wrong' } })).status
+		).toBe(401);
+		expect(
+			(await fetch(`${api}/state`, { headers: { authorization: `Bearer ${token}` } })).status
+		).toBe(200);
+	} finally {
+		await emulator.stop();
+	}
+});
+
+test('control API without a token listens on 127.0.0.1, whatever host the PLC ports have', async ({
+	setup
+}) => {
+	// The PLC ports on another address of this computer; with a network address the rule is the same.
+	const emulator = new Emulator({ setup, timing, host: '::1' });
+	try {
+		await emulator.start();
+		const port = await emulator.listenControl();
+		expect((await fetch(`http://127.0.0.1:${port}/state`)).status).toBe(200);
+		const onPlcHost = await fetch(`http://[::1]:${port}/state`).then(
+			() => true,
+			() => false
+		);
+		expect(onPlcHost).toBe(false);
+	} finally {
+		await emulator.stop();
+	}
+});
+
+test('MFS_ALLOWED_PEERS is read as a list, and not applied with the simulated EWM', () => {
+	expect(allowedPeersFrom({ MFS_ALLOWED_PEERS: '10.0.0.5, 10.0.0.6,' })).toEqual([
+		'10.0.0.5',
+		'10.0.0.6'
+	]);
+	expect(allowedPeersFrom({})).toBeUndefined();
+	// The simulated EWM connects from this computer: a list for a real EWM's servers would shut it out.
+	expect(allowedPeersFrom({ MFS_ALLOWED_PEERS: '10.0.0.5', MFS_FAKE_EWM: '1' })).toBeUndefined();
 });

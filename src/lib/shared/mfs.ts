@@ -74,9 +74,10 @@ export const MfsStateSchema = z.object({
 
 /**
  * Telegram and event texts carry what a peer on a PLC port sent. The Mock PLC cuts them short (channel.mts);
- * the limit here holds for one that does not, since every entry goes on to each open page.
+ * the limit here holds for one that does not, since every entry goes on to each open page. A longer text is
+ * cut, not refused: one refused entry would fail the whole answer, again at every poll.
  */
-const text = z.string().max(2000);
+const text = z.string().transform((value) => (value.length > 2000 ? value.slice(0, 2000) : value));
 
 export const MfsTelegramSchema = z.object({
 	n: z.number(),

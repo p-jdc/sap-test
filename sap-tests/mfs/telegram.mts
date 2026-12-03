@@ -297,8 +297,9 @@ export function decode(layout: TelegramLayout, raw: string): Telegram {
 			`telegram shorter than its header (${raw.length} < ${headerLength})`,
 			raw
 		);
-	// As strict as encode: field values end up in logs and in telegrams sent back.
-	if (!/^[\x20-\x7e]*$/.test(raw))
+	// As strict as encode: field values end up in logs and in telegrams sent back. The layout's own fill
+	// character is padding, whatever it is.
+	if (!/^[\x20-\x7e]*$/.test(raw.replaceAll(layout.fill, '')))
 		throw new TelegramError('telegram contains characters outside printable ASCII', raw);
 	const [header, offset] = readFields(layout.header, raw, 0, layout.fill);
 	const type = header[layout.roles.typeField] ?? '';

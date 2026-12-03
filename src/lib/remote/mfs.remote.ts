@@ -6,6 +6,7 @@ import {
 	listScenarios,
 	listSetups,
 	mfsAction,
+	mfsNeedsAdmin,
 	mfsStatus,
 	SETUP_NAME,
 	startEmulator,
@@ -21,11 +22,11 @@ const objectId = z.string().regex(/^[A-Za-z0-9-]{1,20}$/);
 
 /**
  * Runs an action against the Mock PLC and notes it in the activity log; its refusal (unknown HU, wrong state,
- * …) reaches the page as a 409. A Mock PLC that runs elsewhere (MFS_EMULATOR_URL) is shared and may be
+ * …) reaches the page as a 409. A Mock PLC that runs elsewhere (MFS_EMULATOR_URL) or in mode `ewm` may be
  * connected to a real EWM: only an admin changes anything on it.
  */
 async function act(what: string, path: string, body: unknown) {
-	if (mfsStatus().external) requireAdmin();
+	if (mfsNeedsAdmin(mfsStatus())) requireAdmin();
 	try {
 		await mfsAction(path, body);
 	} catch (e) {
@@ -50,9 +51,14 @@ export const startMfs = command(
 	async (input) => {
 		// `ewm` opens the PLC ports on MFS_HOST for a real EWM; `demo` stays on this computer.
 		if (input.mode === 'ewm') requireAdmin();
+		const before = mfsStatus().startedAt;
 		try {
 			await startEmulator(input);
 		} catch (e) {
+			// Running all the same when only its scenario did not start: the start is noted either way.
+			const now = mfsStatus();
+			if (now.running && !now.external && now.startedAt !== before)
+				await recordActivity('Mock PLC: started', `${input.setup}, ${input.mode}`);
 			error(409, e instanceof Error ? e.message : String(e));
 		}
 		await recordActivity('Mock PLC: started', `${input.setup}, ${input.mode}`);
@@ -61,7 +67,7 @@ export const startMfs = command(
 
 export const stopMfs = command(async () => {
 	// Whoever may start one in this mode may stop it.
-	if (mfsStatus().mode === 'ewm') requireAdmin();
+	if (mfsNeedsAdmin(mfsStatus())) requireAdmin();
 	const stopped = stopEmulator();
 	if (stopped) await recordActivity('Mock PLC: stopped');
 	return { stopped };

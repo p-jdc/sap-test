@@ -7,12 +7,13 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import type { MfsSnapshot } from '#lib/shared/mfs.js';
+import { MfsEventSchema, MfsTelegramSchema, type MfsSnapshot } from '#lib/shared/mfs.js';
 import {
 	importedPackages,
 	listScenarios,
 	listSetups,
 	mfsAction,
+	mfsNeedsAdmin,
 	mfsStatus,
 	missingPackages,
 	readyPort,
@@ -259,6 +260,37 @@ describe('Mock PLC start line', () => {
 			readyPort('MFS_READY → GR refused (NORT): the layout has no connection')
 		).toBeUndefined();
 		expect(readyPort('MFS_READY {')).toBeUndefined();
+	});
+});
+
+describe('Mock PLC for admins only', () => {
+	test("one that runs elsewhere or in mode ewm; the demo on this computer is anyone's", () => {
+		expect(mfsNeedsAdmin({ external: true })).toBe(true);
+		expect(mfsNeedsAdmin({ external: false, mode: 'ewm' })).toBe(true);
+		expect(mfsNeedsAdmin({ external: false, mode: 'demo' })).toBe(false);
+		// Not running: nothing to change, and anyone may start a demo.
+		expect(mfsNeedsAdmin({ external: false })).toBe(false);
+	});
+});
+
+describe('Mock PLC texts', () => {
+	test('a text longer than the limit is cut, so one entry does not fail the whole answer', () => {
+		const long = 'x'.repeat(3000);
+		const telegram = MfsTelegramSchema.parse({
+			n: 1,
+			at: 0,
+			channel: 'CONS',
+			from: 'EWM1',
+			to: 'CONS',
+			type: '?',
+			seq: '',
+			fields: { bytes: long },
+			note: long
+		});
+		expect(telegram.fields.bytes).toHaveLength(2000);
+		expect(telegram.note).toHaveLength(2000);
+		expect(telegram.channel).toBe('CONS');
+		expect(MfsEventSchema.parse({ n: 1, at: 0, text: long }).text).toHaveLength(2000);
 	});
 });
 

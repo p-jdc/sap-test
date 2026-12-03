@@ -220,6 +220,20 @@ const OUTBOX_SIZE = 1000;
 
 const defaultTiming: ChannelTiming = { ackTimeoutMs: 2000, maxResends: 3, lifeIntervalMs: 10_000 };
 
+/**
+ * The addresses MFS_ALLOWED_PEERS names. Not with the simulated EWM (MFS_FAKE_EWM=1): it connects from this
+ * computer, and a list meant for a real EWM's servers would shut it out.
+ */
+export function allowedPeersFrom(env: {
+	MFS_ALLOWED_PEERS?: string;
+	MFS_FAKE_EWM?: string;
+}): string[] | undefined {
+	if (env.MFS_FAKE_EWM === '1') return undefined;
+	return env.MFS_ALLOWED_PEERS?.split(',')
+		.map((peer) => peer.trim())
+		.filter(Boolean);
+}
+
 export class Emulator {
 	readonly setup: LoadedSetup;
 	#host: string;
@@ -781,9 +795,13 @@ export class Emulator {
 
 	/**
 	 * Starts the HTTP control API used by tests, the app and testers. Resolves with its port. With a `token`
-	 * every request must carry it; without one only requests of this computer are answered (http.mts).
+	 * every request must carry it; without one it listens on this computer only, whatever the PLC ports' host,
+	 * and only requests of this computer are answered (http.mts).
 	 */
 	async listenControl(port = 0, token?: string): Promise<number> {
+		// The Host check that stands in for a token only holds on this computer: from the network a client
+		// names any host it likes.
+		const host = token ? this.#host : '127.0.0.1';
 		const answer = async (request: IncomingMessage, response: ServerResponse) => {
 			authorize(request, token);
 			await this.handle(request, response);
@@ -791,7 +809,7 @@ export class Emulator {
 		this.#control = createHttpServer((request, response) => {
 			answer(request, response).catch((error: unknown) => fail(response, error));
 		});
-		await new Promise<void>((resolve) => this.#control?.listen(port, this.#host, () => resolve()));
+		await new Promise<void>((resolve) => this.#control?.listen(port, host, () => resolve()));
 		const address = this.#control.address();
 		return typeof address === 'object' && address ? address.port : port;
 	}
