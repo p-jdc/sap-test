@@ -1,6 +1,6 @@
 import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
 import { building } from '$app/env';
-import { svelteKitHandler } from 'better-auth/svelte-kit';
+import { isAuthPath } from 'better-auth/svelte-kit';
 import {
 	authMode,
 	crossSiteWrite,
@@ -9,12 +9,14 @@ import {
 	localPeer,
 	signedOutResponse
 } from '#lib/server/auth/policy.js';
+import { withPeer } from '#lib/server/auth/peer.js';
 import { configuredHosts, hostAllowed, namedHost } from '#lib/server/host-check.js';
 import { oldLayoutProblem } from '#lib/server/paths.js';
 import { applyRetention } from '#lib/server/runs-store.js';
 
 const allowed = configuredHosts();
 const mode = authMode();
+const clientIpHeader = process.env.TEST_APP_CLIENT_IP_HEADER?.trim().toLowerCase() || undefined;
 
 /** Loaded only with sign-in on: it needs Bun's SQLite, which the Node unit tests do not have. */
 const signIn = () => import('#lib/server/auth/auth.js').then((m) => m.signIn());
@@ -120,7 +122,9 @@ const requireSession: Handle = async ({ event, resolve }) => {
 	} else if (!isPublicPath(event.url.pathname)) {
 		return signedOutResponse(event.request, event.url);
 	}
-	return svelteKitHandler({ event, resolve, auth, building });
+	// Better Auth's own paths, with the connection's address for its rate limit (peer.ts).
+	if (building || !isAuthPath(event.url.toString(), auth.options)) return resolve(event);
+	return auth.handler(withPeer(event.request, () => event.getClientAddress(), clientIpHeader));
 };
 
 /**

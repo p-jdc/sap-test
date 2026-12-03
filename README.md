@@ -111,13 +111,13 @@ SuccessFactors behind IAS:
 
 ```json
 {
-	"id": "successfactors",
-	"title": "SuccessFactors",
-	"description": "Optional: only for SuccessFactors tests",
-	"optional": true,
-	"signIn": { "method": "ias" },
-	"env": { "url": "SF_URL", "user": "SF_USERNAME", "password": "SF_PASSWORD" },
-	"tests": ["successfactors"]
+  "id": "successfactors",
+  "title": "SuccessFactors",
+  "description": "Optional: only for SuccessFactors tests",
+  "optional": true,
+  "signIn": { "method": "ias" },
+  "env": { "url": "SF_URL", "user": "SF_USERNAME", "password": "SF_PASSWORD" },
+  "tests": ["successfactors"]
 }
 ```
 
@@ -371,8 +371,8 @@ A test asks for an entry with the `testData` fixture, which every `test` from `s
 
 ```ts
 test('order for a blocked customer is refused', async ({ page, testData }) => {
-	const { customer, salesOrganization } = testData('customer-blocked');
-	// …
+  const { customer, salesOrganization } = testData('customer-blocked');
+  // …
 });
 ```
 
@@ -458,7 +458,7 @@ history; after 10 (the reliability criterion of the Home page) the UFT test can 
 | `HOST`                                                    | `127.0.0.1`                    | Address `bun run start` listens on. Another address (the network) needs `TEST_APP_AUTH=passkey`: without sign-in the app refuses to start there, since it can start runs and the recorder with the saved credentials. Unset, the built server listens on `127.0.0.1` however it is started. Without sign-in the app also refuses every request that does not come from this computer, whatever started the server (`vite dev --host`, for example) |
 | `TEST_APP_AUTH`                                           | `off`                          | `passkey`: everyone signs in with a passkey (see below)                                                                                                                                                                                                                                                                                                                                                                                            |
 | `BETTER_AUTH_URL`                                         | unset                          | The app's https address, e.g. `https://lab.example.com`, with sign-in on. Passkeys belong to its host name, and cookies are Secure. Required when `HOST` is not this computer (the app refuses to start without it); on a laptop the address of each request is used                                                                                                                                                                               |
-| `TEST_APP_CLIENT_IP_HEADER`                               | unset                          | The header the reverse proxy sets to the client's address (e.g. `x-real-ip`), for rate limiting per client. Unset, `X-Forwarded-For` is read, which a client can set itself                                                                                                                                                                                                                                                                        |
+| `TEST_APP_CLIENT_IP_HEADER`                               | unset                          | The header the reverse proxy sets to the client's address (e.g. `x-real-ip`), for rate limiting per client. Unset, the connection's address counts: behind a proxy, the proxy's                                                                                                                                                                                                                                                                    |
 | `BETTER_AUTH_SECRET`                                      | generated                      | Signs the session cookies. Unset, one is generated once into `<data dir>/auth-secret` (readable by this user only)                                                                                                                                                                                                                                                                                                                                 |
 | `TEST_APP_SETUP_TOKEN`                                    | random                         | The token of the setup link for the first admin (at least 24 characters). Unset, a random one is logged at each start while nobody is registered                                                                                                                                                                                                                                                                                                   |
 | `TEST_APP_RECOVERY`                                       | unset                          | `on`: logs a recovery link at start, when no admin is left who can sign in; with one, the app does not start. `force`: logs it all the same (a lost passkey; see below). Unset it again afterwards                                                                                                                                                                                                                                                 |
@@ -513,9 +513,10 @@ app's database, `<data dir>/app.sqlite` (Bun's built-in SQLite through
   own name. Admins cannot act as another person (impersonation is off). A session otherwise ends
   after 12 hours without use.
 - **Rate limiting** of sign-in calls is always on (Better Auth turns it on in production mode only).
-  It counts per client address only with `TEST_APP_CLIENT_IP_HEADER` set to the one header your
-  proxy sets; without it, all clients share one limit per call (a client could set
-  `X-Forwarded-For` itself).
+  It counts per client address. Without `TEST_APP_CLIENT_IP_HEADER` that is the address of the
+  connection, never `X-Forwarded-For` (a client could set that itself). Behind a reverse proxy
+  every connection comes from the proxy, so all clients then share one limit and one of them can
+  use it up for everyone: set `TEST_APP_CLIENT_IP_HEADER` to the one header your proxy sets.
 - **Adding a passkey** while signed in needs a sign-in in the last 10 minutes.
 - **Activity** (Settings): sign-ins, registrations, invites, removals, runs, recordings and changed
   settings (the name, never the value), newest first. It stays in the same database; nothing is
@@ -745,7 +746,7 @@ report (the cause, test or application, what it changed) and a diff of every fil
   whatever is in the files.
 - Its changes stay in the working tree of the app's checkout. Nothing is committed: a person checks
   that no assertion was removed or loosened, puts their name in the line `KI-generiert, geprüft
-von:`, and commits, or presses "Discard the repair", which puts back the files as they were
+  von:`, and commits, or presses "Discard the repair", which puts back the files as they were
   before (a file someone changed since is left alone). "Diagnose again" on a repair that was run
   and not discarded goes on from it: the diff and the discard still go back to before the first
   session.

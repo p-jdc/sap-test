@@ -79,7 +79,11 @@ export const revokeInvite = command(
 		requireAdmin();
 		const { store } = await signedIn();
 		const invite = store.revokeInvite(id);
-		if (!invite) error(404, 'This invite was used, has expired or was revoked already.');
+		if (!invite) {
+			// The list this admin sees is out of date: bring it up to date with the refusal.
+			await getInvites().refresh();
+			error(404, 'This invite was used, has expired or was revoked already.');
+		}
 		store.record(currentUser() ?? null, 'Revoked invite', `${invite.name} as ${invite.role}`);
 		await Promise.all([getInvites().refresh(), getActivity().refresh()]);
 	}

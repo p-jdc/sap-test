@@ -22,6 +22,7 @@ import { join } from 'node:path';
 import { DATA_DIR } from '../paths.js';
 import { configuredHosts } from '../host-check.js';
 import { signInLink } from '../../shared/redirect.js';
+import { clientIpHeaders } from './peer.js';
 import { foreignOrigin, localAuthHosts } from './policy.js';
 import { refusal } from './rules.js';
 import { openStore, type Role, type Store } from './store.js';
@@ -139,9 +140,10 @@ function createAuth(db: AppDatabase, store: Store, setup: { token: string | null
 			// Secure cookies with an https address, also behind a proxy that ends TLS.
 			...(appUrl?.protocol === 'https:' ? { useSecureCookies: true } : {}),
 			// By default the client address comes from X-Forwarded-For, which a client can set itself
-			// to get a rate limit of its own. Without a header the proxy is known to set, no header
-			// is read and all clients share one limit per path.
-			ipAddress: { ipAddressHeaders: clientIpHeader ? [clientIpHeader] : [] }
+			// to get a rate limit of its own. Read instead: the header the proxy is known to set, or
+			// the app's own header with the connection's address (peer.ts), so that no client can use
+			// up the limit of the others.
+			ipAddress: { ipAddressHeaders: clientIpHeaders(clientIpHeader) }
 		},
 		hooks: {
 			// On a laptop, only the app's own origin, not another local port (foreignOrigin). Then the
