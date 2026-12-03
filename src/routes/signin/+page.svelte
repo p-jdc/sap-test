@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { isIP } from '#lib/client/address.js';
 	import { authClient } from '#lib/client/auth.js';
+	import { safeRedirect, signInTokens, tokensInFragment } from '#lib/shared/redirect.js';
+	import { replaceState } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 
 	type State =
@@ -14,14 +17,11 @@
 				invite: string | null;
 		  };
 
-	const setup = page.url.searchParams.get('setup');
-	const invite = page.url.searchParams.get('invite');
-	const recover = page.url.searchParams.get('recover');
+	// The one-time tokens of a link live in its fragment, which is never sent to a server.
+	const { setup, invite, recover } = signInTokens(page.url);
+	const inQuery = ['setup', 'invite', 'recover'].some((name) => page.url.searchParams.has(name));
 	// Only a path on this app (the server checks the same before redirecting here).
-	const back = (() => {
-		const r = page.url.searchParams.get('redirect') ?? '/';
-		return r.startsWith('/') && !r.startsWith('//') && !r.startsWith('/\\') ? r : '/';
-	})();
+	const back = safeRedirect(page.url.searchParams.get('redirect'), page.url.origin);
 
 	let info = $state<State | null>(null);
 	let name = $state('');
@@ -30,18 +30,25 @@
 
 	// A passkey belongs to a host name, so the app must be opened by name, not by address.
 	const byAddress = isIP(page.url.hostname);
-	const byName = `${page.url.protocol}//localhost${page.url.port ? ':' + page.url.port : ''}${page.url.pathname}${page.url.search}`;
+	const byName = `${page.url.protocol}//localhost${page.url.port ? ':' + page.url.port : ''}${page.url.pathname}${tokensInFragment(page.url)}`;
 
 	async function load() {
-		const params = [
-			invite ? `invite=${encodeURIComponent(invite)}` : '',
-			setup ? `setup=${encodeURIComponent(setup)}` : '',
-			recover ? `recover=${encodeURIComponent(recover)}` : ''
-		].filter(Boolean);
-		const response = await fetch(
-			`/api/signin-state${params.length > 0 ? `?${params.join('&')}` : ''}`
-		);
+		// Posted, not put in the address: a query string ends up in access logs.
+		const response = await fetch('/api/signin-state', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ setup, invite, recover })
+		});
 		const loaded = (await response.json()) as State;
+		// A link that still has its tokens in the query string loses them there, so they stay out
+		// of the history. Done here, once the router is up.
+		if (inQuery) {
+			const rest = tokensInFragment(page.url);
+			const here = rest.startsWith('?')
+				? resolve(`/signin?${rest.slice(1)}`)
+				: resolve(`/signin#${rest.slice(1)}`);
+			replaceState(here, page.state);
+		}
 		info = loaded;
 		if (!loaded.on || loaded.signedIn) location.replace(back);
 	}
