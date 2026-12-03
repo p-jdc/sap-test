@@ -18,6 +18,12 @@
 		{ href: '/recorder', link: resolve('/recorder'), text: 'Record a test', icon: 'record' },
 		{ href: '/octane', link: resolve('/octane'), text: 'Import from Octane', icon: 'download' },
 		{ href: '/uft', link: resolve('/uft'), text: 'Move from UFT', icon: 'journey-arrive' },
+		{
+			href: '/signavio',
+			link: resolve('/signavio'),
+			text: 'Processes from Signavio',
+			icon: 'workflow-tasks'
+		},
 		{ href: '/mfs', link: resolve('/mfs'), text: 'Mock PLC', icon: 'machine' },
 		{ href: '/idoc', link: resolve('/idoc'), text: 'Mock IDoc', icon: 'inbox' },
 		{ href: '/odata', link: resolve('/odata'), text: 'Mock OData', icon: 'database' },

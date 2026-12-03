@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { delimiter } from 'node:path';
 import { IDOC_SAP_SETTINGS } from '#lib/shared/idoc.js';
 import { OCTANE_SETTINGS } from '#lib/shared/octane.js';
+import { SIGNAVIO_SETTINGS } from '#lib/shared/signavio.js';
 import { UFT_SETTINGS } from '#lib/shared/uft.js';
 import {
 	APP_SECRETS,
@@ -43,9 +44,14 @@ describe('childEnv', () => {
 		expect(env).toMatchObject({ UFT_GIT_URL: '', UFT_GIT_TOKEN: '', UFT_GIT_USER: '' });
 	});
 
+	test('the Signavio workspace and its technical user are empty: only the app reads them', () => {
+		const env = childEnv({}, { ...parent, SIGNAVIO_PASSWORD: 'pw', SIGNAVIO_URL: 'https://s' });
+		expect(env).toMatchObject({ SIGNAVIO_PASSWORD: '', SIGNAVIO_URL: '', SIGNAVIO_USER: '' });
+	});
+
 	test('a run started outside the app drops them too (sap-tests/playwright.config.ts)', () => {
 		// The settings childEnv empties, set as a terminal or the environment file would set them.
-		const names = [...IDOC_SAP_SETTINGS, ...OCTANE_SETTINGS, ...UFT_SETTINGS];
+		const names = [...IDOC_SAP_SETTINGS, ...OCTANE_SETTINGS, ...UFT_SETTINGS, ...SIGNAVIO_SETTINGS];
 		const script = `await import('./playwright.config.ts');
 			console.log(JSON.stringify(${JSON.stringify(names)}.filter((n) => n in process.env)));`;
 		const run = spawnSync('bun', ['-e', script], {

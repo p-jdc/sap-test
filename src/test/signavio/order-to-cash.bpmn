@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:signavio="http://www.signavio.com" id="sid-defs" targetNamespace="http://www.signavio.com" exporter="Signavio Process Editor, http://www.signavio.com" exporterVersion="18.4.0">
+   <collaboration id="sid-collab">
+      <participant id="sid-pool" name="Order to cash" processRef="sid-process"/>
+      <participant id="sid-customer" name="Customer"/>
+      <messageFlow id="sid-msg" sourceRef="sid-customer" targetRef="sid-start"/>
+   </collaboration>
+   <process id="sid-process" name="Order to cash" isExecutable="false">
+      <laneSet id="sid-lanes">
+         <lane id="sid-lane-sales" name="Sales &amp; Service&#10;(S/4HANA)">
+            <flowNodeRef>sid-start</flowNodeRef>
+            <flowNodeRef>sid-order</flowNodeRef>
+            <flowNodeRef>sid-credit</flowNodeRef>
+            <flowNodeRef>sid-blocked</flowNodeRef>
+            <flowNodeRef>sid-release</flowNodeRef>
+            <flowNodeRef>sid-bill</flowNodeRef>
+            <flowNodeRef>sid-end</flowNodeRef>
+         </lane>
+         <lane id="sid-lane-warehouse" name="Warehouse (EWM)">
+            <flowNodeRef>sid-ship</flowNodeRef>
+            <flowNodeRef>sid-timeout</flowNodeRef>
+            <flowNodeRef>sid-escalate</flowNodeRef>
+         </lane>
+      </laneSet>
+      <dataObjectReference id="sid-data" name="Sales order"/>
+      <startEvent id="sid-start" name="Order received">
+         <outgoing>sid-f1</outgoing>
+      </startEvent>
+      <userTask id="sid-order" name="Create sales order"/>
+      <exclusiveGateway id="sid-credit" name="Credit limit&#10;exceeded?" gatewayDirection="Diverging"/>
+      <task id="sid-release" name="Release order"/>
+      <subProcess id="sid-ship" name="Pick, pack and ship">
+         <startEvent id="sid-ship-start" name=""/>
+         <task id="sid-pick" name="Pick"/>
+         <task id="sid-goods-issue" name="Post goods issue"/>
+         <endEvent id="sid-ship-end" name=""/>
+         <sequenceFlow id="sid-s1" sourceRef="sid-ship-start" targetRef="sid-pick"/>
+         <sequenceFlow id="sid-s2" sourceRef="sid-pick" targetRef="sid-goods-issue"/>
+         <sequenceFlow id="sid-s3" sourceRef="sid-goods-issue" targetRef="sid-ship-end"/>
+      </subProcess>
+      <boundaryEvent id="sid-timeout" name="Two days" attachedToRef="sid-ship">
+         <timerEventDefinition id="sid-timer"/>
+      </boundaryEvent>
+      <task id="sid-escalate" name="Escalate"/>
+      <serviceTask id="sid-bill" name="Create invoice"/>
+      <endEvent id="sid-end" name="Invoice sent"/>
+      <endEvent id="sid-blocked" name="Order rejected"/>
+      <sequenceFlow id="sid-f1" sourceRef="sid-start" targetRef="sid-order"/>
+      <sequenceFlow id="sid-f2" sourceRef="sid-order" targetRef="sid-credit"/>
+      <sequenceFlow id="sid-f3" name="No" sourceRef="sid-credit" targetRef="sid-ship"/>
+      <sequenceFlow id="sid-f4" name="Yes" sourceRef="sid-credit" targetRef="sid-release"/>
+      <sequenceFlow id="sid-f5" name="Released" sourceRef="sid-release" targetRef="sid-ship"/>
+      <sequenceFlow id="sid-f6" name="Rejected" sourceRef="sid-release" targetRef="sid-blocked"/>
+      <sequenceFlow id="sid-f7" sourceRef="sid-ship" targetRef="sid-bill"/>
+      <sequenceFlow id="sid-f8" sourceRef="sid-bill" targetRef="sid-end"/>
+      <sequenceFlow id="sid-f9" sourceRef="sid-timeout" targetRef="sid-escalate"/>
+   </process>
+   <bpmndi:BPMNDiagram id="sid-diagram">
+      <bpmndi:BPMNPlane bpmnElement="sid-collab" id="sid-plane"/>
+   </bpmndi:BPMNDiagram>
+</definitions>

@@ -122,7 +122,13 @@ export const FIXED_SETTINGS = [
 	'UFT_GIT_URL',
 	'UFT_GIT_BRANCH',
 	'UFT_GIT_USER',
-	'UFT_GIT_TOKEN'
+	'UFT_GIT_TOKEN',
+	// Where the app reads process models from: SAP Signavio (src/lib/shared/signavio.ts). Only the
+	// app reads them; test runs and recordings never get them.
+	'SIGNAVIO_URL',
+	'SIGNAVIO_TENANT',
+	'SIGNAVIO_USER',
+	'SIGNAVIO_PASSWORD'
 ] as const;
 
 // A value saved for a setting becomes an environment variable of every run. Names that the
