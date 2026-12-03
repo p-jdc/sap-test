@@ -106,18 +106,61 @@ export function withoutRecordedSession(source: string): string {
 
 /** A field that is a password field for certain: its locator says so by the input type. */
 const PASSWORD_TYPE = /type\s*=\s*["']?password/i;
-/** Words that name a password field (the names sap/no-secret-fill goes by); `pwd` also as the prefix of a WebGUI id. */
-const PASSWORD_WORDS = new Set(['password', 'passwort', 'kennwort', 'passcode', 'pwd']);
+/**
+ * Words that name a password field, in the languages a login page is likely to be in, without
+ * accents (the names sap/no-secret-fill goes by are among them); `pwd` also as the prefix of a
+ * WebGUI id. The list cannot be complete: a field labelled in another language, or with another
+ * word, is not found by its name (the log says so after a `web` recording).
+ */
+const PASSWORD_WORDS = [
+	'password',
+	'passwort',
+	'kennwort',
+	'passcode',
+	'passphrase',
+	'passwd',
+	'pwd',
+	'pin',
+	'secret',
+	'mot de passe',
+	'motdepasse',
+	'contrasena',
+	'senha',
+	'wachtwoord',
+	'losenord',
+	'passord',
+	'adgangskode',
+	'salasana',
+	'hasło',
+	'haslo',
+	'heslo',
+	'jelszo',
+	'sifre',
+	'пароль'
+];
+/** The same in scripts that write no spaces between words: found anywhere in the locator. */
+const PASSWORD_SIGNS = ['密码', '密碼', 'パスワード', '비밀번호'];
+/** A text as lower-case words without accents, each with a blank on both sides. */
+function asWords(text: string): string {
+	const words = text
+		.replaceAll(/(\p{Ll})(\p{Lu})/gu, '$1 $2')
+		.normalize('NFD')
+		.replaceAll(/\p{M}/gu, '')
+		.toLowerCase()
+		.replaceAll(/[^\p{L}]+/gu, ' ');
+	return ` ${words} `;
+}
 /**
  * Whether a locator names a password field: one of the words above as a whole word. "Passenger",
- * "Passport", "txtSBOOK-PASSNAME" and "Secretary" are none; `#j_password`, `pwdRSYST-BCODE` and
- * `newPasscode` are.
+ * "Passport", "txtSBOOK-PASSNAME" and "Secretary" are none; `#j_password`, `pwdRSYST-BCODE`,
+ * `newPasscode` and "Mot de passe" are.
  */
 function namedLikePassword(locator: string): boolean {
-	return locator
-		.replaceAll(/([a-z])([A-Z])/g, '$1 $2')
-		.split(/[^A-Za-z]+/)
-		.some((word) => PASSWORD_WORDS.has(word.toLowerCase()));
+	const words = asWords(locator);
+	return (
+		PASSWORD_WORDS.some((word) => words.includes(` ${word} `)) ||
+		PASSWORD_SIGNS.some((sign) => locator.includes(sign))
+	);
 }
 /** A quoted text as the recorders write it. */
 const QUOTED = String.raw`'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"`;
@@ -129,20 +172,154 @@ const TYPED = new RegExp(
 	String.raw`^([ \t]*)await ((?:(?!;[ \t]*\n)[\s\S])*?)\.(?:fill|type|pressSequentially)\(\s*(${QUOTED})\s*,?\s*\);[ \t]*$`,
 	'gm'
 );
+/** Any step that types a text. */
+const TYPED_ANYWHERE = /\.(?:fill|type|pressSequentially)\(\s*['"`]/;
+/**
+ * What to tell the person after a `web` recording that types something: codegen does not say which
+ * field is a password field, and a field's name tells only in the languages and words this app
+ * knows, so a password typed into a field named otherwise is still in the test.
+ */
+export function typedNote(recorder: RecordTarget['recorder'], spec: string): string[] {
+	if (recorder !== 'web' || !TYPED_ANYWHERE.test(spec)) return [];
+	return [
+		'Check what the test types: if you signed in during the recording and the password field has an unusual name, the password may still be in the test. Delete the sign-in steps.'
+	];
+}
 const FIRST_IMPORT = /^import \{([^}]*)\} from /m;
 /** The variable a recorded password is read from, as in the UI5 recorder's specs (sap-plugin/recorder.ts). */
 const PASSWORD_VARIABLE = 'RECORDED_PASSWORD';
 
 /** The text between a literal's quotes, as it was typed. */
 const unquoted = (literal: string) => literal.slice(1, -1).replaceAll(/\\(.)/g, '$1');
-/** `secret` between quotes as a recorder writes it, for both kinds of quote. */
-function quotedForms(secret: string): string[] {
-	const escaped = (quote: string) =>
-		quote + secret.replaceAll('\\', '\\\\').replaceAll(quote, `\\${quote}`) + quote;
-	return [escaped("'"), escaped('"')];
-}
-/** From this length on a password is also looked for inside longer texts; a shorter one would match ordinary words. */
+/** From this length on a password is also looked for anywhere inside a longer text; a shorter one would match ordinary words. */
 const MIN_EMBEDDED = 8;
+/** Calls whose texts say where a field is, not what was typed or passed. */
+const LOCATOR_CALL = /^(?:locator|frameLocator|filter|getBy\w*|locate\w*)$/;
+const NAME_BEFORE = /([A-Za-z_$][\w$]*)\s*$/;
+/** After these a `/` starts a regular expression, not a division. */
+const BEFORE_REGEX = new Set(['', '(', ',', '=', ':', '[', '!', '&', '|', '?', '{', '}', ';']);
+const forRegExp = (text: string) => text.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+
+/**
+ * `secret` as it may stand inside a quoted text: as typed (with the quote's escapes) and as part
+ * of an address.
+ */
+function writtenForms(secret: string, quote: string): string[] {
+	const typed = secret.replaceAll('\\', '\\\\').replaceAll(quote, `\\${quote}`);
+	let inAddress = typed;
+	try {
+		inAddress = encodeURIComponent(secret);
+	} catch {
+		// A half character pair cannot be part of an address.
+	}
+	return [...new Set([typed, inAddress])];
+}
+
+/**
+ * A quoted text (with its quotes) without the passwords of `known`: `'***'` when it is one, else
+ * with `***` where one stands in it. A short password goes only from where an address holds a
+ * password or a value (`//user:…@`, `?name=…`), not from every word that contains it.
+ */
+function withoutPasswordsIn(literal: string, known: string[]): string {
+	const quote = literal.charAt(0);
+	let text = literal.slice(1, -1);
+	for (const secret of known) {
+		for (const form of writtenForms(secret, quote)) {
+			if (text === form) return "'***'";
+			if (secret.length >= MIN_EMBEDDED) {
+				text = text.replaceAll(form, '***');
+				continue;
+			}
+			const found = forRegExp(form);
+			text = text
+				.replaceAll(new RegExp(String.raw`(?<=:\/\/[^/@\s]*:)${found}(?=@)`, 'g'), '***')
+				.replaceAll(new RegExp(String.raw`(?<=[?&#;][^=&#;]*=)${found}(?=$|[&#;])`, 'g'), '***');
+		}
+	}
+	return quote + text + quote;
+}
+
+/** Where the quoted text that starts at `from` ends (the index after its closing quote). */
+function quotedEnd(source: string, from: number): number {
+	const quote = source.charAt(from);
+	let at = from + 1;
+	while (at < source.length) {
+		const c = source.charAt(at);
+		if (c === '\\') at += 2;
+		else if (c === quote) return at + 1;
+		else if (c === '\n' && quote !== '`') return at;
+		else at += 1;
+	}
+	return source.length;
+}
+
+/** Where the regular expression that starts at `from` ends; it stays on its line. */
+function regexEnd(source: string, from: number): number {
+	let at = from + 1;
+	let inClass = false;
+	while (at < source.length) {
+		const c = source.charAt(at);
+		if (c === '\n') return at;
+		if (c === '\\') at += 2;
+		else if (c === '/' && !inClass) return at + 1;
+		else {
+			if (c === '[') inClass = true;
+			else if (c === ']') inClass = false;
+			at += 1;
+		}
+	}
+	return source.length;
+}
+
+/**
+ * `source` without the passwords of `known` in the texts it types or passes: the arguments of
+ * goto, insertText, press and every other call. What says where a field is (the texts of a
+ * locator) and comments stay as they are: a password that is an ordinary word, "password" itself
+ * on a demo system, would otherwise go from `input[type="password"]` and leave a step that finds
+ * no field.
+ */
+function withoutKnownPasswords(source: string, known: string[]): string {
+	if (known.length === 0) return source;
+	let out = '';
+	/** For each open bracket, whether it belongs to a locator call. */
+	const calls: boolean[] = [];
+	let before = '';
+	let at = 0;
+	while (at < source.length) {
+		const c = source.charAt(at);
+		const next = source.charAt(at + 1);
+		let end = at + 1;
+		let piece = c;
+		if (c === '/' && next === '/') {
+			const line = source.indexOf('\n', at);
+			end = line === -1 ? source.length : line;
+			piece = source.slice(at, end);
+		} else if (c === '/' && next === '*') {
+			const close = source.indexOf('*/', at + 2);
+			end = close === -1 ? source.length : close + 2;
+			piece = source.slice(at, end);
+		} else if (c === '/' && BEFORE_REGEX.has(before)) {
+			end = regexEnd(source, at);
+			piece = source.slice(at, end);
+			before = '/';
+		} else if (c === "'" || c === '"' || c === '`') {
+			end = quotedEnd(source, at);
+			piece = source.slice(at, end);
+			const closed = piece.length > 1 && piece.endsWith(c);
+			if (closed && !calls.includes(true)) piece = withoutPasswordsIn(piece, known);
+			before = c;
+		} else {
+			if (c === '(') {
+				const name = NAME_BEFORE.exec(out.slice(-80))?.[1];
+				calls.push(name !== undefined && LOCATOR_CALL.test(name));
+			} else if (c === ')') calls.pop();
+			if (c.trim()) before = c;
+		}
+		out += piece;
+		at = end;
+	}
+	return out;
+}
 
 /**
  * Codegen writes whatever is typed into the spec, a password too: `.fill('the password')`. Returns
@@ -155,8 +332,9 @@ const MIN_EMBEDDED = 8;
  *   `fillSecret` line to take over. `fillSecret` refuses a field that is no password field, so a
  *   live step there could never pass, and the name alone does not say what the field is.
  *
- * A password of the settings that is left anywhere else (another call, part of an address) is
- * replaced by `***`: none may stay in a spec, whatever the statement looks like.
+ * A password of the settings that is left in what another statement types or passes (another call,
+ * part of an address) is replaced by `***`: none may stay there, whatever the statement looks like
+ * (`withoutKnownPasswords`).
  */
 export function withoutTypedPasswords(source: string, secrets: string[] = []): string {
 	const known = new Set(secrets.filter(Boolean));
@@ -183,10 +361,7 @@ export function withoutTypedPasswords(source: string, secrets: string[] = []): s
 			].join('\n');
 		}
 	);
-	for (const secret of known) {
-		for (const form of quotedForms(secret)) without = without.replaceAll(form, "'***'");
-		if (secret.length >= MIN_EMBEDDED) without = without.replaceAll(secret, '***');
-	}
+	without = withoutKnownPasswords(without, [...known]);
 	// The import only for a step that calls it: a comment needs none, and an unused one fails the lint.
 	if (without === source || !/^[ \t]*await fillSecret\(/m.test(without)) return without;
 	return without.replace(FIRST_IMPORT, (line: string, names: string) =>
@@ -589,6 +764,7 @@ export async function startRecording(
 			const savedAs = saveNew(file, spec);
 			rmSync(recordingFull, { force: true });
 			const notes = [
+				...typedNote(target.recorder, spec),
 				...(savedAs === file
 					? []
 					: [`${file} appeared during the recording and was left as it is.`]),

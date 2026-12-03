@@ -193,9 +193,11 @@ describe('OData mock', () => {
 		useOdataMockForTests(true);
 		useOdataMockForTests(false);
 		expect(odataTestProblem()).toContain('no run starts until that is confirmed');
-		expect((await waitFor((s) => !!s.testsBlocked)).testsBlocked).toContain(
-			'have an admin confirm'
-		);
+		// The mock still runs, so the way out is not to start it.
+		const { testsBlocked } = await waitFor((s) => !!s.testsBlocked);
+		expect(testsBlocked).toContain('Have an admin switch them back to the mock');
+		expect(testsBlocked).toContain('stopping the mock and starting it again');
+		expect(testsBlocked).not.toContain('Start the mock again');
 		// Back on the mock: the tests no longer reach the SAP system.
 		useOdataMockForTests(true);
 		expect(odataTestProblem()).toBeUndefined();

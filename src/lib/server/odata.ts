@@ -70,7 +70,9 @@ const blocked = (what: string) =>
 	`${what} while the API tests were set to call it, so no run starts: they would call the SAP system in the settings instead. ${UNBLOCK}`;
 const LOST_FOR_TESTS = blocked('The OData mock stopped');
 const STOPPED_FOR_TESTS = blocked('The OData mock was stopped');
-const SWITCHED_OFF_FOR_TESTS = `The API tests were switched from the OData mock to the SAP system in the settings, so no run starts until that is confirmed. ${UNBLOCK}`;
+// The mock is still running here, so "start it again" would name a button the page does not show.
+const SWITCHED_OFF_FOR_TESTS =
+	'The API tests were switched from the OData mock to the SAP system in the settings, so no run starts until that is confirmed. Have an admin switch them back to the mock on the Mock OData page or confirm there that they may call the SAP system; stopping the mock and starting it again also puts the API tests back on it.';
 
 // The mock belongs to the app that started it: it must not keep its ports open after the app is gone.
 process.once('exit', () => {

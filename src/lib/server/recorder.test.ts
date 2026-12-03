@@ -178,7 +178,7 @@ const withPassword = () =>
 			"\tawait page.goto('https://sap.example.com/fiori');",
 			"\tawait page.getByRole('textbox', { name: 'User' }).fill('U');",
 			"\tawait page.getByRole('textbox', { name: 'Password' }).fill('typed by hand');",
-			"\tawait page.getByRole('textbox', { name: 'PIN' }).fill('P');",
+			"\tawait page.getByRole('textbox', { name: 'Code' }).fill('P');",
 			"\tawait page.getByRole('button', { name: 'Log On' }).click();",
 			'});',
 			''
@@ -457,7 +457,7 @@ describe('a recording on a shared app', () => {
 			"\t// await fillSecret(page.getByRole('textbox', { name: 'Password' }), process.env.RECORDED_PASSWORD!);",
 			// Not a field named like a password, but the password of the settings was typed into it.
 			'\t// FIXME: a password of the settings was typed into this field, which is not named like a password field, and was not recorded. If it is a password field, use the next line and set RECORDED_PASSWORD; if not, type its value with fill().',
-			"\t// await fillSecret(page.getByRole('textbox', { name: 'PIN' }), process.env.RECORDED_PASSWORD!);",
+			"\t// await fillSecret(page.getByRole('textbox', { name: 'Code' }), process.env.RECORDED_PASSWORD!);",
 			"\tawait page.getByRole('button', { name: 'Log On' }).click();",
 			'});',
 			''
@@ -489,7 +489,7 @@ describe('a recording that could not be saved or was left behind', () => {
 		const left = join(dir, 'tests/fiori/demokit/old.recording.ts');
 		writeFileSync(
 			left,
-			`import { test } from '@playwright/test';\n\tawait page.getByLabel('Order').fill('4711');\n\tawait page.locator('input[type="password"]').fill('typed by hand');\n\tawait page.getByLabel('PIN').fill('P');\n`
+			`import { test } from '@playwright/test';\n\tawait page.getByLabel('Order').fill('4711');\n\tawait page.locator('input[type="password"]').fill('typed by hand');\n\tawait page.getByLabel('Code').fill('P');\n`
 		);
 		await recorder.startRecording({ folder: 'webgui', name: 'x' });
 		await stateWhen(recorder, ended);
@@ -607,6 +607,92 @@ describe('withoutTypedPasswords', () => {
 				// A short password is only taken out as a whole text, or "P" would go from every word.
 				`\tawait page.getByLabel('Note').press('***');\n`
 		);
+	});
+});
+
+// A login in an address, put together here so that no line of this file holds one.
+const withLogin = (login: string) => `https://${login}@sap.example.com/app`;
+
+describe('withoutTypedPasswords, beyond English and German and beyond whole texts', () => {
+	const NAMED =
+		'what was typed into this field was not recorded, because the field is named like a password field';
+
+	test('a password field labelled in another language, or as a PIN or passphrase, loses the value', async () => {
+		const { recorder } = await recorderWith(SAP);
+		for (const locator of [
+			`page.getByRole('textbox', { name: 'Mot de passe' })`,
+			`page.getByLabel('Contraseña')`,
+			`page.getByLabel('Senha')`,
+			`page.getByLabel('Wachtwoord')`,
+			`page.getByPlaceholder('Lösenord')`,
+			`page.getByLabel('Пароль')`,
+			`page.getByLabel('密码')`,
+			`page.getByLabel('Passphrase')`,
+			`page.getByLabel('PIN')`,
+			`page.getByLabel('Client secret')`
+		]) {
+			const without = recorder.withoutTypedPasswords(
+				`import { test } from '@playwright/test';\n\tawait ${locator}.fill('typed by hand');\n`
+			);
+			expect(without).not.toContain('typed by hand');
+			expect(without).toContain(`// FIXME: ${NAMED}.`);
+			expect(without).toContain(`// await fillSecret(${locator}, `);
+		}
+	});
+
+	test('a short password of the settings goes from an address that holds it, not from words that contain it', async () => {
+		const { recorder } = await recorderWith(SAP);
+		const spec =
+			`import { test } from '@playwright/test';\n` +
+			`\tawait page.goto('${withLogin('user:pw1')}');\n` +
+			`\tawait page.goto('https://sap.example.com/login?user=u&pass=pw1#start');\n` +
+			`\tawait page.goto('https://sap.example.com/login?pass=a%26b');\n` +
+			`\tawait page.goto('https://sap.example.com/pw1/list?view=pw12');\n`;
+		expect(recorder.withoutTypedPasswords(spec, ['pw1', 'a&b'])).toBe(
+			`import { test } from '@playwright/test';\n` +
+				`\tawait page.goto('${withLogin('user:***')}');\n` +
+				`\tawait page.goto('https://sap.example.com/login?user=u&pass=***#start');\n` +
+				`\tawait page.goto('https://sap.example.com/login?pass=***');\n` +
+				// Part of a path or of a longer value: an ordinary text, as far as anyone can tell.
+				`\tawait page.goto('https://sap.example.com/pw1/list?view=pw12');\n`
+		);
+	});
+
+	test('a password that is an ordinary word stays in locators and in the inserted comment', async () => {
+		const { recorder } = await recorderWith(SAP);
+		const spec =
+			`import { test, expect } from '@playwright/test';\n` +
+			`\tawait page.locator('input[type="password"]').fill('password');\n` +
+			`\tawait page.getByLabel('Note').fill('password');\n` +
+			`\tawait expect(page.getByText('Your password has expired')).toBeVisible();\n` +
+			`\tawait page.getByRole('link', { name: 'Forgot password?' }).click();\n` +
+			`\tawait page.goto('https://sap.example.com/?next=password');\n` +
+			`\tawait expect(page).toHaveURL(/password'reset/);\n`;
+		expect(recorder.withoutTypedPasswords(spec, ['password'])).toBe(
+			`import { test, expect, fillSecret } from '@playwright/test';\n` +
+				`\t// FIXME: a password was typed here. It was not recorded: set RECORDED_PASSWORD or name the variable that holds it.\n` +
+				`\tawait fillSecret(page.locator('input[type="password"]'), process.env.RECORDED_PASSWORD!);\n` +
+				`\t// FIXME: a password of the settings was typed into this field, which is not named like a password field, and was not recorded. If it is a password field, use the next line and set RECORDED_PASSWORD; if not, type its value with fill().\n` +
+				`\t// await fillSecret(page.getByLabel('Note'), process.env.RECORDED_PASSWORD!);\n` +
+				`\tawait expect(page.getByText('Your password has expired')).toBeVisible();\n` +
+				`\tawait page.getByRole('link', { name: 'Forgot password?' }).click();\n` +
+				// What a call passes still loses it.
+				`\tawait page.goto('https://sap.example.com/?next=***');\n` +
+				`\tawait expect(page).toHaveURL(/password'reset/);\n`
+		);
+	});
+});
+
+describe('typedNote', () => {
+	test('asks to check what a web recording types, and only that', async () => {
+		const { recorder } = await recorderWith(SAP);
+		const typing = `\tawait page.getByLabel('Jelszó').fill('x');\n`;
+		expect(recorder.typedNote('web', typing)).toEqual([
+			expect.stringContaining('the password may still be in the test')
+		]);
+		expect(recorder.typedNote('web', `\tawait page.getByRole('button').click();\n`)).toEqual([]);
+		expect(recorder.typedNote('ui5', typing)).toEqual([]);
+		expect(recorder.typedNote('webgui', typing)).toEqual([]);
 	});
 });
 
