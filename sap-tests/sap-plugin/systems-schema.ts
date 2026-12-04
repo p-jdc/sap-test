@@ -13,10 +13,34 @@
  * `ias` and `form` also handle a page that asks for the user first and for the password on a
  * second page.
  */
-export type SignInMethod =
+export type SignInMethod = (
 	| { method: 'sapLogin' }
 	| { method: 'ias' }
-	| { method: 'form'; user: string; password: string; submit: string };
+	| { method: 'form'; user: string; password: string; submit: string }
+) & {
+	/**
+	 * Hosts besides the system's own where its login page may be (an identity service). With
+	 * `sapLogin` the password is typed only on the system's own host or one of these; with `ias`
+	 * and `form` the list is checked when it is given.
+	 */
+	loginHosts?: string[];
+};
+
+/** What kind of system the tests may run on. A productive system is none of them. */
+export const TARGET_ROLES = ['test', 'development', 'sandbox', 'demo', 'training'] as const;
+export type TargetRole = (typeof TARGET_ROLES)[number];
+
+/**
+ * The system the tests are allowed to run on. The sign-in checks the address in the system's URL
+ * setting against it before it types a password, and the OData tests check SAP_API_URL.
+ */
+export type Target = {
+	/** Host names or IP addresses the URL setting may point at. */
+	hosts: string[];
+	/** The client (three digits). The sign-in adds it to the address as sap-client. */
+	client?: string;
+	role: TargetRole;
+};
 
 export type SignInSystem = {
 	/** Project name and session file name: lower case letters, digits and dashes. */
@@ -33,10 +57,25 @@ export type SignInSystem = {
 	tests: string[];
 	/** Folders inside those that do not (for example fiori/demokit, SAP's public demo apps). */
 	exclude?: string[];
+	/** The hosts and client the tests may run on. Without it nothing checks where they run. */
+	target?: Target;
 };
 
 const ID = /^[a-z][a-z0-9-]*$/;
-const VAR = /^[A-Z][A-Z0-9_]*$/;
+// A system's settings are named by what they hold: <NAME>_URL, <NAME>_USER or _USERNAME,
+// <NAME>_PASS or _PASSWORD. A name of any other shape could be a variable of the run's own
+// environment, whose value the sign-in would then type into the system's login page.
+const VAR = {
+	url: /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_URL$/,
+	user: /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_USER(?:NAME)?$/,
+	password: /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_PASS(?:WORD)?$/
+} as const;
+const VAR_HINT = {
+	url: 'a name that ends with _URL, like SAP_URL',
+	user: 'a name that ends with _USER or _USERNAME, like SAP_USERNAME',
+	password: 'a name that ends with _PASS or _PASSWORD, like SAP_PASSWORD'
+} as const;
+const CLIENT = /^\d{3}$/;
 const FOLDER = /^[\w-]+(\/[\w-]+)*$/;
 
 type Fail = (message: string) => never;
@@ -57,16 +96,65 @@ function folders(value: unknown, where: string, fail: Fail): string[] {
 	return value;
 }
 
+/** A typo in a key ("exlude") would otherwise change what runs without a word. */
+function knownKeys(value: unknown, keys: readonly string[], where: string, fail: Fail) {
+	for (const key of Object.keys(record(value)))
+		if (!keys.includes(key)) fail(`${where}: unknown key "${key}" (known: ${keys.join(', ')})`);
+}
+
+/** A host name or IP address alone, lower case: no scheme, port, path or user. */
+function asHost(value: unknown): string | undefined {
+	if (!isText(value)) return undefined;
+	const host = value.trim().toLowerCase();
+	const url = URL.canParse(`https://${host}/`) ? new URL(`https://${host}/`) : undefined;
+	return url?.hostname === host && !url.port && !url.username ? host : undefined;
+}
+
+function hosts(value: unknown, where: string, fail: Fail): string[] {
+	const list = Array.isArray(value) ? value.map(asHost) : [];
+	const found = list.filter((host): host is string => host !== undefined);
+	if (found.length === 0 || found.length !== list.length)
+		fail(
+			`${where} must be a list of host names or IP addresses, without https://, port or path, like ["s4-test.example.com"]`
+		);
+	return found;
+}
+
+function target(value: unknown, where: string, fail: Fail): Target {
+	knownKeys(value, ['hosts', 'client', 'role'], where, fail);
+	const t = record(value);
+	const role = TARGET_ROLES.find((r) => r === t.role);
+	if (!role)
+		fail(
+			`${where}.role must be one of ${TARGET_ROLES.join(', ')}: the tests create and change data and never run on a productive system`
+		);
+	if (t.client !== undefined && !(isText(t.client) && CLIENT.test(t.client)))
+		fail(`${where}.client must be the three digits of the client, like "100"`);
+	return {
+		hosts: hosts(t.hosts, `${where}.hosts`, fail),
+		...(isText(t.client) ? { client: t.client } : {}),
+		role
+	};
+}
+
 function method(value: unknown, where: string, fail: Fail): SignInMethod {
 	const m = record(value);
-	if (m.method === 'sapLogin' || m.method === 'ias') return { method: m.method };
+	const loginHosts =
+		m.loginHosts === undefined
+			? {}
+			: { loginHosts: hosts(m.loginHosts, `${where}.loginHosts`, fail) };
+	if (m.method === 'sapLogin' || m.method === 'ias') {
+		knownKeys(value, ['method', 'loginHosts'], where, fail);
+		return { method: m.method, ...loginHosts };
+	}
 	if (m.method === 'form') {
+		knownKeys(value, ['method', 'user', 'password', 'submit', 'loginHosts'], where, fail);
 		const { user, password, submit } = m;
 		if (!isText(user) || !isText(password) || !isText(submit))
 			fail(
 				`${where}: method "form" needs "user", "password" and "submit" (field labels and button name)`
 			);
-		return { method: 'form', user, password, submit };
+		return { method: 'form', user, password, submit, ...loginHosts };
 	}
 	return fail(`${where}.method must be "sapLogin", "ias" or "form"`);
 }
@@ -87,6 +175,18 @@ export function systemOfFile<T extends Pick<SignInSystem, 'tests' | 'exclude'>>(
 			s.tests.some((t) => file.startsWith(`${t}/`)) &&
 			!(s.exclude ?? []).some((e) => file.startsWith(`${e}/`))
 	);
+}
+
+/**
+ * The login hosts of the system whose user and password settings have these names, which is how
+ * the recorder is told its system (record.mjs, `--env`). Undefined when it names none.
+ */
+export function loginHostsFor(
+	systems: readonly Pick<SignInSystem, 'env' | 'signIn'>[],
+	names: { user: string; password: string }
+): string[] | undefined {
+	return systems.find((s) => s.env.user === names.user && s.env.password === names.password)?.signIn
+		.loginHosts;
 }
 
 /**
@@ -133,8 +233,10 @@ export const FIXED_SETTINGS = [
 
 // A value saved for a setting becomes an environment variable of every run. Names that the
 // shell, Node, Bun, Playwright or the app read themselves are not settings.
+// The loader's, the proxy's, Git's and the certificate store's variables change what every program
+// of a run loads, where its requests go and whom it trusts.
 const RESERVED =
-	/^(?:PATH|HOME|USER|SHELL|CI|DEBUG|TMPDIR|(?:NODE|NPM|BUN|PLAYWRIGHT|PW|TEST_APP|MFS)_.*)$/;
+	/^(?:PATH|HOME|USER|SHELL|CI|DEBUG|TMPDIR|(?:HTTPS?|ALL|NO|FTP)_PROXY|SSL_CERT_(?:FILE|DIR)|(?:NODE|NPM|BUN|PLAYWRIGHT|PW|TEST_APP|MFS|LD|DYLD|GIT|SSH|SAP_SIGNIN)_.*)$/;
 
 /**
  * Checks the text of systems.json. Every problem is an error that names `file`.
@@ -149,23 +251,37 @@ export function parseSystems(text: string, file: string): SignInSystem[] {
 	} catch (error) {
 		return fail(`not valid JSON: ${String(error)}`);
 	}
+	knownKeys(data, ['$schema', 'systems'], 'the file', fail);
 	const list = record(data).systems;
 	if (!Array.isArray(list)) fail('needs a "systems" list');
 	const systems = list.map((raw, i): SignInSystem => {
 		const s = record(raw);
 		const where = `systems[${i}]`;
-		if (!isText(s.id) || !ID.test(s.id) || s.id === 'chromium')
-			fail(`${where}.id must be lower case letters, digits and dashes, and not "chromium"`);
+		knownKeys(
+			raw,
+			['id', 'title', 'description', 'optional', 'signIn', 'env', 'tests', 'exclude', 'target'],
+			where,
+			fail
+		);
+		// "<id>-sign-in" and "<id>-sign-out" are the names of each system's own projects.
+		if (!isText(s.id) || !ID.test(s.id) || s.id === 'chromium' || /-sign-(?:in|out)$/.test(s.id))
+			fail(
+				`${where}.id must be lower case letters, digits and dashes, not "chromium" and not ending with -sign-in or -sign-out`
+			);
 		if (!isText(s.title)) fail(`${where}.title is missing`);
+		// The title is part of the sign-in's test title, where "@" starts a tag: the tag of another
+		// system would run this sign-in in that system's project.
+		if (/[@\r\n]/.test(s.title)) fail(`${where}.title must not contain "@" or a line break`);
+		knownKeys(s.env, ['url', 'user', 'password'], `${where}.env`, fail);
 		const env = record(s.env);
 		for (const key of ['url', 'user', 'password'] as const) {
 			const name = env[key];
-			if (!isText(name) || !VAR.test(name))
-				fail(`${where}.env.${key} must be a variable name like SAP_URL`);
+			if (!isText(name)) fail(`${where}.env.${key} is missing`);
+			// Before the shape: a name like NODE_OPTIONS gets the reason that matters.
 			if (RESERVED.test(name))
 				fail(`${where}.env.${key}: "${name}" is a variable other programs read, not a setting`);
+			if (!VAR[key].test(name)) fail(`${where}.env.${key} must be ${VAR_HINT[key]}`);
 		}
-		if (!String(env.url).endsWith('_URL')) fail(`${where}.env.url must end with _URL`);
 		const tests = folders(s.tests, `${where}.tests`, fail);
 		if (tests.length === 0) fail(`${where}.tests needs at least one folder`);
 		const exclude = folders(s.exclude, `${where}.exclude`, fail);
@@ -180,7 +296,8 @@ export function parseSystems(text: string, file: string): SignInSystem[] {
 			signIn: method(s.signIn, `${where}.signIn`, fail),
 			env: { url: String(env.url), user: String(env.user), password: String(env.password) },
 			tests,
-			...(exclude.length > 0 ? { exclude } : {})
+			...(exclude.length > 0 ? { exclude } : {}),
+			...(s.target === undefined ? {} : { target: target(s.target, `${where}.target`, fail) })
 		};
 	});
 	systems.forEach((a, i) => {

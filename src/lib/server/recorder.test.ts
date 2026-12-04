@@ -481,7 +481,12 @@ describe('recorderInvocation', () => {
 
 	test('the SAP recorders accept a self-signed certificate on the host of SAP_SELF_SIGNED_HOST only', async () => {
 		const { recorder, systems, system } = await recorderWith(SAP);
-		const trial = { ...env, SAP_SELF_SIGNED_HOST: 'SAP.example.com' };
+		// A trial appliance reached by its IP address: a host with a public name gets no exception.
+		const trial = {
+			...env,
+			SAP_URL: 'https://203.0.113.10:44301/fiori',
+			SAP_SELF_SIGNED_HOST: '203.0.113.10'
+		};
 		const args = (
 			kind: 'ui5' | 'webgui' | 'web',
 			id: string,
@@ -496,8 +501,8 @@ describe('recorderInvocation', () => {
 				url,
 				settings
 			).args;
-		expect(args('ui5', 'sap', env.SAP_URL, trial)).toContain('--ignore-https-errors');
-		const webgui = args('webgui', 'sap', env.SAP_URL, trial);
+		expect(args('ui5', 'sap', trial.SAP_URL, trial)).toContain('--ignore-https-errors');
+		const webgui = args('webgui', 'sap', trial.SAP_URL, trial);
 		// Before the login flag, which the recorder replaces with --sap-login at the very end.
 		expect(webgui.slice(-2)).toEqual(['--ignore-https-errors', '--sap-login-from-env']);
 		// Not without the setting, not for another host, not for a person's sign-in (Ariba).
@@ -506,9 +511,12 @@ describe('recorderInvocation', () => {
 			'--ignore-https-errors'
 		);
 		expect(
-			args('web', 'ariba', 'https://ariba.example.com', {
+			args('ui5', 'sap', env.SAP_URL, { ...env, SAP_SELF_SIGNED_HOST: 'SAP.example.com' })
+		).not.toContain('--ignore-https-errors');
+		expect(
+			args('web', 'ariba', 'https://198.51.100.7', {
 				...trial,
-				SAP_SELF_SIGNED_HOST: 'ariba.example.com'
+				SAP_SELF_SIGNED_HOST: '198.51.100.7'
 			})
 		).not.toContain('--ignore-https-errors');
 	});

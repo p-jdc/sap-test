@@ -14,7 +14,7 @@
 	import { view } from '#lib/client/view.svelte.js';
 	import { failureOf } from '#lib/shared/failure-text.js';
 	import { matchFlow } from '#lib/shared/flow-match.js';
-	import { duration, scopeLabel, when } from '#lib/shared/format.js';
+	import { duration, isSignOut, scopeLabel, when } from '#lib/shared/format.js';
 	import {
 		getRun,
 		getRuns,
@@ -41,7 +41,9 @@
 		return failureOf(matchFlow(specTests, run?.tests ?? [], t.key).test, withSteps);
 	}
 	/** The tests of a sign-in that failed did not run (Playwright skips them). */
-	const signInFailed = $derived(run?.tests.some((t) => t.setup && t.status === 'failed') ?? false);
+	const signInFailed = $derived(
+		run?.tests.some((t) => t.setup && !isSignOut(t) && t.status === 'failed') ?? false
+	);
 	/** The last action's error; cleared when the page moves to another run. */
 	let error = $derived.by<string | null>(() => {
 		void id;
@@ -227,7 +229,12 @@
 				<span class="muted dur">{duration(t.duration)}</span>
 			</div>
 			<div class="test-body">
-				{#if t.setup}
+				{#if isSignOut(t)}
+					<span class="muted">
+						Ends the SAP session the tests of this run used and deletes the saved session, so
+						nothing a failed test recorded can be used to sign in.
+					</span>
+				{:else if t.setup}
 					<span class="muted">
 						Signs in once for the tests of this run, which start signed in. It runs without a trace
 						or video, so the password stays out of the run's records.
@@ -270,6 +277,11 @@
 				{/if}
 				{#if t.error && view.technical}
 					<pre class="log">{t.error.message}</pre>
+				{:else if t.error && isSignOut(t)}
+					<ui5-message-strip design="Critical" hide-close-button>
+						Signing out did not finish. The tests ran and their results stand; the SAP session ends
+						by the system's own time limit.
+					</ui5-message-strip>
 				{:else if t.error && t.setup}
 					<ui5-message-strip design="Negative" hide-close-button>
 						Signing in failed, so the tests that need it did not run. Check the user and password in

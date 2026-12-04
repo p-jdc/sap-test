@@ -5,6 +5,8 @@
 import type { HttpDestination } from '@sap-cloud-sdk/connectivity';
 import { test as base, expect } from './index';
 import { isInsecureHttp } from './secure-url';
+import { signInSystems } from './systems';
+import { apiTarget } from './target';
 import { apiOutboundDeliverySrv } from '../odata/clients/API_OUTBOUND_DELIVERY_SRV';
 import { apiSalesOrderSrv } from '../odata/clients/API_SALES_ORDER_SRV';
 import { gwsampleBasic } from '../odata/clients/GWSAMPLE_BASIC';
@@ -23,6 +25,8 @@ export interface SapApiFixtures {
 	 * (basic authentication) and optionally SAP_CLIENT. Pass it to every `.execute()`. Skips the
 	 * test when it is not configured. Deliberately no fallback to SAP_URL: API tests write data,
 	 * and a missing variable must not send them, or the UI user's password, to another system.
+	 * When systems.json names where the tests may run (`target`), SAP_API_URL must be on one of
+	 * those hosts and SAP_CLIENT that system's client; otherwise the test fails before any request.
 	 */
 	sapApi: HttpDestination;
 	/** Typed client for the SAP Gateway sample service GWSAMPLE_BASIC. */
@@ -38,6 +42,8 @@ export interface SapApiFixtures {
 	cleanup: Cleanup;
 }
 
+let warned = false;
+
 function sapApiDestination(): { destination?: HttpDestination; missing: string[] } {
 	const { SAP_API_URL: url, SAP_API_USERNAME: username, SAP_API_PASSWORD: password } = process.env;
 	const missing = [
@@ -51,6 +57,12 @@ function sapApiDestination(): { destination?: HttpDestination; missing: string[]
 		throw new Error(
 			'SAP_API_URL must start with https://: over http:// the password would cross the network unencrypted.'
 		);
+	const target = apiTarget(signInSystems(), url, process.env.SAP_CLIENT || undefined);
+	if (target.problem) throw new Error(target.problem);
+	if (target.warning && !warned) {
+		warned = true;
+		console.warn(target.warning);
+	}
 	return {
 		missing,
 		destination: {
@@ -58,7 +70,7 @@ function sapApiDestination(): { destination?: HttpDestination; missing: string[]
 			username,
 			password,
 			authentication: 'BasicAuthentication',
-			sapClient: process.env.SAP_CLIENT || undefined
+			sapClient: target.client
 		}
 	};
 }
