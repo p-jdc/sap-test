@@ -7,6 +7,7 @@ import {
 	isPublicPath,
 	signedOutResponse
 } from '#lib/server/auth/policy.js';
+import { backupFromEnv, startBackups } from '#lib/server/db/backup.js';
 import { configuredHosts, hostAllowed } from '#lib/server/host-check.js';
 import { oldLayoutProblem } from '#lib/server/paths.js';
 import { applyRetention } from '#lib/server/runs-store.js';
@@ -32,12 +33,18 @@ function tidy() {
 }
 
 export const init: ServerInit = async () => {
-	const problem = exposureProblem(mode) ?? oldLayoutProblem();
+	const backup = backupFromEnv();
+	const problem =
+		exposureProblem(mode) ??
+		oldLayoutProblem() ??
+		(backup && 'problem' in backup ? backup.problem : null);
 	if (problem) throw new Error(problem);
 	if (mode === 'passkey') await signIn();
 	tidy();
 	// unref: the timer alone must not keep the process alive.
 	setInterval(tidy, DAY).unref();
+	// After tidy: the first backup then holds the run history as the retention rules left it.
+	if (backup && !('problem' in backup)) startBackups(backup);
 };
 
 /** Refuses requests sent to a host name the app does not know (see host-check.ts). */
