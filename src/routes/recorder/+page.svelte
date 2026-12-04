@@ -6,7 +6,7 @@
 	import { flowHref, recorderHref, settingsHref, testsHref } from '#lib/client/links.js';
 	import { errorMessage } from '#lib/client/run-actions.js';
 	import { view } from '#lib/client/view.svelte.js';
-	import { RECORDER_LABEL } from '#lib/shared/format.js';
+	import { RECORDER_LABEL, specName } from '#lib/shared/format.js';
 	import { getEnvStatus, getSpecs } from '#lib/remote/specs.remote.js';
 	import { getRecorder, startRecorder, stopRecorder } from '#lib/remote/recorder.remote.js';
 
@@ -269,8 +269,8 @@
 				{#if savedKey}
 					<a href={flowHref(savedKey)}>Open its steps</a> to look at them and run it.
 				{:else}
-					<a href={testsHref({ q: name.trim() || null })}>Find it under Tests</a> to look at its steps
-					and run it.
+					<a href={testsHref(saved ? { q: specName(saved) } : {})}>Find it under Tests</a> to look at
+					its steps and run it.
 				{/if}
 				{#if view.technical}Clean it up with the AI assistant first (guide §4.7).{/if}
 			</ui5-message-strip>

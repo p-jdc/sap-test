@@ -282,7 +282,7 @@
 			title-text="Imported"
 			subtitle-text={view.technical
 				? 'Check each plan before code is written from it'
-				: 'Each test has its steps as headings, and nothing happens in them yet'}
+				: 'A new test has its steps as headings, and nothing happens in them yet'}
 		></ui5-card-header>
 		<div class="card-body">
 			<ul class="imported">
@@ -290,7 +290,11 @@
 					<li>
 						<strong>{result.name}</strong> ({result.id}): plan {OUTCOME[result.plan.outcome]}, test
 						{view.technical ? 'file ' : ''}{OUTCOME[result.spec.outcome]}
-						<ImportedNext spec={result.spec.file} plan={result.plan.file} write />
+						<ImportedNext
+							spec={result.spec.file}
+							plan={result.plan.file}
+							write={result.spec.outcome !== 'kept'}
+						/>
 						{#each result.notes as note (note)}<div class="muted">{note}</div>{/each}
 					</li>
 				{/each}
