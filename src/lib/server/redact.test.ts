@@ -41,4 +41,16 @@ describe('redactor', () => {
 		// A login with no password adds nothing to mask.
 		expect(redactor([], [{ user: 'u', password: '' }])('u:')).toBe('u:');
 	});
+
+	test('masks a base64 secret with the base64 text it stands in, and keeps the path before it', () => {
+		const redact = redactor(['S3cret!Pass']);
+		// `us:` is three bytes, so the secret's base64 text stands whole inside the longer one.
+		const longer = Buffer.from('us:S3cret!Pass and more').toString('base64');
+		expect(redact(`/path/${longer}`)).toBe('/path/***');
+		expect(redact(`x_auth_${longer} next`)).toBe('x_auth_*** next');
+		const url = Buffer.from('us:S3cret!Pass and more').toString('base64url');
+		expect(redact(`?next=/sso/${url}&a=1`)).toBe('?next=/sso/***&a=1');
+		// A secret whose base64 text is short is masked where it stands: words keep their rest.
+		expect(redactor(['ab'])('PLAYWIxyz')).toBe('PLA***xyz');
+	});
 });
