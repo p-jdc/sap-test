@@ -7,9 +7,12 @@ import {
 	BLANK_SEED,
 	describePlannerTool,
 	extraHosts,
+	internalHosts,
+	internalRefusal,
 	plannerDecision,
 	sessionTarget,
 	SIGNED_IN_SEED,
+	testHosts,
 	webHost,
 	type PlannerLimits
 } from './planner-rules.js';
@@ -218,6 +221,102 @@ describe('sessionTarget', () => {
 		expect(sessionTarget({}, { ...sap, address: undefined })).toBe(
 			'SAP test system has no address yet (SAP_URL, Settings page).'
 		);
+	});
+});
+
+describe('internalHosts', () => {
+	const named = ['mock.internal:8443'];
+	const system = ['sap.corp:44300'];
+
+	test('a local app reaches any address: its user owns the computer', () => {
+		const may = internalHosts({ local: true, named: [] });
+		expect(may('localhost:5173', 'loopback')).toBe(true);
+		expect(may('typed.example:443', 'link-local')).toBe(true);
+	});
+
+	test('on a server, an address a person typed must be a public one', () => {
+		const may = internalHosts({ local: false, named, system });
+		expect(may('typed.example:443', 'loopback')).toBe(false);
+		expect(may('169.254.169.254:80', 'link-local')).toBe(false);
+		expect(may('typed.example:443', 'private')).toBe(false);
+	});
+
+	test('on a server, a system of systems.json may lie in a private network, but not on the server or the link', () => {
+		const may = internalHosts({ local: false, named, system });
+		expect(may('sap.corp:44300', 'private')).toBe(true);
+		expect(may('sap.corp:44300', 'loopback')).toBe(false);
+		expect(may('sap.corp:44300', 'link-local')).toBe(false);
+	});
+
+	test('on a server, a host the operator named is reached wherever it lies', () => {
+		const may = internalHosts({ local: false, named, system });
+		expect(may('mock.internal:8443', 'loopback')).toBe(true);
+		expect(may('mock.internal:8443', 'private')).toBe(true);
+	});
+
+	test('on a server, a host named or set for one port is not reached there on another', () => {
+		const may = internalHosts({ local: false, named, system });
+		expect(may('mock.internal:5173', 'loopback')).toBe(false);
+		expect(may('mock.internal:443', 'private')).toBe(false);
+		expect(may('sap.corp:8080', 'private')).toBe(false);
+	});
+
+	test('says which of the two an address of a session is', () => {
+		expect(sessionTarget({ address: 'https://sdk.openui5.org/cart' })).toHaveProperty(
+			'ofSystem',
+			false
+		);
+		expect(
+			sessionTarget(
+				{},
+				{ id: 'sap', title: 'SAP', setting: 'SAP_URL', address: 'https://sap.corp:44300/' }
+			)
+		).toHaveProperty('ofSystem', true);
+	});
+
+	test('names the hosts it refused and how an operator allows one', () => {
+		expect(internalRefusal(['10.0.0.5'])).toMatch(/^10\.0\.0\.5 is an address on the app's own/);
+		expect(internalRefusal(['a', 'b'])).toMatch(/TEST_APP_PLANNER_HOSTS/);
+	});
+});
+
+describe('testHosts', () => {
+	test("finds the system's address and the addresses the test's code spells out", () => {
+		const source = [
+			"const APP = 'https://ui5.sap.com/test-resources/cart/index.html?sap-ui-theme=x';",
+			'await page.goto("http://localhost:8080/start");',
+			'await page.goto(`https://${host}/built-at-run-time`);',
+			"await page.goto('/relative');"
+		].join('\n');
+		expect(testHosts(source, 'https://sap.corp:44300/sap/bc/ui2/flp')).toEqual({
+			hosts: ['sap.corp:44300', 'ui5.sap.com', 'localhost:8080'],
+			endpoints: ['sap.corp:44300', 'ui5.sap.com:443', 'localhost:8080'],
+			system: ['sap.corp:44300']
+		});
+	});
+
+	test('an address in a comment is not a host of the test', () => {
+		const source = [
+			'// see https://github.com/org/repo/issues/12',
+			'/* notes: https://wiki.example/page',
+			'   and https://pastebin.example/x */',
+			"await page.goto('https://app.example/start'); // was http://old.example/",
+			"const text = 'not a comment: // https://kept.example/';",
+			'/** https://docs.example */ await page.goto("https://second.example");'
+		].join('\n');
+		expect(testHosts(source).hosts).toEqual(['app.example', 'kept.example', 'second.example']);
+	});
+
+	test('knows no host for a test that names none and starts signed in nowhere', () => {
+		expect(testHosts("await page.goto(process.env.APP_URL!);\nawait page.goto('/x');")).toEqual({
+			hosts: [],
+			endpoints: [],
+			system: []
+		});
+	});
+
+	test('leaves out an address with a login in it', () => {
+		expect(testHosts(`await page.goto('${WITH_LOGIN}');`).hosts).toEqual([]);
 	});
 });
 

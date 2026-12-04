@@ -63,7 +63,7 @@ const READ_TOOLS = new Set(['Read', 'Glob', 'Grep', 'LS']);
 const DENIED_MCP_TOOLS = new Set(['mcp__playwright-test__browser_run_code_unsafe']);
 const RESPONSE_PARTS = new Set(['response-headers', 'response-body']);
 /** Playwright's raw recordings of a test: the network with its cookies, the trace, the video. */
-const RAW_RECORDING = /(^|\/)\.playwright-artifacts|\.(network|trace|zip|webm|stacks)$/;
+const RAW_RECORDING = /(^|\/)\.playwright-artifacts|\.(network|trace|zip|webm|stacks)$/i;
 const WRITE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit']);
 /**
  * The tools that load and run test code in the MCP server's process (test_list imports every
@@ -116,9 +116,78 @@ function insideFolder(raw: string, root: string, folder: string): boolean {
 	return !!real && !!realFolder && within(realFolder, nodePath.relative(realFolder, real)) !== null;
 }
 
-/** A name that holds passwords or a signed-in session, wherever it is. */
+/**
+ * A name that holds passwords or a signed-in session, wherever it is. Whatever its case: on a
+ * file system that ignores case (macOS, Windows) `.ENV` is the settings file too.
+ */
 function secretName(rel: string): boolean {
-	return rel.split('/').some((part) => part.startsWith('.env') || part === '.auth');
+	return rel
+		.toLowerCase()
+		.split('/')
+		.some((part) => part.startsWith('.env') || part === '.auth');
+}
+
+/** A file of the results that holds a session or a raw recording, by its name as given and as resolved. */
+function secretPath(abs: string): boolean {
+	const names = [toPosix(abs), toPosix(realPath(abs) ?? abs)];
+	return names.some((name) => secretName(name) || RAW_RECORDING.test(name));
+}
+
+/** The one test a session may run and debug: the healer's failed test. */
+export type OnlyTest = {
+	/** Its file, absolute. */
+	file: string;
+	/**
+	 * The line the test starts at in the file as it is now, or undefined when the file no longer
+	 * holds it (renamed or removed since the run).
+	 */
+	line: number | undefined;
+	/** Whether it is the only test of its file, so that the file alone selects it. */
+	alone: boolean;
+	/** Its id in the run, which is Playwright's. */
+	testId: string;
+	/** The project it runs in. */
+	project: string;
+	/** The folders a relative location may start from: the repository and the test project. */
+	roots: readonly string[];
+};
+
+const strings = (value: unknown): string[] | null =>
+	Array.isArray(value) && value.every((item) => typeof item === 'string') ? value : null;
+
+/**
+ * Why a call of test_run or test_debug is not for the one test, or undefined. Playwright reads a
+ * location as a pattern: only the test's own file with the test's line is accepted, so that no
+ * folder, no other file and no other test of the file runs with it. The file without a line is
+ * enough only when the test is the one test in it.
+ */
+function otherTest(tool: string, input: ToolInput, only: OnlyTest): string | undefined {
+	if (tool === 'mcp__playwright-test__test_run') {
+		const locations = input.locations === undefined ? [] : strings(input.locations);
+		const projects = input.projects === undefined ? [] : strings(input.projects);
+		const same = (location: string) => {
+			const [, file = location, line] = /^(.*?):(\d+)(?::\d+)?$/.exec(location) ?? [];
+			if (!only.roots.some((root) => nodePath.resolve(root, file) === only.file)) return false;
+			return line === undefined ? only.alone : Number(line) === only.line;
+		};
+		if (!locations || locations.length === 0 || !locations.every((l) => same(l))) {
+			if (only.line === undefined && !only.alone)
+				return `The failing test is no longer found in ${only.file}, which holds other tests, so it cannot be run alone. Finish with your report and say so.`;
+			const at = only.line === undefined ? only.file : `${only.file}:${only.line}`;
+			const whole = only.alone ? '' : ' The file without that line would run its other tests too.';
+			return `Run only the failing test: give test_run the location ${at} (project "${only.project}") and no other.${whole}`;
+		}
+		if (!projects || projects.some((p) => p !== only.project))
+			return `Run the failing test only in its project "${only.project}".`;
+		return undefined;
+	}
+	if (tool === 'mcp__playwright-test__test_debug') {
+		const test = toolInput(input.test);
+		return test.id === only.testId
+			? undefined
+			: `Debug only the failing test (id ${only.testId}). If its id changed since the run, run it with test_run at ${only.file} (project "${only.project}").`;
+	}
+	return undefined;
 }
 
 /** A tool call's input as Claude Code passes it: JSON whose shape depends on the tool. */
@@ -149,7 +218,9 @@ export function toolDecision(
 	allowed: ReadonlySet<string>,
 	outputDir?: string,
 	/** Test code may not run now: code the healer wrote has not been read (healer-review.ts). */
-	testCodeBlocked = false
+	testCodeBlocked = false,
+	/** The only test test_run and test_debug may start; without it, any. */
+	only?: OnlyTest
 ): ToolDecision {
 	if (!allowed.has(tool) || DENIED_MCP_TOOLS.has(tool))
 		return { allow: false, reason: `${tool} is not one of the tools available here.` };
@@ -172,6 +243,8 @@ export function toolDecision(
 				allow: false,
 				reason: 'Look at a request only with part "response-headers" or "response-body".'
 			};
+		const other = only && otherTest(tool, input, only);
+		if (other) return { allow: false, reason: other };
 		return { allow: true };
 	}
 	if (READ_TOOLS.has(tool)) {
@@ -188,7 +261,9 @@ export function toolDecision(
 				return { allow: false, reason: `The ${key} must stay inside the folder searched.` };
 		}
 		if (outputDir && insideFolder(raw, root, outputDir))
-			return tool === 'Read' && !secretName(toPosix(raw)) && !RAW_RECORDING.test(toPosix(raw))
+			// The name as given and as the file system resolves it: neither a link nor another case
+			// hides what the file is.
+			return tool === 'Read' && !secretPath(nodePath.resolve(root, raw))
 				? { allow: true }
 				: {
 						allow: false,
@@ -214,7 +289,8 @@ export function toolDecision(
 				allow: false,
 				reason: 'Change only .ts files in sap-tests/tests and sap-tests/helpers.'
 			};
-		if (WRITE_EXCLUDED.some((d) => inside(path.rel, d)))
+		// Whatever its case: `_AGENTS` is the same folder where the file system ignores case.
+		if (WRITE_EXCLUDED.some((d) => inside(path.rel.toLowerCase(), d)))
 			return { allow: false, reason: `${path.rel} is not to be touched by the healer.` };
 		return { allow: true, writes: path.abs };
 	}

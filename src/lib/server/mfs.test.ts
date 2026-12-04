@@ -7,16 +7,19 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import type { MfsSnapshot } from '#lib/shared/mfs.js';
+import { MfsEventSchema, MfsTelegramSchema, type MfsSnapshot } from '#lib/shared/mfs.js';
 import {
 	importedPackages,
 	listScenarios,
 	listSetups,
 	mfsAction,
+	mfsNeedsAdmin,
 	mfsStatus,
 	missingPackages,
+	readyPort,
 	startEmulator,
 	stopEmulator,
+	tokenProblem,
 	watchMfs
 } from './mfs.js';
 import { PACKAGES_DIR, TESTS_ROOT } from './paths.js';
@@ -243,5 +246,65 @@ describe('Mock PLC', () => {
 			/no setup "nope"/
 		);
 		expect(mfsStatus().running).toBe(false);
+	});
+});
+
+describe('Mock PLC start line', () => {
+	test('only a well-formed ready line gives the control port', () => {
+		expect(readyPort('MFS_READY {"control":4711,"plcs":{},"fakeEwm":true}')).toBe(4711);
+		expect(readyPort('  PLC CONS on port 47101')).toBeUndefined();
+		expect(readyPort('MFS_READY {"control":"x"}')).toBeUndefined();
+		// Text from a telegram that reached the emulator's log: no JSON behind it. This used to throw in the
+		// stream's listener and ended the app.
+		expect(
+			readyPort('MFS_READY → GR refused (NORT): the layout has no connection')
+		).toBeUndefined();
+		expect(readyPort('MFS_READY {')).toBeUndefined();
+	});
+});
+
+describe('Mock PLC for admins only', () => {
+	test("one that runs elsewhere or in mode ewm; the demo on this computer is anyone's", () => {
+		expect(mfsNeedsAdmin({ external: true })).toBe(true);
+		expect(mfsNeedsAdmin({ external: false, mode: 'ewm' })).toBe(true);
+		expect(mfsNeedsAdmin({ external: false, mode: 'demo' })).toBe(false);
+		// Not running: nothing to change, and anyone may start a demo.
+		expect(mfsNeedsAdmin({ external: false })).toBe(false);
+	});
+});
+
+describe('Mock PLC texts', () => {
+	test('a text longer than the limit is cut, so one entry does not fail the whole answer', () => {
+		const long = 'x'.repeat(3000);
+		const telegram = MfsTelegramSchema.parse({
+			n: 1,
+			at: 0,
+			channel: 'CONS',
+			from: 'EWM1',
+			to: 'CONS',
+			type: '?',
+			seq: '',
+			fields: { bytes: long },
+			note: long
+		});
+		expect(telegram.fields.bytes).toHaveLength(2000);
+		expect(telegram.note).toHaveLength(2000);
+		expect(telegram.channel).toBe('CONS');
+		expect(MfsEventSchema.parse({ n: 1, at: 0, text: long }).text).toHaveLength(2000);
+	});
+});
+
+describe('Mock PLC elsewhere', () => {
+	const token = { MFS_EMULATOR_TOKEN: 't'.repeat(48) };
+	test('the control token is not sent over plain http to another computer', () => {
+		expect(tokenProblem('http://mfs.cluster.local:47100', token)).toMatch(/not https/);
+		expect(tokenProblem('https://mfs.cluster.local', token)).toBeUndefined();
+		expect(tokenProblem('http://127.0.0.1:47100', token)).toBeUndefined();
+		expect(tokenProblem('http://localhost:47100', token)).toBeUndefined();
+		// Nothing to protect without a token; and a network that encrypts by itself can say so.
+		expect(tokenProblem('http://mfs.cluster.local:47100', {})).toBeUndefined();
+		expect(
+			tokenProblem('http://mfs.cluster.local:47100', { ...token, MFS_EMULATOR_ALLOW_HTTP: '1' })
+		).toBeUndefined();
 	});
 });

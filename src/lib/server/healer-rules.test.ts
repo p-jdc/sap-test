@@ -42,6 +42,16 @@ describe('parseAgentFile', () => {
 	});
 });
 
+/** The one test of a healer session, in the repository at `root`. */
+const onlyTest = (root: string) => ({
+	file: join(root, 'sap-tests/tests/fiori/a.spec.ts'),
+	line: 12 as number | undefined,
+	alone: false,
+	testId: 'abc123-def456',
+	project: 'sap',
+	roots: [root, join(root, 'sap-tests')]
+});
+
 describe('toolDecision', () => {
 	let root = '';
 	const allowed = new Set([
@@ -195,6 +205,131 @@ describe('toolDecision', () => {
 		['a file outside the repository', '../outside.ts']
 	])('refuses to change %s', (_what, file) => {
 		expect(decide('Edit', { file_path: file }).allow).toBe(false);
+	});
+
+	// Where the file system ignores case (macOS, Windows), another case names the same file.
+	test.each([
+		['the settings file', 'Read', { file_path: 'sap-tests/tests/.ENV' }],
+		['a settings file of another name', 'Read', { file_path: 'sap-tests/tests/.Env.local' }],
+		['a saved session', 'Read', { file_path: 'sap-tests/tests/.AUTH/sap-session.json' }],
+		['a saved session beside its results', 'Read', { file_path: 'OUT/.Auth/sap.json' }],
+		[
+			'the raw network of a test run',
+			'Read',
+			{ file_path: 'OUT/.PLAYWRIGHT-ARTIFACTS-0/traces/x.NETWORK' }
+		],
+		['the trace of a test run', 'Read', { file_path: 'OUT/a-chromium/TRACE.ZIP' }],
+		['the video of a test run', 'Read', { file_path: 'OUT/a-chromium/video.WebM' }]
+	])('refuses to read %s in another case', (_what, tool, input) => {
+		expect(decide(tool, withOutput(input)).allow).toBe(false);
+	});
+
+	test.each([
+		['the seed of the agents', 'sap-tests/tests/_AGENTS/seed.spec.ts'],
+		['a test of the demo folder', 'sap-tests/tests/_Demo/fails.spec.ts'],
+		['the example of the rule findings', 'sap-tests/tests/fiori/Rule-Findings.example.spec.ts']
+	])('refuses to change %s in another case', (_what, file) => {
+		expect(decide('Edit', { file_path: file }).allow).toBe(false);
+	});
+
+	test('still reads what its test runs name', () => {
+		expect(decide('Read', withOutput({ file_path: 'OUT/a-chromium/error-context.md' }))).toEqual({
+			allow: true
+		});
+	});
+
+	describe('with the one test of a healer session', () => {
+		const RUN = 'mcp__playwright-test__test_run';
+		const DEBUG = 'mcp__playwright-test__test_debug';
+		const tools = new Set([...allowed, DEBUG, 'mcp__playwright-test__test_list']);
+		const decideOnly = (
+			tool: string,
+			input: ToolInput,
+			own: Partial<ReturnType<typeof onlyTest>> = {}
+		) => toolDecision(tool, input, root, tools, output, false, { ...onlyTest(root), ...own });
+
+		test('runs that test, by its file from the repository or the test project and its line', () => {
+			for (const location of [
+				join(root, 'sap-tests/tests/fiori/a.spec.ts:12'),
+				'sap-tests/tests/fiori/a.spec.ts:12:5',
+				'tests/fiori/a.spec.ts:12'
+			])
+				expect(decideOnly(RUN, { locations: [location] })).toEqual({ allow: true });
+			expect(
+				decideOnly(RUN, { locations: ['tests/fiori/a.spec.ts:12'], projects: ['sap'] })
+			).toEqual({ allow: true });
+		});
+
+		test('in a file with a second test, refuses the file alone and the line of the other', () => {
+			for (const location of ['tests/fiori/a.spec.ts', 'tests/fiori/a.spec.ts:30']) {
+				const decision = decideOnly(RUN, { locations: [location] });
+				expect(decision).toHaveProperty(
+					'reason',
+					expect.stringMatching(/a\.spec\.ts:12 .*would run its other tests too/)
+				);
+			}
+			// Both, as one call: the other test would run with it.
+			expect(
+				decideOnly(RUN, { locations: ['tests/fiori/a.spec.ts:12', 'tests/fiori/a.spec.ts:30'] })
+					.allow
+			).toBe(false);
+		});
+
+		test('takes the file alone when the test is the only one in it', () => {
+			const alone = { alone: true };
+			expect(decideOnly(RUN, { locations: ['tests/fiori/a.spec.ts'] }, alone)).toEqual({
+				allow: true
+			});
+			// Also when its line is no longer known.
+			expect(
+				decideOnly(RUN, { locations: ['tests/fiori/a.spec.ts'] }, { ...alone, line: undefined })
+			).toEqual({ allow: true });
+			expect(decideOnly(RUN, { locations: ['tests/fiori/a.spec.ts:30'] }, alone).allow).toBe(false);
+		});
+
+		test('runs nothing of a file that no longer holds the test beside others', () => {
+			const gone = { line: undefined };
+			for (const location of ['tests/fiori/a.spec.ts', 'tests/fiori/a.spec.ts:12'])
+				expect(decideOnly(RUN, { locations: [location] }, gone)).toHaveProperty(
+					'reason',
+					expect.stringMatching(/no longer found/)
+				);
+		});
+
+		test.each([
+			['every test', {}],
+			['every test, with an empty list', { locations: [] }],
+			['a folder', { locations: ['tests/fiori'] }],
+			['another test', { locations: ['tests/fiori/create-order.spec.ts:3'] }],
+			['another test beside it', { locations: ['tests/fiori/a.spec.ts:12', 'tests/api'] }],
+			['a pattern that matches more', { locations: ['a.spec.ts'] }],
+			['a location that is no text', { locations: [{ file: 'tests/fiori/a.spec.ts' }] }],
+			[
+				'the test in another project',
+				{ locations: ['tests/fiori/a.spec.ts:12'], projects: ['ariba'] }
+			],
+			[
+				'the test in a further project',
+				{ locations: ['tests/fiori/a.spec.ts:12'], projects: ['sap', 'chromium'] }
+			]
+		])('refuses to run %s', (_what, input) => {
+			const decision = decideOnly(RUN, input);
+			expect(decision.allow).toBe(false);
+			expect(decision).toHaveProperty('reason', expect.stringMatching(/only/));
+		});
+
+		test('debugs that test by its id, and no other', () => {
+			expect(decideOnly(DEBUG, { test: { id: 'abc123-def456', title: 'a test' } })).toEqual({
+				allow: true
+			});
+			expect(decideOnly(DEBUG, { test: { id: 'other-id', title: 'a test' } }).allow).toBe(false);
+			expect(decideOnly(DEBUG, {}).allow).toBe(false);
+		});
+
+		test('leaves the list of tests and the browser tools as they are', () => {
+			expect(decideOnly('mcp__playwright-test__test_list', {})).toEqual({ allow: true });
+			expect(decideOnly('mcp__playwright-test__browser_snapshot', {})).toEqual({ allow: true });
+		});
 	});
 });
 

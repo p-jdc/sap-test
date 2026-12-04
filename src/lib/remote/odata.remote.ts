@@ -1,7 +1,9 @@
 import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
+import { recordActivity, requireAdmin } from '#lib/server/auth/access.js';
 import {
+	allowTestsOnSystem,
 	clearOdataRequests,
 	ODATA_NAME,
 	odataEntitySets,
@@ -43,19 +45,39 @@ export const getOdataRows = query(
 
 export const startOdata = command(() => act(() => startOdataMock()));
 
-export const stopOdata = command(() => ({ stopped: stopOdataMock() }));
+export const stopOdata = command(async () => {
+	const stopped = stopOdataMock();
+	if (stopped) await recordActivity('Stopped the OData mock');
+	return { stopped };
+});
 
 export const clearOdataLog = command(() => act(() => clearOdataRequests()));
 
 export const resetOdata = command(() => act(() => resetOdataData()));
 
 /** Whether the API tests this app starts call the mock instead of the system in the settings. */
-export const setOdataForTests = command(z.boolean(), (use) =>
-	act(() => {
+export const setOdataForTests = command(z.boolean(), (use) => {
+	// Decides which system the API tests of everyone's runs write to.
+	requireAdmin();
+	return act(async () => {
 		useOdataMockForTests(use);
-		return Promise.resolve();
-	})
-);
+		await recordActivity(
+			use
+				? 'Set the API tests to call the OData mock'
+				: 'Set the API tests to call the SAP system instead of the OData mock'
+		);
+	});
+});
+
+/**
+ * Lets runs start again after the mock was stopped, or switched off for tests, while the API tests were set to
+ * call it: from now on they call the SAP system in the settings.
+ */
+export const allowOdataTestsOnSystem = command(async () => {
+	requireAdmin();
+	allowTestsOnSystem();
+	await recordActivity('Confirmed that the API tests call the SAP system');
+});
 
 /** How the mock answers a service's requests, for everyone using it, until it is set back. */
 export const setOdataServiceAnswer = command(

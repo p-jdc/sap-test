@@ -72,16 +72,23 @@ export const MfsStateSchema = z.object({
 	hus: z.array(MfsHuSchema)
 });
 
+/**
+ * Telegram and event texts carry what a peer on a PLC port sent. The Mock PLC cuts them short (channel.mts);
+ * the limit here holds for one that does not, since every entry goes on to each open page. A longer text is
+ * cut, not refused: one refused entry would fail the whole answer, again at every poll.
+ */
+const text = z.string().transform((value) => (value.length > 2000 ? value.slice(0, 2000) : value));
+
 export const MfsTelegramSchema = z.object({
 	n: z.number(),
 	at: z.number(),
-	channel: z.string(),
-	from: z.string(),
-	to: z.string(),
-	type: z.string(),
-	seq: z.string(),
-	fields: z.record(z.string(), z.string()),
-	note: z.string().optional(),
+	channel: text,
+	from: text,
+	to: text,
+	type: text,
+	seq: text,
+	fields: z.record(text, text),
+	note: text.optional(),
 	/** Acknowledgements and life telegrams. */
 	technical: z.boolean().optional()
 });
@@ -89,9 +96,9 @@ export const MfsTelegramSchema = z.object({
 export const MfsEventSchema = z.object({
 	n: z.number(),
 	at: z.number(),
-	text: z.string(),
-	hu: z.string().optional(),
-	device: z.string().optional()
+	text,
+	hu: text.optional(),
+	device: text.optional()
 });
 
 export const EwmStateSchema = z.object({

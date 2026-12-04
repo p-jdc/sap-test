@@ -10,7 +10,7 @@ import {
 } from 'node:http';
 import { createServer, type Server } from 'node:net';
 import { z } from 'zod';
-import { fail, json, readBody, requestTarget, UserError } from './http.mts';
+import { authorize, fail, json, readBody, requestTarget, UserError } from './http.mts';
 import {
 	Channel,
 	faultRuleProblems,
@@ -206,6 +206,12 @@ export interface EmulatorOptions {
 	speed?: number;
 	timing?: Partial<ChannelTiming>;
 	logSize?: number;
+	/**
+	 * The addresses that may connect to the PLC ports (EWM's application servers), exactly as written. MFS has
+	 * no sign-in of its own: without this list, whoever reaches a port is taken for EWM. An empty list refuses
+	 * every address.
+	 */
+	allowedPeers?: string[];
 }
 
 /** A channel that was silent for this many life intervals is taken for dead. */
@@ -215,6 +221,27 @@ const OUTBOX_SIZE = 1000;
 
 const defaultTiming: ChannelTiming = { ackTimeoutMs: 2000, maxResends: 3, lifeIntervalMs: 10_000 };
 
+/** Where the simulated EWM connects from: this computer. */
+const LOOPBACK_PEERS = ['127.0.0.1', '::1'];
+
+/**
+ * The addresses MFS_ALLOWED_PEERS names: undefined when it is not set (no restriction), an empty list when
+ * it is set but names no address (`,` or a blank: the server refuses to start with that, and an emulator
+ * given it refuses every peer). With the simulated EWM (MFS_FAKE_EWM=1) this computer's own addresses join
+ * the list, so that it still connects while other hosts are held to the list.
+ */
+export function allowedPeersFrom(env: {
+	MFS_ALLOWED_PEERS?: string;
+	MFS_FAKE_EWM?: string;
+}): string[] | undefined {
+	if (!env.MFS_ALLOWED_PEERS) return undefined;
+	const peers = env.MFS_ALLOWED_PEERS.split(',')
+		.map((peer) => peer.trim())
+		.filter(Boolean);
+	if (peers.length === 0 || env.MFS_FAKE_EWM !== '1') return peers;
+	return [...new Set([...peers, ...LOOPBACK_PEERS])];
+}
+
 export class Emulator {
 	readonly setup: LoadedSetup;
 	#host: string;
@@ -222,6 +249,7 @@ export class Emulator {
 	#speed: number;
 	#timing: ChannelTiming;
 	#logSize: number;
+	#allowedPeers: Set<string> | undefined;
 	#plcs = new Map<string, PlcState>();
 	#devices = new Map<string, DeviceState>();
 	#hus = new Map<string, HuState>();
@@ -240,6 +268,8 @@ export class Emulator {
 		this.#speed = options.speed ?? 1;
 		this.#timing = { ...defaultTiming, ...options.timing };
 		this.#logSize = options.logSize ?? 5000;
+		// A list that is given counts, also an empty one: it refuses every peer and never means "no check".
+		if (options.allowedPeers) this.#allowedPeers = new Set(options.allowedPeers);
 		for (const def of this.setup.devices)
 			this.#devices.set(def.id, { def, status: 'UP', active: 0, queue: [] });
 	}
@@ -258,6 +288,17 @@ export class Emulator {
 				faults: {}
 			};
 			state.server.on('connection', (socket) => {
+				// An IPv4 peer on a dual-stack port shows as ::ffff:10.0.0.5.
+				const peer = (socket.remoteAddress ?? '').replace(/^::ffff:/, '');
+				if (this.#allowedPeers && !this.#allowedPeers.has(peer)) {
+					this.#event(
+						'connection-refused',
+						`${plc.id}: connection from ${peer || 'an unknown address'} refused, it is not in MFS_ALLOWED_PEERS`,
+						{ plc: plc.id }
+					);
+					socket.destroy();
+					return;
+				}
 				if (state.channel?.open) {
 					// EWM can vanish without closing its connection (a pod or the network goes away). The
 					// old channel then looks open for good, and EWM could never connect again. A channel
@@ -761,12 +802,23 @@ export class Emulator {
 
 	// --- control API ------------------------------------------------------------------------------------------
 
-	/** Starts the HTTP control API used by tests, the app and testers. Resolves with its port. */
-	async listenControl(port = 0): Promise<number> {
+	/**
+	 * Starts the HTTP control API used by tests, the app and testers. Resolves with its port. With a `token`
+	 * every request must carry it; without one it listens on this computer only, whatever the PLC ports' host,
+	 * and only requests of this computer are answered (http.mts).
+	 */
+	async listenControl(port = 0, token?: string): Promise<number> {
+		// The Host check that stands in for a token only holds on this computer: from the network a client
+		// names any host it likes.
+		const host = token ? this.#host : '127.0.0.1';
+		const answer = async (request: IncomingMessage, response: ServerResponse) => {
+			authorize(request, token);
+			await this.handle(request, response);
+		};
 		this.#control = createHttpServer((request, response) => {
-			this.handle(request, response).catch((error: unknown) => fail(response, error));
+			answer(request, response).catch((error: unknown) => fail(response, error));
 		});
-		await new Promise<void>((resolve) => this.#control?.listen(port, this.#host, () => resolve()));
+		await new Promise<void>((resolve) => this.#control?.listen(port, host, () => resolve()));
 		const address = this.#control.address();
 		return typeof address === 'object' && address ? address.port : port;
 	}

@@ -5,6 +5,7 @@ import { test as base, expect } from '../../sap-plugin';
 import { Emulator } from '../../mfs/emulator.mts';
 import { FakeEwm } from '../../mfs/fake-ewm.mts';
 import {
+	globMatches,
 	listScenarios,
 	ScenarioRunner,
 	ScenarioSchema,
@@ -347,4 +348,35 @@ test('scenario files are checked: wrong keys, HU names and references are report
 		'step 10: unknown PLC "PLC9"',
 		'step 10: tanum: "abc" is not numeric'
 	]);
+});
+
+/** Whether a scenario that waits for an HU at this location is read. */
+const withAt = (at: string) =>
+	ScenarioSchema.safeParse({
+		title: 't',
+		description: 'd',
+		setup: 'sap-example',
+		modes: ['demo'],
+		steps: [{ wait: { hu: 'A', at } }]
+	});
+
+test('a location pattern with many * is matched in no time, and long patterns are refused', () => {
+	expect(globMatches('A1-01-01', 'A1-*')).toBe(true);
+	expect(globMatches('A1-01-01', '*-01')).toBe(true);
+	expect(globMatches('A1-01-01', 'A*-*-01')).toBe(true);
+	expect(globMatches('A1-01-01', '*')).toBe(true);
+	expect(globMatches('A1-01-01', 'A1-01-01')).toBe(true);
+	expect(globMatches('A1-01-01', 'A2-*')).toBe(false);
+	expect(globMatches('A1-01-01', 'A1-01')).toBe(false);
+	expect(globMatches('', '*')).toBe(true);
+	// Characters that mean something in a regular expression are plain text.
+	expect(globMatches('A.1', 'A.*')).toBe(true);
+	expect(globMatches('AB1', 'A.*')).toBe(false);
+	// As a regular expression this took minutes.
+	const started = Date.now();
+	expect(globMatches('a'.repeat(100), `${'*a'.repeat(49)}x`)).toBe(false);
+	expect(Date.now() - started).toBeLessThan(1000);
+
+	expect(withAt('A1-*').success).toBe(true);
+	expect(withAt('*'.repeat(101)).success).toBe(false);
 });

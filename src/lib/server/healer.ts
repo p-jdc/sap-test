@@ -16,7 +16,8 @@ import {
 	type SDKMessage
 } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { runSettings } from './env-file.js';
+import { startHostProxy, type HostProxy } from './agent-proxy.js';
+import { readTestEnv, runSettings } from './env-file.js';
 import {
 	describeTool,
 	parseAgentFile,
@@ -30,7 +31,7 @@ import { aiReady } from '#lib/shared/ai.js';
 import { aiStatus } from './ai/settings.js';
 import { aiSwitch } from './ai/switches.js';
 import { authMode, listensLocally } from './auth/policy.js';
-import { LOCATOR_CHECK_FLAG, masker } from './healer-mask.js';
+import { LOCATOR_CHECK_FLAG, masker, sessionCookies } from './healer-mask.js';
 import { LOCATOR_CHECK_TOOL } from './locator-check.js';
 import {
 	afterChange,
@@ -40,11 +41,13 @@ import {
 	unreviewed
 } from './healer-review.js';
 import { planningBlock, setHealingRun } from './healing-run.js';
-import { settingNames } from './systems.js';
+import { extraHosts, internalHosts, internalRefusal, testHosts } from './planner-rules.js';
+import { settingNames, signInSystems, systemOfTest } from './systems.js';
 import { idocTestEnv } from './idoc.js';
 import { childEnv, PLAYWRIGHT_PACKAGE, playwrightCommand } from './node-cli.js';
 import { APP_ROOT, RUNS_DIR, TESTS_DIR, TESTS_ROOT, toPosix, within } from './paths.js';
 import { redactor } from './redact.js';
+import { parseSpec } from './spec-parser.js';
 import { activeRunId, getLiveState } from './runner.js';
 import { readRunState } from './runs-store.js';
 import type { HealerState, RunTest } from '#lib/shared/types.js';
@@ -73,18 +76,25 @@ export const healerOn = () => aiSwitch('healer').on;
  * ai/settings.ts) with Claude Code's own switches for Vertex AI and Microsoft Foundry, or, on a
  * local app with the AI off, through the Claude login of this computer.
  */
+/**
+ * Whether only the person at this computer reaches the app: no sign-in, and it listens locally.
+ * A setting that cannot be read counts as a server.
+ */
+export function appIsLocal(env: NodeJS.ProcessEnv = process.env): boolean {
+	try {
+		return authMode(env.TEST_APP_AUTH) === 'off' && listensLocally(env.HOST);
+	} catch {
+		return false;
+	}
+}
+
 export function modelAccess(
 	env: NodeJS.ProcessEnv = process.env
 ): { env: Record<string, string>; model?: string } | { problem: string } {
 	const status = aiStatus(env);
 	if (status.provider === 'off') {
 		if (status.problem) return { problem: status.problem };
-		let local: boolean;
-		try {
-			local = authMode(env.TEST_APP_AUTH) === 'off' && listensLocally(env.HOST);
-		} catch {
-			local = false;
-		}
+		const local = appIsLocal(env);
 		return local
 			? { env: {} }
 			: {
@@ -287,19 +297,58 @@ function failedTest(runId: string, testId: string): RunTest | string {
 	return test;
 }
 
+/**
+ * Stands for "no host" in SAP_AGENT_HOSTS, which limits the tests only when it names one
+ * (sap-plugin/agent-hosts.ts): a name no host has, so every request of the browser is blocked.
+ */
+const NO_HOST = 'no-host.invalid';
+
+/**
+ * How a location selects the failed test in its file as it is now: the line it starts at, and
+ * whether it is the file's only test. Found by its key (file and titles); a test whose title is
+ * computed when it runs, by the line of the run. Undefined when the file no longer holds it.
+ */
+export function selectsTest(
+	test: Pick<RunTest, 'file' | 'key' | 'line'>,
+	source: string
+): { line: number | undefined; alone: boolean } {
+	let tests: { key: string; line: number; dynamic?: boolean }[];
+	try {
+		({ tests } = parseSpec(test.file, source));
+	} catch {
+		tests = [];
+	}
+	// A file the app cannot read as tests: the line of the run is all there is to go by.
+	if (tests.length === 0) return { line: test.line, alone: false };
+	const found =
+		tests.find((t) => t.key === test.key) ?? tests.find((t) => t.dynamic && t.line === test.line);
+	return { line: found?.line, alone: tests.length === 1 };
+}
+
 /** The task for the healer: the test and how it failed in this run. */
-function healerTask(test: RunTest, runId: string): string {
+function healerTask(
+	test: RunTest,
+	runId: string,
+	hosts: readonly string[],
+	/** The line the test starts at now, when the file changed since the run. */
+	lineNow = test.line
+): string {
 	const location = `sap-tests/tests/${test.file}:${test.line}`;
 	// Absolute, as the MCP server's test runner finds it best.
-	const runLocation = `${resolve(TESTS_DIR, test.file)}:${test.line}`;
+	const runLocation = `${resolve(TESTS_DIR, test.file)}:${lineNow}`;
+	const reach =
+		hosts.length > 0
+			? `The test's browser reaches only ${hosts.join(', ')}: requests to any other host are blocked.`
+			: "The test's browser reaches no host: its file names no address and it starts signed in to no system, so every request of the browser is blocked. If the test needs a host, say so in your report; an operator names it in TEST_APP_PLANNER_HOSTS.";
 	const error = test.error?.message
 		? `It failed with this error:\n\n\`\`\`\n${test.error.message}\n\`\`\``
 		: 'The error message of the run is no longer kept; run the test to see it.';
 	return [
 		`Repair the failing test "${test.title}" at ${location}. It failed in the Test Lab run ${runId}.`,
 		error,
-		`Run only this test (\`${runLocation}\` as the location; if the file changed since the run and no test starts there, find it by its title with test_list). You are started from the Test Lab app, not from a chat: nobody can answer a question, and your closing report is shown to the person who reviews your change.`,
+		`Run only this test: give \`test_run\` exactly \`${runLocation}\` as the location, with its line. The file without the line, or with another line, is refused when the file holds other tests, which might create data. If the test moved since the run, the refusal names its line. You are started from the Test Lab app, not from a chat: nobody can answer a question, and your closing report is shown to the person who reviews your change.`,
 		'In this app `browser_run_code_unsafe` is not available: try a locator on the paused page with `browser_evaluate` or `browser_generate_locator` instead. Do not save tool results to files.',
+		`${reach} \`test_run\` and \`test_debug\` run only this test.`,
 		'In this app, test code you change runs only after a person has read it: once you have changed a file, `test_run`, `test_debug` and `test_list` are refused. So run and debug the test as it is first, find the cause and try the repair on the paused page; then change the files and finish with your report. Say in it that the repair has not been run yet, and what the person should look at when they run it.'
 	].join('\n\n');
 }
@@ -504,16 +553,59 @@ export async function startHealing(
 		return { ok: false, error: `The healer's definition cannot be read: ${errorText(e)}` };
 	}
 	const settings = await runSettings();
-	// Checked after the await: nothing below yields, so two requests cannot both start.
-	if (activeHealing())
-		return { ok: false, error: `The healer is working on "${activeHealing()?.title}".` };
-	if (activeRunId())
-		return { ok: false, error: 'A run is going; start the healer when it has finished.' };
+	// The test's browser reaches only the hosts the test needs, through a proxy of this session
+	// (agent-proxy.ts), as the planner's does: what an SAP screen or an error message tells the
+	// healer to do must not send what it sees elsewhere, nor reach the app's own network.
+	const systemId = systemOfTest(test.file);
+	const system = systemId ? signInSystems().find((s) => s.id === systemId) : undefined;
+	const source = readFileSync(resolve(TESTS_DIR, test.file), 'utf8');
+	const needed = testHosts(source, system && (await readTestEnv())[system.env.url]);
+	// The one host a test certainly needs and the app cannot name: its system's, not set yet.
+	if (system && needed.system.length === 0)
+		return {
+			ok: false,
+			error: `${system.title} has no address yet (${system.env.url}, Settings page), so the healer cannot keep the test's browser on it.`
+		};
+	const extra = extraHosts(process.env.TEST_APP_PLANNER_HOSTS);
+	// None at all for a test that opens no address (an API, IDoc or Mock PLC test, a page set in
+	// the test): the proxy then refuses everything, which costs such a test nothing.
+	const hosts = [...new Set([...needed.hosts, ...extra.hosts])];
+	let proxy: HostProxy;
+	try {
+		proxy = await startHostProxy(
+			new Set([...needed.endpoints, ...extra.endpoints]),
+			undefined,
+			internalHosts({ local: appIsLocal(), named: extra.endpoints, system: needed.system })
+		);
+	} catch (e) {
+		return { ok: false, error: `The healer's proxy could not start: ${errorText(e)}` };
+	}
+	const refuse = (error: string) => {
+		proxy.close();
+		return { ok: false as const, error };
+	};
+	// The system itself on an address the session must not reach: no test of it could run.
+	const systemRefused = needed.system
+		.map((at) => at.slice(0, at.lastIndexOf(':')))
+		.filter((host) => proxy.internal.includes(host));
+	if (systemRefused.length > 0) return refuse(internalRefusal(systemRefused));
+	// A typing error, or a name only a company proxy or a VPN knows: the test would fail on its
+	// first page with an error unlike the one of the run, and be "repaired" for it.
+	const systemUnknown = needed.system
+		.map((at) => at.slice(0, at.lastIndexOf(':')))
+		.filter((host) => proxy.unresolved.includes(host));
+	if (systemUnknown.length > 0)
+		return refuse(
+			`This computer finds no address for ${systemUnknown.join(', ')}. Check the address; the healer reaches an application only directly, not through a company proxy.`
+		);
+	// Checked after the last await: nothing below yields, so two requests cannot both start.
+	if (activeHealing()) return refuse(`The healer is working on "${activeHealing()?.title}".`);
+	if (activeRunId()) return refuse('A run is going; start the healer when it has finished.');
 	const planning = planningBlock();
-	if (planning) return { ok: false, error: planning };
+	if (planning) return refuse(planning);
 	// Its test tools would run code nobody has read; it could not run a test at all.
 	const unread = reviewBlock();
-	if (unread) return { ok: false, error: unread };
+	if (unread) return refuse(unread);
 
 	const redact = redactor(settings.secrets);
 	const allowed = new Set(agent.tools);
@@ -541,6 +633,20 @@ export async function startHealing(
 		if (state.activity.length > ACTIVITY_TAIL)
 			state.activity.splice(0, state.activity.length - ACTIVITY_TAIL);
 	};
+	// First, what the session can reach: a person sees it before the healer has done anything.
+	note(
+		hosts.length > 0
+			? `The test's browser reaches only: ${hosts.join(', ')}`
+			: "The test's browser reaches no host: the test names no address and starts signed in to no system."
+	);
+	if (proxy.internal.length > 0)
+		note(
+			`Not reachable in this session, as addresses on the app's server or in its network: ${proxy.internal.join(', ')}`
+		);
+	if (proxy.unresolved.length > 0)
+		note(
+			`Not reachable in this session, as this computer finds no address: ${proxy.unresolved.join(', ')}`
+		);
 
 	// Every tool call passes here, also the ones the agent file allows: reading stays inside the
 	// test code, changes inside the tests and helpers (healer-rules.ts).
@@ -554,7 +660,16 @@ export async function startHealing(
 			APP_ROOT,
 			allowed,
 			files.output,
-			TEST_CODE_TOOLS.has(input.tool_name) && reviewBlock() !== undefined
+			TEST_CODE_TOOLS.has(input.tool_name) && reviewBlock() !== undefined,
+			// Only the failed test: another test, also one of its file, may create or change data
+			// in the system. Read at each call: a person may have changed the file since the run.
+			{
+				file: resolve(TESTS_DIR, test.file),
+				...selectsTest(test, readText(resolve(TESTS_DIR, test.file)) ?? ''),
+				testId,
+				project: systemId ?? 'chromium',
+				roots: [APP_ROOT, TESTS_ROOT]
+			}
 		);
 		if (!decision.allow) {
 			note(`Not allowed: ${describeTool(input.tool_name, args, APP_ROOT)} (${decision.reason})`);
@@ -597,7 +712,7 @@ export async function startHealing(
 	// After every tool call: what a tool returns (a test's output, a page, a file) is masked as
 	// healer-mask.ts masks the server's answers, before the model sees it; after a change the diff
 	// is saved.
-	const mask = masker(settings.secrets);
+	const mask = masker(settings.secrets, sessionCookies(resolve(TESTS_ROOT, '.auth')));
 	const afterTool: HookCallback = (input) => {
 		if (input.hook_event_name !== 'PostToolUse') return Promise.resolve({});
 		if (CHANGING_TOOLS.has(input.tool_name)) {
@@ -623,6 +738,7 @@ export async function startHealing(
 		state.status = status;
 		if (error) state.error = redact(error);
 		state.finishedAt = new Date().toISOString();
+		proxy.close();
 		state.changes = redact(changesOf(originals));
 		save(state, originals);
 		moveBrowserFiles(browserFilesBefore, files.browser);
@@ -640,7 +756,7 @@ export async function startHealing(
 	let messages: AsyncIterable<SDKMessage>;
 	try {
 		messages = query({
-			prompt: healerTask(test, runId),
+			prompt: healerTask(test, runId, hosts, selectsTest(test, source).line),
 			options: healerOptions(agent, {
 				budget,
 				abort,
@@ -654,6 +770,10 @@ export async function startHealing(
 					...settings.env,
 					...idocTestEnv(),
 					SAP_TESTS_OUTPUT_DIR: files.output,
+					// Every test of this session keeps its browser on these hosts
+					// (sap-plugin/agent-hosts.ts).
+					SAP_AGENT_HOSTS: hosts.length > 0 ? hosts.join(',') : NO_HOST,
+					SAP_AGENT_PROXY: proxy.url,
 					FORCE_COLOR: '0'
 				},
 				secrets: settings.secrets
