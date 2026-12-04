@@ -158,7 +158,7 @@
 					{:else if recover}
 						<ui5-message-strip design="Critical" hide-close-button>
 							This recovery link is not valid any more. Restart the app with TEST_APP_RECOVERY=on
-							for a new one.
+							for a new one, or with TEST_APP_RECOVERY=force while an admin still exists.
 						</ui5-message-strip>
 					{/if}
 					{#if info.needsSetup}

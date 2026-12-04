@@ -458,11 +458,11 @@ history; after 10 (the reliability criterion of the Home page) the UFT test can 
 | `HOST`                                                    | `127.0.0.1`                    | Address `bun run start` listens on. Another address (the network) needs `TEST_APP_AUTH=passkey`: without sign-in the app refuses to start there, since it can start runs and the recorder with the saved credentials. Unset, the built server listens on `127.0.0.1` however it is started. Without sign-in the app also refuses every request that does not come from this computer, whatever started the server (`vite dev --host`, for example) |
 | `TEST_APP_AUTH`                                           | `off`                          | `passkey`: everyone signs in with a passkey (see below)                                                                                                                                                                                                                                                                                                                                                                                            |
 | `BETTER_AUTH_URL`                                         | unset                          | The app's https address, e.g. `https://lab.example.com`, with sign-in on. Passkeys belong to its host name, and cookies are Secure. Required when `HOST` is not this computer (the app refuses to start without it); on a laptop the address of each request is used                                                                                                                                                                               |
-| `TEST_APP_CLIENT_IP_HEADER`                               | unset                          | The header the reverse proxy sets to the client's address (e.g. `x-real-ip`), for rate limiting per client. Unset, `X-Forwarded-For` is read, which a client can set itself                                                                                                                                                                                                                                                                        |
+| `TEST_APP_CLIENT_IP_HEADER`                               | unset                          | The header the reverse proxy sets to the client's address (e.g. `x-real-ip`), for rate limiting per client. Unset, the connection's address counts: behind a proxy, the proxy's                                                                                                                                                                                                                                                                    |
 | `BETTER_AUTH_SECRET`                                      | generated                      | Signs the session cookies. Unset, one is generated once into `<data dir>/auth-secret` (readable by this user only)                                                                                                                                                                                                                                                                                                                                 |
 | `TEST_APP_SETUP_TOKEN`                                    | random                         | The token of the setup link for the first admin (at least 24 characters). Unset, a random one is logged at each start while nobody is registered                                                                                                                                                                                                                                                                                                   |
-| `TEST_APP_RECOVERY`                                       | unset                          | `on`: logs a recovery link at start, for when no admin can sign in any more (see below). Unset it again afterwards                                                                                                                                                                                                                                                                                                                                 |
-| `TEST_APP_RECOVERY_TOKEN`                                 | random                         | The token of the recovery link (at least 24 characters). It works once, also across restarts. Unset, a random one is logged at each start with `TEST_APP_RECOVERY=on`                                                                                                                                                                                                                                                                              |
+| `TEST_APP_RECOVERY`                                       | unset                          | `on`: logs a recovery link at start, when no admin is left who can sign in; with one, the app does not start. `force`: logs it all the same (a lost passkey; see below). Unset it again afterwards                                                                                                                                                                                                                                                 |
+| `TEST_APP_RECOVERY_TOKEN`                                 | random                         | The token of the recovery link (at least 24 characters). It works once, in the hour after the start that first opened it. Unset, a random one is logged at each start with `TEST_APP_RECOVERY` set                                                                                                                                                                                                                                                 |
 | `TEST_APP_ALLOWED_HOSTS`                                  | unset                          | Extra host names the app answers to, comma-separated. By default it answers only to `localhost` and IP addresses, so a web page cannot reach it under its own name (DNS rebinding). Set this when you open the app under another name, for example behind a proxy                                                                                                                                                                                  |
 | `TEST_APP_AI`                                             | `off`                          | `vertex` or `foundry`: the AI features use Claude through the company's Vertex AI or Microsoft Foundry (see "AI provider" below). `anthropic`: the direct Anthropic API, for local tests only (refused with sign-in on or `HOST` on the network). No other value is accepted                                                                                                                                                                       |
 | `TEST_APP_AI_MODEL`                                       | `claude-opus-5-5`              | The model. On Foundry, the name of its deployment                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -482,14 +482,22 @@ app's database, `<data dir>/app.sqlite` (Bun's built-in SQLite through
 
 - **First admin.** While nobody is registered, the server logs a one-time link
   (`/signin#setup=…`). Whoever opens it registers a passkey and becomes the admin. On a cluster,
-  read it with `kubectl logs`, or set `TEST_APP_SETUP_TOKEN`.
+  read it with `kubectl logs`, or set `TEST_APP_SETUP_TOKEN`. Until the first admin is
+  registered, the server log is a secret: whoever reads it (pod logs, a log collector) can
+  become the admin. Register right after the first start, and let only people you would make
+  admin read the log until then. The same holds for the log of a start with a recovery link.
 - **Lost admin access.** If no admin can sign in any more (a lost passkey, a new computer),
-  restart the app with `TEST_APP_RECOVERY=on`. The server logs a link (`/signin#recover=…`)
+  restart the app with `TEST_APP_RECOVERY=force`. The server logs a link (`/signin#recover=…`)
   that registers a passkey as a new admin. It works once, for an hour after the start, and the
   Activity log shows it. Remove the old account under Settings → People, then unset
   `TEST_APP_RECOVERY`. Only who starts the server and reads its log gets the link.
+  `TEST_APP_RECOVERY=on` does the same when no admin is left who is not blocked; while one
+  exists, the app does not start with it, so a setting left on cannot hand out an admin link at
+  every restart. A fixed `TEST_APP_RECOVERY_TOKEN` works in the hour after the start that first
+  opened it; a later start needs another token.
 - **Everyone else** gets an invite link from an admin (Settings → People). It works once, for 72
-  hours, and is not shown again. The invite sets the role: admins also change the settings
+  hours, and is not shown again. Invites nobody has used yet are listed there and can be
+  revoked. The invite sets the role: admins also change the settings
   (which hold the SAP passwords) and manage people; members run, record and read results.
 - **Links and access logs.** The token of a setup, recovery or invite link is in the part after
   `#`, which a browser does not send, so opening the link leaves no token in an access log. The
@@ -498,10 +506,19 @@ app's database, `<data dir>/app.sqlite` (Bun's built-in SQLite through
   keep that log from people who must not.
 - **Managing people** (Settings → People, through Better Auth's admin plugin): make someone admin
   or member, block them (signed out at once, cannot sign in until unblocked) or remove them with
-  their passkeys and sessions. Nobody blocks or removes themselves, and the last admin keeps the
-  role. Admins cannot act as another person (impersonation is off). A session otherwise ends
+  their passkeys and sessions. Nobody blocks or removes themselves, and the last admin who is
+  not blocked keeps the role and the access. Removing or blocking someone, or making an admin a
+  member, also ends the unused invites that person made. Better Auth's admin endpoints
+  (`/api/auth/admin/…`) answer only these settings, not a direct call, and nobody changes their
+  own name. Admins cannot act as another person (impersonation is off). A session otherwise ends
   after 12 hours without use.
 - **Rate limiting** of sign-in calls is always on (Better Auth turns it on in production mode only).
+  It counts per client address. Without `TEST_APP_CLIENT_IP_HEADER` that is the address of the
+  connection, never `X-Forwarded-For` (a client could set that itself). Behind a reverse proxy
+  every connection comes from the proxy, so all clients then share one limit and one of them can
+  use it up for everyone: set `TEST_APP_CLIENT_IP_HEADER` to the one header your proxy sets.
+- **Adding a passkey** while signed in, and **inviting an admin**, need a sign-in in the last 10
+  minutes. Inviting a member does not.
 - **Activity** (Settings): sign-ins, registrations, invites, removals, runs, recordings and changed
   settings (the name, never the value), newest first. It stays in the same database; nothing is
   sent elsewhere.
