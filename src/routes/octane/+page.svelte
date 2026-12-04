@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { SvelteSet } from 'svelte/reactivity';
+	import ImportedNext from '#lib/components/ImportedNext.svelte';
+	import SettingsLink from '#lib/components/SettingsLink.svelte';
 	import { settingsHref, testsHref } from '#lib/client/links.js';
 	import { errorMessage } from '#lib/client/run-actions.js';
 	import { view } from '#lib/client/view.svelte.js';
@@ -115,7 +117,7 @@
 				? `: ${setup.current.missing.join(', ')}`
 				: ''}.
 		{/if}
-		<a href={settingsHref()}>Open Settings</a>
+		<SettingsLink />
 	</ui5-message-strip>
 {/if}
 
@@ -278,16 +280,17 @@
 		<ui5-card-header
 			slot="header"
 			title-text="Imported"
-			subtitle-text="Check each plan before code is written from it"
+			subtitle-text={view.technical
+				? 'Check each plan before code is written from it'
+				: 'Each test has its steps as headings, and nothing happens in them yet'}
 		></ui5-card-header>
 		<div class="card-body">
 			<ul class="imported">
 				{#each imported as result (result.id)}
 					<li>
 						<strong>{result.name}</strong> ({result.id}): plan {OUTCOME[result.plan.outcome]}, test
-						file {OUTCOME[result.spec.outcome]}
-						<div class="muted mono">sap-tests/{result.plan.file}</div>
-						<div class="muted mono">sap-tests/{result.spec.file}</div>
+						{view.technical ? 'file ' : ''}{OUTCOME[result.spec.outcome]}
+						<ImportedNext spec={result.spec.file} plan={result.plan.file} write />
 						{#each result.notes as note (note)}<div class="muted">{note}</div>{/each}
 					</li>
 				{/each}

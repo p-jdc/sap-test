@@ -13,6 +13,8 @@ test('home page speaks plain language until technical details are switched on', 
 }) => {
 	await page.goto('/');
 	await expect(page.getByText('Getting started')).toBeVisible();
+	// Without sign-in everyone can change the settings, so the way there is offered.
+	await expect(page.getByRole('link', { name: 'Open Settings' })).toBeVisible();
 	await expect(page.getByText(/Reliability: \d+ of \d+ tests/)).toBeVisible();
 	await expect(page.getByText(/Playwright \d/)).toBeHidden();
 

@@ -1,7 +1,8 @@
 <script lang="ts">
 	import HistoryDots from '#lib/components/HistoryDots.svelte';
 	import StatusTag from '#lib/components/StatusTag.svelte';
-	import { flowHref, recorderHref, runHref, settingsHref, testsHref } from '#lib/client/links.js';
+	import SettingsLink from '#lib/components/SettingsLink.svelte';
+	import { flowHref, recorderHref, runHref, testsHref } from '#lib/client/links.js';
 	import { runAndOpen } from '#lib/client/run-actions.js';
 	import { view } from '#lib/client/view.svelte.js';
 	import { duration, kindLabel, when } from '#lib/shared/format.js';
@@ -142,7 +143,10 @@
 						Enter its address and a test user once. Tests that need SAP are skipped until then.
 					</span>
 				</div>
-				<a href={settingsHref()}>{sapReady ? 'Change' : 'Open Settings'}</a>
+				<SettingsLink
+					label={sapReady ? 'Change' : 'Open Settings'}
+					ask={sapReady ? '' : 'Ask an admin to connect it.'}
+				/>
 			</li>
 			<li>
 				<ui5-icon name="record"></ui5-icon>
@@ -196,7 +200,10 @@
 				{#if !toolsReady}
 					<span class="muted">Ask the person who installed this app to run its setup again.</span>
 				{/if}
-				<a href={settingsHref()}>{sapReady ? 'Change the connection' : 'Set up the connection'}</a>
+				<SettingsLink
+					label={sapReady ? 'Change the connection' : 'Set up the connection'}
+					ask={sapReady ? '' : 'Ask an admin to set up the connection.'}
+				/>
 				{#if view.technical}
 					<div class="row">
 						<StatusTag

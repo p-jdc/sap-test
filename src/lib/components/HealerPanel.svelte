@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { runHref } from '#lib/client/links.js';
 	import { errorMessage } from '#lib/client/run-actions.js';
+	import { view } from '#lib/client/view.svelte.js';
 	import { duration } from '#lib/shared/format.js';
 	import {
 		discardHealerRepair,
@@ -175,9 +176,15 @@
 					</ui5-message-strip>
 				{:else if !working}
 					<ui5-message-strip design="Critical" hide-close-button>
-						The healer changed {heal.changes.length === 1 ? 'this file' : 'these files'} in the working
-						tree. Nothing is committed: check that no assertion was removed or loosened, put your name
-						in the line “KI-generiert, geprüft von:”, and commit it, or discard the repair.
+						{#if view.technical}
+							The healer changed {heal.changes.length === 1 ? 'this file' : 'these files'} in the working
+							tree. Nothing is committed: check that no assertion was removed or loosened, put your name
+							in the line “KI-generiert, geprüft von:”, and commit it, or discard the repair.
+						{:else}
+							The healer changed the test, and the change is not final yet. Someone who writes the
+							tests needs to check that it still tests the same thing, and then keeps it. If the
+							repair is not wanted, discard it.
+						{/if}
 					</ui5-message-strip>
 				{/if}
 				{#each heal.changes as change (change.file)}
