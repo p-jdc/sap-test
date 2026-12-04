@@ -93,3 +93,54 @@ export interface SignavioProcess {
 	model: SignavioModel;
 	outline: ProcessOutline;
 }
+
+/** What can differ in a step between two imports of a model. */
+export type StepDifference = 'name' | 'kind' | 'lane' | 'flow';
+
+/** A step that is in both imports, with what differs. */
+interface StepChange {
+	id: string;
+	/** The step as it was. */
+	was: ProcessStep;
+	/** The step as it is now. */
+	now: ProcessStep;
+	differs: StepDifference[];
+}
+
+/** What an import changed against the import before it. Steps are matched by their BPMN ID. */
+export interface ProcessChanges {
+	/** The revision that was imported before. */
+	fromRevision?: number;
+	/** The revision this import brought. */
+	toRevision?: number;
+	added: ProcessStep[];
+	removed: ProcessStep[];
+	changed: StepChange[];
+}
+
+/** A process stored in the app, as the list shows it. */
+export interface ImportedProcess {
+	/** The model as Signavio described it when it was imported. */
+	model: SignavioModel;
+	/** When it was imported, as an ISO date and time. */
+	importedAt: string;
+	importedBy?: string;
+	steps: number;
+	tasks: number;
+	/** What the last import that changed something changed; absent after the first import. */
+	changes?: ProcessChanges;
+}
+
+/** A stored process with its steps. */
+export interface ImportedProcessDetail extends ImportedProcess {
+	outline: ProcessOutline;
+}
+
+/** What an import did. */
+export interface SignavioImportResult {
+	process: ImportedProcess;
+	/** Whether the model was in the app before. */
+	replaced: boolean;
+	/** With `replaced`: what this import changed; no entries when the diagram is as it was. */
+	changes?: ProcessChanges;
+}
