@@ -42,7 +42,9 @@ only: a request that names another host, or comes from a web page of another sit
 
 MFS has no sign-in: whoever reaches a PLC port is taken for EWM. `MFS_ALLOWED_PEERS` lists the addresses that may
 connect (EWM's application servers, comma-separated, exact addresses); on the cluster, restrict the PLC ports
-with a NetworkPolicy as well. A telegram whose sender and receiver are not the setup's EWM and the PLC of the
+with a NetworkPolicy as well. A value that names no address (a stray comma) stops the start. With
+`MFS_FAKE_EWM=1` the list still holds for other hosts; this computer's own addresses are added, so that the fake
+EWM connects. A telegram whose sender and receiver are not the setup's EWM and the PLC of the
 port is logged and ignored, and so is one with characters outside printable ASCII.
 
 ## What's real and what's made up

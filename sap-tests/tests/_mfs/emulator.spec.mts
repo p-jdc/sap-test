@@ -2,7 +2,9 @@
 // The MFS PLC emulator (mfs/) on SAP's example warehouse, driven by the fake EWM over real TCP channels. No SAP
 // system involved: these tests check the emulator itself. Travel times run 50 times faster, protocol timeouts
 // are shortened.
+import { spawnSync } from 'node:child_process';
 import { connect, type Socket } from 'node:net';
+import { resolve as resolvePath } from 'node:path';
 import { test as base, expect } from '../../sap-plugin';
 import { allowedPeersFrom, Emulator } from '../../mfs/emulator.mts';
 import { FakeEwm } from '../../mfs/fake-ewm.mts';
@@ -623,12 +625,61 @@ test('control API without a token listens on 127.0.0.1, whatever host the PLC po
 	}
 });
 
-test('MFS_ALLOWED_PEERS is read as a list, and not applied with the simulated EWM', () => {
+test('MFS_ALLOWED_PEERS is read as a list; with the simulated EWM this computer joins it', () => {
 	expect(allowedPeersFrom({ MFS_ALLOWED_PEERS: '10.0.0.5, 10.0.0.6,' })).toEqual([
 		'10.0.0.5',
 		'10.0.0.6'
 	]);
+	// Not set, or set to nothing: no restriction.
 	expect(allowedPeersFrom({})).toBeUndefined();
-	// The simulated EWM connects from this computer: a list for a real EWM's servers would shut it out.
-	expect(allowedPeersFrom({ MFS_ALLOWED_PEERS: '10.0.0.5', MFS_FAKE_EWM: '1' })).toBeUndefined();
+	expect(allowedPeersFrom({ MFS_ALLOWED_PEERS: '' })).toBeUndefined();
+	// Set, but naming no address: an empty list, which the server refuses to start with.
+	expect(allowedPeersFrom({ MFS_ALLOWED_PEERS: ',' })).toEqual([]);
+	expect(allowedPeersFrom({ MFS_ALLOWED_PEERS: ' ' })).toEqual([]);
+	expect(allowedPeersFrom({ MFS_ALLOWED_PEERS: ' , ', MFS_FAKE_EWM: '1' })).toEqual([]);
+	// The simulated EWM connects from this computer: the list is kept and this computer added.
+	expect(allowedPeersFrom({ MFS_ALLOWED_PEERS: '10.0.0.5', MFS_FAKE_EWM: '1' })).toEqual([
+		'10.0.0.5',
+		'127.0.0.1',
+		'::1'
+	]);
+});
+
+test('the server does not start with an MFS_ALLOWED_PEERS that names no address', () => {
+	const run = spawnSync(
+		process.execPath,
+		[resolvePath(import.meta.dirname, '../../mfs/server.mts')],
+		{
+			env: { ...process.env, MFS_ALLOWED_PEERS: ' , ', MFS_BASE_PORT: '0', MFS_CONTROL_PORT: '0' },
+			encoding: 'utf8',
+			timeout: 20_000
+		}
+	);
+	expect(run.status).toBe(1);
+	expect(run.stderr).toContain('MFS_ALLOWED_PEERS=" , " names no address');
+});
+
+test('an empty list of allowed peers refuses every address', async ({ setup }) => {
+	const emulator = new Emulator({ setup, timing, allowedPeers: [] });
+	try {
+		await emulator.start();
+		const peer = await silentPeer(portOf(emulator, 'CONS'));
+		await expect.poll(() => peer.socket.destroyed).toBe(true);
+		expect(connected(emulator, 'CONS')).toBe(false);
+	} finally {
+		await emulator.stop();
+	}
+});
+
+test('the simulated EWM connects through a list meant for a real EWM', async ({ setup }) => {
+	const allowedPeers = allowedPeersFrom({ MFS_ALLOWED_PEERS: '10.255.255.1', MFS_FAKE_EWM: '1' });
+	const emulator = new Emulator({ setup, timing, allowedPeers });
+	const ewm = new FakeEwm({ setup, timing });
+	try {
+		await ewm.connect(await emulator.start());
+		await expect.poll(() => connected(emulator, 'CONS')).toBe(true);
+	} finally {
+		ewm.close();
+		await emulator.stop();
+	}
 });

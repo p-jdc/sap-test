@@ -7,7 +7,8 @@
 //   MFS_CONTROL_TOKEN token every control API request must carry (at least 32 characters); required
 //                     when MFS_CONTROL_HOST is not this computer
 //   MFS_ALLOWED_PEERS addresses that may connect to the PLC ports, comma-separated (EWM's application
-//                     servers); without it any address may. Not applied with MFS_FAKE_EWM=1
+//                     servers); without it any address may. With MFS_FAKE_EWM=1 this computer's addresses
+//                     are added, for the fake EWM
 //   MFS_BASE_PORT     first PLC port, the others follow (default 47101; 0 = free ports)
 //   MFS_CONTROL_PORT  HTTP control API (default 47100; 0 = a free port)
 //   MFS_SPEED         time factor (default 1)
@@ -50,6 +51,15 @@ if (controlToken && controlToken.length < MIN_TOKEN_LENGTH) {
 	);
 	process.exit(1);
 }
+// A list that names no address (a stray comma, an empty value from a template) must not read as "no
+// restriction": whoever set it believes the PLC ports are restricted.
+const allowedPeers = allowedPeersFrom(env);
+if (allowedPeers?.length === 0) {
+	console.error(
+		`MFS_ALLOWED_PEERS=${JSON.stringify(env.MFS_ALLOWED_PEERS)} names no address. List the addresses that may connect to the PLC ports, comma-separated, or leave the variable out to allow any address.`
+	);
+	process.exit(1);
+}
 const port = (value: string | undefined, fallback: number) =>
 	value === undefined || value === '' ? fallback : Number(value);
 const setup = loadSetup(env.MFS_SETUP || 'sap-example');
@@ -59,7 +69,7 @@ const emulator = new Emulator({
 	host,
 	basePort: port(env.MFS_BASE_PORT, 47101),
 	speed,
-	allowedPeers: allowedPeersFrom(env)
+	allowedPeers
 });
 const plcs = await emulator.start();
 const ewm = env.MFS_FAKE_EWM === '1' ? new FakeEwm({ setup }) : undefined;

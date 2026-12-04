@@ -208,7 +208,8 @@ export interface EmulatorOptions {
 	logSize?: number;
 	/**
 	 * The addresses that may connect to the PLC ports (EWM's application servers), exactly as written. MFS has
-	 * no sign-in of its own: without this list, whoever reaches a port is taken for EWM.
+	 * no sign-in of its own: without this list, whoever reaches a port is taken for EWM. An empty list refuses
+	 * every address.
 	 */
 	allowedPeers?: string[];
 }
@@ -220,18 +221,25 @@ const OUTBOX_SIZE = 1000;
 
 const defaultTiming: ChannelTiming = { ackTimeoutMs: 2000, maxResends: 3, lifeIntervalMs: 10_000 };
 
+/** Where the simulated EWM connects from: this computer. */
+const LOOPBACK_PEERS = ['127.0.0.1', '::1'];
+
 /**
- * The addresses MFS_ALLOWED_PEERS names. Not with the simulated EWM (MFS_FAKE_EWM=1): it connects from this
- * computer, and a list meant for a real EWM's servers would shut it out.
+ * The addresses MFS_ALLOWED_PEERS names: undefined when it is not set (no restriction), an empty list when
+ * it is set but names no address (`,` or a blank: the server refuses to start with that, and an emulator
+ * given it refuses every peer). With the simulated EWM (MFS_FAKE_EWM=1) this computer's own addresses join
+ * the list, so that it still connects while other hosts are held to the list.
  */
 export function allowedPeersFrom(env: {
 	MFS_ALLOWED_PEERS?: string;
 	MFS_FAKE_EWM?: string;
 }): string[] | undefined {
-	if (env.MFS_FAKE_EWM === '1') return undefined;
-	return env.MFS_ALLOWED_PEERS?.split(',')
+	if (!env.MFS_ALLOWED_PEERS) return undefined;
+	const peers = env.MFS_ALLOWED_PEERS.split(',')
 		.map((peer) => peer.trim())
 		.filter(Boolean);
+	if (peers.length === 0 || env.MFS_FAKE_EWM !== '1') return peers;
+	return [...new Set([...peers, ...LOOPBACK_PEERS])];
 }
 
 export class Emulator {
@@ -260,7 +268,8 @@ export class Emulator {
 		this.#speed = options.speed ?? 1;
 		this.#timing = { ...defaultTiming, ...options.timing };
 		this.#logSize = options.logSize ?? 5000;
-		if (options.allowedPeers?.length) this.#allowedPeers = new Set(options.allowedPeers);
+		// A list that is given counts, also an empty one: it refuses every peer and never means "no check".
+		if (options.allowedPeers) this.#allowedPeers = new Set(options.allowedPeers);
 		for (const def of this.setup.devices)
 			this.#devices.set(def.id, { def, status: 'UP', active: 0, queue: [] });
 	}
