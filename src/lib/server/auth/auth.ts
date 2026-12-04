@@ -21,6 +21,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { join } from 'node:path';
 import { DATA_DIR } from '../paths.js';
 import { configuredHosts } from '../host-check.js';
+import { signInLink } from '../../shared/redirect.js';
 import { foreignOrigin, localAuthHosts } from './policy.js';
 import { openStore, type Role, type Store } from './store.js';
 
@@ -268,8 +269,8 @@ function openRecovery(store: Store, base: string) {
 		return;
 	}
 	console.log(
-		// oxlint-disable-next-line secure-coding/no-sensitive-data-exposure -- the one-time recovery link is meant for whoever starts the app; it ends with its first use or after an hour
-		`Recovery is on. Open ${base}/signin?recover=${token} on this app before ${expiresAt.toISOString()} to register a new admin. It works once; unset TEST_APP_RECOVERY afterwards.`
+		// The one-time recovery link is meant for whoever starts the app; it ends with its first use or after an hour.
+		`Recovery is on. Open ${signInLink(base, 'recover', token)} on this app before ${expiresAt.toISOString()} to register a new admin. It works once; unset TEST_APP_RECOVERY afterwards.`
 	);
 	store.record(null, 'Recovery link opened', `valid until ${expiresAt.toISOString()}`);
 }
@@ -289,8 +290,8 @@ export function signIn() {
 		if (store.userCount() === 0) {
 			setup.token = fixedToken('TEST_APP_SETUP_TOKEN') ?? randomBytes(24).toString('base64url');
 			console.log(
-				// oxlint-disable-next-line secure-coding/no-sensitive-data-exposure -- the one-time setup link is meant for whoever starts the app; it ends with the first registration
-				`Sign-in is on and nobody is registered yet. Open ${base}/signin?setup=${setup.token} on this app to register the first admin.`
+				// The one-time setup link is meant for whoever starts the app; it ends with the first registration.
+				`Sign-in is on and nobody is registered yet. Open ${signInLink(base, 'setup', setup.token)} on this app to register the first admin.`
 			);
 		}
 		openRecovery(store, base);

@@ -60,15 +60,27 @@ function fileStream(file: string, range: ByteRange | null): ReadableStream<Uint8
 /**
  * Answers a GET for a file on disk as a stream, so a video or trace of any size never sits in
  * memory as a whole. Honours a `Range` header: browsers need it to seek in a video.
+ *
+ * `inert` is for content the app did not write, such as a test's attachment: opened as a page, an
+ * HTML or SVG file would otherwise run its scripts as the app, with the session of whoever opened
+ * it. The sandbox gives it an origin of its own and no scripts. Images, videos and downloads are
+ * not affected, and neither is the report fetching them.
  */
-export async function fileResponse(file: string, rangeHeader: string | null): Promise<Response> {
+export async function fileResponse(
+	file: string,
+	rangeHeader: string | null,
+	{ inert = false }: { inert?: boolean } = {}
+): Promise<Response> {
 	const { size } = await stat(file);
 	const ext = file.split('.').pop()?.toLowerCase() ?? '';
 	const headers = new Headers({
 		'content-type': TYPES.get(ext) ?? 'application/octet-stream',
 		'cache-control': 'private, max-age=3600',
-		'accept-ranges': 'bytes'
+		'accept-ranges': 'bytes',
+		// The type is the one named here, whatever the bytes look like.
+		'x-content-type-options': 'nosniff'
 	});
+	if (inert) headers.set('content-security-policy', 'sandbox');
 	const range = byteRange(rangeHeader, size);
 	if (range === 'unsatisfiable') {
 		headers.set('content-range', `bytes */${size}`);
