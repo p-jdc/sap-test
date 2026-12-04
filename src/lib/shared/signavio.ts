@@ -161,8 +161,8 @@ export interface LinkedTest {
 
 /** The tests linked to one imported process. */
 export interface ProcessCoverage {
-	/** Per step, by its BPMN ID. A step without a test has no entry. */
-	steps: Record<string, LinkedTest[]>;
+	/** Per step, named by its BPMN ID. A step without a test has no entry. */
+	steps: { step: string; tests: LinkedTest[] }[];
 	/** How many of its tasks have at least one test. */
 	tasks: number;
 	/** Tests linked to the process without naming a step. */
@@ -178,6 +178,13 @@ export interface SignavioCoverage {
 	/** Links to a model that is not imported. */
 	elsewhere: { model: string; tests: LinkedTest[] }[];
 }
+
+/**
+ * What a link may look like: `<model ID>` or `<model ID>#<BPMN ID>`, the model ID as Signavio
+ * writes it into addresses, the BPMN ID in the characters Signavio gives it (sid-…). Nothing else
+ * is read from a spec, and nothing else is offered to be copied into one.
+ */
+export const PROCESS_LINK_TEXT = /^([A-Za-z0-9]{1,64})(?:#([\w.-]{1,200}))?$/;
 
 /** How a test names a step in its annotation: `<model ID>#<BPMN ID>`. */
 export const processLinkText = (model: string, step?: string) =>

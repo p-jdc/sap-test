@@ -790,7 +790,8 @@ the list of imported processes says how many tasks have one. After "Import again
 the tests linked to steps that changed or were removed. A link to a step the process does not have,
 or to a process that is not imported, is listed on the page instead of being dropped, and a link
 the app cannot read (computed when the test runs, or not in this form) shows as a finding on the
-test. The links live in the specs only: nothing about them is stored in the app.
+test's file, on the Tests page. A step whose ID has characters a link does not take (Signavio's own
+IDs are `sid-…`) cannot be linked. The links live in the specs only: nothing about them is stored in the app.
 
 The connection is set on the Settings page or in `sap-tests/.env`: `SIGNAVIO_URL` (the host the
 workspace is opened on, for example `https://editor.signavio.com`), `SIGNAVIO_TENANT` (the workspace

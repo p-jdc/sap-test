@@ -15,6 +15,7 @@
 	} from '#lib/remote/signavio.remote.js';
 	import { statusDesign, statusLabel, when } from '#lib/shared/format.js';
 	import {
+		PROCESS_LINK_TEXT,
 		processLinkText,
 		type ImportedProcess,
 		type LinkedTest,
@@ -60,15 +61,29 @@
 
 	// The tests that name a step of an imported process in their annotations.
 	const coverage = getSignavioCoverage();
-	const covered = $derived(shown && inApp ? coverage.current?.processes[shown.id] : undefined);
+	// Only on the stored steps: the links are sorted to those, not to what Signavio has now.
+	const covered = $derived(
+		shown?.from === 'app' && inApp ? coverage.current?.processes[shown.id] : undefined
+	);
+	const testsByStep = $derived(new Map((covered?.steps ?? []).map((s) => [s.step, s.tests])));
+
+	/** Whether a step's ID can stand in a link: only then is the line offered to be copied. */
+	const linkable = (model: string, step: ProcessStep) =>
+		PROCESS_LINK_TEXT.test(processLinkText(model, step.id));
 
 	// The link of a step as a test carries it, shown after "Copy link" so it can also be typed.
-	let copied = $state.raw<{ name: string; text: string; onClipboard: boolean } | null>(null);
+	let copied = $state.raw<{
+		model: string;
+		name: string;
+		text: string;
+		onClipboard: boolean;
+	} | null>(null);
 
 	async function copyLink(model: string, step: ProcessStep) {
 		const text = `annotation: { type: 'signavio', description: '${processLinkText(model, step.id)}' }`;
 		// Shown at once: the clipboard may be refused, or not answer while the page has no focus.
-		const link = { name: title(step), text, onClipboard: false };
+		if (!linkable(model, step)) return;
+		const link = { model, name: title(step), text, onClipboard: false };
 		copied = link;
 		try {
 			await navigator.clipboard.writeText(text);
@@ -83,7 +98,7 @@
 		if (!tests) return [];
 		const ids = new Set([...changes.changed, ...changes.removed].map((s) => s.id));
 		const affected = [
-			...changes.changed.flatMap((s) => tests.steps[s.id] ?? []),
+			...tests.steps.filter((s) => ids.has(s.step)).flatMap((s) => s.tests),
 			...tests.lost.filter((l) => ids.has(l.step)).flatMap((l) => l.tests)
 		];
 		return [...new Map(affected.map((t) => [`${t.key}:${t.line}`, t])).values()];
@@ -659,7 +674,7 @@
 							)}{/each}
 					</p>
 				{/if}
-				{#if copied}
+				{#if copied && copied.model === shown.id}
 					<ui5-message-strip design="Information" onclose={() => (copied = null)}>
 						{copied.onClipboard ? 'Copied the link' : 'The link'} for "{copied.name}". It goes into
 						the test between the title and the function:
@@ -697,7 +712,7 @@
 							<ui5-table-cell>{step.lane ?? ''}</ui5-table-cell>
 							<ui5-table-cell>{onward(step)}</ui5-table-cell>
 							{#if covered}
-								{@const tests = covered.steps[step.id] ?? []}
+								{@const tests = testsByStep.get(step.id) ?? []}
 								<ui5-table-cell>
 									<div class="tests">
 										{#each tests as test (`${test.key}:${test.line}`)}{@render testLink(
@@ -706,14 +721,20 @@
 										{#if tests.length === 0 && step.kind === 'task'}
 											<ui5-tag design="Critical">No test</ui5-tag>
 										{/if}
-										<ui5-button
-											design="Transparent"
-											accessible-name="Copy the link for {title(step)}"
-											tooltip="Copy the line that links a test to this step"
-											onclick={() => shown && copyLink(shown.id, step)}
-										>
-											Copy link
-										</ui5-button>
+										{#if linkable(shown.id, step)}
+											<ui5-button
+												design="Transparent"
+												accessible-name="Copy the link for {title(step)}"
+												tooltip="Copy the line that links a test to this step"
+												onclick={() => shown && copyLink(shown.id, step)}
+											>
+												Copy link
+											</ui5-button>
+										{:else}
+											<span class="muted">
+												Cannot be linked: its ID has characters a link does not take
+											</span>
+										{/if}
 									</div>
 								</ui5-table-cell>
 							{/if}

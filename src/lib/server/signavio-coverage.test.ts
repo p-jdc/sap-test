@@ -35,17 +35,20 @@ test('sorts the linked tests to the steps of the imported process', () => {
 		new Map([['fiori/order.spec.ts::Order to cash › creates the order', 'passed']])
 	);
 	const process = result.processes[ORDER];
-	expect(process?.steps).toEqual({
-		'sid-order': [
-			{
-				key: 'fiori/order.spec.ts::Order to cash › creates the order',
-				file: 'fiori/order.spec.ts',
-				title: 'Order to cash › creates the order',
-				line: 2,
-				status: 'passed'
-			}
-		]
-	});
+	expect(process?.steps).toEqual([
+		{
+			step: 'sid-order',
+			tests: [
+				{
+					key: 'fiori/order.spec.ts::Order to cash › creates the order',
+					file: 'fiori/order.spec.ts',
+					title: 'Order to cash › creates the order',
+					line: 2,
+					status: 'passed'
+				}
+			]
+		}
+	]);
 	// The describe block's link counts for both of its tests.
 	expect(process?.tasks).toBe(1);
 	expect(process?.whole.map((t) => t.title)).toEqual([
@@ -66,7 +69,7 @@ test('keeps a link to a step the process does not have, and one to a model that 
 
 test('an imported process without a linked test still has an entry', () => {
 	expect(signavioCoverage([{ id: ORDER, outline }], []).processes[ORDER]).toEqual({
-		steps: {},
+		steps: [],
 		tasks: 0,
 		whole: [],
 		lost: []
@@ -81,9 +84,24 @@ test('a test linked twice to the same place is listed there once', () => {
 });`
 	);
 	const imported = signavioCoverage([{ id: ORDER, outline }], [twice]).processes[ORDER];
-	expect(imported?.steps['sid-order']).toHaveLength(1);
+	expect(imported?.steps).toMatchObject([{ step: 'sid-order' }]);
+	expect(imported?.steps[0]?.tests).toHaveLength(1);
 	expect(imported?.lost).toMatchObject([{ step: 'sid-gone', tests: [{ title: 'block › order' }] }]);
 	expect(imported?.lost[0]?.tests).toHaveLength(1);
 	// Not imported: both links of the test name the same model.
 	expect(signavioCoverage([], [twice]).elsewhere[0]?.tests).toHaveLength(1);
+});
+
+test('a step whose BPMN ID is a name every object has is a step like any other', () => {
+	const odd: ProcessOutline = {
+		pools: [],
+		steps: [step('constructor', 'Odd'), step('toString', 'Bare')]
+	};
+	const linked = parseSpec(
+		'fiori/odd.spec.ts',
+		`test('odd', { annotation: { type: 'signavio', description: '${ORDER}#constructor' } }, async () => {});`
+	);
+	const process = signavioCoverage([{ id: ORDER, outline: odd }], [linked]).processes[ORDER];
+	expect(process?.steps).toMatchObject([{ step: 'constructor', tests: [{ title: 'odd' }] }]);
+	expect(process?.tasks).toBe(1);
 });

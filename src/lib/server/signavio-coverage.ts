@@ -30,8 +30,10 @@ export function signavioCoverage(
 		processes.map((p) => [p.id, new Set(p.outline.steps.map((s) => s.id))] as const)
 	);
 	const coverage = new Map<string, ProcessCoverage>(
-		processes.map((p) => [p.id, { steps: {}, tasks: 0, whole: [], lost: [] }])
+		processes.map((p) => [p.id, { steps: [], tasks: 0, whole: [], lost: [] }])
 	);
+	// By model, then by step. Maps, not objects: a BPMN ID may be "constructor".
+	const found = new Map<string, Map<string, LinkedTest[]>>();
 	const lost = new Map<string, Map<string, LinkedTest[]>>();
 	const elsewhere = new Map<string, LinkedTest[]>();
 
@@ -53,7 +55,9 @@ export function signavioCoverage(
 				} else if (link.step === undefined) {
 					add(process.whole, linked);
 				} else if (known.get(link.model)?.has(link.step)) {
-					add((process.steps[link.step] ??= []), linked);
+					const steps = found.get(link.model) ?? new Map<string, LinkedTest[]>();
+					steps.set(link.step, add(steps.get(link.step) ?? [], linked));
+					found.set(link.model, steps);
 				} else {
 					const steps = lost.get(link.model) ?? new Map<string, LinkedTest[]>();
 					steps.set(link.step, add(steps.get(link.step) ?? [], linked));
@@ -68,8 +72,14 @@ export function signavioCoverage(
 	}
 	for (const { id, outline } of processes) {
 		const process = coverage.get(id);
-		if (process)
-			process.tasks = outline.steps.filter((s) => s.kind === 'task' && process.steps[s.id]).length;
+		const steps = found.get(id);
+		if (!process || !steps) continue;
+		// In the order of the flow, as the page lists the steps.
+		process.steps = outline.steps.flatMap((s) => {
+			const tests = steps.get(s.id);
+			return tests ? [{ step: s.id, tests }] : [];
+		});
+		process.tasks = outline.steps.filter((s) => s.kind === 'task' && steps.has(s.id)).length;
 	}
 	return {
 		processes: Object.fromEntries(coverage),

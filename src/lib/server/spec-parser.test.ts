@@ -536,12 +536,28 @@ test('empty', { annotation: { type: 'signavio' } }, async () => {});
 test.describe('block', { annotation: { type: 'signavio', description: '#sid-1' } }, () => {});`
 		);
 		expect(spec.tests.map((t) => t.covers)).toEqual([undefined, undefined, undefined]);
-		expect(spec.tests.map((t) => t.issues)).toMatchObject([
-			[{ rule: 'process-link', severity: 'warning', line: 1 }],
-			[{ rule: 'process-link', line: 2 }],
-			[{ rule: 'process-link', line: 3 }]
+		// On the file, where the pages print the message, each with the line of its annotation.
+		expect(spec.tests.flatMap((t) => t.issues)).toEqual([]);
+		expect(spec.issues).toMatchObject([
+			{ rule: 'process-link', severity: 'warning', line: 1 },
+			{ rule: 'process-link', line: 2 },
+			{ rule: 'process-link', line: 3 },
+			{ rule: 'process-link', line: 4 }
 		]);
-		expect(spec.issues).toMatchObject([{ rule: 'process-link', line: 4 }]);
+	});
+
+	test('reports an unreadable link once per line, also in a loop and with two on one line', () => {
+		const spec = parseSpec(
+			'fiori/order.spec.ts',
+			`for (const plant of ['1010', '1710']) {
+	test.describe(plant, { annotation: [{ type: 'signavio', description: 'a b' }, { type: 'signavio', description: 'c d' }] }, () => {
+		test('order', async () => {});
+	});
+}`
+		);
+		expect(spec.tests).toHaveLength(2);
+		expect(spec.issues).toMatchObject([{ rule: 'process-link', line: 2 }]);
+		expect(spec.issues).toHaveLength(1);
 	});
 
 	test('warns on AI-generated tests without a named reviewer', () => {

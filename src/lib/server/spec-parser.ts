@@ -1,4 +1,5 @@
 import ts from 'typescript';
+import { PROCESS_LINK_TEXT } from '#lib/shared/signavio.js';
 import type {
 	FlowStep,
 	Issue,
@@ -785,9 +786,6 @@ function loopOf(ctx: Ctx, stmt: ts.Statement): Loop | undefined {
 
 /** The annotation type that links a test to a process imported from Signavio. */
 const PROCESS_LINK = 'signavio';
-// `<model ID>` or `<model ID>#<BPMN ID>`: the model ID as Signavio writes it into addresses, the
-// BPMN ID as XML allows it (sid-…).
-const LINK_TEXT = /^([A-Za-z0-9]{1,64})(?:#([\w.-]{1,200}))?$/;
 
 function propertyOf(object: ts.ObjectLiteralExpression, name: string): ts.Expression | undefined {
 	for (const property of object.properties) {
@@ -813,7 +811,8 @@ function detailsOf(call: ts.CallExpression): ts.ObjectLiteralExpression | undefi
 /**
  * The process links a `test` or `describe` call carries in its annotations. A link the parser
  * cannot read (computed when the test runs, or not `<model ID>#<step ID>`) is reported, so that
- * a test does not silently count for nothing.
+ * a test does not silently count for nothing. The findings go to the file with the line of the
+ * annotation: the pages print the messages of a file's findings, those of a test only on its steps.
  */
 function processLinks(
 	ctx: Ctx,
@@ -832,7 +831,7 @@ function processLinks(
 		if (!type || titleText(ctx, type).text !== PROCESS_LINK) continue;
 		const description = propertyOf(inner, 'description');
 		const text = description ? titleText(ctx, description) : undefined;
-		const match = text && !text.dynamic ? LINK_TEXT.exec(text.text.trim()) : null;
+		const match = text && !text.dynamic ? PROCESS_LINK_TEXT.exec(text.text.trim()) : null;
 		if (match?.[1]) {
 			const link: ProcessLink = { model: match[1] };
 			if (match[2]) link.step = match[2];
@@ -951,7 +950,8 @@ export function parseSpec(file: string, source: string, helpers: HelperMap = {})
 				const carried = processLinks(ctx, call);
 				const links = [...covers, ...carried.links];
 				if (links.length > 0) test.covers = links;
-				test.issues = [...checkRules(ctx, test), ...carried.issues];
+				test.issues = checkRules(ctx, test);
+				fileIssues.push(...carried.issues);
 				tests.push(test);
 			}
 		}
@@ -984,7 +984,10 @@ export function parseSpec(file: string, source: string, helpers: HelperMap = {})
 		});
 	}
 	const surface = surfaceFromPath(file) ?? tests[0]?.surface ?? 'other';
-	return { file, surface, tests, issues: fileIssues };
+	// A describe block in a loop is read once per value, and one line can carry two unreadable
+	// links: each rule is reported once per line.
+	const issues = [...new Map(fileIssues.map((i) => [`${i.rule}:${i.line}`, i])).values()];
+	return { file, surface, tests, issues };
 }
 
 /** Reads helpers/*.ts and records, per exported function, which locator it wraps. */
