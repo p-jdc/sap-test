@@ -53,4 +53,37 @@ describe('redactor', () => {
 		// A secret whose base64 text is short is masked where it stands: words keep their rest.
 		expect(redactor(['ab'])('PLAYWIxyz')).toBe('PLA***xyz');
 	});
+
+	describe('a long line', () => {
+		// The sizes are such that reading the rest of the line again from every letter would take
+		// minutes (a million characters, a million million steps), while one pass takes
+		// milliseconds: the default timeout tells the two apart on a busy machine too.
+		const SIZE = 1_000_000;
+		const redact = redactor(['S3cret!Pass'], [{ user: 'us', password: 'S3cret!Pass' }]);
+		const form = Buffer.from('S3cret!Pass').toString('base64').replace(/=+$/, '');
+
+		test('of letters is read once', () => {
+			const line = 'a'.repeat(SIZE);
+			expect(redact(line)).toBe(line);
+		});
+
+		test('of hex digits is read once', () => {
+			const line = '0123456789abcdef'.repeat(SIZE / 16);
+			expect(redact(line)).toBe(line);
+		});
+
+		test('with the secret many times in one base64 text is masked whole', () => {
+			const line = `${'x'.repeat(40)}${form}`.repeat(20_000);
+			expect(redact(`see /${line}== end`)).toBe('see /*** end');
+		});
+
+		test('with the secret many times, each in its own word, masks each', () => {
+			const line = `${'x'.repeat(40)}${form}yy `.repeat(20_000);
+			expect(redact(line)).toBe('*** '.repeat(20_000));
+		});
+
+		test('with the secret right after an earlier one masks both', () => {
+			expect(redact(`${form}==${form}zz.`)).toBe('******.');
+		});
+	});
 });

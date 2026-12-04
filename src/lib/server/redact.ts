@@ -39,17 +39,39 @@ function forms(secret: string): string[] {
 
 /** Shorter than this, a piece of base64 text is found in ordinary words too (healer-mask.ts). */
 const MIN_BASE64_RUN = 8;
-const regExpEscaped = (s: string) => s.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** A letter, a digit or `+`: what a base64 text may go on with to the left. */
+const before = (c: number) =>
+	(c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 43;
+/** To the right also `/`, `_` and `-`, of both base64 alphabets. */
+const after = (c: number) => before(c) || c === 47 || c === 95 || c === 45;
 
 /**
- * Finds a base64 text together with the base64 text it stands in. A secret inside something
+ * Masks a base64 text together with the base64 text it stands in. A secret inside something
  * longer that was encoded (`user:password and more`) leaves the neighbours readable otherwise,
  * and the piece left over is no base64 text any more, so nothing after this would know it for
  * one. Backwards it stops at `/`, `_` and `-`, which are a path or a name more often than base64
- * (`/login/…`, `x_auth_…`), as the healer's masker does.
+ * (`/login/…`, `x_auth_…`), as the healer's masker does; forwards it takes up to two `=`.
+ *
+ * Every character is looked at a fixed number of times, however long the line: a pattern with an
+ * open start would read the rest of a long word again from each of its letters.
  */
-const base64Run = (form: string) =>
-	new RegExp(`[A-Za-z0-9+]*${regExpEscaped(form)}[A-Za-z0-9+/_-]*={0,2}`, 'g');
+function maskBase64Run(s: string, form: string): string {
+	let at = s.indexOf(form);
+	if (at === -1) return s;
+	let out = '';
+	let done = 0;
+	while (at !== -1) {
+		let start = at;
+		while (start > done && before(s.codePointAt(start - 1) ?? 0)) start--;
+		let end = at + form.length;
+		while (end < s.length && after(s.codePointAt(end) ?? 0)) end++;
+		for (let pad = 0; pad < 2 && s[end] === '='; pad++) end++;
+		out += s.slice(done, start) + MASK;
+		done = end;
+		at = s.indexOf(form, end);
+	}
+	return out + s.slice(done);
+}
 
 /**
  * Returns a function that replaces every secret in a value with `***`: in a string, and in the
@@ -72,11 +94,15 @@ export function redactor(
 	const sorted = [...new Set([...secrets.filter(Boolean).flatMap((s) => forms(s)), ...encoded])]
 		.filter(Boolean)
 		.toSorted((a, b) => b.length - a.length)
-		.map((secret) =>
-			encoded.has(secret) && secret.length >= MIN_BASE64_RUN ? base64Run(secret) : secret
-		);
+		.map((secret) => ({
+			secret,
+			run: encoded.has(secret) && secret.length >= MIN_BASE64_RUN
+		}));
 	const text = (s: string) =>
-		sorted.reduce<string>((out, secret) => out.replaceAll(secret, MASK), s);
+		sorted.reduce<string>(
+			(out, { secret, run }) => (run ? maskBase64Run(out, secret) : out.replaceAll(secret, MASK)),
+			s
+		);
 	const deep = (value: unknown): unknown => {
 		if (typeof value === 'string') return text(value);
 		if (Array.isArray(value)) return value.map((item) => deep(item));

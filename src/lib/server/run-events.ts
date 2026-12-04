@@ -17,8 +17,9 @@ export const TOKEN_VARIABLE = 'PW_LIVE_TOKEN';
 export const newEventToken = () => randomBytes(24).toString('hex');
 
 /**
- * What a reporter event line of the run with this token starts with. A test, or data a test
- * prints, can write any line to the run's output; without the token it is output, not an event.
+ * What a reporter event line of the run with this token starts with. Data a test prints can be
+ * any line; without the token it is output, not an event. A test that sets out to find the token
+ * is not kept from it: it runs as the same user (live-reporter.ts).
  */
 export const eventPrefix = (token: string) => `${PREFIX}${token}@@`;
 

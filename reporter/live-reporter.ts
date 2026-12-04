@@ -2,8 +2,9 @@
 // It runs inside the Playwright process of sap-tests, which transpiles it: type-only imports and
 // no runtime dependencies.
 // Every event is one stdout line that starts with PREFIX and the run's token; the app parses those
-// and treats every other line as output. The token keeps a test, or data a test prints, from
-// passing a line of its own off as an event.
+// and treats every other line as output. The token keeps data a test merely prints (output of the
+// application, the content of a file) from being taken for an event. It does not stop a test that
+// sets out to forge events: a test runs as the same user and is not isolated from this process.
 import type {
 	FullConfig,
 	FullResult,
@@ -18,7 +19,8 @@ import type {
 
 // The app hands the token over in PW_LIVE_TOKEN (run-events.ts). This file is loaded before the
 // test files and before any worker starts, so removing the variable here keeps the token out of
-// the environment that test code sees.
+// the environment test code gets (what this process was started with stays readable to a test
+// that looks for it, on Linux under /proc).
 const TOKEN = process.env.PW_LIVE_TOKEN ?? '';
 delete process.env.PW_LIVE_TOKEN;
 const PREFIX = `@@pwlive@@${TOKEN}@@`;
