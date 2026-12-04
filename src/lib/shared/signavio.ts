@@ -84,6 +84,20 @@ export interface ProcessStep {
 	next: { to: string; label?: string }[];
 }
 
+/** What a kind of step is called on the pages. */
+export const STEP_KIND_LABEL: Record<ProcessStepKind, string> = {
+	task: 'Task',
+	subprocess: 'Sub-process',
+	gateway: 'Decision',
+	start: 'Start',
+	end: 'End',
+	event: 'Event'
+};
+
+/** What a step is called in a list: its label, or what it is where the diagram gives none. */
+export const stepTitle = (step: Pick<ProcessStep, 'name' | 'kind'>) =>
+	step.name || `(${STEP_KIND_LABEL[step.kind].toLowerCase()} without a label)`;
+
 /** A BPMN diagram as a list: its pools with their lanes, and its steps in the order of the flow. */
 export interface ProcessOutline {
 	pools: { name: string; lanes: string[] }[];

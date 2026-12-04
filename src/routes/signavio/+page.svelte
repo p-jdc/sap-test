@@ -17,12 +17,13 @@
 	import {
 		PROCESS_LINK_TEXT,
 		processLinkText,
+		STEP_KIND_LABEL,
+		stepTitle,
 		type ImportedProcess,
 		type LinkedTest,
 		type ProcessChanges,
 		type ProcessCoverage,
 		type ProcessStep,
-		type ProcessStepKind,
 		type SignavioFolder,
 		type SignavioImportResult,
 		type StepDifference
@@ -83,7 +84,7 @@
 		const text = `annotation: { type: 'signavio', description: '${processLinkText(model, step.id)}' }`;
 		// Shown at once: the clipboard may be refused, or not answer while the page has no focus.
 		if (!linkable(model, step)) return;
-		const link = { model, name: title(step), text, onClipboard: false };
+		const link = { model, name: stepTitle(step), text, onClipboard: false };
 		copied = link;
 		try {
 			await navigator.clipboard.writeText(text);
@@ -188,24 +189,11 @@
 		trail = trail.slice(0, index + 1);
 	}
 
-	const KIND: Record<ProcessStepKind, string> = {
-		task: 'Task',
-		subprocess: 'Sub-process',
-		gateway: 'Decision',
-		start: 'Start',
-		end: 'End',
-		event: 'Event'
-	};
-
 	const steps = $derived(process?.current?.outline.steps ?? []);
 	const stepNames = $derived(new Map(steps.map((s) => [s.id, s.name])));
 	const stepKinds = $derived(new Map(steps.map((s) => [s.id, s.kind])));
 	const tasks = $derived(steps.filter((s) => s.kind === 'task').length);
 	const lanes = $derived((process?.current?.outline.pools ?? []).flatMap((p) => p.lanes));
-
-	/** What a step is called in the list: its label, or what it is where the diagram gives none. */
-	const title = (step: ProcessStep) =>
-		step.name || `(${KIND[step.kind].toLowerCase()} without a label)`;
 
 	/** Where the flow goes on from a step, in words. */
 	function onward(step: ProcessStep): string {
@@ -214,7 +202,8 @@
 				const kind = stepKinds.get(to);
 				// A step without a label is named by what it is: "the end", "the decision".
 				const target =
-					stepNames.get(to) || (kind ? `the ${KIND[kind].toLowerCase()}` : 'the next step');
+					stepNames.get(to) ||
+					(kind ? `the ${STEP_KIND_LABEL[kind].toLowerCase()}` : 'the next step');
 				return label ? `${label}: ${target}` : target;
 			})
 			.join(' · ');
@@ -232,18 +221,18 @@
 	{@const check = testsToCheck(changes, tests)}
 	<ul class="changes">
 		{#if changes.added.length > 0}
-			<li><strong>Added:</strong> {changes.added.map((s) => title(s)).join(', ')}</li>
+			<li><strong>Added:</strong> {changes.added.map((s) => stepTitle(s)).join(', ')}</li>
 		{/if}
 		{#if changes.removed.length > 0}
-			<li><strong>Removed:</strong> {changes.removed.map((s) => title(s)).join(', ')}</li>
+			<li><strong>Removed:</strong> {changes.removed.map((s) => stepTitle(s)).join(', ')}</li>
 		{/if}
 		{#each changes.changed as change (change.id)}
 			<li>
 				<strong>Changed:</strong>
 				{#if change.differs.includes('name')}
-					{title(change.was)} is now {title(change.now)}
+					{stepTitle(change.was)} is now {stepTitle(change.now)}
 				{:else}
-					{title(change.now)}
+					{stepTitle(change.now)}
 				{/if}
 				<span class="muted">({change.differs.map((d) => DIFFERS[d]).join(', ')})</span>
 			</li>
@@ -698,7 +687,7 @@
 							<ui5-table-cell>
 								<div class={[step.inside && 'inside']}>
 									<span class={[step.kind === 'task' && 'task', !step.name && 'muted']}>
-										{title(step)}
+										{stepTitle(step)}
 									</span>
 									{#if step.inside}
 										<div class="muted">in {stepNames.get(step.inside) || 'a sub-process'}</div>
@@ -708,7 +697,7 @@
 									{/if}
 								</div>
 							</ui5-table-cell>
-							<ui5-table-cell>{KIND[step.kind]}</ui5-table-cell>
+							<ui5-table-cell>{STEP_KIND_LABEL[step.kind]}</ui5-table-cell>
 							<ui5-table-cell>{step.lane ?? ''}</ui5-table-cell>
 							<ui5-table-cell>{onward(step)}</ui5-table-cell>
 							{#if covered}
@@ -724,7 +713,7 @@
 										{#if linkable(shown.id, step)}
 											<ui5-button
 												design="Transparent"
-												accessible-name="Copy the link for {title(step)}"
+												accessible-name="Copy the link for {stepTitle(step)}"
 												tooltip="Copy the line that links a test to this step"
 												onclick={() => shown && copyLink(shown.id, step)}
 											>

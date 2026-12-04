@@ -22,6 +22,10 @@ export const recorderHref = (way?: 'plan' | 'write' | null, plan?: string) =>
 		way ? `/recorder?way=${way}${plan ? `&plan=${encodeURIComponent(plan)}` : ''}` : '/recorder'
 	);
 export const settingsHref = () => resolve('/settings');
+export const signavioHref = () => resolve('/signavio');
+/** The Processes page, opened on one imported process when `model` is given. */
+export const processesHref = (model?: string) =>
+	resolve(model ? `/processes?process=${encodeURIComponent(model)}` : '/processes');
 export const idocHref = () => resolve('/idoc');
 /** The IDoc editor; `sample` opens it on that sample. */
 export const idocSamplesHref = (sample?: string) =>
