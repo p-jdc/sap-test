@@ -4,7 +4,14 @@ import { resolve } from '$app/paths';
 // (ResolvedPathname) is what svelte/no-navigation-without-resolve accepts for href and goto.
 
 export const homeHref = () => resolve('/');
-export const testsHref = () => resolve('/tests');
+/** The Tests page; `show` narrows it to a group (a system or a kind of test), `q` to a search. */
+export function testsHref(view: { show?: string | null; q?: string | null } = {}) {
+	const params = new URLSearchParams();
+	if (view.show) params.set('show', view.show);
+	if (view.q) params.set('q', view.q);
+	const query = params.toString();
+	return resolve(query ? `/tests?${query}` : '/tests');
+}
 export const runsHref = () => resolve('/runs');
 /**
  * The page for a new test; `way` 'plan' opens it on the AI planner, 'write' on the generator,

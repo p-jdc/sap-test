@@ -89,7 +89,8 @@ test('tests are written from a plan by the AI, which is off until it is turned o
 });
 
 test('tests page lists the demo spec and opens its flow', async ({ page }) => {
-	await page.goto('/tests');
+	// With this many files the list starts closed; the search opens what it finds.
+	await page.goto('/tests?q=create+sales');
 	await page.getByRole('link', { name: 'demo: create sales order' }).click();
 	await expect(page).toHaveURL(/\/flow\?key=/);
 	// start node + 5 steps (beforeEach setContent, 2 fills, click, assert) + end node
@@ -97,6 +98,58 @@ test('tests page lists the demo spec and opens its flow', async ({ page }) => {
 	// Steps read as sentences, not code.
 	await expect(page.getByText('Enter “1000” in “Sold-To Party”')).toBeVisible();
 	await expect(page.getByText("getByLabel('Sold-To Party')")).toBeHidden();
+});
+
+test("the tests of the app's own tools are listed, counted and run with technical details only", async ({
+	page
+}) => {
+	await page.goto('/tests');
+	await expect(page.locator('ui5-panel.file-panel', { hasText: 'Order form' })).toBeVisible();
+	await expect(page.locator('ui5-panel.file-panel', { hasText: 'Sap plugin' })).toHaveCount(0);
+	// Said in one line at the end of the list, so nobody wonders where they went.
+	await expect(page.locator('.hidden-note')).toContainText(
+		/\d+ files with tests of the app's own tools\s+are not listed/
+	);
+	const plain = await page.locator('ui5-panel.file-panel').count();
+
+	// Home counts the same tests, and its main button leaves the internal ones and the demo out.
+	await page.goto('/');
+	await expect(page.locator('ui5-tag', { hasText: /Demo: 3/ })).toBeVisible();
+	await expect(page.locator('ui5-tag', { hasText: /Other: \d/ })).toHaveCount(0);
+	await expect(page.locator('ui5-button', { hasText: 'Run everything' })).toHaveCount(0);
+
+	await page.locator('ui5-switch[accessible-name="Technical details"]').click();
+	await expect(page.locator('ui5-tag', { hasText: /Other: \d/ })).toBeVisible();
+	await expect(page.locator('ui5-button', { hasText: 'Run everything' })).toBeVisible();
+	await page.goto('/tests');
+	await expect(
+		page.locator('ui5-panel.file-panel', { hasText: '_plugin/sap-plugin.spec.ts' })
+	).toBeVisible();
+	expect(await page.locator('ui5-panel.file-panel').count()).toBeGreaterThan(plain);
+	await expect(page.locator('.hidden-note')).toHaveCount(0);
+});
+
+test('the tests page finds tests by name and keeps the search in the address', async ({ page }) => {
+	await page.goto('/tests');
+	await page.locator('ui5-input.search input').fill('intentional');
+	await expect(page).toHaveURL(/[?&]q=intentional/);
+	await expect(page.locator('ui5-panel.file-panel')).toHaveCount(1);
+	await expect(
+		page.getByRole('link', { name: 'demo: intentional failure (shows trace)' })
+	).toBeVisible();
+	await expect(page.getByRole('link', { name: 'demo: create sales order' })).toHaveCount(0);
+
+	// The address alone opens the same view, also together with a group.
+	await page.goto('/tests?show=surface%3Ademo&q=hint');
+	await expect(page.locator('ui5-table-row')).toHaveCount(1);
+	await expect(
+		page.getByRole('link', { name: 'demo: save without material shows hint' })
+	).toBeVisible();
+
+	await page.goto('/tests?q=no-such-test-anywhere');
+	await expect(page.getByText('No test matches “no-such-test-anywhere”')).toBeVisible();
+	await page.getByRole('link', { name: 'Show all tests' }).click();
+	await expect(page.locator('ui5-panel.file-panel', { hasText: 'Order form' })).toBeVisible();
 });
 
 test('the rule check flags the example spec', async ({ page }) => {
