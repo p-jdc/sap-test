@@ -38,3 +38,19 @@ export function runFile(runsDir: string, id: string, path: string): RunFile | nu
 		return null;
 	}
 }
+
+/**
+ * Whether a requested path names the healer's folder of a run, read from the path alone: `.` and
+ * `..` resolved, either slash, any case (a file system may not tell `Healer` from `healer`). Lets
+ * the route refuse who is no admin before it looks whether the file exists.
+ */
+export function healerFileRefused(path: string, admin: boolean): boolean {
+	if (admin) return false;
+	const segments: string[] = [];
+	for (const segment of path.split(/[/\\]/)) {
+		if (segment === '' || segment === '.') continue;
+		if (segment === '..') segments.pop();
+		else segments.push(segment);
+	}
+	return segments[0]?.toLowerCase() === 'healer';
+}

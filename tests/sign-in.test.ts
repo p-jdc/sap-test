@@ -129,6 +129,26 @@ test('an admin invites a member, who registers once, cannot change settings, is 
 	await expect(member.getByText('Only an admin can change these settings.')).toBeVisible();
 	await expect(member.getByText('People')).toHaveCount(0);
 
+	// The AI assistants' sessions show the application's screens: a member gets the reason on the
+	// page, not the sessions and not an error.
+	await member.goto(`${APP}/recorder?way=plan`);
+	await expect(member.getByText(/^Only an admin can use the AI assistants/)).toBeVisible();
+	await expect(member.locator('ui5-button', { hasText: 'Plan the tests' })).toHaveAttribute(
+		'disabled'
+	);
+	await member.goto(`${APP}/recorder?way=write`);
+	await expect(member.getByText(/^Only an admin can use the AI assistants/)).toBeVisible();
+	await expect(member.locator('#write-plan')).toHaveCount(0);
+	// Nor through the files of a run, where the healer keeps its sessions: refused before the app
+	// looks whether the file exists, in any spelling of the folder. An admin gets as far as that.
+	const healerFile = `${APP}/runs/20260101-000001-abcd/files/healer/abc123-def456.json`;
+	expect((await member.request.get(healerFile)).status()).toBe(403);
+	expect(
+		(await member.request.get(healerFile.replace('/healer/', '/report/../Healer/'))).status()
+	).toBe(403);
+	expect((await admin.request.get(healerFile)).status()).toBe(404);
+	await member.goto(`${APP}/settings`);
+
 	// The invite works once.
 	const again = await person(browser);
 	await again.goto(link);

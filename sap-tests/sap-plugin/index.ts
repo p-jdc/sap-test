@@ -8,6 +8,7 @@
 import { existsSync } from 'node:fs';
 import { test as base, expect, selectors } from '@playwright/test';
 import type { BrowserContext, Locator, Page, Response } from '@playwright/test';
+import { agentLimited, agentProxy, limitHosts } from './agent-hosts';
 import { ENGINES, ENGINE_NAMES, engineSource } from './engines';
 import { sapLogin } from './login';
 import type { LoginRules } from './login';
@@ -277,6 +278,17 @@ export const test = base.extend<
 	storageState: async ({ system, storageState }, use) => {
 		const file = system ? sessionFile(system) : undefined;
 		await use(file && existsSync(file) ? file : storageState);
+	},
+	// A test agent's session that limits its hosts (SAP_AGENT_HOSTS, agent-hosts.ts): every test
+	// of it goes through the session's proxy and reaches no other host, not only the agents' seeds.
+	// The sign-in projects are left out: they may need an identity provider's host, and run only
+	// the sign-in of setup/.
+	proxy: async ({ proxy }, use, testInfo) => {
+		await use(agentLimited(testInfo.project.testDir) ? (agentProxy() ?? proxy) : proxy);
+	},
+	context: async ({ context }, use, testInfo) => {
+		if (agentLimited(testInfo.project.testDir)) await limitHosts(context);
+		await use(context);
 	},
 	// Once per worker. Not a content script: the UI5 engines read window.sap, which only the page's
 	// own JavaScript world has.

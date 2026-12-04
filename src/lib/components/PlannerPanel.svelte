@@ -6,6 +6,7 @@
 	import { duration, when } from '#lib/shared/format.js';
 	import {
 		discardGeneratedTests,
+		getPlan,
 		getPlanner,
 		getPlanning,
 		keepGeneratedTests,
@@ -45,7 +46,12 @@
 			(wanted && plans.includes(wanted) ? wanted : (plans[0] ?? ''))
 	);
 	let scenarios = $state('');
-	let readPlan = $state(false);
+	// The plan as it is now, to read here: what counts as read is this text, by its hash.
+	const toRead = $derived(writing && plan ? getPlan(plan) : null);
+	const planRead = $derived(toRead?.current ?? null);
+	/** The hash of the plan text the person ticked as read; another text is not read. */
+	let readHash = $state<string | null>(null);
+	const readPlan = $derived(readHash !== null && readHash === planRead?.hash);
 
 	/** The sessions of this assistant; the list holds the planner's and the generator's. */
 	const sessions = $derived(
@@ -109,13 +115,16 @@
 						...where,
 						plan,
 						...(scenarios.trim() ? { scenarios: scenarios.trim() } : {}),
-						read: true
+						read: true,
+						hash: readHash ?? ''
 					})
 				: await startPlanner({ ...where, flow });
 			picked = id;
-			readPlan = false;
+			readHash = null;
 		} catch (e) {
 			error = errorMessage(e);
+			// The plan as it is now, to read again: it may have been replaced since.
+			if (writing) await toRead?.refresh();
 		}
 	}
 	async function stop() {
@@ -220,7 +229,7 @@ either way, and the e2e test waits for this before it checks that no "off" messa
 					id="write-plan"
 					onchange={(e: CustomEvent<{ selectedOption: HTMLElement }>) => {
 						chosenPlan = e.detail.selectedOption.dataset.value ?? null;
-						readPlan = false;
+						readHash = null;
 					}}
 				>
 					{#each plans as name (name)}
@@ -276,11 +285,29 @@ either way, and the e2e test waits for this before it checks that no "off" messa
 					(scenarios = e.currentTarget.value)}
 			></ui5-textarea>
 
+			{#if planRead}
+				<span></span>
+				<div class="to-read">
+					{#if planRead.imported}
+						<ui5-message-strip design="Critical" hide-close-button>
+							This plan was imported (from Octane or UFT): its text is what the source held, not
+							what a planner session or you wrote. Read it for lines that are no test steps.
+						</ui5-message-strip>
+					{/if}
+					<details open data-plan-to-read={plan}>
+						<summary class="mono">sap-tests/specs/{plan}</summary>
+						<pre class="plan">{planRead.text}</pre>
+					</details>
+				</div>
+			{/if}
+
 			<span></span>
 			<ui5-checkbox
-				text="I have read this plan and corrected what was wrong or missing"
+				text="I have read this plan, as shown here, and corrected what was wrong or missing"
 				checked={readPlan || undefined}
-				onchange={(e: Event) => (readPlan = (e.target as HTMLInputElement).checked)}
+				disabled={!planRead || undefined}
+				onchange={(e: Event) =>
+					(readHash = (e.target as HTMLInputElement).checked ? (planRead?.hash ?? null) : null)}
 			></ui5-checkbox>
 		{:else}
 			<ui5-label for="plan-flow" show-colon required>Business process</ui5-label>
@@ -463,6 +490,12 @@ either way, and the e2e test waits for this before it checks that no "off" messa
 	.form ui5-input,
 	.form ui5-textarea {
 		width: 100%;
+	}
+	.to-read {
+		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
+		min-width: 0;
 	}
 	.form ui5-select {
 		justify-self: start;
