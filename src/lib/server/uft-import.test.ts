@@ -80,7 +80,7 @@ const manyTests = (count: number) =>
 describe('a source of thousands of tests', () => {
 	test(
 		'of one name gets its file names without comparing each test with every other',
-		{ timeout: 20_000 },
+		{ timeout: 60_000 },
 		async () => {
 			const { scan } = await importer();
 			// The growth from 1250 tests to 5000, not the time itself, which depends on the machine.

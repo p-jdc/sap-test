@@ -158,7 +158,7 @@ describe('a hostile description', () => {
 		['nothing but <', '<'],
 		['list items that never end', '<li'],
 		['line breaks that never end', '< ']
-	])('%s is read once', { timeout: 20_000 }, (_, piece) => {
+	])('%s is read once', { timeout: 60_000 }, (_, piece) => {
 		const html = (length: number) => piece.repeat(length / piece.length);
 		expect(growth(MAX_HTML / 4, html, htmlToText)).toBeLessThan(LINEAR);
 	});

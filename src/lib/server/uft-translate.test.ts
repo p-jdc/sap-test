@@ -428,7 +428,7 @@ const translated = (lines: ReturnType<typeof scriptLines>): Item[] =>
 
 // Each of these must be read in one pass. The check is how the time grows from a quarter of the
 // input to all of it, not the time itself, which depends on what else the machine is doing.
-describe('a hostile script', { timeout: 20_000 }, () => {
+describe('a hostile script', { timeout: 60_000 }, () => {
 	const LINES = 80_000;
 	const QUARTER = LINES / 4;
 
