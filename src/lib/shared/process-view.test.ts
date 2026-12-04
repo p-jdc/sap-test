@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { must } from '../../test/must.js';
-import { COLUMN, layoutProcess, ROW, stepState } from './process-view.js';
+import { COLUMN, coverageTally, layoutProcess, ROW, stepState } from './process-view.js';
 import type { LinkedTest, ProcessOutline, ProcessStep, ProcessStepKind } from './signavio.js';
 
 const step = (
@@ -108,4 +108,42 @@ test('a step is as good as its tests: a failure counts first, a test not run lea
 		'failed'
 	);
 	expect(stepState({ kind: 'gateway' }, [linked('failed')])).toBe('failed');
+});
+
+test('bands are named so that pools can be told apart', () => {
+	const noLanes: ProcessOutline = {
+		pools: [],
+		steps: [step('a', [], { pool: 'Customer' }), step('b', [], { pool: 'Supplier' })]
+	};
+	expect(layoutProcess(noLanes).lanes.map((l) => l.name)).toEqual(['Customer', 'Supplier']);
+	const sameLane: ProcessOutline = {
+		pools: [],
+		steps: [
+			step('a', [], { pool: 'Customer', lane: 'Sales' }),
+			step('b', [], { pool: 'Supplier', lane: 'Sales' })
+		]
+	};
+	expect(layoutProcess(sameLane).lanes.map((l) => l.name)).toEqual([
+		'Customer · Sales',
+		'Supplier · Sales'
+	]);
+});
+
+test('the tally of a process counts every linked test once, also those for the whole process', () => {
+	const order: LinkedTest = { key: 'order', file: 'f', title: 'order', line: 1, status: 'passed' };
+	const chain: LinkedTest = { key: 'chain', file: 'f', title: 'chain', line: 2, status: 'failed' };
+	const lost: LinkedTest = { key: 'lost', file: 'f', title: 'lost', line: 3 };
+	expect(
+		coverageTally({
+			steps: [
+				{ step: 'a', tests: [order] },
+				{ step: 'b', tests: [order] }
+			],
+			tasks: 2,
+			whole: [chain],
+			lost: [{ step: 'gone', tests: [lost] }]
+		})
+	).toEqual({ tests: 3, failed: 1, open: 1 });
+	expect(coverageTally({ steps: [], tasks: 0, whole: [chain], lost: [] }).tests).toBe(1);
+	expect(coverageTally()).toEqual({ tests: 0, failed: 0, open: 0 });
 });

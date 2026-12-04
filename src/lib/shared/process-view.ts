@@ -1,4 +1,4 @@
-import type { LinkedTest, ProcessOutline, ProcessStep } from './signavio.js';
+import type { LinkedTest, ProcessCoverage, ProcessOutline, ProcessStep } from './signavio.js';
 
 // The Processes page draws an imported process with the app's own layout: the steps from left to
 // right in the order of the flow, one band per lane. The positions Signavio's editor gave the
@@ -23,7 +23,10 @@ interface PlacedStep {
 }
 
 interface LaneBand {
-	/** The lane's name; empty for the steps outside any lane. */
+	/**
+	 * What the band is called: the lane, with its pool in front where the diagram has several
+	 * pools, or the pool where it has no lanes. Empty for the steps outside any lane and pool.
+	 */
 	name: string;
 	pool?: string;
 	y: number;
@@ -102,12 +105,15 @@ export function layoutProcess(outline: ProcessOutline): ProcessLayout {
 	const column = columns(outline.steps);
 	// The lanes in the order of the diagram, then whatever a step names beyond them.
 	const bands = new Map<string, { name: string; pool?: string; slots: Map<number, number> }>();
+	const pools = new Set(outline.steps.flatMap((s) => (s.pool ? [s.pool] : [])));
+	const label = (pool: string | undefined, lane: string | undefined) =>
+		lane && pool && pools.size > 1 ? `${pool} · ${lane}` : (lane ?? pool ?? '');
 	const band = (pool: string | undefined, lane: string | undefined) => {
 		const key = bandKey(pool, lane);
 		const found = bands.get(key);
 		if (found) return found;
 		const made: { name: string; pool?: string; slots: Map<number, number> } = {
-			name: lane ?? '',
+			name: label(pool, lane),
 			slots: new Map()
 		};
 		if (pool) made.pool = pool;
@@ -154,6 +160,9 @@ export function layoutProcess(outline: ProcessOutline): ProcessLayout {
 	return { steps, lanes, width: LANE_LABEL + 2 * PAD + last * COLUMN + STEP_WIDTH, height: y };
 }
 
+const didNotPass = (test: LinkedTest) =>
+	test.status !== undefined && test.status !== 'passed' && test.status !== 'skipped';
+
 /**
  * What the tests say about a step: `failed` when one of them failed in its latest run, `passed`
  * when all passed, `open` when one has not run, `gap` for a task without a test. Other steps
@@ -163,7 +172,30 @@ export type StepState = 'passed' | 'failed' | 'open' | 'gap' | 'plain';
 
 export function stepState(step: Pick<ProcessStep, 'kind'>, tests: LinkedTest[]): StepState {
 	if (tests.length === 0) return step.kind === 'task' ? 'gap' : 'plain';
-	if (tests.some((t) => t.status !== undefined && t.status !== 'passed' && t.status !== 'skipped'))
-		return 'failed';
+	if (tests.some((t) => didNotPass(t))) return 'failed';
 	return tests.every((t) => t.status === 'passed') ? 'passed' : 'open';
+}
+
+/**
+ * How the tests of a process stand, each counted once: those linked to its steps, to the process
+ * as a whole, and to steps it no longer has. `open` are the tests that have not run yet.
+ */
+export function coverageTally(coverage?: ProcessCoverage): {
+	tests: number;
+	failed: number;
+	open: number;
+} {
+	const all = coverage
+		? [
+				...coverage.steps.flatMap((s) => s.tests),
+				...coverage.whole,
+				...coverage.lost.flatMap((l) => l.tests)
+			]
+		: [];
+	const tests = [...new Map(all.map((t) => [`${t.key}:${t.line}`, t])).values()];
+	return {
+		tests: tests.length,
+		failed: tests.filter((t) => didNotPass(t)).length,
+		open: tests.filter((t) => t.status === undefined || t.status === 'skipped').length
+	};
 }

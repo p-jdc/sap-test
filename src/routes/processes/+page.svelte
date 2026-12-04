@@ -1,6 +1,7 @@
 <script lang="ts">
 	import '@xyflow/svelte/dist/style.css';
 	import { Background, Controls, SvelteFlow, type Edge, type Node } from '@xyflow/svelte';
+	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import StatusTag from '#lib/components/StatusTag.svelte';
@@ -17,13 +18,13 @@
 	import { getSpecs } from '#lib/remote/specs.remote.js';
 	import { when } from '#lib/shared/format.js';
 	import { isInternal } from '#lib/shared/internal.js';
-	import { layoutProcess, stepState, type StepState } from '#lib/shared/process-view.js';
 	import {
-		STEP_KIND_LABEL,
-		stepTitle,
-		type LinkedTest,
-		type ProcessCoverage
-	} from '#lib/shared/signavio.js';
+		coverageTally,
+		layoutProcess,
+		stepState,
+		type StepState
+	} from '#lib/shared/process-view.js';
+	import { STEP_KIND_LABEL, stepTitle, type LinkedTest } from '#lib/shared/signavio.js';
 
 	const nodeTypes = { step: ProcessNode, lane: LaneNode };
 
@@ -41,15 +42,6 @@
 	const covered = $derived(current ? coverage.current?.processes[current.model.id] : undefined);
 	const testsByStep = $derived(new Map((covered?.steps ?? []).map((s) => [s.step, s.tests])));
 	const layout = $derived(outline ? layoutProcess(outline) : undefined);
-
-	/** Per process in the list: how its tasks stand. */
-	function tally(tests: ProcessCoverage | undefined) {
-		const states = (tests?.steps ?? []).map((s) => stepState({ kind: 'event' }, s.tests));
-		return {
-			failed: states.filter((s) => s === 'failed').length,
-			open: states.filter((s) => s === 'open').length
-		};
-	}
 
 	let selectedId = $state<string | null>(null);
 	const selected = $derived(outline?.steps.find((s) => s.id === selectedId));
@@ -87,15 +79,17 @@
 					state: stepState(step, testsByStep.get(step.id) ?? []),
 					tests: testsByStep.get(step.id)?.length ?? 0
 				},
-				selected: step.id === selectedId,
+				// Kept when the drawing is built again; a change of selection does not build it again.
+				selected: step.id === untrack(() => selectedId),
 				draggable: false
 			}))
 		];
 		edges = outline.steps.flatMap((step) =>
 			step.next
 				.filter(({ to }) => placed.has(to))
-				.map(({ to, label }) => ({
-					id: `${step.id}>${to}`,
+				// Two connections between the same steps (two conditions) are two lines.
+				.map(({ to, label }, index) => ({
+					id: `${step.id}>${to}#${index}`,
 					source: step.id,
 					target: to,
 					type: 'smoothstep',
@@ -179,7 +173,7 @@
 				</ui5-table-header-row>
 				{#each imported.current as stored (stored.model.id)}
 					{@const tests = coverage.current?.processes[stored.model.id]}
-					{@const results = tally(tests)}
+					{@const results = coverageTally(tests)}
 					<ui5-table-row>
 						<ui5-table-cell>
 							<ui5-button
@@ -201,15 +195,15 @@
 							</div>
 						</ui5-table-cell>
 						<ui5-table-cell>
-							{#if !tests || tests.steps.length === 0}
+							{#if results.tests === 0}
 								<span class="muted">No test linked</span>
 							{:else if results.failed > 0}
 								<ui5-tag design="Negative">
-									{count(results.failed, 'step', 'steps')} with a failed test
+									{count(results.failed, 'test', 'tests')} failed
 								</ui5-tag>
 							{:else if results.open > 0}
 								<ui5-tag design="Information">
-									{count(results.open, 'step', 'steps')} not run yet
+									{count(results.open, 'test', 'tests')} not run yet
 								</ui5-tag>
 							{:else}
 								<ui5-tag design="Positive">All passed</ui5-tag>
@@ -252,8 +246,8 @@
 							nodesConnectable={false}
 							elementsSelectable
 							minZoom={0.1}
-							onnodeclick={({ node }) => (selectedId = node.type === 'step' ? node.id : null)}
-							onpaneclick={() => (selectedId = null)}
+							onselectionchange={({ nodes: chosenNodes }) =>
+								(selectedId = chosenNodes.find((n) => n.type === 'step')?.id ?? null)}
 						>
 							<Background gap={20} />
 							<Controls showLock={false} />
@@ -314,6 +308,19 @@
 			</div>
 		{/if}
 	{/if}
+{/if}
+
+{#if coverage.current && coverage.current.elsewhere.length > 0}
+	<ui5-message-strip design="Critical" hide-close-button>
+		Tests are linked to a process that is not imported, so they show on no drawing:
+		<ul class="tests">
+			{#each coverage.current.elsewhere.flatMap((e) => e.tests) as test, index (index)}
+				{@render testLine(test)}
+			{/each}
+		</ul>
+		Import the process on the<a href={signavioHref()}>Processes from Signavio</a> page, or correct the
+		link in the test.
+	</ui5-message-strip>
 {/if}
 
 {#if specs.current && unlinked.length > 0}
