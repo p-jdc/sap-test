@@ -31,8 +31,12 @@ const DEFAULT_REGION = 'us-east-1';
 export const BACKUP_LIMIT_MS = 30 * 60 * 1000;
 /** How long a cancelled upload gets to end before the backup fails without it. */
 export const BACKUP_GRACE_MS = 10 * 1000;
-/** How long the signed address of an upload is valid. The storage checks it when the request arrives, not while the file is sent. */
-const SIGNED_FOR_SECONDS = 60;
+/**
+ * How long the signed address of an upload is valid. The storage checks it when the request
+ * reaches it: long enough for a clock a little off and for a proxy that takes the whole file
+ * before passing it on, short for whoever reads the address in a log.
+ */
+const SIGNED_FOR_SECONDS = 5 * 60;
 /** The most S3 takes in one request. */
 const MAX_OBJECT_BYTES = 5 * 1024 ** 3;
 
@@ -158,7 +162,11 @@ const s3Upload: Upload = async (config, key, file, signal) => {
 		});
 	} catch (e) {
 		if (signal.aborted) throw e;
-		const reason = e instanceof Error ? e.message.replaceAll(url, plain) : 'no connection';
+		// Without the address's query, in whatever form the message gives it.
+		const reason =
+			e instanceof Error
+				? e.message.replaceAll(url, plain).replaceAll(/\?\S*/g, '')
+				: 'no connection';
 		// oxlint-disable-next-line preserve-caught-error -- the cause's message holds the signed address, and a logged error prints its cause
 		throw new Error(`The upload to ${plain} failed: ${reason}`);
 	}

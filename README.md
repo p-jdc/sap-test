@@ -555,7 +555,8 @@ client would send that token along with the backup's own key.
 For the upload the copy lies in `TEST_APP_DATA_DIR/backup`, a folder of this user only. The app removes
 its own copies there (`app-<UTC time>.sqlite`) before and after each backup and leaves other files alone.
 The folder must not be a link. A backup is sent in one request, which S3 accepts up to 5 GB; a larger database fails with a message
-that says so.
+that says so. The upload's address is signed for 5 minutes: the app's clock must be in step with the
+storage's, and a proxy that takes the whole file before passing it on must get it within that time.
 
 Not in the backup: the files of each run under `TEST_APP_DATA_DIR/runs` (reports, screenshots, videos,
 traces). After a restore the run history is complete, but runs whose files are gone show no report.

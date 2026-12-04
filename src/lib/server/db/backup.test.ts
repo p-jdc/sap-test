@@ -220,7 +220,7 @@ describe('backup', () => {
 		expect(put.url + put.authorization).not.toContain('secret');
 		// The address is good for the start of the request only, and the file goes with its length
 		// (not in chunks, which S3 refuses).
-		expect(put.url).toContain('X-Amz-Expires=60&');
+		expect(put.url).toContain('X-Amz-Expires=300&');
 		expect(put.length).toBe(String(put.body.length));
 
 		// What arrived is a database of its own, with the app's tables and the row from the log.
@@ -266,6 +266,19 @@ describe('backup', () => {
 		expect(failed).toContain(`${bucket.endpoint}/backups/lab/app-`);
 		expect(failed).not.toContain('X-Amz-Signature');
 
+		expect(readdirSync(join(dataDir, 'backup'))).toEqual([]);
+	});
+
+	test('a storage that cannot be reached fails the backup, named without the signature', async () => {
+		const { dataDir, database, backupNow } = await fresh();
+		database();
+
+		// Nothing listens on port 1.
+		const failed = await backupNow(config('http://127.0.0.1:1')).catch(String);
+
+		expect(failed).toContain('The upload to http://127.0.0.1:1/backups/lab/app-');
+		expect(failed).not.toContain('X-Amz-');
+		expect(failed).not.toContain('key-id');
 		expect(readdirSync(join(dataDir, 'backup'))).toEqual([]);
 	});
 
