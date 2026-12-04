@@ -2,14 +2,18 @@
 // The MFS PLC emulator (mfs/) on SAP's example warehouse, driven by the fake EWM over real TCP channels. No SAP
 // system involved: these tests check the emulator itself. Travel times run 50 times faster, protocol timeouts
 // are shortened.
+import { spawnSync } from 'node:child_process';
 import { connect, type Socket } from 'node:net';
+import { resolve as resolvePath } from 'node:path';
 import { test as base, expect } from '../../sap-plugin';
-import { Emulator } from '../../mfs/emulator.mts';
+import { allowedPeersFrom, Emulator } from '../../mfs/emulator.mts';
 import { FakeEwm } from '../../mfs/fake-ewm.mts';
 import { loadSetup, type LoadedSetup } from '../../mfs/setup.mts';
 import { foreignLayout } from './foreign-layout.mts';
 
 const timing = { ackTimeoutMs: 150, maxResends: 3, lifeIntervalMs: 200 };
+/** The control API takes changes as JSON only (mfs/http.mts). */
+const json = { 'content-type': 'application/json' };
 
 const test = base.extend<{ setup: LoadedSetup; emulator: Emulator; ewm: FakeEwm }>({
 	setup: [loadSetup('sap-example'), { option: true }],
@@ -227,6 +231,7 @@ test('control API: testers and tests put HUs in and read the state over HTTP', a
 	expect(await (await fetch(`${api}/health`)).json()).toEqual({ ok: true });
 	const entered = await fetch(`${api}/hus`, {
 		method: 'POST',
+		headers: json,
 		body: JSON.stringify({ hu: '100009', script: { idPoint: 'WGHT' } })
 	});
 	expect(entered.status).toBe(201);
@@ -239,12 +244,18 @@ test('control API: testers and tests put HUs in and read the state over HTTP', a
 
 	const unknownPoint = await fetch(`${api}/hus`, {
 		method: 'POST',
+		headers: json,
 		body: JSON.stringify({ hu: 'X', at: 'NOWHERE' })
 	});
 	expect(unknownPoint.status).toBe(400);
 	expect(
-		(await fetch(`${api}/devices/NOPE/status`, { method: 'POST', body: '{"status":"DOWN"}' }))
-			.status
+		(
+			await fetch(`${api}/devices/NOPE/status`, {
+				method: 'POST',
+				headers: json,
+				body: '{"status":"DOWN"}'
+			})
+		).status
 	).toBe(404);
 });
 
@@ -272,7 +283,7 @@ test('control API: fault rules and telegrams sent on request, checked against th
 }) => {
 	const api = `http://127.0.0.1:${await emulator.listenControl()}`;
 	const post = (path: string, body: unknown) =>
-		fetch(`${api}${path}`, { method: 'POST', body: JSON.stringify(body) });
+		fetch(`${api}${path}`, { method: 'POST', headers: json, body: JSON.stringify(body) });
 
 	const refused = await post('/plcs/CONS/faults', {
 		rules: [{ type: 'WTCO', action: 'change', set: { colour: 'red' } }]
@@ -317,17 +328,21 @@ test('control API: a request the emulator cannot read is refused and the emulato
 }) => {
 	const api = `http://127.0.0.1:${await emulator.listenControl()}`;
 	const post = (body: unknown) =>
-		fetch(`${api}/hus`, { method: 'POST', body: JSON.stringify(body) });
+		fetch(`${api}/hus`, { method: 'POST', headers: json, body: JSON.stringify(body) });
 
 	// Broken percent-encoding in the path.
 	expect((await fetch(`${api}/%`)).status).toBe(400);
-	expect((await fetch(`${api}/hus/%zz/script`, { method: 'POST', body: '{}' })).status).toBe(400);
+	expect(
+		(await fetch(`${api}/hus/%zz/script`, { method: 'POST', headers: json, body: '{}' })).status
+	).toBe(400);
 	// HU numbers that do not fit a telegram: too long, or not printable ASCII.
 	const tooLong = await post({ hu: '1'.repeat(40) });
 	expect(tooLong.status).toBe(400);
 	expect(await tooLong.json()).toMatchObject({ error: expect.stringContaining('HU number') });
 	expect((await post({ hu: 'HÜ-1' })).status).toBe(400);
-	expect((await fetch(`${api}/hus`, { method: 'POST', body: '{not json' })).status).toBe(400);
+	expect(
+		(await fetch(`${api}/hus`, { method: 'POST', headers: json, body: '{not json' })).status
+	).toBe(400);
 
 	expect(emulator.state().hus).toEqual([]);
 	expect(await (await fetch(`${api}/health`)).json()).toEqual({ ok: true });
@@ -531,4 +546,140 @@ test.describe('with a telegram layout that shares nothing with the DEMO layout',
 			message: 'status'
 		});
 	});
+});
+
+test('with a list of allowed peers, a connection from any other address is refused', async ({
+	setup
+}) => {
+	const emulator = new Emulator({ setup, timing, allowedPeers: ['10.255.255.1'] });
+	try {
+		await emulator.start();
+		const stranger = await silentPeer(portOf(emulator, 'CONS'));
+		await expect.poll(() => stranger.socket.destroyed).toBe(true);
+		expect(connected(emulator, 'CONS')).toBe(false);
+		expect(emulator.events()).toContainEqual(
+			expect.objectContaining({ kind: 'connection-refused', plc: 'CONS' })
+		);
+	} finally {
+		await emulator.stop();
+	}
+	// This computer's own address on the list: taken, as without a list.
+	const local = new Emulator({ setup, timing, allowedPeers: ['127.0.0.1'] });
+	try {
+		await local.start();
+		const peer = await silentPeer(portOf(local, 'CONS'));
+		await expect.poll(() => connected(local, 'CONS')).toBe(true);
+		peer.socket.destroy();
+	} finally {
+		await local.stop();
+	}
+});
+
+test('control API started by the emulator: not for a web page of another site, and with a token only with it', async ({
+	emulator
+}) => {
+	const api = `http://127.0.0.1:${await emulator.listenControl()}`;
+	expect((await fetch(`${api}/state`)).status).toBe(200);
+	expect(
+		(await fetch(`${api}/state`, { headers: { origin: 'https://evil.example' } })).status
+	).toBe(403);
+	expect((await fetch(`${api}/hus`, { method: 'POST', body: '{"hu":"1"}' })).status).toBe(415);
+});
+
+test('control API started by the emulator with a token: only requests that carry it', async ({
+	setup
+}) => {
+	const token = 't'.repeat(48);
+	const emulator = new Emulator({ setup, timing });
+	try {
+		await emulator.start();
+		const api = `http://127.0.0.1:${await emulator.listenControl(0, token)}`;
+		expect((await fetch(`${api}/state`)).status).toBe(401);
+		expect(
+			(await fetch(`${api}/state`, { headers: { authorization: 'Bearer wrong' } })).status
+		).toBe(401);
+		expect(
+			(await fetch(`${api}/state`, { headers: { authorization: `Bearer ${token}` } })).status
+		).toBe(200);
+	} finally {
+		await emulator.stop();
+	}
+});
+
+test('control API without a token listens on 127.0.0.1, whatever host the PLC ports have', async ({
+	setup
+}) => {
+	// The PLC ports on another address of this computer; with a network address the rule is the same.
+	const emulator = new Emulator({ setup, timing, host: '::1' });
+	try {
+		await emulator.start();
+		const port = await emulator.listenControl();
+		expect((await fetch(`http://127.0.0.1:${port}/state`)).status).toBe(200);
+		const onPlcHost = await fetch(`http://[::1]:${port}/state`).then(
+			() => true,
+			() => false
+		);
+		expect(onPlcHost).toBe(false);
+	} finally {
+		await emulator.stop();
+	}
+});
+
+test('MFS_ALLOWED_PEERS is read as a list; with the simulated EWM this computer joins it', () => {
+	expect(allowedPeersFrom({ MFS_ALLOWED_PEERS: '10.0.0.5, 10.0.0.6,' })).toEqual([
+		'10.0.0.5',
+		'10.0.0.6'
+	]);
+	// Not set, or set to nothing: no restriction.
+	expect(allowedPeersFrom({})).toBeUndefined();
+	expect(allowedPeersFrom({ MFS_ALLOWED_PEERS: '' })).toBeUndefined();
+	// Set, but naming no address: an empty list, which the server refuses to start with.
+	expect(allowedPeersFrom({ MFS_ALLOWED_PEERS: ',' })).toEqual([]);
+	expect(allowedPeersFrom({ MFS_ALLOWED_PEERS: ' ' })).toEqual([]);
+	expect(allowedPeersFrom({ MFS_ALLOWED_PEERS: ' , ', MFS_FAKE_EWM: '1' })).toEqual([]);
+	// The simulated EWM connects from this computer: the list is kept and this computer added.
+	expect(allowedPeersFrom({ MFS_ALLOWED_PEERS: '10.0.0.5', MFS_FAKE_EWM: '1' })).toEqual([
+		'10.0.0.5',
+		'127.0.0.1',
+		'::1'
+	]);
+});
+
+test('the server does not start with an MFS_ALLOWED_PEERS that names no address', () => {
+	const run = spawnSync(
+		process.execPath,
+		[resolvePath(import.meta.dirname, '../../mfs/server.mts')],
+		{
+			env: { ...process.env, MFS_ALLOWED_PEERS: ' , ', MFS_BASE_PORT: '0', MFS_CONTROL_PORT: '0' },
+			encoding: 'utf8',
+			timeout: 20_000
+		}
+	);
+	expect(run.status).toBe(1);
+	expect(run.stderr).toContain('MFS_ALLOWED_PEERS=" , " names no address');
+});
+
+test('an empty list of allowed peers refuses every address', async ({ setup }) => {
+	const emulator = new Emulator({ setup, timing, allowedPeers: [] });
+	try {
+		await emulator.start();
+		const peer = await silentPeer(portOf(emulator, 'CONS'));
+		await expect.poll(() => peer.socket.destroyed).toBe(true);
+		expect(connected(emulator, 'CONS')).toBe(false);
+	} finally {
+		await emulator.stop();
+	}
+});
+
+test('the simulated EWM connects through a list meant for a real EWM', async ({ setup }) => {
+	const allowedPeers = allowedPeersFrom({ MFS_ALLOWED_PEERS: '10.255.255.1', MFS_FAKE_EWM: '1' });
+	const emulator = new Emulator({ setup, timing, allowedPeers });
+	const ewm = new FakeEwm({ setup, timing });
+	try {
+		await ewm.connect(await emulator.start());
+		await expect.poll(() => connected(emulator, 'CONS')).toBe(true);
+	} finally {
+		ewm.close();
+		await emulator.stop();
+	}
 });

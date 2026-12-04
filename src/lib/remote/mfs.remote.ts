@@ -1,10 +1,13 @@
 import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
+import { recordActivity, requireAdmin } from '#lib/server/auth/access.js';
 import {
 	listScenarios,
 	listSetups,
 	mfsAction,
+	mfsNeedsAdmin,
+	mfsStatus,
 	SETUP_NAME,
 	startEmulator,
 	stopEmulator,
@@ -17,13 +20,19 @@ const huNumber = z
 /** A PLC, device or point id. */
 const objectId = z.string().regex(/^[A-Za-z0-9-]{1,20}$/);
 
-/** Runs an action against the Mock PLC; its refusal (unknown HU, wrong state, …) reaches the page as a 409. */
-async function act(path: string, body: unknown) {
+/**
+ * Runs an action against the Mock PLC and notes it in the activity log; its refusal (unknown HU, wrong state,
+ * …) reaches the page as a 409. A Mock PLC that runs elsewhere (MFS_EMULATOR_URL) or in mode `ewm` may be
+ * connected to a real EWM: only an admin changes anything on it.
+ */
+async function act(what: string, path: string, body: unknown) {
+	if (mfsNeedsAdmin(mfsStatus())) requireAdmin();
 	try {
 		await mfsAction(path, body);
 	} catch (e) {
 		error(409, e instanceof Error ? e.message : String(e));
 	}
+	await recordActivity(`Mock PLC: ${what}`, JSON.stringify(body).slice(0, 300));
 }
 
 export const getMfsSetups = query(() => listSetups());
@@ -40,15 +49,29 @@ export const startMfs = command(
 		scenario: z.string().regex(SETUP_NAME).optional()
 	}),
 	async (input) => {
+		// `ewm` opens the PLC ports on MFS_HOST for a real EWM; `demo` stays on this computer.
+		if (input.mode === 'ewm') requireAdmin();
+		const before = mfsStatus().startedAt;
 		try {
 			await startEmulator(input);
 		} catch (e) {
+			// Running all the same when only its scenario did not start: the start is noted either way.
+			const now = mfsStatus();
+			if (now.running && !now.external && now.startedAt !== before)
+				await recordActivity('Mock PLC: started', `${input.setup}, ${input.mode}`);
 			error(409, e instanceof Error ? e.message : String(e));
 		}
+		await recordActivity('Mock PLC: started', `${input.setup}, ${input.mode}`);
 	}
 );
 
-export const stopMfs = command(() => ({ stopped: stopEmulator() }));
+export const stopMfs = command(async () => {
+	// Whoever may start one in this mode may stop it.
+	if (mfsNeedsAdmin(mfsStatus())) requireAdmin();
+	const stopped = stopEmulator();
+	if (stopped) await recordActivity('Mock PLC: stopped');
+	return { stopped };
+});
 
 export const enterHu = command(
 	z.object({
@@ -57,12 +80,16 @@ export const enterHu = command(
 		binOccupied: z.boolean()
 	}),
 	({ hu, idPoint, binOccupied }) =>
-		act('/hus', { hu, script: { idPoint, ...(binOccupied ? { binOccupied } : {}) } })
+		act('entered an HU', '/hus', {
+			hu,
+			script: { idPoint, ...(binOccupied ? { binOccupied } : {}) }
+		})
 );
 
 export const setDeviceStatus = command(
 	z.object({ id: objectId, status: z.enum(['UP', 'DOWN']) }),
-	({ id, status }) => act(`/devices/${encodeURIComponent(id)}/status`, { status })
+	({ id, status }) =>
+		act(`set device ${id}`, `/devices/${encodeURIComponent(id)}/status`, { status })
 );
 
 export const setPlcFaults = command(
@@ -72,17 +99,18 @@ export const setPlcFaults = command(
 		stopLife: z.boolean().optional(),
 		disconnect: z.boolean().optional()
 	}),
-	({ plc, ...faults }) => act(`/plcs/${encodeURIComponent(plc)}/faults`, faults)
+	({ plc, ...faults }) =>
+		act(`set faults of PLC ${plc}`, `/plcs/${encodeURIComponent(plc)}/faults`, faults)
 );
 
 /** Demo only: what a warehouse clerk would trigger in EWM. */
 export const ewmRetrieve = command(z.object({ hu: huNumber, to: objectId }), ({ hu, to }) =>
-	act(`/ewm/hus/${encodeURIComponent(hu)}/retrieve`, { to })
+	act(`simulated EWM retrieves HU ${hu}`, `/ewm/hus/${encodeURIComponent(hu)}/retrieve`, { to })
 );
 
 /** Demo only: picking at the pick point is done. */
 export const ewmPicked = command(z.object({ hu: huNumber }), ({ hu }) =>
-	act(`/ewm/hus/${encodeURIComponent(hu)}/picked`, {})
+	act(`simulated EWM picked HU ${hu}`, `/ewm/hus/${encodeURIComponent(hu)}/picked`, {})
 );
 
 /**
@@ -94,11 +122,13 @@ export const startScenario = command(
 		name: z.string().regex(SETUP_NAME),
 		hus: z.record(z.string().regex(/^[A-Z][A-Z0-9]{0,3}$/), huNumber).optional()
 	}),
-	({ name, hus }) => act('/scenario/start', { name, ...(hus ? { hus } : {}) })
+	({ name, hus }) => act('started a scenario', '/scenario/start', { name, ...(hus ? { hus } : {}) })
 );
 
-export const pauseScenario = command(() => act('/scenario/pause', {}));
-export const resumeScenario = command(() => act('/scenario/resume', {}));
-export const stopScenario = command(() => act('/scenario/stop', {}));
+export const pauseScenario = command(() => act('paused the scenario', '/scenario/pause', {}));
+export const resumeScenario = command(() => act('resumed the scenario', '/scenario/resume', {}));
+export const stopScenario = command(() => act('stopped the scenario', '/scenario/stop', {}));
 /** Stops a scenario this app did not start (or lost the run token of): the Mock PLC's way out. */
-export const forceStopScenario = command(() => act('/scenario/stop', { force: true }));
+export const forceStopScenario = command(() =>
+	act('stopped a scenario it did not start', '/scenario/stop', { force: true })
+);

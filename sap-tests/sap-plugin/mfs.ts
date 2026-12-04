@@ -8,6 +8,7 @@
 import { z } from 'zod';
 import type { ScenarioInput } from '../mfs/scenario.mts';
 import { test as base, expect } from './index';
+import { isInsecureHttp } from './secure-url';
 
 const RunSchema = z.object({
 	scenario: z.string(),
@@ -61,7 +62,13 @@ type Connection = { url: string; token: string | undefined };
 
 function connection(): Connection | undefined {
 	const url = process.env.MFS_EMULATOR_URL?.replace(/\/+$/, '');
-	return url ? { url, token: process.env.MFS_EMULATOR_TOKEN || undefined } : undefined;
+	const token = process.env.MFS_EMULATOR_TOKEN || undefined;
+	// The app applies the same rule (src/lib/server/mfs.ts).
+	if (url && token && process.env.MFS_EMULATOR_ALLOW_HTTP !== '1' && isInsecureHttp(url))
+		throw new Error(
+			'MFS_EMULATOR_URL is not https: the control token (MFS_EMULATOR_TOKEN) is not sent over plain http to another computer. Use an https address, or set MFS_EMULATOR_ALLOW_HTTP=1 when the network encrypts the connection itself.'
+		);
+	return url ? { url, token } : undefined;
 }
 
 /** A refusal of the Mock PLC, with its status: 423 means another scenario has it for now. */

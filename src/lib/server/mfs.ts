@@ -23,6 +23,7 @@ import {
 	type MfsTelegram
 } from '#lib/shared/mfs.js';
 import { lineSplitter } from './lines.js';
+import { allowsCredentials } from './origin.js';
 import { childEnv } from './node-cli.js';
 import { PACKAGES_DIR, TESTS_ROOT } from './paths.js';
 
@@ -65,6 +66,34 @@ function externalUrl(): string | undefined {
 	return process.env.MFS_EMULATOR_URL?.replace(/\/+$/, '') || undefined;
 }
 
+/**
+ * Why the control token must not be sent to this address: over http to another computer it would cross the
+ * network in clear text. MFS_EMULATOR_ALLOW_HTTP=1 says the network encrypts by itself (a service mesh).
+ */
+export function tokenProblem(
+	url: string,
+	env: NodeJS.ProcessEnv = process.env
+): string | undefined {
+	if (!env.MFS_EMULATOR_TOKEN || env.MFS_EMULATOR_ALLOW_HTTP === '1' || allowsCredentials(url))
+		return undefined;
+	return 'MFS_EMULATOR_URL is not https: the control token (MFS_EMULATOR_TOKEN) is not sent over plain http to another computer. Use an https address, or set MFS_EMULATOR_ALLOW_HTTP=1 when the network encrypts the connection itself.';
+}
+
+/**
+ * The control API's port from the line the emulator prints when it is ready. Anything else that starts like
+ * that line is not one: the emulator's log also carries text from telegrams, which a peer on a PLC port writes.
+ */
+export function readyPort(line: string): number | undefined {
+	if (!line.startsWith(READY)) return undefined;
+	try {
+		return z
+			.object({ control: z.number().int().positive() })
+			.safeParse(JSON.parse(line.slice(READY.length))).data?.control;
+	} catch {
+		return undefined;
+	}
+}
+
 /** The mock setups in sap-tests/mfs/setups. */
 export function listSetups(): string[] {
 	const dir = resolve(MFS_DIR, 'setups');
@@ -99,6 +128,14 @@ export function mfsStatus(): MfsStatus {
 	if (!running) return { running: false, external: false, error: lastError };
 	const { setup, mode, speed, startedAt } = running;
 	return { running: true, external: false, setup, mode, speed, startedAt };
+}
+
+/**
+ * Whether only an admin may change this Mock PLC: one that runs elsewhere is shared, and one in mode `ewm`
+ * has its PLC ports open for a real EWM. The demo on this computer is anyone's.
+ */
+export function mfsNeedsAdmin(status: Pick<MfsStatus, 'external' | 'mode'>): boolean {
+	return status.external || status.mode === 'ewm';
 }
 
 /**
@@ -179,16 +216,17 @@ async function launch(input: StartInput): Promise<void> {
 			proc.kill('SIGTERM');
 			failed(new Error(`The emulator did not start within ${START_TIMEOUT_MS / 1000} s.`));
 		}, START_TIMEOUT_MS);
+		// Only the first ready line counts: what the emulator logs afterwards is never read as one.
+		let ready = false;
 		const onLine = (line: string) => {
+			if (ready) return;
 			output.push(line);
 			if (output.length > 30) output.shift();
-			if (!line.startsWith(READY)) return;
-			const ready = z
-				.object({ control: z.number().int().positive() })
-				.safeParse(JSON.parse(line.slice(READY.length)));
-			if (!ready.success) return;
+			const control = readyPort(line);
+			if (control === undefined) return;
+			ready = true;
 			clearTimeout(timer);
-			done(`http://127.0.0.1:${ready.data.control}`);
+			done(`http://127.0.0.1:${control}`);
 		};
 		const lines = lineSplitter(onLine);
 		proc.stdout.setEncoding('utf8').on('data', (chunk: string) => {
@@ -247,6 +285,8 @@ export function stopEmulator(): boolean {
 function baseUrl(): string {
 	const url = externalUrl() ?? running?.url;
 	if (!url) throw new Error('The emulator is not running.');
+	const problem = externalUrl() ? tokenProblem(url) : undefined;
+	if (problem) throw new Error(problem);
 	return url;
 }
 

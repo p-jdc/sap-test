@@ -25,7 +25,7 @@ const Alias = z
 /** `1.5s`, `800ms`. Scaled by the Mock PLC's speed where it stands for warehouse time (pauses). */
 const Duration = z.string().regex(/^\d+(\.\d+)?(ms|s)$/, 'a duration like 2s or 500ms');
 /** A point or bin id, `bin` for any rack bin, or a pattern with `*` (e.g. `A1-*`). */
-const Location = z.string().min(1);
+const Location = z.string().min(1).max(100);
 
 const HuCondition = z.strictObject({
 	hu: Alias,
@@ -350,13 +350,33 @@ function locationMatches(
 		return setup.devices.some(
 			(device) => device.type === 'stacker-crane' && isBinOf(device, location)
 		);
-	const regex = new RegExp(
-		`^${pattern
-			.split('*')
-			.map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
-			.join('.*')}$`
-	);
-	return regex.test(location);
+	return globMatches(location, pattern);
+}
+
+/**
+ * Whether `text` fits `pattern`, in which `*` stands for any text. Compared character by character: a regular
+ * expression built from many `*` takes exponentially long on text that does not fit.
+ */
+export function globMatches(text: string, pattern: string): boolean {
+	let at = 0;
+	let inPattern = 0;
+	// Where the last `*` was, and how much text it has taken so far.
+	let star = -1;
+	let taken = 0;
+	while (at < text.length) {
+		if (pattern[inPattern] === '*') {
+			star = inPattern++;
+			taken = at;
+		} else if (inPattern < pattern.length && pattern[inPattern] === text[at]) {
+			inPattern++;
+			at++;
+		} else if (star !== -1) {
+			inPattern = star + 1;
+			at = ++taken;
+		} else return false;
+	}
+	while (pattern[inPattern] === '*') inPattern++;
+	return inPattern === pattern.length;
 }
 
 /** How many runs stay readable by their token after they ended. */
