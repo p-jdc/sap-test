@@ -52,6 +52,11 @@ const after = (c: number) => before(c) || c === 47 || c === 95 || c === 45;
  * one. Backwards it stops at `/`, `_` and `-`, which are a path or a name more often than base64
  * (`/login/…`, `x_auth_…`), as the healer's masker does; forwards it takes up to two `=`.
  *
+ * Not covered: `form` is the base64 text of the secret alone, so it is found inside a longer
+ * encoded text only where the secret starts on a three-byte boundary and what follows leaves its
+ * last characters as they are. At the other two offsets the line stays as it is. The exact Basic
+ * value of a known login is always found.
+ *
  * Every character is looked at a fixed number of times, however long the line: a pattern with an
  * open start would read the rest of a long word again from each of its letters.
  */

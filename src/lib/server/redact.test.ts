@@ -42,7 +42,7 @@ describe('redactor', () => {
 		expect(redactor([], [{ user: 'u', password: '' }])('u:')).toBe('u:');
 	});
 
-	test('masks a base64 secret with the base64 text it stands in, and keeps the path before it', () => {
+	test('masks a base64 secret on a three-byte boundary with the base64 text it stands in, and keeps the path before it', () => {
 		const redact = redactor(['S3cret!Pass']);
 		// `us:` is three bytes, so the secret's base64 text stands whole inside the longer one.
 		const longer = Buffer.from('us:S3cret!Pass and more').toString('base64');
