@@ -6,7 +6,7 @@
 // the bucket's lifecycle rule, and the credentials need no more than permission to put objects.
 // Runs on Bun only (its built-in S3 client).
 import { Database } from 'bun:sqlite';
-import { chmodSync, lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { allowsCredentials } from '../origin.js';
 import { DATA_DIR } from '../paths.js';
@@ -29,6 +29,12 @@ const DEFAULT_EVERY_HOURS = 24;
 const DEFAULT_REGION = 'us-east-1';
 /** The longest one upload may take; then it is cancelled. Shorter than the shortest interval, so one backup is over before the next begins. */
 export const BACKUP_LIMIT_MS = 30 * 60 * 1000;
+/** How long a cancelled upload gets to end before the backup fails without it. */
+export const BACKUP_GRACE_MS = 10 * 1000;
+/** How long the signed address of an upload is valid. The storage checks it when the request arrives, not while the file is sent. */
+const SIGNED_FOR_SECONDS = 60;
+/** The most S3 takes in one request. */
+const MAX_OBJECT_BYTES = 5 * 1024 ** 3;
 
 /**
  * The backup settings from the environment: null when backups are off (no bucket), or the problem
@@ -103,7 +109,7 @@ type BunS3 = {
 		accessKeyId: string;
 		secretAccessKey: string;
 	}) => { presign(key: string, options: { method: 'PUT'; expiresIn: number }): string };
-	file(path: string): Blob;
+	file(path: string): { stream(): ReadableStream<Uint8Array> };
 };
 
 function bunS3(): BunS3 {
@@ -115,24 +121,37 @@ function bunS3(): BunS3 {
 	return bun as BunS3;
 }
 
+/** Why the storage refused, from its XML answer: the code and message only, not whatever else it sends (S3 names the key's id there). */
+function refusal(body: string): string {
+	const code = /<Code>([^<]{1,100})<\/Code>/.exec(body)?.[1];
+	const message = /<Message>([^<]{1,200})<\/Message>/.exec(body)?.[1];
+	return [code, message].filter(Boolean).join(': ');
+}
+
 /**
  * One PUT to an address Bun's S3 client signs, sent with fetch: unlike the client's own `write`,
- * it can be cancelled. The file is streamed from disk, not read into memory.
+ * it can be cancelled. The file is sent as a stream with its length. Given as a file, Bun's fetch
+ * reads all of it into memory first over https.
  */
 const s3Upload: Upload = async (config, key, file, signal) => {
 	const bun = bunS3();
 	const { bucket, endpoint, region, accessKeyId, secretAccessKey } = config;
+	const { size } = statSync(file);
+	if (size > MAX_OBJECT_BYTES)
+		throw new Error(
+			`The database copy has ${(size / 1024 ** 3).toFixed(1)} GB; a backup is one request, which S3 takes up to 5 GB.`
+		);
 	const client = new bun.S3Client({ bucket, endpoint, region, accessKeyId, secretAccessKey });
-	// Valid no longer than the upload may take.
-	const url = client.presign(key, { method: 'PUT', expiresIn: BACKUP_LIMIT_MS / 1000 });
-	// The signature is in the address: errors name the address without it.
+	// The signature is in the address, where a proxy or the storage may log it: valid only for the
+	// start of the request, and errors name the address without it.
+	const url = client.presign(key, { method: 'PUT', expiresIn: SIGNED_FOR_SECONDS });
 	const plain = url.split('?')[0] ?? '';
 	let response: Response;
 	try {
 		response = await fetch(url, {
 			method: 'PUT',
-			body: bun.file(file),
-			headers: { 'content-type': 'application/vnd.sqlite3' },
+			body: bun.file(file).stream(),
+			headers: { 'content-type': 'application/vnd.sqlite3', 'content-length': String(size) },
 			// Never on to another address: the storage is the one that was checked at the start.
 			redirect: 'manual',
 			signal
@@ -144,8 +163,7 @@ const s3Upload: Upload = async (config, key, file, signal) => {
 		throw new Error(`The upload to ${plain} failed: ${reason}`);
 	}
 	if (!response.ok) {
-		// S3 says why in a short XML body (AccessDenied, NoSuchBucket, ...).
-		const said = (await response.text().catch(() => '')).slice(0, 300);
+		const said = refusal(await response.text().catch(() => ''));
 		throw new Error(`The storage answered ${response.status} to the upload to ${plain}. ${said}`);
 	}
 };
@@ -202,17 +220,27 @@ function removeSessions(file: string): void {
 
 /**
  * Runs the upload and cancels it after `ms`. It returns when the upload has ended, one way or the
- * other: the copy is not deleted under a request that is still sending it.
+ * other, so the copy is not deleted under a request that is still sending it. An upload that does
+ * not end when cancelled is waited for BACKUP_GRACE_MS, no longer: a backup always ends.
  */
 async function within(ms: number, upload: (signal: AbortSignal) => Promise<void>): Promise<void> {
 	const limit = new AbortController();
-	const timer = setTimeout(() => {
-		limit.abort(new Error(`The upload did not finish within ${ms / 60_000} minutes.`));
-	}, ms);
+	const late = new Error(`The upload did not finish within ${ms / 60_000} minutes.`);
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let grace: ReturnType<typeof setTimeout> | undefined;
+	const gaveUp = new Promise<never>((_done, failed) => {
+		timer = setTimeout(() => {
+			limit.abort(late);
+			grace = setTimeout(() => {
+				failed(late);
+			}, BACKUP_GRACE_MS);
+		}, ms);
+	});
 	try {
-		await upload(limit.signal);
+		await Promise.race([upload(limit.signal), gaveUp]);
 	} finally {
 		clearTimeout(timer);
+		clearTimeout(grace);
 	}
 }
 
@@ -249,8 +277,8 @@ export async function backupNow(
  * backup is logged and the next one is tried as scheduled; it does not stop the app.
  */
 export function startBackups(config: BackupConfig, upload: Upload = s3Upload): void {
-	// One backup is over before the next begins: its upload is cancelled after BACKUP_LIMIT_MS,
-	// which is shorter than the shortest interval (one hour).
+	// One backup is over before the next begins: its upload is cancelled after BACKUP_LIMIT_MS and
+	// given up BACKUP_GRACE_MS later, well within the shortest interval (one hour).
 	const run = async () => {
 		try {
 			const key = await backupNow(config, upload);

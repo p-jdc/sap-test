@@ -91,7 +91,7 @@ describe('backup settings', () => {
 	});
 });
 
-type Stored = { method: string; url: string; authorization: string; body: Buffer };
+type Stored = { method: string; url: string; authorization: string; length: string; body: Buffer };
 
 /**
  * A stand-in for an S3 bucket on this computer: keeps what is put and answers every request with
@@ -119,11 +119,16 @@ async function bucketServer(answer: number | 'never' = 200) {
 				method: request.method ?? '',
 				url: request.url ?? '',
 				authorization: request.headers.authorization ?? '',
+				length: request.headers['content-length'] ?? '',
 				body: Buffer.concat(chunks)
 			});
 			if (answer === 'never') return;
 			response.writeHead(answer, { etag: '"stand-in"' });
-			response.end(answer === 200 ? '' : '<Error><Code>AccessDenied</Code></Error>');
+			response.end(
+				answer === 200
+					? ''
+					: '<Error><Code>AccessDenied</Code><Message>Access Denied</Message><AWSAccessKeyId>key-id</AWSAccessKeyId></Error>'
+			);
 		});
 	});
 	await new Promise<void>((listening) => {
@@ -213,6 +218,10 @@ describe('backup', () => {
 		expect(put.url).toContain('X-Amz-Credential=key-id%2F');
 		expect(put.url).toMatch(/X-Amz-Signature=[0-9a-f]{64}/);
 		expect(put.url + put.authorization).not.toContain('secret');
+		// The address is good for the start of the request only, and the file goes with its length
+		// (not in chunks, which S3 refuses).
+		expect(put.url).toContain('X-Amz-Expires=60&');
+		expect(put.length).toBe(String(put.body.length));
 
 		// What arrived is a database of its own, with the app's tables and the row from the log.
 		const restored = join(dataDir, 'restored.sqlite');
@@ -250,7 +259,9 @@ describe('backup', () => {
 		const failed = await backupNow(config(bucket.endpoint)).catch(String);
 
 		expect(failed).toContain('The storage answered 403');
-		expect(failed).toContain('AccessDenied');
+		expect(failed).toContain('AccessDenied: Access Denied');
+		// Nothing else of the storage's answer: S3 names the key's id there.
+		expect(failed).not.toContain('key-id');
 		// The address is named without its signature.
 		expect(failed).toContain(`${bucket.endpoint}/backups/lab/app-`);
 		expect(failed).not.toContain('X-Amz-Signature');
@@ -323,6 +334,23 @@ describe('backup', () => {
 		expect(await failed).toContain('The upload did not finish within 30 minutes.');
 		// Cancelled, not left running.
 		await bucket.closed;
+		expect(readdirSync(join(dataDir, 'backup'))).toEqual([]);
+	});
+
+	test('an upload that does not end when cancelled is waited for briefly, then the backup fails', async () => {
+		const { dataDir, database, backupNow, BACKUP_LIMIT_MS, BACKUP_GRACE_MS } = await fresh();
+		database();
+		vi.useFakeTimers();
+
+		const failed = backupNow(
+			config('https://storage.example.com'),
+			() => new Promise<void>(quiet)
+		).catch(String);
+		await vi.advanceTimersByTimeAsync(BACKUP_LIMIT_MS + BACKUP_GRACE_MS - 1);
+		expect(readdirSync(join(dataDir, 'backup'))).toHaveLength(1);
+		await vi.advanceTimersByTimeAsync(1);
+
+		expect(await failed).toContain('The upload did not finish within 30 minutes.');
 		expect(readdirSync(join(dataDir, 'backup'))).toEqual([]);
 	});
 
