@@ -36,6 +36,8 @@ if (mode === 'pass') {
 	console.log('\u001B[32mhello ä\u001B[0m');
 	process.stdout.write(PREFIX + '{not json\n');
 	process.stdout.write(PREFIX + '{"type":"testEnd","testId":"t1","status":"no such status"}\n');
+	// Output without a newline runs into the reporter's next line.
+	process.stdout.write('no newline before the event');
 	emit({
 		type: 'testEnd',
 		testId: 't1',
@@ -249,8 +251,14 @@ describe('startRun', () => {
 		// Colour codes are gone, a broken event line is dropped, an unterminated last line is kept.
 		expect(state.log).toContain('hello ä');
 		expect(state.log).toContain('last line without newline');
+		// Output that ran into an event line is kept without it, and the event still counts (the
+		// test passed, above): the run's token reaches neither log.
+		expect(state.log).toContain('no newline before the event');
 		expect(state.log.join('\n')).not.toContain('@@pwlive@@');
-		expect(readFileSync(join(runner.RUNS_DIR, id, 'output.log'), 'utf8')).toContain('hello ä');
+		const stored = readFileSync(join(runner.RUNS_DIR, id, 'output.log'), 'utf8');
+		expect(stored).toContain('hello ä');
+		expect(stored).toContain('no newline before the event\n');
+		expect(stored).not.toContain('@@pwlive@@');
 
 		// Stored for the reliability table.
 		expect(runner.stability()).toMatchObject([

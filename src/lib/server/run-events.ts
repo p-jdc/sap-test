@@ -131,6 +131,17 @@ export function parseEvent(
 	}
 }
 
+/**
+ * A line of the run's output as its output part and its event part. Test output that ends without
+ * a newline runs into the reporter's next line, so this run's prefix can stand in the middle of a
+ * line: what is before it is output, and what starts there is the event line. Without the split
+ * the whole line, the run's token included, would be kept as output and the event lost.
+ */
+export function splitAtEvent(line: string, prefix: string): { output: string; event?: string } {
+	const at = line.indexOf(prefix);
+	return at === -1 ? { output: line } : { output: line.slice(0, at), event: line.slice(at) };
+}
+
 /** Applies one reporter event to the run state. `dir` is the run directory attachments live in. */
 export function applyEvent(state: RunState, dir: string, ev: ReporterEvent) {
 	const test = (id: string) => state.tests.find((t) => t.testId === id);

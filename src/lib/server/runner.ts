@@ -16,6 +16,7 @@ import {
 	liveSnapshot,
 	newEventToken,
 	parseEvent,
+	splitAtEvent,
 	PREFIX,
 	recount,
 	TOKEN_VARIABLE
@@ -187,15 +188,7 @@ export async function startRun(
 		appendFileSync(logFile, pending.join('\n') + '\n');
 		pending = [];
 	};
-	const onLine = (raw: string) => {
-		const event = parseEvent(raw, prefix, redact);
-		if (event) {
-			applyEvent(live.state, dir, event);
-			return;
-		}
-		// An event line that is cut off or malformed is dropped. A line with the marker but not this
-		// run's token is not the reporter's: it stays output, and changes nothing in the results.
-		if (raw.startsWith(prefix)) return;
+	const onOutput = (raw: string) => {
 		let line = redact(raw.replaceAll(ANSI, '').replaceAll('\r', ''));
 		if (!line.trim()) return;
 		if (line.length > MAX_LOG_LINE) line = line.slice(0, MAX_LOG_LINE) + ' … (line cut)';
@@ -206,6 +199,17 @@ export async function startRun(
 			line = `The output is cut here: a run keeps ${MAX_LOG_SIZE / 1_000_000} MB of it.`;
 		pending.push(line);
 		keep(line);
+	};
+	const onLine = (raw: string) => {
+		// From this run's prefix on, a line is the reporter's and never output, so the run's token
+		// reaches no log: an event that is cut off or malformed is dropped. A line with the marker
+		// but not this run's token is not the reporter's: it stays output, and changes nothing in
+		// the results.
+		const { output, event } = splitAtEvent(raw, prefix);
+		if (output) onOutput(output);
+		if (event === undefined) return;
+		const parsed = parseEvent(event, prefix, redact);
+		if (parsed) applyEvent(live.state, dir, parsed);
 	};
 	// setEncoding decodes across chunk boundaries, so a multi-byte character (ä, ›) split between
 	// two chunks stays intact.

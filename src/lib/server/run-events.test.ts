@@ -8,6 +8,7 @@ import {
 	MAX_STEPS,
 	newEventToken,
 	parseEvent,
+	splitAtEvent,
 	type ReporterEvent
 } from './run-events.js';
 import { redactor } from './redact.js';
@@ -305,6 +306,34 @@ describe('parseEvent', () => {
 			type: 'stepBegin',
 			title: 't'.repeat(2000) + ' …'
 		});
+	});
+});
+
+describe('splitAtEvent', () => {
+	const prefix = eventPrefix('a'.repeat(48));
+	const ended = { type: 'end', status: 'passed', duration: 1 };
+
+	test('a line without the prefix is output, one that starts with it an event', () => {
+		expect(splitAtEvent('plain output', prefix)).toEqual({ output: 'plain output' });
+		const line = prefix + JSON.stringify(ended);
+		expect(splitAtEvent(line, prefix)).toEqual({ output: '', event: line });
+	});
+
+	test('output that ran into an event line is split from it, and the event still parses', () => {
+		const { output, event } = splitAtEvent('abc' + prefix + JSON.stringify(ended), prefix);
+		expect(output).toBe('abc');
+		expect(parseEvent(must(event), prefix)).toEqual(ended);
+	});
+
+	test("the output part never holds the run's token, also before a malformed event", () => {
+		const { output, event } = splitAtEvent('abc' + prefix + '{not json', prefix);
+		expect(output).not.toContain(prefix);
+		expect(parseEvent(must(event), prefix)).toBeUndefined();
+	});
+
+	test("a marker with another run's token stays output", () => {
+		const line = 'abc' + eventPrefix('b'.repeat(48)) + JSON.stringify(ended);
+		expect(splitAtEvent(line, prefix)).toEqual({ output: line });
 	});
 });
 
