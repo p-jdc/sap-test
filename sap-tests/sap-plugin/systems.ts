@@ -42,3 +42,9 @@ export function testFiles(system: SignInSystem): RegExp {
 
 /** Selects a system's sign-in in setup/sign-in.setup.ts (its tag) for that system's sign-in project. */
 export const signInTag = (system: SignInSystem) => `@sign-in-${system.id}`;
+/** The same for its sign-out in setup/sign-out.setup.ts. */
+export const signOutTag = (system: SignInSystem) => `@sign-out-${system.id}`;
+
+/** The project that signs in to a system, and the one that signs out after its tests. */
+export const signInProject = (system: Pick<SignInSystem, 'id'>) => `${system.id}-sign-in`;
+export const signOutProject = (system: Pick<SignInSystem, 'id'>) => `${system.id}-sign-out`;

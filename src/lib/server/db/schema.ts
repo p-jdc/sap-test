@@ -2,3 +2,4 @@
 export * from './app-schema.js';
 export * from './auth-schema.js';
 export * from './runs-schema.js';
+export * from './signavio-schema.js';

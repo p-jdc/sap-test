@@ -7,3 +7,12 @@ updates:
     directory: /
     schedule:
       interval: weekly
+  # The packages of the app and the test project (one bun.lock). Security updates come as they are
+  # published; the weekly run groups the rest so they arrive as one pull request.
+  - package-ecosystem: bun
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      packages:
+        patterns: ['*']

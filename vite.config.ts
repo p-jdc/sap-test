@@ -37,7 +37,28 @@ export default defineConfig({
 
 			// Brotli and gzip copies of the client files, made at build time and served when the
 			// browser accepts them: the first page load is 1.3 MB of JavaScript otherwise.
-			adapter: adapter({ precompress: true }),
+			// hostname: without HOST the built server listens on this computer only. Bun's own default is
+			// every interface, and the app takes an unset HOST as local (auth/policy.ts).
+			adapter: adapter({ precompress: true, serverOptions: { hostname: '127.0.0.1' } }),
+			// Scripts only from the app itself (SvelteKit adds the nonce of its own inline script), no
+			// plugins, no framing, no form sent elsewhere. Styles may be inline: UI5 web components and
+			// Svelte's style directives set them. UI5 loads its "72" font from jsDelivr (a font cannot run
+			// code; without it the app falls back to a system font). The other headers are set in
+			// hooks.server.ts.
+			csp: {
+				directives: {
+					'default-src': ['self'],
+					'script-src': ['self'],
+					'style-src': ['self', 'unsafe-inline'],
+					'img-src': ['self', 'data:', 'blob:'],
+					'font-src': ['self', 'data:', 'https://cdn.jsdelivr.net'],
+					'connect-src': ['self'],
+					'object-src': ['none'],
+					'base-uri': ['self'],
+					'form-action': ['self'],
+					'frame-ancestors': ['none']
+				}
+			},
 			experimental: { remoteFunctions: true }
 		})
 	],

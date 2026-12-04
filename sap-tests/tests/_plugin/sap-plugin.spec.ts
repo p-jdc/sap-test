@@ -306,14 +306,62 @@ test('isInsecureHttp: only http to another computer', () => {
 		'http://[::1]:1',
 		'about:blank'
 	];
+	// What cannot be read as an address is not trusted.
+	insecure.push('', 'sap.example.com', 'http://');
 	expect(insecure.filter((url) => !isInsecureHttp(url))).toEqual([]);
 	expect(fine.filter((url) => isInsecureHttp(url))).toEqual([]);
 });
 
-test('SAPLogin: logs in on a NetWeaver login page', async ({ page }) => {
+test.describe('SAPLogin on a stand-in page, with a made-up password', () => {
+	test.use({ allowPasswordInTrace: true });
+
+	test('SAPLogin: logs in on a NetWeaver login page', async ({ page }) => {
+		await page.setContent(LOGIN_STAND_IN);
+		await page.SAPLogin('TESTUSER', 'pw-123');
+		await expect(page.locator('#sent')).toHaveText('TESTUSER:pw-123');
+	});
+
+	test('SAPLogin: a login page on another host than the address opened gets nothing typed', async ({
+		page
+	}) => {
+		await page.route('https://sap.test/**', (route) =>
+			route.fulfill({
+				contentType: 'text/html',
+				body: '<!doctype html><script>location.replace("https://look-alike.test/login")</script>'
+			})
+		);
+		await page.route('https://look-alike.test/**', (route) =>
+			route.fulfill({ contentType: 'text/html', body: LOGIN_STAND_IN })
+		);
+		await expect(page.SAPLogin('TESTUSER', 'pw-123', 'https://sap.test/launchpad')).rejects.toThrow(
+			/the login page is at https:\/\/look-alike\.test, not at https:\/\/sap\.test.*No password was typed/
+		);
+		await expect(page.locator('#user')).toHaveValue('');
+		await expect(page.locator('#password')).toHaveValue('');
+	});
+
+	test('SAPLogin: a test gets no password, and says so instead of typing "undefined"', async ({
+		page
+	}) => {
+		await page.setContent(LOGIN_STAND_IN);
+		await expect(page.SAPLogin('TESTUSER', process.env.NO_SUCH_PASSWORD!)).rejects.toThrow(
+			/SAPLogin: no password/
+		);
+		await expect(page.locator('#password')).toHaveValue('');
+	});
+});
+
+test('SAPLogin: without a saved session, a test that records a trace types no password', async ({
+	page,
+	trace
+}) => {
+	test.skip(trace === 'off', 'This run records no trace.');
 	await page.setContent(LOGIN_STAND_IN);
-	await page.SAPLogin('TESTUSER', 'pw-123');
-	await expect(page.locator('#sent')).toHaveText('TESTUSER:pw-123');
+	await expect(page.SAPLogin('TESTUSER', 'pw-123')).rejects.toThrow(
+		/belongs to no system in systems\.json, and the test's trace would record the password/
+	);
+	await expect(page.locator('#user')).toHaveValue('');
+	await expect(page.locator('#password')).toHaveValue('');
 });
 
 /** A stand-in SAP system that shows `body` for every page; the context holds a session cookie. */

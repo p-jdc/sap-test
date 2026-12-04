@@ -14,7 +14,12 @@ export function authMode(value = process.env.TEST_APP_AUTH): AuthMode {
 	throw new Error(`TEST_APP_AUTH must be "passkey" or "off", not "${value}".`);
 }
 
-/** Whether HOST (the address the server listens on) reaches only this computer. */
+/**
+ * Whether HOST (the address the server listens on) reaches only this computer. Unset counts as
+ * local because the built server then listens on 127.0.0.1 (the adapter's `serverOptions` in
+ * vite.config.ts; Bun's own default would be every interface). A server started some other way,
+ * such as `vite dev --host`, is held to the same by `localPeer` in the hook.
+ */
 export function listensLocally(host = process.env.HOST): boolean {
 	const name = (host ?? '')
 		.trim()
@@ -43,6 +48,37 @@ export function exposureProblem(
 	if (!appUrl?.startsWith('https://'))
 		return `On the network, sign-in needs the app's https:// address in BETTER_AUTH_URL (passkeys belong to its host name), not ${appUrl ? `"${appUrl}"` : 'nothing'}.`;
 	return null;
+}
+
+/**
+ * Whether a request came from this computer, going by the address of its sender. With sign-in off
+ * the hook answers nobody else: HOST says what was asked for, this says what happened, whatever
+ * started the server. An unknown address (a unix socket behind a proxy) is not local.
+ */
+export function localPeer(address: string | undefined): boolean {
+	const name = (address ?? '')
+		.trim()
+		.toLowerCase()
+		.replace(/^::ffff:/, '');
+	if (isIP(name) === 4) return name.startsWith('127.');
+	return name === '::1';
+}
+
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/**
+ * Whether a request that changes something was sent by a page of another origin. SvelteKit checks
+ * this for remote functions and forms only in a built app, not under `vite dev`, and a command
+ * reads its JSON whatever the content type says, so any web page could post one to a local dev
+ * server. Browsers name the sending page in Origin on such requests; Sec-Fetch-Site covers the
+ * ones that leave it out. A request with neither comes from a tool, not from a page.
+ */
+export function crossSiteWrite(method: string, origin: string, headers: Headers): boolean {
+	if (SAFE_METHODS.has(method.toUpperCase())) return false;
+	const sender = headers.get('origin');
+	if (sender !== null) return sender !== origin;
+	const site = headers.get('sec-fetch-site');
+	return site === 'cross-site' || site === 'same-site';
 }
 
 /**
@@ -88,11 +124,4 @@ export function signedOutResponse(request: Request, url: URL): Response {
 	const back = url.pathname + url.search;
 	const target = back === '/' ? '/signin' : `/signin?redirect=${encodeURIComponent(back)}`;
 	return new Response(null, { status: 303, headers: { location: target } });
-}
-
-/** Only a path on this app, so a sign-in link cannot send the browser elsewhere afterwards. */
-export function safeRedirect(target: string | null): string {
-	if (!target || !target.startsWith('/') || target.startsWith('//') || target.startsWith('/\\'))
-		return '/';
-	return target;
 }

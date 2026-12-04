@@ -85,10 +85,10 @@ test('signed out, the app shows only the sign-in page and answers data requests 
 
 test('the setup link registers the first admin, who signs out and in again with the passkey', async () => {
 	// A wrong setup token gives no form.
-	await admin.goto(`${APP}/signin?setup=wrong`);
+	await admin.goto(`${APP}/signin#setup=wrong`);
 	await expect(admin.getByText('shows a link to create the first account')).toBeVisible();
 
-	await admin.goto(`${APP}/signin?setup=${SETUP}`);
+	await admin.goto(`${APP}/signin#setup=${SETUP}`);
 	await admin.locator('#name').locator('input').fill('Ada Admin');
 	await button(admin, 'Create a passkey').click();
 	await expect(admin).toHaveURL(`${APP}/`);
@@ -116,7 +116,7 @@ test('an admin invites a member, who registers once, cannot change settings, is 
 	await admin.locator('#invite-name').locator('input').fill('Max Member');
 	await button(admin, 'Create invite link').click();
 	const link = (await admin.locator('[data-invite-link]').textContent())?.trim() ?? '';
-	expect(link).toMatch(/^http:\/\/localhost:4181\/signin\?invite=[\w-]{20,}$/);
+	expect(link).toMatch(/^http:\/\/localhost:4181\/signin#invite=[\w-]{20,}$/);
 
 	const member = await person(browser);
 	await member.goto(link);
@@ -159,15 +159,40 @@ test('an admin invites a member, who registers once, cannot change settings, is 
 	await expect(signOutItem(member)).toHaveAttribute('text', 'Sign out: Max Member (admin)');
 	await action('Make member').click();
 
-	// The last admin keeps the role, also through Better Auth's own endpoint.
+	// Better Auth's own admin endpoints answer only the People settings: not a role given as a
+	// list (an admin for Better Auth, a member for the app), not the last admin giving up the role.
 	const me = await admin.request.get(`${APP}/api/auth/get-session`);
 	const myId = z.object({ user: z.object({ id: z.string() }) }).parse(await me.json()).user.id;
-	const demote = await admin.request.post(`${APP}/api/auth/admin/set-role`, {
+	const setRole = async (role: string | string[]) => {
+		const direct = await admin.request.post(`${APP}/api/auth/admin/set-role`, {
+			headers: { origin: APP },
+			data: { userId: myId, role }
+		});
+		return { status: direct.status(), text: await direct.text() };
+	};
+	const refused = { status: 403, text: expect.stringContaining('Use the People settings.') };
+	expect(await setRole('member')).toEqual(refused);
+	expect(await setRole(['member', 'admin'])).toEqual(refused);
+	// Nobody renames themselves: the activity log shows the name an admin invited.
+	const rename = await member.request.post(`${APP}/api/auth/update-user`, {
 		headers: { origin: APP },
-		data: { userId: myId, role: 'member' }
+		data: { name: 'Ada Admin' }
 	});
-	expect(demote.status()).toBe(400);
-	expect(await demote.text()).toContain('The last admin keeps the role.');
+	expect(rename.status()).toBe(403);
+
+	// An invite that is not used can be revoked; its link stops working.
+	await admin.locator('#invite-name').locator('input').fill('Nora Never');
+	await button(admin, 'Create invite link').click();
+	const unused = (await admin.locator('[data-invite-link]').textContent())?.trim() ?? '';
+	const open = admin.locator('[data-invite="Nora Never"]');
+	await expect(open).toContainText('Ada Admin');
+	await open.locator('ui5-button', { hasText: 'Revoke' }).click();
+	await expect(open).toHaveCount(0);
+	await expect(admin.locator('[data-invite-link]')).toHaveCount(0);
+	const revoked = await person(browser);
+	await revoked.goto(unused);
+	await expect(revoked.getByText('This invite link is not valid any more.')).toBeVisible();
+	await revoked.context().close();
 
 	// Removed, the member is signed out at their next request.
 	admin.once('dialog', (dialog) => void dialog.accept());
@@ -183,6 +208,9 @@ test('an admin invites a member, who registers once, cannot change settings, is 
 	await expect(admin.getByText('Blocked: Max Member', { exact: true })).toBeVisible();
 	await expect(admin.getByText('Made admin: Max Member', { exact: true })).toBeVisible();
 	await expect(admin.getByText('Removed: Max Member', { exact: true })).toBeVisible();
+	await expect(
+		admin.getByText('Revoked invite: Nora Never as member', { exact: true })
+	).toBeVisible();
 });
 
 test('a recovery link registers a new admin once, for when no admin can sign in', async ({
@@ -190,10 +218,10 @@ test('a recovery link registers a new admin once, for when no admin can sign in'
 }) => {
 	// Another computer: the admin's passkey is lost.
 	const again = await person(browser);
-	await again.goto(`${APP}/signin?recover=wrong`);
+	await again.goto(`${APP}/signin#recover=wrong`);
 	await expect(again.getByText('This recovery link is not valid any more.')).toBeVisible();
 
-	await again.goto(`${APP}/signin?recover=${RECOVER}`);
+	await again.goto(`${APP}/signin#recover=${RECOVER}`);
 	await expect(again.getByText('Recover admin access')).toBeVisible();
 	await again.locator('#name').locator('input').fill('Ada Again');
 	await button(again, 'Create a passkey').click();

@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gt, isNull, notInArray, or, sql } from 'drizzle-orm';
 import { createHash, randomBytes } from 'node:crypto';
 import type { AppDatabase } from '../db/database.js';
 import { appActivity, appInvite, appRecovery, passkey, session, user } from '../db/schema.js';
@@ -19,6 +19,17 @@ export interface Person {
 	lastSignIn: string | null;
 	/** Blocked by an admin (the admin plugin's ban): cannot sign in until unblocked. */
 	blocked: boolean;
+}
+
+/** An invite nobody has used yet. `id` names it for revoking; it is not the link's token. */
+export interface PendingInvite {
+	id: string;
+	name: string;
+	role: Role;
+	/** The admin who made it; null when that person was removed since. */
+	createdBy: string | null;
+	createdAt: string;
+	expiresAt: string;
 }
 
 export interface ActivityEntry {
@@ -42,8 +53,30 @@ export function openStore(db: AppDatabase) {
 			return db.select({ n: count() }).from(user).get()?.n ?? 0;
 		},
 
-		adminCount(): number {
-			return db.select({ n: count() }).from(user).where(eq(user.role, 'admin')).get()?.n ?? 0;
+		/** Admins who can sign in: a blocked admin does not count (the last-admin rule). */
+		activeAdminCount(): number {
+			return (
+				db
+					.select({ n: count() })
+					.from(user)
+					.where(and(eq(user.role, 'admin'), or(isNull(user.banned), eq(user.banned, false))))
+					.get()?.n ?? 0
+			);
+		},
+
+		/**
+		 * Makes every role that is not exactly `admin` or `member` a member, and returns whose it
+		 * was. Better Auth reads a role as a comma-separated list (`member,admin` is an admin there),
+		 * while the app compares the whole text, so only the two plain values may be stored.
+		 */
+		normalizeRoles(): string[] {
+			return db
+				.update(user)
+				.set({ role: 'member' })
+				.where(or(isNull(user.role), notInArray(user.role, ['admin', 'member'])))
+				.returning({ name: user.name })
+				.all()
+				.map((r) => r.name);
 		},
 
 		/** A new invite; the token is in the link only, the store keeps its hash. */
@@ -51,10 +84,11 @@ export function openStore(db: AppDatabase) {
 			const token = randomBytes(24).toString('base64url');
 			const now = new Date();
 			const expiresAt = new Date(now.getTime() + INVITE_HOURS * 3_600_000);
+			const id = hash(token);
 			db.insert(appInvite)
-				.values({ tokenHash: hash(token), name, role, createdBy, createdAt: now, expiresAt })
+				.values({ tokenHash: id, name, role, createdBy, createdAt: now, expiresAt })
 				.run();
-			return { token, expiresAt: expiresAt.toISOString() };
+			return { id, token, expiresAt: expiresAt.toISOString() };
 		},
 
 		/** The invite behind a link, while it is unused and not expired. */
@@ -91,24 +125,91 @@ export function openStore(db: AppDatabase) {
 			return used.length === 1;
 		},
 
+		/** The invites that still work, newest first. */
+		invites(): PendingInvite[] {
+			return db
+				.select({
+					id: appInvite.tokenHash,
+					name: appInvite.name,
+					role: appInvite.role,
+					createdBy: user.name,
+					createdAt: appInvite.createdAt,
+					expiresAt: appInvite.expiresAt
+				})
+				.from(appInvite)
+				.leftJoin(user, eq(user.id, appInvite.createdBy))
+				.where(and(isNull(appInvite.usedAt), gt(appInvite.expiresAt, new Date())))
+				.orderBy(desc(appInvite.createdAt))
+				.all()
+				.map((r) => ({
+					id: r.id,
+					name: r.name,
+					role: r.role,
+					createdBy: r.createdBy,
+					createdAt: r.createdAt.toISOString(),
+					expiresAt: r.expiresAt.toISOString()
+				}));
+		},
+
+		/** Ends an unused invite; its name and role, or null when it was used, expired or revoked. */
+		revokeInvite(id: string): { name: string; role: Role } | null {
+			return (
+				db
+					.update(appInvite)
+					.set({ usedAt: new Date() })
+					.where(
+						and(
+							eq(appInvite.tokenHash, id),
+							isNull(appInvite.usedAt),
+							gt(appInvite.expiresAt, new Date())
+						)
+					)
+					.returning({ name: appInvite.name, role: appInvite.role })
+					.all()[0] ?? null
+			);
+		},
+
 		/**
-		 * Opens a recovery link for this start. False when the token was used before (a fixed
-		 * TEST_APP_RECOVERY_TOKEN works once, also across restarts).
+		 * Ends the unused invites a person made, when they are removed, blocked or no admin any
+		 * more: a link they kept would bring them back. Returns how many.
+		 */
+		revokeInvitesBy(userId: string): number {
+			return db
+				.update(appInvite)
+				.set({ usedAt: new Date() })
+				.where(
+					and(
+						eq(appInvite.createdBy, userId),
+						isNull(appInvite.usedAt),
+						gt(appInvite.expiresAt, new Date())
+					)
+				)
+				.returning({ tokenHash: appInvite.tokenHash })
+				.all().length;
+		},
+
+		/**
+		 * Opens a recovery link. A token is good for the hour after the start that first opened it
+		 * and for one use: a later start with the same (fixed) token does not give it another hour.
+		 * False when it was used or that hour is over.
 		 */
 		openRecovery(token: string): { opened: boolean; expiresAt: Date } {
 			const now = new Date();
-			const expiresAt = new Date(now.getTime() + RECOVERY_MINUTES * 60_000);
-			const opened = db
-				.insert(appRecovery)
-				.values({ tokenHash: hash(token), createdAt: now, expiresAt })
-				.onConflictDoUpdate({
-					target: appRecovery.tokenHash,
-					set: { createdAt: now, expiresAt },
-					setWhere: isNull(appRecovery.usedAt)
+			db.insert(appRecovery)
+				.values({
+					tokenHash: hash(token),
+					createdAt: now,
+					expiresAt: new Date(now.getTime() + RECOVERY_MINUTES * 60_000)
 				})
-				.returning({ tokenHash: appRecovery.tokenHash })
-				.all();
-			return { opened: opened.length === 1, expiresAt };
+				.onConflictDoNothing()
+				.run();
+			const row = db
+				.select({ expiresAt: appRecovery.expiresAt, usedAt: appRecovery.usedAt })
+				.from(appRecovery)
+				.where(eq(appRecovery.tokenHash, hash(token)))
+				.get();
+			const expiresAt = row?.expiresAt ?? now;
+			return { opened: !!row && row.usedAt === null && expiresAt > now, expiresAt };
 		},
 
 		/** Whether a recovery link is unused and not expired. */

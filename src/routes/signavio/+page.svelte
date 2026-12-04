@@ -4,16 +4,23 @@
 	import { view } from '#lib/client/view.svelte.js';
 	import {
 		browseSignavio,
+		getImportedProcess,
+		getImportedProcesses,
 		getSignavioProcess,
 		getSignavioSetup,
+		importSignavioProcess,
+		removeImportedProcess,
 		searchSignavio
 	} from '#lib/remote/signavio.remote.js';
 	import { when } from '#lib/shared/format.js';
 	import type {
+		ImportedProcess,
+		ProcessChanges,
 		ProcessStep,
 		ProcessStepKind,
 		SignavioFolder,
-		SignavioModel
+		SignavioImportResult,
+		StepDifference
 	} from '#lib/shared/signavio.js';
 
 	const setup = getSignavioSetup();
@@ -32,8 +39,85 @@
 	const found = $derived(ready && search ? searchSignavio(search) : undefined);
 	const models = $derived(search ? found?.current?.models : content?.current?.models);
 
-	let chosen = $state.raw<SignavioModel | null>(null);
-	const process = $derived(chosen ? getSignavioProcess(chosen.id) : undefined);
+	// The processes stored in the app, by the ID of their model.
+	const imported = getImportedProcesses();
+	const importedById = $derived(new Map((imported.current ?? []).map((p) => [p.model.id, p])));
+
+	// The process whose steps are shown: as Signavio has it now, or as it was imported into the app.
+	let shown = $state.raw<{ id: string; name: string; from: 'signavio' | 'app' } | null>(null);
+	const process = $derived(
+		shown
+			? shown.from === 'app'
+				? getImportedProcess(shown.id)
+				: getSignavioProcess(shown.id)
+			: undefined
+	);
+	const inApp = $derived(shown ? importedById.get(shown.id) : undefined);
+
+	let busy = $state(false);
+	let error = $state<string | null>(null);
+	let lastImport = $state.raw<SignavioImportResult | null>(null);
+
+	async function runImport(id: string) {
+		busy = true;
+		error = null;
+		lastImport = null;
+		try {
+			lastImport = await importSignavioProcess(id);
+		} catch (e) {
+			error = errorMessage(e);
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function remove(stored: ImportedProcess) {
+		if (!confirm(`Remove "${stored.model.name}" from the app? Nothing changes in Signavio.`))
+			return;
+		busy = true;
+		error = null;
+		try {
+			await removeImportedProcess(stored.model.id);
+			if (lastImport?.process.model.id === stored.model.id) lastImport = null;
+			if (shown?.id === stored.model.id && shown.from === 'app') shown = null;
+		} catch (e) {
+			error = errorMessage(e);
+		} finally {
+			busy = false;
+		}
+	}
+
+	const count = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
+
+	/** What an import changed, in one line; empty when it changed nothing. */
+	function changeSummary(changes: ProcessChanges): string {
+		return [
+			changes.added.length > 0 && `${count(changes.added.length, 'step', 'steps')} added`,
+			changes.removed.length > 0 && `${changes.removed.length} removed`,
+			changes.changed.length > 0 && `${changes.changed.length} changed`
+		]
+			.filter(Boolean)
+			.join(', ');
+	}
+
+	/** The two revisions an import lies between: "revision 5 to 7". */
+	const revisions = (changes: ProcessChanges) =>
+		changes.fromRevision === undefined || changes.toRevision === undefined
+			? ''
+			: changes.fromRevision === changes.toRevision
+				? `revision ${changes.toRevision}`
+				: `revision ${changes.fromRevision} to ${changes.toRevision}`;
+
+	/** The same in brackets after a space, or nothing when Signavio gave no revision numbers. */
+	const inRevisions = (changes: ProcessChanges) =>
+		revisions(changes) ? ` (${revisions(changes)})` : '';
+
+	const DIFFERS: Record<StepDifference, string> = {
+		name: 'name',
+		kind: 'kind',
+		lane: 'lane',
+		flow: 'connections'
+	};
 
 	function find() {
 		const text = draft.trim();
@@ -87,6 +171,28 @@
 	}
 </script>
 
+{#snippet changeList(changes: ProcessChanges)}
+	<ul class="changes">
+		{#if changes.added.length > 0}
+			<li><strong>Added:</strong> {changes.added.map((s) => title(s)).join(', ')}</li>
+		{/if}
+		{#if changes.removed.length > 0}
+			<li><strong>Removed:</strong> {changes.removed.map((s) => title(s)).join(', ')}</li>
+		{/if}
+		{#each changes.changed as change (change.id)}
+			<li>
+				<strong>Changed:</strong>
+				{#if change.differs.includes('name')}
+					{title(change.was)} is now {title(change.now)}
+				{:else}
+					{title(change.now)}
+				{/if}
+				<span class="muted">({change.differs.map((d) => DIFFERS[d]).join(', ')})</span>
+			</li>
+		{/each}
+	</ul>
+{/snippet}
+
 <div class="page-head">
 	<ui5-title level="H2">Processes from Signavio</ui5-title>
 </div>
@@ -95,11 +201,13 @@
 	{#if view.technical}
 		Reads process models from SAP Signavio Process Manager through its API, signed in as the
 		technical user from <a href={settingsHref()}>Settings</a>. A BPMN diagram is read from its BPMN
-		2.0 export into a list of steps, each with its BPMN ID, lane and connections. Nothing is stored
-		yet and nothing is written to Signavio.
+		2.0 export into a list of steps, each with its BPMN ID, lane and connections. "Import" stores
+		the export and the steps in the app's database; importing again replaces them and compares the
+		steps by their BPMN ID. Nothing is written to Signavio.
 	{:else}
-		Look up the processes modelled in SAP Signavio and see the steps of each one. Signavio stays the
-		place where processes are changed: nothing is written back.
+		Look up the processes modelled in SAP Signavio, see the steps of each one, and import those you
+		test into the app. Signavio stays the place where processes are changed: nothing is written
+		back.
 	{/if}
 </ui5-message-strip>
 
@@ -114,6 +222,83 @@
 		{/if}
 		<a href={settingsHref()}>Open Settings</a>
 	</ui5-message-strip>
+{/if}
+
+{#if imported.current && imported.current.length > 0}
+	<ui5-card class="block">
+		<ui5-card-header
+			slot="header"
+			title-text="Imported processes"
+			subtitle-text="As they were in Signavio when they were imported"
+		></ui5-card-header>
+		<div class="card-body">
+			<ui5-table accessible-name="Imported processes">
+				<ui5-table-header-row slot="headerRow">
+					<ui5-table-header-cell min-width="16rem">Process</ui5-table-header-cell>
+					<ui5-table-header-cell>Revision</ui5-table-header-cell>
+					<ui5-table-header-cell min-width="12rem">Imported</ui5-table-header-cell>
+					<ui5-table-header-cell min-width="8rem">Steps</ui5-table-header-cell>
+					<ui5-table-header-cell min-width="14rem">Last change</ui5-table-header-cell>
+					<ui5-table-header-cell min-width="12rem">Actions</ui5-table-header-cell>
+				</ui5-table-header-row>
+				{#each imported.current as stored (stored.model.id)}
+					<ui5-table-row>
+						<ui5-table-cell>
+							<div>
+								<ui5-link href={stored.model.link} target="_blank" tooltip="Open in Signavio">
+									{stored.model.name}
+								</ui5-link>
+								{#if view.technical}<div class="muted mono">{stored.model.id}</div>{/if}
+							</div>
+						</ui5-table-cell>
+						<ui5-table-cell>{stored.model.revision ?? ''}</ui5-table-cell>
+						<ui5-table-cell>
+							<div>
+								{when(stored.importedAt)}
+								{#if stored.importedBy}<div class="muted">by {stored.importedBy}</div>{/if}
+							</div>
+						</ui5-table-cell>
+						<ui5-table-cell>
+							{count(stored.steps, 'step', 'steps')}, {count(stored.tasks, 'task', 'tasks')}
+						</ui5-table-cell>
+						<ui5-table-cell>
+							{#if stored.changes}
+								<div>
+									{changeSummary(stored.changes)}
+									<div class="muted">{revisions(stored.changes)}</div>
+								</div>
+							{:else}
+								<span class="muted">Imported once</span>
+							{/if}
+						</ui5-table-cell>
+						<ui5-table-cell>
+							<div class="row">
+								<ui5-button
+									design={shown?.id === stored.model.id && shown.from === 'app'
+										? 'Emphasized'
+										: 'Default'}
+									accessible-name="Show the imported steps of {stored.model.name}"
+									onclick={() =>
+										(shown = { id: stored.model.id, name: stored.model.name, from: 'app' })}
+								>
+									Show steps
+								</ui5-button>
+								<ui5-button
+									design="Transparent"
+									icon="delete"
+									accessible-name="Remove {stored.model.name} from the app"
+									disabled={busy || undefined}
+									onclick={() => remove(stored)}
+								>
+									Remove
+								</ui5-button>
+							</div>
+						</ui5-table-cell>
+					</ui5-table-row>
+				{/each}
+			</ui5-table>
+		</div>
+	</ui5-card>
 {/if}
 
 {#if ready}
@@ -221,6 +406,16 @@
 												? `${search && model.folder ? ' · ' : ''}${model.id}`
 												: ''}
 										</div>
+										{#if importedById.get(model.id)}
+											{@const stored = importedById.get(model.id)}
+											{@const behind =
+												stored?.model.revision !== undefined &&
+												model.revision !== undefined &&
+												stored.model.revision < model.revision}
+											<ui5-tag design={behind ? 'Critical' : 'Positive'}>
+												{behind ? `Imported at revision ${stored?.model.revision}` : 'Imported'}
+											</ui5-tag>
+										{/if}
 									</div>
 								</ui5-table-cell>
 								<ui5-table-cell>{model.type ?? ''}</ui5-table-cell>
@@ -229,9 +424,11 @@
 								<ui5-table-cell>
 									{#if model.bpmn}
 										<ui5-button
-											design={chosen?.id === model.id ? 'Emphasized' : 'Default'}
+											design={shown?.id === model.id && shown.from === 'signavio'
+												? 'Emphasized'
+												: 'Default'}
 											accessible-name="Show the steps of {model.name}"
-											onclick={() => (chosen = model)}
+											onclick={() => (shown = { id: model.id, name: model.name, from: 'signavio' })}
 										>
 											Show steps
 										</ui5-button>
@@ -276,13 +473,39 @@
 	</ui5-card>
 {/if}
 
-{#if chosen && process}
+{#if error}
+	<ui5-message-strip design="Negative" onclose={() => (error = null)}>{error}</ui5-message-strip>
+{/if}
+
+{#if lastImport}
+	{@const done = lastImport}
+	<ui5-message-strip design="Positive" onclose={() => (lastImport = null)}>
+		{#if !done.replaced || !done.changes}
+			Imported "{done.process.model.name}"{done.process.model.revision === undefined
+				? ''
+				: ` at revision ${done.process.model.revision}`}: {count(
+				done.process.steps,
+				'step',
+				'steps'
+			)}.
+		{:else if changeSummary(done.changes)}
+			Imported "{done.process.model.name}" again{inRevisions(done.changes)}: {changeSummary(
+				done.changes
+			)}.
+			{@render changeList(done.changes)}
+		{:else}
+			Imported "{done.process.model.name}" again: no step changed.
+		{/if}
+	</ui5-message-strip>
+{/if}
+
+{#if shown && process}
 	<ui5-card class="block">
 		<ui5-card-header
 			slot="header"
-			title-text="Steps of {chosen.name}"
+			title-text="Steps of {shown.name}"
 			subtitle-text={process.current
-				? `${tasks === 1 ? 'One task' : `${tasks} tasks`}${lanes.length ? ` · ${lanes.join(', ')}` : ''}`
+				? `${shown.from === 'app' ? 'As imported' : 'In Signavio now'} · ${count(tasks, 'task', 'tasks')}${lanes.length ? ` · ${lanes.join(', ')}` : ''}`
 				: ''}
 		></ui5-card-header>
 		<div class="card-body">
@@ -293,13 +516,44 @@
 			{:else if !process.current}
 				<ui5-busy-indicator active></ui5-busy-indicator>
 			{:else}
-				<p class="muted">
-					Revision {process.current.model.revision ?? '–'}, changed {when(
-						process.current.model.updated
-					)}.
-					<ui5-link href={process.current.model.link} target="_blank">Open in Signavio</ui5-link>
-				</p>
-				<ui5-table accessible-name="Steps of {chosen.name}">
+				{@const model = process.current.model}
+				<div class="row facts">
+					<span class="muted">
+						{#if shown.from === 'app'}
+							Revision {model.revision ?? '–'}, imported {when(inApp?.importedAt)}{inApp?.importedBy
+								? ` by ${inApp.importedBy}`
+								: ''}.
+						{:else}
+							Revision {model.revision ?? '–'}, changed {when(model.updated)}.
+							{#if inApp}
+								In the app: revision {inApp.model.revision ?? '–'}, imported {when(
+									inApp.importedAt
+								)}.
+							{/if}
+						{/if}
+						<ui5-link href={model.link} target="_blank">Open in Signavio</ui5-link>
+					</span>
+					{#if ready}
+						<ui5-button
+							icon="download"
+							design={inApp ? 'Default' : 'Emphasized'}
+							disabled={busy || undefined}
+							onclick={() => shown && runImport(shown.id)}
+						>
+							{inApp ? 'Import again' : 'Import'}
+						</ui5-button>
+					{/if}
+					{#if busy}<ui5-busy-indicator active size="S"></ui5-busy-indicator>{/if}
+				</div>
+				{#if shown.from === 'app' && inApp?.changes}
+					<div class="last-change">
+						<span class="muted">
+							What the last change brought{inRevisions(inApp.changes)}:
+						</span>
+						{@render changeList(inApp.changes)}
+					</div>
+				{/if}
+				<ui5-table accessible-name="Steps of {shown.name}">
 					<ui5-table-header-row slot="headerRow">
 						<ui5-table-header-cell width="3rem">No.</ui5-table-header-cell>
 						<ui5-table-header-cell min-width="14rem">Step</ui5-table-header-cell>
@@ -364,6 +618,16 @@
 	}
 	.task {
 		font-weight: 600;
+	}
+	.facts {
+		margin-bottom: 0.5rem;
+	}
+	.changes {
+		margin: 0.25rem 0 0;
+		padding-left: 1.25rem;
+	}
+	.last-change {
+		margin-bottom: 0.75rem;
 	}
 	.inside {
 		padding-left: 1.25rem;

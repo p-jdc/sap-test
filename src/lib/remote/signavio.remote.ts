@@ -1,13 +1,23 @@
-import { query } from '$app/server';
+import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
+import { currentUser, recordActivity } from '#lib/server/auth/access.js';
 import { readTestEnv } from '#lib/server/env-file.js';
 import { signavioConfig, withSignavio, type SignavioSession } from '#lib/server/signavio.js';
 import { processOutline } from '#lib/server/signavio-bpmn.js';
 import { SignavioError } from '#lib/server/signavio-error.js';
 import {
+	importedProcess,
+	importedProcesses,
+	removeProcess,
+	storeProcess
+} from '#lib/server/signavio-store.js';
+import {
 	SIGNAVIO_PAGE_SIZE,
+	type ImportedProcess,
+	type ImportedProcessDetail,
 	type SignavioFolderContent,
+	type SignavioImportResult,
 	type SignavioProcess,
 	type SignavioSearchResult
 } from '#lib/shared/signavio.js';
@@ -68,3 +78,42 @@ export const getSignavioProcess = query(id, (model): Promise<SignavioProcess> =>
 		return { model: info, outline: processOutline(xml) };
 	})
 );
+
+/** The processes stored in the app. They are shown without a connection to Signavio too. */
+export const getImportedProcesses = query((): ImportedProcess[] => importedProcesses());
+
+/** One stored process with its steps, as they were when it was imported. */
+export const getImportedProcess = query(id, (model): ImportedProcessDetail => {
+	const found = importedProcess(model);
+	if (!found) error(404, 'This process is not imported.');
+	return found;
+});
+
+/**
+ * Stores a model as Signavio has it now: its BPMN 2.0 XML and the steps read from it. A model
+ * imported before is replaced, and the answer says what changed.
+ */
+export const importSignavioProcess = command(id, async (model): Promise<SignavioImportResult> => {
+	// The details and the XML are two answers. The details are read again afterwards: when the
+	// revision is still the same, the XML in between belongs to it.
+	const { before, ...read } = await signedIn(async (session) => {
+		const [first, xml] = await Promise.all([session.model(model), session.bpmnXml(model)]);
+		const info = await session.model(model);
+		return { before: first, model: info, xml, outline: processOutline(xml) };
+	});
+	if (before.revision !== read.model.revision || before.revisionId !== read.model.revisionId)
+		error(409, 'The diagram was saved in Signavio during the import. Import it again.');
+	const result = storeProcess(read, currentUser()?.name);
+	await recordActivity('Imported a process from Signavio', `${read.model.name} (${model})`);
+	await getImportedProcesses().refresh();
+	await getImportedProcess(model).refresh();
+	return result;
+});
+
+/** Removes a stored process from the app. Nothing changes in Signavio. */
+export const removeImportedProcess = command(id, async (model) => {
+	const found = importedProcess(model);
+	if (!found || !removeProcess(model)) error(404, 'This process is not imported.');
+	await recordActivity('Removed an imported process', `${found.model.name} (${model})`);
+	await getImportedProcesses().refresh();
+});

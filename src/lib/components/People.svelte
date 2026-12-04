@@ -1,23 +1,27 @@
 <script lang="ts">
 	import { errorMessage } from '#lib/client/run-actions.js';
+	import { signInLink } from '#lib/shared/redirect.js';
 	import {
 		blockPerson,
 		createInvite,
 		getActivity,
+		getInvites,
 		getMe,
 		getPeople,
 		removePerson,
+		revokeInvite,
 		setPersonRole
 	} from '#lib/remote/people.remote.js';
 
 	// Shown with sign-in on, to admins: who has access, invite links and what happened.
 	const people = getPeople();
+	const invites = getInvites();
 	const activity = getActivity();
 	const me = getMe();
 
 	let name = $state('');
 	let role = $state<'admin' | 'member'>('member');
-	let link = $state<{ url: string; name: string; expiresAt: string } | null>(null);
+	let link = $state<{ id: string; url: string; name: string; expiresAt: string } | null>(null);
 	let error = $state<string | null>(null);
 	let busy = $state(false);
 
@@ -28,8 +32,8 @@
 		error = null;
 		try {
 			const who = name.trim();
-			const { token, expiresAt } = await createInvite({ name: who, role });
-			link = { url: `${location.origin}/signin?invite=${token}`, name: who, expiresAt };
+			const { id, token, expiresAt } = await createInvite({ name: who, role });
+			link = { id, url: signInLink(location.origin, 'invite', token), name: who, expiresAt };
 			name = '';
 		} catch (e) {
 			error = errorMessage(e);
@@ -48,8 +52,15 @@
 	}
 
 	const remove = (id: string, who: string) =>
-		confirm(`Remove ${who}? Their passkeys stop working at once.`) &&
+		confirm(`Remove ${who}? Their passkeys and unused invites stop working at once.`) &&
 		act(() => removePerson({ id }));
+
+	// Revoking the invite whose link is still shown takes the link away too.
+	const revoke = (id: string) =>
+		act(async () => {
+			await revokeInvite({ id });
+			if (link?.id === id) link = null;
+		});
 </script>
 
 <ui5-card>
@@ -134,6 +145,28 @@
 				again:
 				<span class="mono link" data-invite-link>{link.url}</span>
 			</ui5-message-strip>
+		{/if}
+		{#if invites.current?.length}
+			<table class="list" data-invites>
+				<thead>
+					<tr><th>Open invite</th><th>Role</th><th>From</th><th>Works until</th><th></th></tr>
+				</thead>
+				<tbody>
+					{#each invites.current as open (open.id)}
+						<tr data-invite={open.name}>
+							<td>{open.name}</td>
+							<td>{open.role}</td>
+							<td>{open.createdBy ?? '–'}</td>
+							<td>{when(open.expiresAt)}</td>
+							<td class="actions">
+								<ui5-button design="Transparent" onclick={() => revoke(open.id)}>
+									Revoke
+								</ui5-button>
+							</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
 		{/if}
 	</div>
 </ui5-card>
