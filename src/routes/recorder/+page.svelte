@@ -90,6 +90,16 @@
 			error = errorMessage(e);
 		}
 	}
+
+	/** Stopping is refused for a recording someone else started. */
+	async function stop() {
+		error = null;
+		try {
+			await stopRecorder();
+		} catch (e) {
+			error = errorMessage(e);
+		}
+	}
 </script>
 
 <div class="page-head">
@@ -205,9 +215,7 @@
 			<span></span>
 			<div class="row">
 				{#if recording}
-					<ui5-button icon="stop" design="Negative" onclick={() => stopRecorder()}>
-						Stop recording
-					</ui5-button>
+					<ui5-button icon="stop" design="Negative" onclick={stop}> Stop recording </ui5-button>
 				{:else}
 					<ui5-button
 						icon="record"

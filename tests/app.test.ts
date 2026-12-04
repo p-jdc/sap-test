@@ -599,6 +599,11 @@ test('Mock OData: shows the data, logs a request, fails a service as set, and st
 	await page.locator('ui5-switch#for-tests').click();
 	await expect(page.getByText(/Tests started here call the mock instead/)).toBeVisible();
 
+	// Stopped while the tests call it: no run starts until someone says they may call the SAP system.
 	await page.locator('ui5-button[icon="stop"]').click();
 	await expect(page.getByText('Start the OData mock')).toBeVisible();
+	const blocked = page.getByText(/was stopped while the API tests were set to call it/);
+	await expect(blocked).toBeVisible();
+	await page.getByText('Let the API tests call the SAP system').click();
+	await expect(blocked).toBeHidden();
 });

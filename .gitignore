@@ -49,3 +49,6 @@ sap-tests/.auth/
 sap-tests/odata/clients/
 # Test certificates from `bun run idoc:certs`
 sap-tests/idoc/certs/
+
+# What a recorder writes while it records (the app saves the spec from it): may hold typed passwords.
+*.recording.ts
