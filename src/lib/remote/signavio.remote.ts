@@ -94,10 +94,15 @@ export const getImportedProcess = query(id, (model): ImportedProcessDetail => {
  * imported before is replaced, and the answer says what changed.
  */
 export const importSignavioProcess = command(id, async (model): Promise<SignavioImportResult> => {
-	const read = await signedIn(async (session) => {
-		const [info, xml] = await Promise.all([session.model(model), session.bpmnXml(model)]);
-		return { model: info, xml, outline: processOutline(xml) };
+	// The details and the XML are two answers. The details are read again afterwards: when the
+	// revision is still the same, the XML in between belongs to it.
+	const { before, ...read } = await signedIn(async (session) => {
+		const [first, xml] = await Promise.all([session.model(model), session.bpmnXml(model)]);
+		const info = await session.model(model);
+		return { before: first, model: info, xml, outline: processOutline(xml) };
 	});
+	if (before.revision !== read.model.revision || before.revisionId !== read.model.revisionId)
+		error(409, 'The diagram was saved in Signavio during the import. Import it again.');
 	const result = storeProcess(read, currentUser()?.name);
 	await recordActivity('Imported a process from Signavio', `${read.model.name} (${model})`);
 	await getImportedProcesses().refresh();

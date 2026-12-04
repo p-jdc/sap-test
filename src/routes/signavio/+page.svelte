@@ -108,6 +108,10 @@
 				? `revision ${changes.toRevision}`
 				: `revision ${changes.fromRevision} to ${changes.toRevision}`;
 
+	/** The same in brackets after a space, or nothing when Signavio gave no revision numbers. */
+	const inRevisions = (changes: ProcessChanges) =>
+		revisions(changes) ? ` (${revisions(changes)})` : '';
+
 	const DIFFERS: Record<StepDifference, string> = {
 		name: 'name',
 		kind: 'kind',
@@ -485,7 +489,7 @@
 				'steps'
 			)}.
 		{:else if changeSummary(done.changes)}
-			Imported "{done.process.model.name}" again ({revisions(done.changes)}): {changeSummary(
+			Imported "{done.process.model.name}" again{inRevisions(done.changes)}: {changeSummary(
 				done.changes
 			)}.
 			{@render changeList(done.changes)}
@@ -544,7 +548,7 @@
 				{#if shown.from === 'app' && inApp?.changes}
 					<div class="last-change">
 						<span class="muted">
-							What the last change brought ({revisions(inApp.changes)}):
+							What the last change brought{inRevisions(inApp.changes)}:
 						</span>
 						{@render changeList(inApp.changes)}
 					</div>

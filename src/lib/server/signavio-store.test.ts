@@ -121,10 +121,16 @@ test('an import that changes nothing keeps what the import before it changed', (
 test('lists by name and removes one process', () => {
 	store.storeProcess(named('a0000000000000000000000000000002', 'Procure to pay'));
 	store.storeProcess(named(ORDER, 'Order to cash'));
+	store.storeProcess(named('a0000000000000000000000000000003', 'auftrag anlegen'));
+	store.storeProcess(named('a0000000000000000000000000000004', 'Übergabe'));
 	expect(store.importedProcesses().map((p) => p.model.name)).toEqual([
+		'auftrag anlegen',
 		'Order to cash',
-		'Procure to pay'
+		'Procure to pay',
+		'Übergabe'
 	]);
+	expect(store.removeProcess('a0000000000000000000000000000003')).toBe(true);
+	expect(store.removeProcess('a0000000000000000000000000000004')).toBe(true);
 	expect(store.removeProcess(ORDER)).toBe(true);
 	expect(store.removeProcess(ORDER)).toBe(false);
 	expect(store.importedProcesses().map((p) => p.model.name)).toEqual(['Procure to pay']);

@@ -29,7 +29,7 @@ function summary(row: Pick<Row, 'model' | 'importedAt' | 'importedBy' | 'outline
 	return process;
 }
 
-/** The imported processes, by name. */
+/** The imported processes, by name as people read it: case and accents do not move a name. */
 export function importedProcesses(): ImportedProcess[] {
 	return database()
 		.select({
@@ -40,9 +40,12 @@ export function importedProcesses(): ImportedProcess[] {
 			changes: signavioProcess.changes
 		})
 		.from(signavioProcess)
-		.orderBy(asc(signavioProcess.name), asc(signavioProcess.modelId))
+		.orderBy(asc(signavioProcess.modelId))
 		.all()
-		.map((row) => summary(row));
+		.map((row) => summary(row))
+		.toSorted((a, b) =>
+			a.model.name.localeCompare(b.model.name, undefined, { sensitivity: 'base' })
+		);
 }
 
 /** One imported process with its steps; undefined when the model was not imported. */
