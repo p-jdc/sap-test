@@ -44,7 +44,7 @@ import { planningBlock, setHealingRun } from './healing-run.js';
 import { extraHosts, internalHosts, internalRefusal, testHosts } from './planner-rules.js';
 import { settingNames, signInSystems, systemOfTest } from './systems.js';
 import { idocTestEnv } from './idoc.js';
-import { childEnv, PLAYWRIGHT_PACKAGE, playwrightCommand } from './node-cli.js';
+import { childEnv, extraChildNames, PLAYWRIGHT_PACKAGE, playwrightCommand } from './node-cli.js';
 import { APP_ROOT, RUNS_DIR, TESTS_DIR, TESTS_ROOT, toPosix, within } from './paths.js';
 import { redactor } from './redact.js';
 import { parseSpec } from './spec-parser.js';
@@ -416,7 +416,8 @@ const TEST_ENV = /^(SAP_|ARIBA_|ODATA_|IDOC_|MFS_|PLAYWRIGHT_|PW_|NODE_|LC_)/;
  * does.
  */
 function serverEnv(extra: Record<string, string>, secrets: readonly string[]) {
-	const known = new Set<string>(settingNames());
+	// The names in TEST_APP_CHILD_ENV too: the healer runs the same tests as a run does.
+	const known = new Set<string>([...settingNames(), ...extraChildNames()]);
 	const env: Record<string, string> = {};
 	for (const [key, value] of Object.entries(childEnv(extra)))
 		if (value !== undefined && (SYSTEM_ENV.has(key) || known.has(key) || TEST_ENV.test(key)))
