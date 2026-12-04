@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 /** Switches on "Technical details" (kept in localStorage) before the app loads. */
 async function technical(page: Page) {
@@ -100,6 +100,28 @@ test('tests page lists the demo spec and opens its flow', async ({ page }) => {
 	await expect(page.getByText("getByLabel('Sold-To Party')")).toBeHidden();
 });
 
+/**
+ * Clicks a button that starts a run and gives back what it asked the server to run. Every command
+ * sent meanwhile is stopped, so no run starts.
+ */
+async function askedToRun(page: Page, button: Locator): Promise<string> {
+	let asked = '';
+	const remote = '**/_app/remote/**';
+	await page.route(remote, async (route) => {
+		if (route.request().method() !== 'POST') return route.continue();
+		// SvelteKit sends a command's argument as base64url of its JSON form.
+		const payload = /"payload":"([\w-]*)"/.exec(route.request().postData() ?? '')?.[1] ?? '';
+		asked = Buffer.from(payload, 'base64url').toString();
+		await route.abort();
+	});
+	// A run of another test in this file keeps the buttons disabled for a moment.
+	await expect(button).not.toHaveAttribute('disabled', /.*/, { timeout: 30_000 });
+	await button.click();
+	await expect.poll(() => asked).toContain('headed');
+	await page.unroute(remote);
+	return asked;
+}
+
 test("the tests of the app's own tools are listed, counted and run with technical details only", async ({
 	page
 }) => {
@@ -117,6 +139,10 @@ test("the tests of the app's own tools are listed, counted and run with technica
 	await expect(page.locator('ui5-tag', { hasText: /Demo: 3/ })).toBeVisible();
 	await expect(page.locator('ui5-tag', { hasText: /Other: \d/ })).toHaveCount(0);
 	await expect(page.locator('ui5-button', { hasText: 'Run everything' })).toHaveCount(0);
+	const asked = await askedToRun(page, page.locator('ui5-button', { hasText: 'Run all tests' }));
+	expect(asked).toContain('fiori');
+	expect(asked).not.toContain('_demo');
+	expect(asked).not.toContain('_plugin');
 
 	await page.locator('ui5-switch[accessible-name="Technical details"]').click();
 	await expect(page.locator('ui5-tag', { hasText: /Other: \d/ })).toBeVisible();
@@ -138,6 +164,9 @@ test('the tests page finds tests by name and keeps the search in the address', a
 		page.getByRole('link', { name: 'demo: intentional failure (shows trace)' })
 	).toBeVisible();
 	await expect(page.getByRole('link', { name: 'demo: create sales order' })).toHaveCount(0);
+	// The file's button runs the one test that is shown, not the whole file.
+	const asked = await askedToRun(page, page.locator('ui5-button', { hasText: 'Run this test' }));
+	expect(asked).toMatch(/_demo\/order-form\.spec\.ts:\d+/);
 
 	// The address alone opens the same view, also together with a group.
 	await page.goto('/tests?show=surface%3Ademo&q=hint');

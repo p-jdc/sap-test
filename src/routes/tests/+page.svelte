@@ -74,6 +74,10 @@
 	const inGroup = $derived(listed.filter((f) => filter === ALL || groupOf(f) === filter));
 	const files = $derived(searchSpecs(inGroup, q, nameOf));
 	const closed = $derived(files.length > OPEN_UP_TO && !q.trim());
+	// A search can leave only some tests of a file; its Run button then runs the ones shown.
+	const sizes = $derived(new Map(listed.map((f) => [f.file, f.tests.length])));
+	const shown = (f: SpecFile) =>
+		f.tests.length === sizes.get(f.file) ? [f.file] : f.tests.map((t) => `${f.file}:${t.line}`);
 	const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 	const lastStatus = $derived(
 		new Map((stab.current?.rows ?? []).map((r) => [r.key, r.lastStatus]))
@@ -157,7 +161,7 @@
 				disabled={busy || undefined}
 				onclick={(e: Event) => {
 					e.stopPropagation();
-					void run([file.file]);
+					void run(shown(file));
 				}}
 			>
 				Run {file.tests.length === 1 ? 'this test' : `these ${file.tests.length} tests`}
