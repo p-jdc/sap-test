@@ -696,26 +696,6 @@ describe('typedNote', () => {
 	});
 });
 
-describe('recordingNeedsAdmin', () => {
-	test('only a local app with sign-in off lets anyone start a recording', async () => {
-		const { recorder } = await recorderWith(SAP);
-		expect(recorder.recordingNeedsAdmin('off', true)).toBe(false);
-		// Sign-in on with a local HOST: a proxy on the same machine brings people from elsewhere.
-		expect(recorder.recordingNeedsAdmin('passkey', true)).toBe(true);
-		expect(recorder.recordingNeedsAdmin('passkey', false)).toBe(true);
-		expect(recorder.recordingNeedsAdmin('off', false)).toBe(true);
-	});
-
-	test('reads the mode and the address from the environment', async () => {
-		const { recorder } = await recorderWith(SAP);
-		vi.stubEnv('TEST_APP_AUTH', 'passkey');
-		vi.stubEnv('HOST', '127.0.0.1');
-		expect(recorder.recordingNeedsAdmin()).toBe(true);
-		vi.stubEnv('TEST_APP_AUTH', 'off');
-		expect(recorder.recordingNeedsAdmin()).toBe(false);
-	});
-});
-
 describe('recorderInvocation', () => {
 	const env = { SAP_URL: 'https://sap.example.com/fiori', SAP_USERNAME: 'U', SAP_PASSWORD: 'P' };
 

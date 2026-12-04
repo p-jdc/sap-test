@@ -6,7 +6,6 @@ import {
 	acceptsSelfSigned,
 	SELF_SIGNED_SETTING
 } from '../../../sap-tests/sap-plugin/self-signed.js';
-import { authMode, listensLocally } from './auth/policy.js';
 import { readTestEnv } from './env-file.js';
 import { lineSplitter } from './lines.js';
 import { allowsCredentials, sameOrigin } from './origin.js';
@@ -52,16 +51,6 @@ export function mayStopRecording(user?: Pick<Person, 'id' | 'role'>): boolean {
 
 export function recorderState(): RecorderState {
 	return state;
-}
-
-/**
- * Whether starting a recording is an admin's: always, unless the app is local in the app's usual
- * sense, sign-in off and listening on this computer only. The recording browser opens on the app's
- * computer, signed in with the stored SAP login; with sign-in on, the people using the app may sit
- * elsewhere (behind a proxy on the same machine HOST is still local), and nobody is in front of it.
- */
-export function recordingNeedsAdmin(mode = authMode(), local = listensLocally()): boolean {
-	return !(mode === 'off' && local);
 }
 
 export type RecordInput = {

@@ -1,11 +1,10 @@
 import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
-import { currentUser, recordActivity, requireAdmin } from '#lib/server/auth/access.js';
+import { currentUser, recordActivity } from '#lib/server/auth/access.js';
 import {
 	mayStopRecording,
 	recorderState,
-	recordingNeedsAdmin,
 	startRecording,
 	stopRecording
 } from '#lib/server/recorder.js';
@@ -24,9 +23,8 @@ export const startRecorder = command(
 		noLogin: z.boolean().optional()
 	}),
 	async (input) => {
-		// The recording browser opens on the app's computer, signed in with the stored SAP login: an
-		// admin's to start wherever the app is not one person's local one.
-		if (recordingNeedsAdmin()) requireAdmin();
+		// Recording is everyone's daily work: whoever is signed in may start one. It is noted in the
+		// activity log, and only they or an admin may stop it.
 		const user = currentUser();
 		const result = await startRecording({
 			...input,

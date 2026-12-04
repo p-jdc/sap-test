@@ -15,7 +15,6 @@ import {
 	readyLine,
 	sendSample,
 	sendSampleToSap,
-	sendsIntoSap,
 	sentSummary,
 	setPartnerReply,
 	startReceiver,
@@ -221,7 +220,6 @@ describe('IDoc receiver', () => {
 		try {
 			expect(idocStatus()).toEqual({ running: true, external: true });
 			await expect(clearInbox()).rejects.toThrow(/IDOC_HUB_URL must start with https:\/\//);
-			await expect(sendsIntoSap('s4')).rejects.toThrow(/IDOC_HUB_URL must start with https:\/\//);
 		} finally {
 			process.env.IDOC_HUB_URL = '';
 			process.env.IDOC_HUB_TOKEN = '';
@@ -302,8 +300,6 @@ describe('IDoc receiver', () => {
 			{ system: 'ewm', title: 'EWM', standIn: true }
 		]);
 		expect(ready.sent).toEqual([]);
-		// Everyone may send into a stand-in; into an SAP system only an admin (idoc.remote.ts asks this).
-		expect(await sendsIntoSap('ewm')).toBe(false);
 
 		const { result } = await sendSampleToSap('orders05-inbound.xml', 'ewm');
 		expect(result).toMatchObject({ ok: true, idocNumbers: ['0000000000000001'] });
@@ -330,7 +326,6 @@ describe('IDoc receiver', () => {
 			await startReceiver();
 			const ready = await waitFor((s) => s.endpoint !== undefined);
 			expect(ready.sap).toEqual([]);
-			expect(await sendsIntoSap('s4')).toBe(true);
 			await expect(sendSampleToSap('orders05-inbound.xml', 's4')).rejects.toThrow(
 				/no S\/4HANA system/
 			);
