@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { test, expect } from '../../sap-plugin';
 import { X509Certificate } from 'node:crypto';
 import { hasOpenssl, makeTestCerts } from '../../idoc/certs.mts';
+import { hasControlChars, oneLine } from '../../idoc/idoc.mts';
 import { z } from 'zod';
 import {
 	FailureSchema,
@@ -397,6 +398,135 @@ test('the inbox keeps the newest IDocs and drops the raw body with the last IDoc
 	budget.add('P', parsed, raw('abcd'), { mode: 'accept' });
 	budget.add('P', parsed, raw('efgh'), { mode: 'accept' });
 	expect(budget.list().map((i) => i.seq)).toEqual([2]);
+});
+
+// Each pair is a segment with one child segment.
+const idocWith = (pairs: number) =>
+	`<IDOC BEGIN="1"><EDI_DC40 SEGMENT="1"><IDOCTYP>ORDERS05</IDOCTYP></EDI_DC40>${'<E1EDK01 SEGMENT="1"><E1EDK14 SEGMENT="1"/></E1EDK01>'.repeat(pairs)}</IDOC>`;
+const ordersOf = (...idocs: string[]) => `<ORDERS05>${idocs.join('')}</ORDERS05>`;
+
+test('one request holds a limited number of IDocs and segments', async () => {
+	const r = await receiver({ maxIdocs: 2, maxSegments: 3 });
+
+	await refused(
+		send(r, 'PWMOCK', ordersOf(idocWith(0), idocWith(0), idocWith(0))),
+		413,
+		/2 IDocs, this one has 3/
+	);
+	await refused(send(r, 'PWMOCK', ordersOf(idocWith(1), idocWith(1))), 413, /may hold 3 segments/);
+	expect(await listed(r)).toEqual([]);
+	expect((await send(r, 'PWMOCK', ordersOf(idocWith(1), idocWith(0)))).status).toBe(200);
+	expect(await listed(r)).toHaveLength(2);
+});
+
+test('refusals before the login are cut short, limited per minute and never crowd out the others', () => {
+	const inbox = new IdocInbox({ failures: 10, earlyFailures: 4, earlyFailuresPerMinute: 3 });
+	const start = Date.parse('2026-01-01T00:00:00Z');
+	const guess = {
+		partner: `${'x'.repeat(500)}\n`,
+		status: 401,
+		error: 'no\n'.repeat(400),
+		bytes: 0
+	};
+	inbox.fail({ partner: 'PWMOCK', status: 400, error: 'holds no IDOC', bytes: 14 }, false, start);
+	for (let n = 0; n < 8; n++) inbox.fail(guess, true, start + n);
+	const first = inbox.failures();
+	// A burst that ends is shown with its size, without waiting for a later refusal; reading does not count twice.
+	expect(first.map((f) => f.status)).toEqual([400, 401, 401, 401, 0]);
+	expect(first[4].error).toBe(
+		'5 more request(s) refused before the login within a minute; not listed'
+	);
+	expect(inbox.failures()).toEqual(first);
+	expect(first[1].partner).toBe(`${'x'.repeat(60)}…`);
+	expect(first[1].error).toHaveLength(301);
+	expect(hasControlChars(first[1].error)).toBe(false);
+
+	// The next minute says how many were left out, and lists a few again; the oldest of them go first.
+	for (let n = 0; n < 3; n++) inbox.fail(guess, true, start + 60_000 + n);
+	const second = inbox.failures();
+	// The count is in the list once, where its minute ended.
+	expect(second.map((f) => f.status)).toEqual([400, 0, 401, 401, 401]);
+	expect(second[1].error).toBe(
+		'5 more request(s) refused before the login within a minute; not listed'
+	);
+
+	// A refusal of a known sender is always listed.
+	for (let n = 0; n < 5; n++)
+		inbox.fail({ partner: 'PWMOCK', status: 400, error: 'holds no IDOC', bytes: 14 }, false, start);
+	expect(inbox.failures().filter((f) => f.status === 400)).toHaveLength(6);
+});
+
+test('a wrong login is a refusal before the login; a bad IDoc from a known sender is not', async () => {
+	const inbox = new IdocInbox({ earlyFailuresPerMinute: 2 });
+	const r = await receiver({ inbox, basicAuth: { user: 'SAPIDOC', password: 'secret-1' } });
+	for (let n = 0; n < 5; n++) await send(r, 'PWMOCK', orders, basic('SAPIDOC:guess'));
+	for (let n = 0; n < 5; n++) await send(r, 'PWMOCK', '<not-an-idoc/>', basic('SAPIDOC:secret-1'));
+	// Two wrong logins are listed and three counted; the count is the last line while its minute runs.
+	expect(inbox.failures().map((f) => f.status)).toEqual([401, 401, 400, 400, 400, 400, 400, 0]);
+});
+
+/** A send into a stand-in, of a size that follows the note. */
+const sentEntry = (note: string) => ({
+	by: 'test' as const,
+	to: 's4' as const,
+	standIn: true,
+	idocs: [{ control: { IDOCTYP: 'X', NOTE: note }, segments: [] }],
+	result: {
+		ok: true,
+		status: 200,
+		service: 'soap' as const,
+		idocNumbers: [],
+		body: '',
+		durationMs: 1
+	}
+});
+
+test('sends are kept up to a number and a size, and the inbox says which ones it still holds', async () => {
+	const inbox = new IdocInbox({ sent: 3, sentBudget: 3000 });
+	expect(inbox.sentRange()).toEqual({ oldest: null, newest: 0 });
+	for (let n = 0; n < 4; n++) inbox.recordSent(sentEntry('small'));
+	expect(inbox.sent().map((s) => s.seq)).toEqual([2, 3, 4]);
+	expect(inbox.sentRange()).toEqual({ oldest: 2, newest: 4 });
+	expect(inbox.sent(3).map((s) => s.seq)).toEqual([4]);
+
+	// Too large together: the older ones go. Too large on its own: it stays, alone.
+	inbox.recordSent(sentEntry('x'.repeat(2900)));
+	expect(inbox.sent().map((s) => s.seq)).toEqual([5]);
+	inbox.recordSent(sentEntry('x'.repeat(5000)));
+	expect(inbox.sent().map((s) => s.seq)).toEqual([6]);
+
+	inbox.clearSent();
+	expect(inbox.sentRange()).toEqual({ oldest: null, newest: 6 });
+
+	// The control API passes it on, for the app's live view.
+	const r = await receiver({ inbox });
+	expect((await control(r, 'GET', '/info')).body).toMatchObject({
+		sent: { oldest: null, newest: 6 }
+	});
+});
+
+test('answers to many IDocs of one request are marked without going through the inbox per IDoc', () => {
+	const inbox = new IdocInbox({ keep: 5000 });
+	const idocs = Array.from({ length: 3000 }, () => ({ control: { IDOCTYP: 'X' }, segments: [] }));
+	const added = inbox.add('P', { root: 'X', soap: false, idocs }, raw('x'), {
+		mode: 'slow',
+		delayMs: 1
+	});
+	inbox.markUnanswered(added.slice(0, 1500).map((i) => i.seq));
+	inbox.markAnswered(added.slice(1500).map((i) => i.seq));
+	expect(inbox.list().filter((i) => i.answered)).toHaveLength(3000);
+	expect(inbox.list().filter((i) => i.accepted)).toHaveLength(1500);
+});
+
+test('text from an IDoc goes into a log line without line breaks, and cut short', () => {
+	expect(oneLine('X\nIDOC_READY {')).toBe('X?IDOC_READY {');
+	expect(oneLine('a\r\nb\u2028c\u0000d\u0085e')).toBe('a??b?c?d?e');
+	expect(oneLine('x'.repeat(50), 10)).toBe(`${'x'.repeat(10)}…`);
+	expect(hasControlChars('ORDERS')).toBe(false);
+	expect(hasControlChars('ORD\tERS')).toBe(true);
+	// Asked twice, the answer is the same.
+	expect(hasControlChars('ORD\nERS')).toBe(true);
+	expect(hasControlChars('ORD\nERS')).toBe(true);
 });
 
 /** Posts over HTTPS, trusting `ca`, with a client certificate if given. */

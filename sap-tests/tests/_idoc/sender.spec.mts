@@ -2,6 +2,7 @@
 // The IDoc sender (idoc/sender.mts) and the receiver's POST /send, against the stand-in for SAP's inbound services
 // (idoc/fake-sap.mts) in this process. No browser, no SAP system.
 import { readFileSync } from 'node:fs';
+import { createServer as createHttpServer } from 'node:http';
 import { createServer, type Server } from 'node:net';
 import { z } from 'zod';
 import { test, expect } from '../../sap-plugin';
@@ -28,6 +29,11 @@ const bare: Idoc = {
 	control: Object.fromEntries(
 		Object.entries(inbound.control).filter(([name]) => name !== 'TABNAM' && name !== 'DIRECT')
 	)
+};
+
+const addressOf = (server: Server) => {
+	const at = server.address();
+	return `http://127.0.0.1:${typeof at === 'object' && at ? at.port : 0}`;
 };
 
 let fakes: RunningFakeSap[] = [];
@@ -145,6 +151,56 @@ test.describe('sending into SAP', () => {
 		expect(sap.received).toEqual([]);
 	});
 
+	test('an answer that trickles in is given up at the time limit; a huge one is not read to its end', async () => {
+		// One byte every 100 ms, for ever: never silent for long, so only a limit on the whole send ends it.
+		const timers: NodeJS.Timeout[] = [];
+		const trickle = createHttpServer((_request, response) => {
+			response.writeHead(200, { 'content-type': 'text/xml' });
+			timers.push(setInterval(() => response.write(' '), 100));
+		}).listen(0, '127.0.0.1');
+		servers.push(trickle);
+		await new Promise((resolve) => trickle.once('listening', resolve));
+		const started = Date.now();
+		try {
+			await expect(sendToSap({ url: addressOf(trickle), timeoutMs: 600 }, inbound)).rejects.toThrow(
+				'SAP did not answer within 0.6 s'
+			);
+			expect(Date.now() - started).toBeLessThan(3000);
+		} finally {
+			for (const timer of timers) clearInterval(timer);
+			trickle.closeAllConnections();
+		}
+
+		// More than is ever read: the sender stops at its limit and hangs up, and says what it got.
+		let written = 0;
+		let hungUp = false;
+		const flood = createHttpServer((_request, response) => {
+			response.writeHead(200, { 'content-type': 'text/plain' });
+			response.on('close', () => {
+				hungUp = !response.writableFinished;
+			});
+			const chunk = 'x'.repeat(64 * 1024);
+			const more = () => {
+				while (written < 50 * 1024 * 1024 && !response.destroyed) {
+					written += chunk.length;
+					if (!response.write(chunk)) {
+						response.once('drain', more);
+						return;
+					}
+				}
+				response.end();
+			};
+			more();
+		}).listen(0, '127.0.0.1');
+		servers.push(flood);
+		await new Promise((resolve) => flood.once('listening', resolve));
+		const result = await sendToSap({ url: addressOf(flood), service: 'xml' }, inbound);
+		expect(result.body).toBe('x'.repeat(4000));
+		await expect.poll(() => hungUp).toBe(true);
+		expect(written).toBeLessThan(50 * 1024 * 1024);
+		flood.closeAllConnections();
+	});
+
 	test('reading SAP’s answer: numbers only from a successful SOAP answer, any page counts by its status', () => {
 		const ok = readSapAnswer(
 			'soap',
@@ -172,6 +228,10 @@ test.describe('sending into SAP', () => {
 			reason: expect.stringMatching(/without a SOAP envelope/)
 		});
 		expect(readSapAnswer('soap', 200, '')).toMatchObject({ ok: false });
+		// A DOCTYPE, wherever it stands, keeps the answer from being parsed at all: no envelope, no numbers.
+		const late = `<e:Envelope xmlns:e="http://schemas.xmlsoap.org/soap/envelope/">${'<!-- pad -->'.repeat(60)}<!DOCTYPE x [<!ENTITY a "aaaa">]><e:Body><DbId>0000000000004711</DbId></e:Body></e:Envelope>`;
+		expect(late.indexOf('<!DOCTYPE')).toBeGreaterThan(500);
+		expect(readSapAnswer('soap', 200, late)).toMatchObject({ ok: false, idocNumbers: [] });
 		// An envelope without numbers still counts: SAP took the IDocs, the numbers are just not known.
 		expect(
 			readSapAnswer(
@@ -357,6 +417,19 @@ test.describe('the receiver’s POST /send', () => {
 			(await control(withFake, 'POST', '/send', { idocs: [bare], to: 'ewm' })).body
 		);
 		expect(sent).toMatchObject({ to: 'ewm', standIn: true, result: { ok: true } });
+
+		// A send meant only for a stand-in goes to one, and is refused where an SAP system would take it.
+		const only = await control(withFake, 'POST', '/send', {
+			idocs: [bare],
+			to: 'ewm',
+			standInOnly: true
+		});
+		expect(only.status).toBe(200);
+		const sentBefore = sap.received.length;
+		const refused = await control(withFake, 'POST', '/send', { idocs: [bare], standInOnly: true });
+		expect(refused.status).toBe(409);
+		expect(refused.body).toEqual({ error: expect.stringContaining('not a stand-in') });
+		expect(sap.received).toHaveLength(sentBefore);
 
 		expect((await control(withFake, 'PUT', '/fake-sap/s4/reply', { mode: 'accept' })).status).toBe(
 			409

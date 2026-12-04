@@ -3,7 +3,15 @@
  * copy of sap-tests/idoc of its own (SAP_TESTS_DIR), so the samples of the repository stay as they are.
  */
 import { gzipSync } from 'node:zlib';
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	cpSync,
+	existsSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -93,6 +101,41 @@ describe('IDoc types', () => {
 		const tooLong = schema('ZPWMOCK01.xsd').replaceAll('ZPWMOCK01', `Z${'X'.repeat(40)}`);
 		expect(() => importIdocSchema(packed(tooLong))).toThrow(/not an IDoc type name/);
 		expect(existsSync(join(root, `idoc/types/Z${'X'.repeat(40)}.xsd`))).toBe(false);
+	});
+
+	test('no more types are imported than the app keeps; one of a name already there is still replaced', async () => {
+		const { root, importIdocSchema, listIdocTypes, MAX_TYPES } = await editor();
+		const text = schema('ZPWMOCK01.xsd');
+		const have = listIdocTypes().length;
+		for (let n = have; n < MAX_TYPES; n++)
+			writeFileSync(
+				join(root, `idoc/types/ZFILL${n}.xsd`),
+				text.replaceAll('ZPWMOCK01', `ZFILL${n}`)
+			);
+		expect(listIdocTypes()).toHaveLength(MAX_TYPES);
+		expect(() => importIdocSchema(packed(text.replaceAll('ZPWMOCK01', 'ZONEMORE')))).toThrow(
+			/200 IDoc types already/
+		);
+		expect(existsSync(join(root, 'idoc/types/ZONEMORE.xsd'))).toBe(false);
+		expect(importIdocSchema(packed(text))).toEqual({ name: 'ZPWMOCK01', replaced: true });
+	});
+
+	test('a type file changed on disk is listed as it is now', async () => {
+		const { root, listIdocTypes } = await editor();
+		const file = join(root, 'idoc/types/ZPWMOCK01.xsd');
+		expect(listIdocTypes().find((t) => t.file === 'ZPWMOCK01.xsd')?.name).toBe('ZPWMOCK01');
+		writeFileSync(file, '<root/>');
+		expect(listIdocTypes().find((t) => t.file === 'ZPWMOCK01.xsd')?.error).toBeDefined();
+		rmSync(file);
+		expect(listIdocTypes().some((t) => t.file === 'ZPWMOCK01.xsd')).toBe(false);
+	});
+
+	test('a type file that cannot be read is listed with why, and the others as they are', async () => {
+		const { root, listIdocTypes } = await editor();
+		symlinkSync(join(root, 'idoc/types/nowhere'), join(root, 'idoc/types/GONE.xsd'));
+		const types = listIdocTypes();
+		expect(types.find((t) => t.file === 'GONE.xsd')?.error).toContain('ENOENT');
+		expect(types.filter((t) => t.name)).toHaveLength(2);
 	});
 
 	test('a type that is not imported, or not a type name, is refused', async () => {
@@ -234,6 +277,13 @@ describe('samples', () => {
 		expect(() =>
 			save('ok.xml', 'x', { ...idoc, control: { ...idoc.control, IDOCTYP: 'DESADV01' } })
 		).toThrow(/DESADV01 is not imported/);
+		// A line break in the control record could pass for a line of its own in a log.
+		expect(() =>
+			save('ok.xml', 'x', { ...idoc, control: { ...idoc.control, MESTYP: 'X\nIDOC_READY {' } })
+		).toThrow(/control field MESTYP holds a line break/);
+		expect(() =>
+			save('ok.xml', 'x', { ...idoc, control: { ...idoc.control, SNDPRN: 'A\tB' } })
+		).toThrow(/control field SNDPRN holds a line break/);
 	});
 
 	test('deleted, a sample is gone', async () => {
