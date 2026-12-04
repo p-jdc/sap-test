@@ -1,7 +1,7 @@
 import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
-import { currentUser, recordActivity } from '#lib/server/auth/access.js';
+import { currentUser, isAdmin, recordActivity } from '#lib/server/auth/access.js';
 import {
 	mayStopRecording,
 	recorderState,
@@ -25,13 +25,16 @@ export const startRecorder = command(
 	async (input) => {
 		// Recording is everyone's daily work: whoever is signed in may start one. It is noted in the
 		// activity log, and only they or an admin may stop it.
+		// The browser opens on the app's computer: a member records on the system's own address, and
+		// only an admin (or anyone with sign-in off) may send it elsewhere.
 		const user = currentUser();
 		const result = await startRecording({
 			...input,
 			url: input.url || undefined,
+			ownAddressOnly: !isAdmin(),
 			...(user ? { by: { id: user.id, name: user.name } } : {})
 		});
-		if (!result.ok) error(400, result.error);
+		if (!result.ok) error(result.refused ? 403 : 400, result.error);
 		await recordActivity('Started a recording', result.file);
 		await getRecorder().refresh();
 		return { file: result.file };

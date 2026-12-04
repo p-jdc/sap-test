@@ -147,6 +147,18 @@ test('an admin invites a member, who registers once, cannot change settings, is 
 		(await member.request.get(healerFile.replace('/healer/', '/report/../Healer/'))).status()
 	).toBe(403);
 	expect((await admin.request.get(healerFile)).status()).toBe(404);
+
+	// Recording is a member's work too, on the system's own address. The browser opens on the app's
+	// computer, so a start page elsewhere is refused with the reason before anything starts;
+	// another address is an admin's to give.
+	await member.goto(`${APP}/recorder`);
+	await member.locator('#target').click();
+	await member.locator('ui5-option[data-value="ariba"]').click();
+	await member.locator('#name').locator('input').fill('member flow');
+	await member.locator('#url').locator('input').fill('https://example.org/');
+	await button(member, 'Start recording').click();
+	await expect(member.getByText(/only an admin can record on/i)).toBeVisible();
+	await expect(button(member, 'Start recording')).toBeVisible();
 	await member.goto(`${APP}/settings`);
 
 	// The invite works once.
