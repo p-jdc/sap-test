@@ -447,7 +447,7 @@ history; after 10 (the reliability criterion of the Home page) the UFT test can 
 | `TEST_APP_BACKUP_BUCKET`                                             | unset (no backups)             | Bucket in S3-compatible object storage that gets a copy of the database at the start and then on a schedule. See [Backing up the database](#backing-up-the-database)                                                                                                                                                                                                                                  |
 | `TEST_APP_BACKUP_ACCESS_KEY_ID`, `TEST_APP_BACKUP_SECRET_ACCESS_KEY` | –                              | Credentials for the bucket; permission to put objects is enough. Needed with `TEST_APP_BACKUP_BUCKET`                                                                                                                                                                                                                                                                                                 |
 | `TEST_APP_BACKUP_ENDPOINT`                                           | AWS S3                         | Address of the storage when it is not AWS (MinIO, Ceph, Google Cloud Storage's S3 interface). Must be `https://`                                                                                                                                                                                                                                                                                      |
-| `TEST_APP_BACKUP_REGION`                                             | the client's default           | Region of the bucket                                                                                                                                                                                                                                                                                                                                                                                  |
+| `TEST_APP_BACKUP_REGION`                                             | `us-east-1`                    | Region of the bucket                                                                                                                                                                                                                                                                                                                                                                                  |
 | `TEST_APP_BACKUP_PREFIX`                                             | `sap-test-lab/`                | Put before every object name. One prefix per installation when several share a bucket                                                                                                                                                                                                                                                                                                                 |
 | `TEST_APP_BACKUP_EVERY_HOURS`                                        | `24`                           | Hours between two backups                                                                                                                                                                                                                                                                                                                                                                             |
 | `TEST_APP_HEALER`                                                    | the admin's switch             | `on` or `off` fixes it; unset, an admin turns the healer on under Settings → "AI assistants" (off at first). On, it shows "Diagnose with healer" on failed tests (see "The healer in the app"). Sends the test, its error and what the screens show to the AI provider of `TEST_APP_AI`: turn it on once that is approved (guide §9)                                                                  |
@@ -481,8 +481,9 @@ history; after 10 (the reliability criterion of the Home page) the UFT test can 
 With `TEST_APP_BACKUP_BUCKET` set, the app copies its database (`app.sqlite`: run history, people and
 sign-in) to object storage when it starts and then every `TEST_APP_BACKUP_EVERY_HOURS`. Each backup is a
 new object, `<prefix>app-<UTC time>.sqlite`, for example `sap-test-lab/app-20261203T221039Z.sqlite`: a
-complete database as of one moment, also while tests run. A backup that fails is logged and tried again at
-the next interval. With a bucket but without working settings, the app does not start and says what is
+complete database as of one moment, also while tests run. While the copy is written the app answers no
+requests: a moment for a small database, seconds for a large one. A backup that fails, or whose upload
+takes longer than 30 minutes, is logged and tried again at the next interval. With a bucket but without working settings, the app does not start and says what is
 missing.
 
 The storage must speak the S3 protocol (AWS S3, MinIO, Ceph, Google Cloud Storage's S3 interface). Azure
@@ -493,8 +494,16 @@ What the bucket has to do, because the app only ever adds objects:
 - **Delete old backups** with a lifecycle rule. Without one they pile up. A backup also keeps what the
   app has deleted since (runs past their retention, a removed person), so keep backups no longer than
   your retention allows.
-- **Encrypt and restrict access.** The database holds session tokens and everything the run history
-  shows of SAP. The app's credentials need permission to put objects under the prefix, nothing else.
+- **Encrypt and restrict access.** The backup holds everything the run history shows of SAP, and the
+  people with their passkeys' public keys. The app's credentials need permission to put objects under
+  the prefix, nothing else.
+
+Sessions are left out of the backup, so reading the bucket is not signing in to the app. After a restore
+everybody signs in again with their passkey.
+
+The app always uses the address and region set here, never `S3_ENDPOINT`, `AWS_ENDPOINT` or `AWS_REGION`
+from its environment. It does not start with `S3_SESSION_TOKEN` or `AWS_SESSION_TOKEN` set, because the
+client would send that token along with the backup's own key.
 
 Not in the backup: the files of each run under `TEST_APP_DATA_DIR/runs` (reports, screenshots, videos,
 traces). After a restore the run history is complete, but runs whose files are gone show no report.

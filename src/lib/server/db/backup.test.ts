@@ -1,11 +1,11 @@
 import { Database } from 'bun:sqlite';
-import { existsSync, mkdtempSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { must } from '../../../test/must.js';
-import { backupFromEnv, type BackupConfig } from './backup.js';
+import { backupFromEnv, type BackupConfig, type Upload } from './backup.js';
 
 const keys = {
 	TEST_APP_BACKUP_ACCESS_KEY_ID: 'key-id',
@@ -27,8 +27,8 @@ describe('backup settings', () => {
 	test('a bucket with credentials: daily, under the default prefix, on AWS unless told otherwise', () => {
 		expect(backupFromEnv({ ...keys, TEST_APP_BACKUP_BUCKET: 'backups' })).toEqual({
 			bucket: 'backups',
-			endpoint: undefined,
-			region: undefined,
+			endpoint: 'https://s3.us-east-1.amazonaws.com',
+			region: 'us-east-1',
 			accessKeyId: 'key-id',
 			secretAccessKey: 'secret',
 			prefix: 'sap-test-lab/',
@@ -52,6 +52,25 @@ describe('backup settings', () => {
 		expect(
 			backupFromEnv({ ...keys, TEST_APP_BACKUP_BUCKET: 'b', TEST_APP_BACKUP_PREFIX: '' })
 		).toMatchObject({ prefix: '' });
+	});
+
+	test("the address and region are the backup's own, never the ones Bun would take from the environment", () => {
+		expect(
+			backupFromEnv({
+				...keys,
+				TEST_APP_BACKUP_BUCKET: 'backups',
+				TEST_APP_BACKUP_REGION: 'eu-central-1',
+				S3_ENDPOINT: 'http://other-host:9000',
+				AWS_ENDPOINT: 'http://other-host:9000',
+				AWS_REGION: 'xx-other-1'
+			})
+		).toMatchObject({
+			endpoint: 'https://s3.eu-central-1.amazonaws.com',
+			region: 'eu-central-1'
+		});
+		// A session token in the environment would go out with the backup's own key.
+		expect(problem({ ...keys, S3_SESSION_TOKEN: 'token' })).toContain('S3_SESSION_TOKEN is set');
+		expect(problem({ ...keys, AWS_SESSION_TOKEN: 'token' })).toContain('AWS_SESSION_TOKEN is set');
 	});
 
 	test('a backup that is set up but cannot work is a problem, not a silent off', () => {
@@ -132,6 +151,7 @@ describe('backup', () => {
 	afterEach(() => {
 		server?.close();
 		server = undefined;
+		vi.useRealTimers();
 	});
 
 	test('uploads a complete copy of the database, signed, and leaves no copy behind', async () => {
@@ -143,6 +163,15 @@ describe('backup', () => {
 		database().$client.exec(
 			"CREATE TABLE backup_probe (note TEXT); INSERT INTO backup_probe VALUES ('written before the backup')"
 		);
+		// Somebody is signed in.
+		database().$client.exec(
+			`INSERT INTO user (id, name, email, created_at, updated_at) VALUES ('u1', 'Ada', 'ada@example.com', 0, 0);
+			 INSERT INTO session (id, expires_at, token, created_at, updated_at, user_id)
+			 VALUES ('s1', 9999999999999, 'session-token-in-the-clear', 0, 0, 'u1')`
+		);
+		// A copy left by a backup that was cut off, under another name than the new one.
+		mkdirSync(join(dataDir, 'backup'));
+		writeFileSync(join(dataDir, 'backup', 'app-20200101T000000Z.sqlite'), 'left behind');
 
 		const key = await backupNow(
 			config(bucket.endpoint),
@@ -171,9 +200,15 @@ describe('backup', () => {
 				.get()?.n
 		).toBeGreaterThan(1);
 		expect(copy.query('PRAGMA integrity_check').all()).toEqual([{ integrity_check: 'ok' }]);
+		// The person came along, the session did not: reading the bucket is not signing in.
+		expect(copy.query('SELECT name FROM user').all()).toEqual([{ name: 'Ada' }]);
+		expect(copy.query('SELECT id FROM session').all()).toEqual([]);
 		copy.close();
+		expect(put.body.includes('session-token-in-the-clear')).toBe(false);
+		// The app's own database still has it.
+		expect(database().$client.query('SELECT id FROM session').all()).toEqual([{ id: 's1' }]);
 
-		// The copy lay in a folder of this user only, and is gone after the upload.
+		// The copy lay in a folder of this user only, and is gone after the upload, like the old one.
 		expect(readdirSync(join(dataDir, 'backup'))).toEqual([]);
 		expect(statSync(join(dataDir, 'backup')).mode & 0o777).toBe(0o700);
 	});
@@ -206,27 +241,64 @@ describe('backup', () => {
 		expect(seen).toEqual([{ key: 'app-20260102T030405Z.sqlite', mode: 0o600 }]);
 	});
 
-	test('the schedule backs up at the start, logs a failure and goes on', async () => {
+	test('the schedule backs up at the start, logs a failure and tries again after the interval', async () => {
 		const { dataDir, database, startBackups } = await fresh();
 		database();
 		const info = vi.spyOn(console, 'info').mockImplementation(quiet);
 		const error = vi.spyOn(console, 'error').mockImplementation(quiet);
+		vi.useFakeTimers();
+		const upload = vi
+			.fn<Upload>()
+			.mockRejectedValueOnce(new Error('the bucket said no'))
+			.mockImplementation(() => Promise.resolve());
+
+		startBackups({ ...config('https://storage.example.com'), everyHours: 6 }, upload);
+		await vi.advanceTimersByTimeAsync(0);
+
+		expect(upload).toHaveBeenCalledTimes(1);
+		expect(error).toHaveBeenCalledWith(
+			expect.stringContaining('backup to bucket "backups" failed'),
+			expect.objectContaining({ message: 'the bucket said no' })
+		);
+		expect(info).not.toHaveBeenCalled();
+		expect(readdirSync(join(dataDir, 'backup'))).toEqual([]);
+
+		// Not before the interval is over, and then again.
+		await vi.advanceTimersByTimeAsync(6 * 60 * 60 * 1000 - 1);
+		expect(upload).toHaveBeenCalledTimes(1);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(upload).toHaveBeenCalledTimes(2);
+		expect(info).toHaveBeenCalledWith(
+			expect.stringMatching(/^Database backup written to backups\/lab\/app-\d{8}T\d{6}Z\.sqlite$/)
+		);
+		expect(error).toHaveBeenCalledTimes(1);
+	});
+
+	test('an upload that never finishes is given up, and the next backup still runs', async () => {
+		const { dataDir, database, startBackups, BACKUP_LIMIT_MS } = await fresh();
+		database();
+		vi.spyOn(console, 'info').mockImplementation(quiet);
+		const error = vi.spyOn(console, 'error').mockImplementation(quiet);
+		vi.useFakeTimers();
 		let attempts = 0;
 
-		startBackups(config('https://storage.example.com'), () => {
+		startBackups({ ...config('https://storage.example.com'), everyHours: 1 }, () => {
 			attempts += 1;
-			return Promise.reject(new Error('the bucket said no'));
+			// Never settles: a connection that stalls.
+			return new Promise<void>(quiet);
 		});
-		await vi.waitFor(() => {
-			expect(error).toHaveBeenCalledWith(
-				expect.stringContaining('backup to bucket "backups" failed'),
-				expect.objectContaining({ message: 'the bucket said no' })
-			);
-		});
+		await vi.advanceTimersByTimeAsync(BACKUP_LIMIT_MS - 1);
+		expect(error).not.toHaveBeenCalled();
+		expect(readdirSync(join(dataDir, 'backup'))).toHaveLength(1);
 
-		expect(attempts).toBe(1);
-		expect(info).not.toHaveBeenCalled();
-		expect(existsSync(join(dataDir, 'backup'))).toBe(true);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(error).toHaveBeenCalledWith(
+			expect.stringContaining('backup to bucket "backups" failed'),
+			expect.objectContaining({ message: 'The upload did not finish within 30 minutes.' })
+		);
 		expect(readdirSync(join(dataDir, 'backup'))).toEqual([]);
+
+		await vi.advanceTimersByTimeAsync(60 * 60 * 1000 - BACKUP_LIMIT_MS);
+		expect(attempts).toBe(2);
 	});
 });

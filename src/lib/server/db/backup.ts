@@ -5,7 +5,8 @@
 // The app only ever writes new objects. It does not list or delete: how long backups are kept is
 // the bucket's lifecycle rule, and the credentials need no more than permission to put objects.
 // Runs on Bun only (its built-in S3 client).
-import { chmodSync, mkdirSync, rmSync } from 'node:fs';
+import { Database } from 'bun:sqlite';
+import { chmodSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { allowsCredentials } from '../origin.js';
 import { DATA_DIR } from '../paths.js';
@@ -13,9 +14,9 @@ import { database } from './database.js';
 
 export type BackupConfig = {
 	bucket: string;
-	/** The storage's address. Unset: AWS S3 in `region`. */
-	endpoint?: string;
-	region?: string;
+	/** The storage's address, always given to the client: left out, Bun would take one from S3_ENDPOINT or AWS_ENDPOINT. */
+	endpoint: string;
+	region: string;
 	accessKeyId: string;
 	secretAccessKey: string;
 	/** Put before every object name, e.g. `sap-test-lab/dev/`. */
@@ -25,6 +26,9 @@ export type BackupConfig = {
 
 const DEFAULT_PREFIX = 'sap-test-lab/';
 const DEFAULT_EVERY_HOURS = 24;
+const DEFAULT_REGION = 'us-east-1';
+/** The longest one backup may take. Shorter than the shortest interval, so a stalled upload never holds up the next backup for good. */
+export const BACKUP_LIMIT_MS = 30 * 60 * 1000;
 
 /**
  * The backup settings from the environment: null when backups are off (no bucket), or the problem
@@ -43,11 +47,21 @@ export function backupFromEnv(
 			problem:
 				'TEST_APP_BACKUP_BUCKET is set, but the backup has no credentials: set TEST_APP_BACKUP_ACCESS_KEY_ID and TEST_APP_BACKUP_SECRET_ACCESS_KEY.'
 		};
-	const endpoint = env.TEST_APP_BACKUP_ENDPOINT?.trim() || undefined;
-	// The database holds session tokens and the run history: not over the network unencrypted.
-	if (endpoint && !allowsCredentials(endpoint))
+	const region = env.TEST_APP_BACKUP_REGION?.trim() || DEFAULT_REGION;
+	// Always an address of our own: Bun's client would otherwise fall back to S3_ENDPOINT or
+	// AWS_ENDPOINT, which nothing here has checked.
+	const endpoint = env.TEST_APP_BACKUP_ENDPOINT?.trim() || `https://s3.${region}.amazonaws.com`;
+	// The database holds the run history and who may sign in: not over the network unencrypted.
+	if (!allowsCredentials(endpoint))
 		return {
 			problem: `TEST_APP_BACKUP_ENDPOINT must be an https:// address (http:// only for this computer), not "${endpoint}".`
+		};
+	// Bun's client adds a session token from the environment to every request, also to one signed
+	// with the backup's own key, and no option turns that off.
+	const sessionToken = ['S3_SESSION_TOKEN', 'AWS_SESSION_TOKEN'].find((name) => env[name]);
+	if (sessionToken)
+		return {
+			problem: `${sessionToken} is set: the backup would send it along with its own key (TEST_APP_BACKUP_ACCESS_KEY_ID). Unset it for the app.`
 		};
 	const hours = env.TEST_APP_BACKUP_EVERY_HOURS?.trim();
 	const everyHours = hours ? Number(hours) : DEFAULT_EVERY_HOURS;
@@ -60,7 +74,7 @@ export function backupFromEnv(
 	return {
 		bucket,
 		endpoint,
-		region: env.TEST_APP_BACKUP_REGION?.trim() || undefined,
+		region,
 		accessKeyId,
 		secretAccessKey,
 		// A prefix is a folder: `backups` and `backups/` mean the same. Empty puts objects at the top.
@@ -76,8 +90,8 @@ export type Upload = (config: BackupConfig, key: string, file: string) => Promis
 type BunS3 = {
 	S3Client: new (options: {
 		bucket: string;
-		endpoint?: string;
-		region?: string;
+		endpoint: string;
+		region: string;
 		accessKeyId: string;
 		secretAccessKey: string;
 	}) => { write(key: string, data: unknown, options?: { type?: string }): Promise<number> };
@@ -108,10 +122,48 @@ const stamp = (at: Date) =>
 		.replace(/\.\d+Z$/, 'Z')
 		.replaceAll(/[-:]/g, '');
 
+/** Removes every copy in the backup folder, also one left by a backup that was cut off (a restart during the upload). */
+function emptyFolder(dir: string): void {
+	for (const name of readdirSync(dir)) rmSync(join(dir, name), { recursive: true, force: true });
+}
+
+/**
+ * Takes out of the copy what a backup must not carry: the sessions (their tokens are sign-in to
+ * the app for whoever can read the bucket) and pending sign-in challenges. After a restore
+ * everybody signs in again with their passkey.
+ */
+function removeSessions(file: string): void {
+	const copy = new Database(file);
+	try {
+		// journal_mode DELETE: one file, no -wal beside it. secure_delete: the rows are overwritten,
+		// not left readable in free pages.
+		copy.exec(
+			'PRAGMA journal_mode = DELETE; PRAGMA secure_delete = ON; DELETE FROM session; DELETE FROM verification;'
+		);
+	} finally {
+		copy.close();
+	}
+}
+
+/** `work`, or a failure after `ms`: an upload that never settles must not hold up later backups. */
+async function within<T>(ms: number, work: Promise<T>): Promise<T> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const late = new Promise<never>((_resolve, reject) => {
+		timer = setTimeout(() => {
+			reject(new Error(`The upload did not finish within ${ms / 60_000} minutes.`));
+		}, ms);
+	});
+	try {
+		return await Promise.race([work, late]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
 /**
  * Makes one backup and returns the name of its object. The copy is written with SQLite's
  * `VACUUM INTO`: a complete, consistent database file as of one moment, also while the app writes.
- * It lies in the data directory only for the upload.
+ * It lies in the data directory only for the upload. One backup at a time: it empties the folder.
  */
 export async function backupNow(
 	config: BackupConfig,
@@ -124,37 +176,33 @@ export async function backupNow(
 	chmodSync(dir, 0o700);
 	const name = `app-${stamp(now)}.sqlite`;
 	const file = join(dir, name);
-	// VACUUM INTO refuses a file that exists: a copy left by a backup that was cut off goes first.
-	rmSync(file, { force: true });
+	// Copies left by a backup that was cut off go first; VACUUM INTO also refuses a file that exists.
+	emptyFolder(dir);
 	try {
 		database().$client.exec(`VACUUM INTO '${file.replaceAll("'", "''")}'`);
 		chmodSync(file, 0o600);
+		removeSessions(file);
 		const key = config.prefix + name;
-		await upload(config, key, file);
+		await within(BACKUP_LIMIT_MS, upload(config, key, file));
 		return key;
 	} finally {
-		rmSync(file, { force: true });
+		emptyFolder(dir);
 	}
 }
-
-let running = false;
 
 /**
  * One backup now and one every `everyHours` from then on, for as long as the app runs. A failed
  * backup is logged and the next one is tried as scheduled; it does not stop the app.
  */
 export function startBackups(config: BackupConfig, upload: Upload = s3Upload): void {
+	// One backup is over before the next begins: it ends within BACKUP_LIMIT_MS, which is shorter
+	// than the shortest interval (one hour).
 	const run = async () => {
-		// A backup that takes longer than the interval is not overtaken by the next.
-		if (running) return;
-		running = true;
 		try {
 			const key = await backupNow(config, upload);
 			console.info(`Database backup written to ${config.bucket}/${key}`);
 		} catch (e) {
 			console.error(`The database backup to bucket "${config.bucket}" failed:`, e);
-		} finally {
-			running = false;
 		}
 	};
 	void run();
