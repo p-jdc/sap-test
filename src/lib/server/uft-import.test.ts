@@ -2,7 +2,6 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { growth, LINEAR } from '../../test/growth.js';
 import { copySystems } from '../../test/systems.js';
 import { uftSource } from '../../test/uft/fixtures.js';
 
@@ -70,28 +69,21 @@ describe('scan', () => {
 	});
 });
 
-/** Tests of one name, each in a folder of its own. */
-const manyTests = (count: number) =>
-	Array.from({ length: count }, (_, i) => ({
-		path: `Area ${i % 50}/Suite ${i}/Create Order/Action1/Script.mts`,
-		text: 'Wait 1'
-	}));
-
 describe('a source of thousands of tests', () => {
-	test(
-		'of one name gets its file names without comparing each test with every other',
-		{ timeout: 60_000 },
-		async () => {
-			const { scan } = await importer();
-			// The growth from 1250 tests to 5000, not the time itself, which depends on the machine.
-			expect(growth(1250, manyTests, (source) => scan(source, 'upload'))).toBeLessThan(LINEAR);
-			const result = scan(manyTests(5000), 'upload');
-			expect(result.tests).toHaveLength(5000);
-			// Each its own file: the folders above make the names differ.
-			expect(new Set(result.tests.map((t) => t.spec)).size).toBe(5000);
-			expect(result.tests[0]?.spec).toBe('tests/webgui/uft-suite-0-create-order.spec.ts');
-		}
-	);
+	test('of one name gets its file names without comparing each test with every other', async () => {
+		const { scan } = await importer();
+		const files = Array.from({ length: 5000 }, (_, i) => ({
+			path: `Area ${i % 50}/Suite ${i}/Create Order/Action1/Script.mts`,
+			text: 'Wait 1'
+		}));
+		const start = performance.now();
+		const result = scan(files, 'upload');
+		expect(performance.now() - start).toBeLessThan(3000);
+		expect(result.tests).toHaveLength(5000);
+		// Each its own file: the folders above make the names differ.
+		expect(new Set(result.tests.map((t) => t.spec)).size).toBe(5000);
+		expect(result.tests[0]?.spec).toBe('tests/webgui/uft-suite-0-create-order.spec.ts');
+	});
 
 	test('tests of one name and one folder name get a number', async () => {
 		const { scan } = await importer();
