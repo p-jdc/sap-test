@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { FAKE_KEY, fakeOctane } from '../../test/fake-octane.js';
 import { must } from '../../test/must.js';
 import {
+	MAX_ANSWER_BYTES,
 	octaneConfig,
 	octaneLink,
 	queryString,
@@ -161,5 +162,95 @@ describe('a session', () => {
 			'Signing in to Octane: could not reach https://octane.example.com (connection refused).'
 		);
 		await expect(withOctane(config, (s) => s.search(''), redirect)).rejects.toThrow(/without \/ui/);
+	});
+});
+
+describe('the address of Octane', () => {
+	const set = {
+		OCTANE_URL: 'https://o.example.com',
+		OCTANE_SHARED_SPACE: '1',
+		OCTANE_WORKSPACE: '2',
+		OCTANE_CLIENT_ID: 'id',
+		OCTANE_CLIENT_SECRET: 'secret'
+	};
+
+	test('must be https, also when it comes from the environment; http only on this computer', () => {
+		expect(octaneConfig({ ...set, OCTANE_URL: 'http://octane.example.com' }).problem).toContain(
+			'must start with https://'
+		);
+		expect(
+			octaneConfig({ ...set, OCTANE_URL: 'http://octane.example.com' }).config
+		).toBeUndefined();
+		expect(octaneConfig({ ...set, OCTANE_URL: 'http://127.0.0.1:8080' }).config?.url).toBe(
+			'http://127.0.0.1:8080'
+		);
+		expect(octaneConfig({ ...set, OCTANE_URL: 'http://localhost:8080/' }).config?.url).toBe(
+			'http://localhost:8080'
+		);
+		expect(octaneConfig(set).config?.url).toBe('https://o.example.com');
+	});
+});
+
+const signedIn = (answer: () => Response) => (input: string) =>
+	Promise.resolve(
+		new URL(input).pathname.startsWith('/authentication/')
+			? new Response(null, { headers: { 'Set-Cookie': 'LWSSO_COOKIE_KEY=abc' } })
+			: answer()
+	);
+/** A body of `bytes` bytes in parts, which counts the parts that were asked for. */
+const endless = (bytes: number) => {
+	const part = new Uint8Array(1_000_000).fill(0x20);
+	let sent = 0;
+	const body = new ReadableStream<Uint8Array>({
+		pull(controller) {
+			if (sent >= bytes) controller.close();
+			else controller.enqueue(part);
+			sent += part.byteLength;
+		}
+	});
+	return { body, sent: () => sent };
+};
+
+describe('an answer too large', () => {
+	test('is not read beyond the limit: a list of tests', async () => {
+		const stream = endless(500_000_000);
+		const work = withOctane(
+			config,
+			(o) => o.search(''),
+			signedIn(() => new Response(stream.body))
+		);
+		await expect(work).rejects.toThrow(`larger than ${MAX_ANSWER_BYTES / 1_000_000} MB`);
+		expect(stream.sent()).toBeLessThan(MAX_ANSWER_BYTES + 5_000_000);
+	});
+
+	test('is refused by its declared length, before any of it is read: a script', async () => {
+		const stream = endless(500_000_000);
+		const work = withOctane(
+			config,
+			(o) => o.script('11'),
+			signedIn(() => new Response(stream.body, { headers: { 'Content-Length': '500000000' } }))
+		);
+		await expect(work).rejects.toThrow('was not read');
+		expect(stream.sent()).toBeLessThan(3_000_000);
+	});
+
+	test('an error page is read for its first part only', async () => {
+		const stream = endless(500_000_000);
+		const work = withOctane(
+			config,
+			(o) => o.search(''),
+			signedIn(() => new Response(stream.body, { status: 500 }))
+		);
+		await expect(work).rejects.toThrow('Octane answered 500');
+		expect(stream.sent()).toBeLessThan(3_000_000);
+	});
+
+	test('an answer that is no script is an error of Octane, not of the app', async () => {
+		const work = withOctane(
+			config,
+			(o) => o.script('11'),
+			signedIn(() => new Response('<html>proxy</html>'))
+		);
+		await expect(work).rejects.toThrow(OctaneError);
 	});
 });
