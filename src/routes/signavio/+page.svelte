@@ -1,26 +1,31 @@
 <script lang="ts">
-	import { settingsHref } from '#lib/client/links.js';
+	import { flowHref, settingsHref } from '#lib/client/links.js';
 	import { errorMessage } from '#lib/client/run-actions.js';
 	import { view } from '#lib/client/view.svelte.js';
 	import {
 		browseSignavio,
 		getImportedProcess,
 		getImportedProcesses,
+		getSignavioCoverage,
 		getSignavioProcess,
 		getSignavioSetup,
 		importSignavioProcess,
 		removeImportedProcess,
 		searchSignavio
 	} from '#lib/remote/signavio.remote.js';
-	import { when } from '#lib/shared/format.js';
-	import type {
-		ImportedProcess,
-		ProcessChanges,
-		ProcessStep,
-		ProcessStepKind,
-		SignavioFolder,
-		SignavioImportResult,
-		StepDifference
+	import { statusDesign, statusLabel, when } from '#lib/shared/format.js';
+	import {
+		PROCESS_LINK_TEXT,
+		processLinkText,
+		type ImportedProcess,
+		type LinkedTest,
+		type ProcessChanges,
+		type ProcessCoverage,
+		type ProcessStep,
+		type ProcessStepKind,
+		type SignavioFolder,
+		type SignavioImportResult,
+		type StepDifference
 	} from '#lib/shared/signavio.js';
 
 	const setup = getSignavioSetup();
@@ -53,6 +58,51 @@
 			: undefined
 	);
 	const inApp = $derived(shown ? importedById.get(shown.id) : undefined);
+
+	// The tests that name a step of an imported process in their annotations.
+	const coverage = getSignavioCoverage();
+	// Only on the stored steps: the links are sorted to those, not to what Signavio has now.
+	const covered = $derived(
+		shown?.from === 'app' && inApp ? coverage.current?.processes[shown.id] : undefined
+	);
+	const testsByStep = $derived(new Map((covered?.steps ?? []).map((s) => [s.step, s.tests])));
+
+	/** Whether a step's ID can stand in a link: only then is the line offered to be copied. */
+	const linkable = (model: string, step: ProcessStep) =>
+		PROCESS_LINK_TEXT.test(processLinkText(model, step.id));
+
+	// The link of a step as a test carries it, shown after "Copy link" so it can also be typed.
+	let copied = $state.raw<{
+		model: string;
+		name: string;
+		text: string;
+		onClipboard: boolean;
+	} | null>(null);
+
+	async function copyLink(model: string, step: ProcessStep) {
+		const text = `annotation: { type: 'signavio', description: '${processLinkText(model, step.id)}' }`;
+		// Shown at once: the clipboard may be refused, or not answer while the page has no focus.
+		if (!linkable(model, step)) return;
+		const link = { model, name: title(step), text, onClipboard: false };
+		copied = link;
+		try {
+			await navigator.clipboard.writeText(text);
+			if (copied === link) copied = { ...link, onClipboard: true };
+		} catch {
+			// The line stays on the page to be copied by hand.
+		}
+	}
+
+	/** The tests linked to steps an import changed or removed: they may no longer fit. */
+	function testsToCheck(changes: ProcessChanges, tests: ProcessCoverage | undefined): LinkedTest[] {
+		if (!tests) return [];
+		const ids = new Set([...changes.changed, ...changes.removed].map((s) => s.id));
+		const affected = [
+			...tests.steps.filter((s) => ids.has(s.step)).flatMap((s) => s.tests),
+			...tests.lost.filter((l) => ids.has(l.step)).flatMap((l) => l.tests)
+		];
+		return [...new Map(affected.map((t) => [`${t.key}:${t.line}`, t])).values()];
+	}
 
 	let busy = $state(false);
 	let error = $state<string | null>(null);
@@ -171,7 +221,15 @@
 	}
 </script>
 
-{#snippet changeList(changes: ProcessChanges)}
+{#snippet testLink(test: LinkedTest)}
+	<span class="linked">
+		<ui5-link href={flowHref(test.key)} tooltip={test.file}>{test.title}</ui5-link>
+		<ui5-tag design={statusDesign(test.status)}>{statusLabel(test.status)}</ui5-tag>
+	</span>
+{/snippet}
+
+{#snippet changeList(changes: ProcessChanges, tests: ProcessCoverage | undefined)}
+	{@const check = testsToCheck(changes, tests)}
 	<ul class="changes">
 		{#if changes.added.length > 0}
 			<li><strong>Added:</strong> {changes.added.map((s) => title(s)).join(', ')}</li>
@@ -190,6 +248,12 @@
 				<span class="muted">({change.differs.map((d) => DIFFERS[d]).join(', ')})</span>
 			</li>
 		{/each}
+		{#if check.length > 0}
+			<li>
+				<strong>Tests to check:</strong>
+				{#each check as test (`${test.key}:${test.line}`)}{@render testLink(test)}{/each}
+			</li>
+		{/if}
 	</ul>
 {/snippet}
 
@@ -203,11 +267,13 @@
 		technical user from <a href={settingsHref()}>Settings</a>. A BPMN diagram is read from its BPMN
 		2.0 export into a list of steps, each with its BPMN ID, lane and connections. "Import" stores
 		the export and the steps in the app's database; importing again replaces them and compares the
-		steps by their BPMN ID. Nothing is written to Signavio.
+		steps by their BPMN ID. A test is linked to a step by a Playwright annotation of type "signavio"
+		with the model ID, "#" and the step's BPMN ID; "Copy link" on an imported step gives that line.
+		Nothing is written to Signavio.
 	{:else}
 		Look up the processes modelled in SAP Signavio, see the steps of each one, and import those you
-		test into the app. Signavio stays the place where processes are changed: nothing is written
-		back.
+		test into the app. An imported process shows per step the tests linked to it and their latest
+		result. Signavio stays the place where processes are changed: nothing is written back.
 	{/if}
 </ui5-message-strip>
 
@@ -221,6 +287,21 @@
 				: ''}.
 		{/if}
 		<a href={settingsHref()}>Open Settings</a>
+	</ui5-message-strip>
+{/if}
+
+{#if coverage.current && coverage.current.elsewhere.length > 0}
+	<ui5-message-strip design="Critical" hide-close-button>
+		Tests are linked to a process that is not imported. Import it again, or correct the link in the
+		test:
+		<ul class="changes">
+			{#each coverage.current.elsewhere as other (other.model)}
+				<li>
+					<span class="mono">{other.model}</span>:
+					{#each other.tests as test (`${test.key}:${test.line}`)}{@render testLink(test)}{/each}
+				</li>
+			{/each}
+		</ul>
 	</ui5-message-strip>
 {/if}
 
@@ -238,6 +319,7 @@
 					<ui5-table-header-cell>Revision</ui5-table-header-cell>
 					<ui5-table-header-cell min-width="12rem">Imported</ui5-table-header-cell>
 					<ui5-table-header-cell min-width="8rem">Steps</ui5-table-header-cell>
+					<ui5-table-header-cell min-width="10rem">Tests</ui5-table-header-cell>
 					<ui5-table-header-cell min-width="14rem">Last change</ui5-table-header-cell>
 					<ui5-table-header-cell min-width="12rem">Actions</ui5-table-header-cell>
 				</ui5-table-header-row>
@@ -260,6 +342,21 @@
 						</ui5-table-cell>
 						<ui5-table-cell>
 							{count(stored.steps, 'step', 'steps')}, {count(stored.tasks, 'task', 'tasks')}
+						</ui5-table-cell>
+						<ui5-table-cell>
+							{#if coverage.current?.processes[stored.model.id]}
+								{@const tests = coverage.current.processes[stored.model.id]}
+								<div>
+									{tests?.tasks ?? 0} of {count(stored.tasks, 'task', 'tasks')} with a test
+									{#if tests && tests.lost.length > 0}
+										<div>
+											<ui5-tag design="Critical">
+												{count(tests.lost.length, 'link', 'links')} to a missing step
+											</ui5-tag>
+										</div>
+									{/if}
+								</div>
+							{/if}
 						</ui5-table-cell>
 						<ui5-table-cell>
 							{#if stored.changes}
@@ -492,7 +589,7 @@
 			Imported "{done.process.model.name}" again{inRevisions(done.changes)}: {changeSummary(
 				done.changes
 			)}.
-			{@render changeList(done.changes)}
+			{@render changeList(done.changes, coverage.current?.processes[done.process.model.id])}
 		{:else}
 			Imported "{done.process.model.name}" again: no step changed.
 		{/if}
@@ -550,8 +647,39 @@
 						<span class="muted">
 							What the last change brought{inRevisions(inApp.changes)}:
 						</span>
-						{@render changeList(inApp.changes)}
+						{@render changeList(inApp.changes, covered)}
 					</div>
+				{/if}
+				{#if covered && covered.lost.length > 0}
+					<ui5-message-strip design="Critical" hide-close-button>
+						Tests are linked to steps this process does not have, for example because they were
+						removed in Signavio:
+						<ul class="changes">
+							{#each covered.lost as lost (lost.step)}
+								<li>
+									<span class="mono">{lost.step}</span>:
+									{#each lost.tests as test (`${test.key}:${test.line}`)}{@render testLink(
+											test
+										)}{/each}
+								</li>
+							{/each}
+						</ul>
+					</ui5-message-strip>
+				{/if}
+				{#if covered && covered.whole.length > 0}
+					<p class="whole">
+						<span class="muted">Tests for the process as a whole:</span>
+						{#each covered.whole as test (`${test.key}:${test.line}`)}{@render testLink(
+								test
+							)}{/each}
+					</p>
+				{/if}
+				{#if copied && copied.model === shown.id}
+					<ui5-message-strip design="Information" onclose={() => (copied = null)}>
+						{copied.onClipboard ? 'Copied the link' : 'The link'} for "{copied.name}". It goes into
+						the test between the title and the function:
+						<code>test('…', &#123; {copied.text} &#125;, async (…) =&gt; …)</code>
+					</ui5-message-strip>
 				{/if}
 				<ui5-table accessible-name="Steps of {shown.name}">
 					<ui5-table-header-row slot="headerRow">
@@ -560,6 +688,9 @@
 						<ui5-table-header-cell>Kind</ui5-table-header-cell>
 						<ui5-table-header-cell min-width="10rem">Lane</ui5-table-header-cell>
 						<ui5-table-header-cell min-width="14rem">Goes on to</ui5-table-header-cell>
+						{#if covered}
+							<ui5-table-header-cell min-width="16rem">Tests</ui5-table-header-cell>
+						{/if}
 					</ui5-table-header-row>
 					{#each steps as step, index (step.id)}
 						<ui5-table-row>
@@ -580,6 +711,33 @@
 							<ui5-table-cell>{KIND[step.kind]}</ui5-table-cell>
 							<ui5-table-cell>{step.lane ?? ''}</ui5-table-cell>
 							<ui5-table-cell>{onward(step)}</ui5-table-cell>
+							{#if covered}
+								{@const tests = testsByStep.get(step.id) ?? []}
+								<ui5-table-cell>
+									<div class="tests">
+										{#each tests as test (`${test.key}:${test.line}`)}{@render testLink(
+												test
+											)}{/each}
+										{#if tests.length === 0 && step.kind === 'task'}
+											<ui5-tag design="Critical">No test</ui5-tag>
+										{/if}
+										{#if linkable(shown.id, step)}
+											<ui5-button
+												design="Transparent"
+												accessible-name="Copy the link for {title(step)}"
+												tooltip="Copy the line that links a test to this step"
+												onclick={() => shown && copyLink(shown.id, step)}
+											>
+												Copy link
+											</ui5-button>
+										{:else}
+											<span class="muted">
+												Cannot be linked: its ID has characters a link does not take
+											</span>
+										{/if}
+									</div>
+								</ui5-table-cell>
+							{/if}
 						</ui5-table-row>
 					{/each}
 				</ui5-table>
@@ -631,5 +789,20 @@
 	}
 	.inside {
 		padding-left: 1.25rem;
+	}
+	.tests {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.25rem 0.5rem;
+	}
+	.linked {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.25rem;
+		margin-right: 0.5rem;
+	}
+	.whole {
+		margin: 0 0 0.75rem;
 	}
 </style>

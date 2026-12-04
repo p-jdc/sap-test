@@ -48,6 +48,15 @@ export function importedProcesses(): ImportedProcess[] {
 		);
 }
 
+/** The steps of every imported process, by model ID. */
+export function importedOutlines(): { id: string; outline: ProcessOutline }[] {
+	return database()
+		.select({ id: signavioProcess.modelId, outline: signavioProcess.outline })
+		.from(signavioProcess)
+		.orderBy(asc(signavioProcess.modelId))
+		.all();
+}
+
 /** One imported process with its steps; undefined when the model was not imported. */
 export function importedProcess(modelId: string): ImportedProcessDetail | undefined {
 	const row = database()

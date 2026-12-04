@@ -3,6 +3,8 @@
  * The server side is src/lib/server/signavio.ts (the API) and signavio-bpmn.ts (the diagram).
  */
 
+import type { TestStatus } from './types.js';
+
 /**
  * The settings of the connection: the workspace's address (the host alone), the workspace ID, and
  * the e-mail address and password of a technical user. Only the app reads them: test runs and
@@ -144,3 +146,46 @@ export interface SignavioImportResult {
 	/** With `replaced`: what this import changed; no entries when the diagram is as it was. */
 	changes?: ProcessChanges;
 }
+
+/** A test that names a step of an imported process, or the process as a whole. */
+export interface LinkedTest {
+	/** The test's key, as the Tests page and the runs use it. */
+	key: string;
+	file: string;
+	/** The title with the describe blocks around it. */
+	title: string;
+	line: number;
+	/** How its latest run ended; absent when it has not run, or was only skipped. */
+	status?: TestStatus;
+}
+
+/** The tests linked to one imported process. */
+export interface ProcessCoverage {
+	/** Per step, named by its BPMN ID. A step without a test has no entry. */
+	steps: { step: string; tests: LinkedTest[] }[];
+	/** How many of its tasks have at least one test. */
+	tasks: number;
+	/** Tests linked to the process without naming a step. */
+	whole: LinkedTest[];
+	/** Links to a step the imported process does not have, for example one removed in Signavio. */
+	lost: { step: string; tests: LinkedTest[] }[];
+}
+
+/** The links between tests and imported processes, as the specs state them now. */
+export interface SignavioCoverage {
+	/** By model ID; every imported process has an entry. */
+	processes: Record<string, ProcessCoverage>;
+	/** Links to a model that is not imported. */
+	elsewhere: { model: string; tests: LinkedTest[] }[];
+}
+
+/**
+ * What a link may look like: `<model ID>` or `<model ID>#<BPMN ID>`, the model ID as Signavio
+ * writes it into addresses, the BPMN ID in the characters Signavio gives it (sid-…). Nothing else
+ * is read from a spec, and nothing else is offered to be copied into one.
+ */
+export const PROCESS_LINK_TEXT = /^([A-Za-z0-9]{1,64})(?:#([\w.-]{1,200}))?$/;
+
+/** How a test names a step in its annotation: `<model ID>#<BPMN ID>`. */
+export const processLinkText = (model: string, step?: string) =>
+	step ? `${model}#${step}` : model;

@@ -109,5 +109,7 @@ Die beiden Passwortregeln erkennen Passwörter am Namen (Beschriftung des Felds,
 
 ## Kennzeichnung
 
+- Deckt ein Test einen Schritt eines aus Signavio importierten Prozesses ab, nennt er ihn in seinen Details: `test('…', { annotation: { type: 'signavio', description: '<Modell-ID>#<BPMN-ID des Schritts>' } }, async …)`. Die Zeile liefert „Copy link“ am Schritt auf der Seite „Processes from Signavio“. Die Beschreibung steht als Text in der Datei (keine Funktion, keine importierte Konstante), sonst kann die Test-App sie nicht lesen. IDs nie raten: fehlt die Angabe, den Test ohne Verknüpfung lassen.
+
 - Neue Tests erhalten den Kommentar "// KI-generiert, geprüft von: <Name>".
 - Aus UFT übersetzte Tests (Seite „Move from UFT“) tragen stattdessen "// Aus UFT übersetzt, geprüft von: <Name>". Schreibt eine KI darin Schritte (Zeilen `// TODO UFT`), kommt der Kommentar "// KI-generiert, geprüft von: <Name>" dazu.

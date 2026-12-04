@@ -6,7 +6,11 @@ import { readTestEnv } from '#lib/server/env-file.js';
 import { signavioConfig, withSignavio, type SignavioSession } from '#lib/server/signavio.js';
 import { processOutline } from '#lib/server/signavio-bpmn.js';
 import { SignavioError } from '#lib/server/signavio-error.js';
+import { stability } from '#lib/server/runs-store.js';
+import { signavioCoverage } from '#lib/server/signavio-coverage.js';
+import { listSpecs } from '#lib/server/specs.js';
 import {
+	importedOutlines,
 	importedProcess,
 	importedProcesses,
 	removeProcess,
@@ -16,6 +20,7 @@ import {
 	SIGNAVIO_PAGE_SIZE,
 	type ImportedProcess,
 	type ImportedProcessDetail,
+	type SignavioCoverage,
 	type SignavioFolderContent,
 	type SignavioImportResult,
 	type SignavioProcess,
@@ -90,6 +95,17 @@ export const getImportedProcess = query(id, (model): ImportedProcessDetail => {
 });
 
 /**
+ * The tests linked to the imported processes, with each test's latest result. The links are read
+ * from the specs as they are on disk now.
+ */
+export const getSignavioCoverage = query((): SignavioCoverage => {
+	const latest = new Map(
+		stability().flatMap((row) => (row.lastStatus ? [[row.key, row.lastStatus] as const] : []))
+	);
+	return signavioCoverage(importedOutlines(), listSpecs(), latest);
+});
+
+/**
  * Stores a model as Signavio has it now: its BPMN 2.0 XML and the steps read from it. A model
  * imported before is replaced, and the answer says what changed.
  */
@@ -107,6 +123,7 @@ export const importSignavioProcess = command(id, async (model): Promise<Signavio
 	await recordActivity('Imported a process from Signavio', `${read.model.name} (${model})`);
 	await getImportedProcesses().refresh();
 	await getImportedProcess(model).refresh();
+	await getSignavioCoverage().refresh();
 	return result;
 });
 
@@ -116,4 +133,5 @@ export const removeImportedProcess = command(id, async (model) => {
 	if (!found || !removeProcess(model)) error(404, 'This process is not imported.');
 	await recordActivity('Removed an imported process', `${found.model.name} (${model})`);
 	await getImportedProcesses().refresh();
+	await getSignavioCoverage().refresh();
 });
