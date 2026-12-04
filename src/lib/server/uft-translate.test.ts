@@ -3,6 +3,7 @@ import { readRepository, descriptive } from './uft-repository.js';
 import { newContext, sendKeyName, sidLocator, translateLines, type Item } from './uft-translate.js';
 import { findTests, indexSource, renderPlan, renderSpec, translateTest } from './uft-tests.js';
 import { MAX_SCRIPT_LINES, parseStatement, scriptLines } from './uft-vbscript.js';
+import { growth, LINEAR } from '../../test/growth.js';
 import { REPOSITORY_XML, SAP_GUI_ACTION, uftSource } from '../../test/uft/fixtures.js';
 import { decodeUftFile } from '#lib/shared/uft.js';
 
@@ -418,54 +419,60 @@ describe('decodeUftFile', () => {
 	});
 });
 
-/** Milliseconds `work` takes. */
-const timed = (work: () => unknown) => {
-	const start = performance.now();
-	work();
-	return performance.now() - start;
-};
+/** The lines of a script that is one piece over and over. */
+const repeated = (piece: string) => (count: number) => piece.repeat(count);
+const unlimited = (script: string) => scriptLines(script, Infinity);
+const waits = (count: number) => unlimited('Wait 1\n'.repeat(count));
+const translated = (lines: ReturnType<typeof scriptLines>): Item[] =>
+	translateLines(lines, newContext(new Map()));
 
-describe('a hostile script', () => {
+// Each of these must be read in one pass. The check is how the time grows from a quarter of the
+// input to all of it, not the time itself, which depends on what else the machine is doing.
+describe('a hostile script', { timeout: 20_000 }, () => {
 	const LINES = 80_000;
+	const QUARTER = LINES / 4;
 
 	test('blank lines in a function library are read once', () => {
-		const files = [{ path: 'lib/Common.vbs', text: '\n'.repeat(LINES) }];
-		expect(timed(() => indexSource(files))).toBeLessThan(1000);
+		const ratio = growth(
+			QUARTER,
+			(lines) => [{ path: 'lib/Common.vbs', text: '\n'.repeat(lines) }],
+			indexSource
+		);
+		expect(ratio).toBeLessThan(LINEAR);
 	});
 
 	test('blank lines in a flow are read once', () => {
-		const files = [
-			{ path: 'T/Action0/Script.mts', text: '\n'.repeat(LINES) },
-			{ path: 'T/Action1/Script.mts', text: 'Wait 1' }
-		];
-		expect(timed(() => findTests(files))).toBeLessThan(1000);
+		const ratio = growth(
+			QUARTER,
+			(lines) => [
+				{ path: 'T/Action0/Script.mts', text: '\n'.repeat(lines) },
+				{ path: 'T/Action1/Script.mts', text: 'Wait 1' }
+			],
+			findTests
+		);
+		expect(ratio).toBeLessThan(LINEAR);
 	});
 
 	test('a statement continued over every line is joined once', () => {
-		const script = 'x _\n'.repeat(LINES);
-		let lines: ReturnType<typeof scriptLines> = [];
-		expect(timed(() => (lines = scriptLines(script, Infinity)))).toBeLessThan(1000);
-		expect(lines).toHaveLength(1);
+		const script = repeated('x _\n');
+		expect(growth(QUARTER, script, unlimited)).toBeLessThan(LINEAR);
+		expect(unlimited(script(LINES))).toHaveLength(1);
 	});
 
 	test('many statements are translated in one pass', () => {
-		const lines = scriptLines('Wait 1\n'.repeat(LINES), Infinity);
-		const ctx = newContext(new Map());
-		let items: Item[] = [];
-		expect(timed(() => (items = translateLines(lines, ctx)))).toBeLessThan(1000);
-		expect(items).toHaveLength(LINES);
+		expect(growth(QUARTER, waits, translated)).toBeLessThan(LINEAR);
+		expect(translated(waits(LINES))).toHaveLength(LINES);
 	});
 
 	test('blocks opened and never closed do not grow with every line', () => {
-		const script = 'If x Then\n'.repeat(LINES);
-		let lines: ReturnType<typeof scriptLines> = [];
-		expect(timed(() => (lines = scriptLines(script, Infinity)))).toBeLessThan(1000);
-		expect(lines.at(-1)?.blocks.length).toBeLessThanOrEqual(64);
+		const script = repeated('If x Then\n');
+		expect(growth(QUARTER, script, unlimited)).toBeLessThan(LINEAR);
+		expect(unlimited(script(LINES)).at(-1)?.blocks.length).toBeLessThanOrEqual(64);
 	});
 
 	test('a line of nothing but quotes is masked in one pass', () => {
-		const script = `strPassword = ${'"'.repeat(400_001)}`;
-		expect(timed(() => translate(script))).toBeLessThan(1000);
+		const ratio = growth(100_000, (quotes) => `strPassword = ${'"'.repeat(quotes + 1)}`, translate);
+		expect(ratio).toBeLessThan(LINEAR);
 	});
 
 	test('a script beyond the line limit is read to the limit, with a note', () => {
@@ -479,8 +486,8 @@ describe('a hostile script', () => {
 	});
 
 	test('a chain of a hundred thousand objects is looked up no further than objects go', () => {
-		const script = `a${'.b("x")'.repeat(100_000)}.Set "1"`;
-		expect(timed(() => translate(script))).toBeLessThan(1000);
+		const ratio = growth(25_000, (links) => `a${'.b("x")'.repeat(links)}.Set "1"`, translate);
+		expect(ratio).toBeLessThan(LINEAR);
 	});
 
 	test('parentheses nested too deep are not parsed, and the scan goes on', () => {
