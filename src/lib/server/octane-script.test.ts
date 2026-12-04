@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { growth, LINEAR } from '../../test/growth.js';
 import { htmlToText, MAX_HTML, parseGherkinScript, parseManualScript } from './octane-script.js';
 
 describe('parseManualScript', () => {
@@ -150,20 +151,16 @@ describe('htmlToText', () => {
 	});
 });
 
-/** Milliseconds `work` takes. */
-const timed = (work: () => unknown) => {
-	const start = performance.now();
-	work();
-	return performance.now() - start;
-};
-
 describe('a hostile description', () => {
+	// How the time grows from a quarter of the longest description to all of it: an absolute limit
+	// would depend on what else the machine is doing.
 	test.each([
-		['nothing but <', '<'.repeat(MAX_HTML)],
-		['list items that never end', '<li'.repeat(MAX_HTML / 3)],
-		['line breaks that never end', '< '.repeat(MAX_HTML / 2)]
-	])('%s is read once', (_, html) => {
-		expect(timed(() => htmlToText(html))).toBeLessThan(500);
+		['nothing but <', '<'],
+		['list items that never end', '<li'],
+		['line breaks that never end', '< ']
+	])('%s is read once', { timeout: 60_000 }, (_, piece) => {
+		const html = (length: number) => piece.repeat(length / piece.length);
+		expect(growth(MAX_HTML / 4, html, htmlToText)).toBeLessThan(LINEAR);
 	});
 
 	test('is read to its first 100,000 characters', () => {
