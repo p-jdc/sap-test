@@ -508,6 +508,42 @@ test.describe(() => {
 		expect(spec.tests.map((t) => t.titlePath)).toEqual([['real'], ['later']]);
 	});
 
+	test('reads the links to a Signavio process from the annotations of a test and its describe', () => {
+		const spec = parseSpec(
+			'fiori/order.spec.ts',
+			`const ORDER = 'a0000000000000000000000000000001';
+test.describe('chain', { annotation: { type: 'signavio', description: ORDER } }, () => {
+	test('order', { tag: '@o2c', annotation: [{ type: 'issue', description: 'X' }, { type: 'signavio', description: \`\${ORDER}#sid-1A.b_c\` }] }, async () => {});
+});
+test('none', { annotation: { type: 'issue', description: 'X' } }, async () => {});`
+		);
+		expect(spec.tests.map((t) => t.covers)).toEqual([
+			[
+				{ model: 'a0000000000000000000000000000001' },
+				{ model: 'a0000000000000000000000000000001', step: 'sid-1A.b_c' }
+			],
+			undefined
+		]);
+		expect(spec.tests.flatMap((t) => t.issues)).toEqual([]);
+	});
+
+	test('reports a link to a Signavio process it cannot read', () => {
+		const spec = parseSpec(
+			'fiori/order.spec.ts',
+			`test('computed', { annotation: { type: 'signavio', description: link() } }, async () => {});
+test('wrong', { annotation: { type: 'signavio', description: 'Order to cash / Create order' } }, async () => {});
+test('empty', { annotation: { type: 'signavio' } }, async () => {});
+test.describe('block', { annotation: { type: 'signavio', description: '#sid-1' } }, () => {});`
+		);
+		expect(spec.tests.map((t) => t.covers)).toEqual([undefined, undefined, undefined]);
+		expect(spec.tests.map((t) => t.issues)).toMatchObject([
+			[{ rule: 'process-link', severity: 'warning', line: 1 }],
+			[{ rule: 'process-link', line: 2 }],
+			[{ rule: 'process-link', line: 3 }]
+		]);
+		expect(spec.issues).toMatchObject([{ rule: 'process-link', line: 4 }]);
+	});
+
 	test('warns on AI-generated tests without a named reviewer', () => {
 		const spec = parseSpec(
 			'fiori/ai.spec.ts',
