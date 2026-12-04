@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { runFile } from './run-file.js';
+import { healerFileRefused, runFile } from './run-file.js';
 
 const ID = '20260101-120000-ab12';
 
@@ -55,4 +55,39 @@ test("a link to a test's file under the name of the report is still the test's f
 	const dir = runs();
 	symlinkSync(join(dir, ID, 'report/data/abc.html'), join(dir, ID, 'report/trace/evil.html'));
 	expect(runFile(dir, ID, 'report/trace/evil.html')).toMatchObject({ own: false });
+});
+
+test("the healer's folder is refused to who is no admin, in any spelling of the path", () => {
+	for (const path of [
+		'healer/abc123-def456.json',
+		'healer',
+		'Healer/abc.json',
+		'HEALER/abc.json',
+		'report/../healer/abc.json',
+		'report/../Healer/abc.json',
+		'./healer/abc.json',
+		'//healer/abc.json',
+		'report/data/../../healer/abc.json',
+		'../healer/abc.json',
+		// As the router hands over %2e%2e, %2F and %5C: decoded.
+		decodeURIComponent('report/%2e%2e/healer/abc.json'),
+		decodeURIComponent('report%2F..%2Fhealer%2Fabc.json'),
+		decodeURIComponent('report%5C..%5Chealer%5Cabc.json')
+	]) {
+		expect({ path, refused: healerFileRefused(path, false) }).toEqual({ path, refused: true });
+		expect({ path, refused: healerFileRefused(path, true) }).toEqual({ path, refused: false });
+	}
+});
+
+test("other files of a run are not taken for the healer's", () => {
+	for (const path of [
+		'',
+		'report/index.html',
+		'report/healer/abc.json',
+		'healer.json',
+		'healers/abc.json',
+		'healer/../report/index.html',
+		'test-results/healer/trace.zip'
+	])
+		expect({ path, refused: healerFileRefused(path, false) }).toEqual({ path, refused: false });
 });
