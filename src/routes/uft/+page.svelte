@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { SvelteSet } from 'svelte/reactivity';
-	import { settingsHref, testsHref } from '#lib/client/links.js';
+	import ImportedNext from '#lib/components/ImportedNext.svelte';
+	import SettingsLink from '#lib/components/SettingsLink.svelte';
+	import { testsHref } from '#lib/client/links.js';
 	import { errorMessage } from '#lib/client/run-actions.js';
 	import { view } from '#lib/client/view.svelte.js';
 	import {
@@ -274,7 +276,7 @@
 		{:else if setup.current && !gitReady}
 			<ui5-message-strip design="Critical" hide-close-button>
 				{setup.current.git.problem ?? 'The Git repository is not set up yet.'}
-				<a href={settingsHref()}>Open Settings</a>
+				<SettingsLink />
 			</ui5-message-strip>
 		{:else if setup.current}
 			<div class="row">
@@ -420,16 +422,19 @@
 		<ui5-card-header
 			slot="header"
 			title-text="Imported"
-			subtitle-text="Do the steps marked TODO UFT, run each test, and check every line marked check once"
+			subtitle-text={view.technical
+				? 'Do the steps marked TODO UFT, run each test, and check every line marked check once'
+				: 'Someone who writes the tests finishes the steps the import could not translate'}
 		></ui5-card-header>
 		<div class="card-body">
 			<ul class="imported">
 				{#each imported as result (result.path)}
 					<li>
 						<strong>{result.name}</strong>: {result.translated} of {result.statements} statements translated;
-						test file {OUTCOME[result.spec.outcome]}, plan {OUTCOME[result.plan.outcome]}
-						<div class="muted mono">sap-tests/{result.spec.file}</div>
-						<div class="muted mono">sap-tests/{result.plan.file}</div>
+						test {view.technical ? 'file ' : ''}{OUTCOME[result.spec.outcome]}, plan {OUTCOME[
+							result.plan.outcome
+						]}
+						<ImportedNext spec={result.spec.file} plan={result.plan.file} />
 						{#each result.notes as note (note)}<div class="muted">{note}</div>{/each}
 					</li>
 				{/each}

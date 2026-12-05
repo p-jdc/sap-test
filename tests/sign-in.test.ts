@@ -124,6 +124,9 @@ test('an admin invites a member, who registers once, cannot change settings, is 
 	await button(member, 'Create a passkey').click();
 	await expect(member).toHaveURL(`${APP}/`);
 	await expect(signOutItem(member)).toHaveAttribute('text', 'Sign out: Max Member');
+	// Home does not send a member to Settings, where they can change nothing.
+	await expect(member.getByText('Getting started')).toBeVisible();
+	await expect(member.getByRole('link', { name: /^(Open Settings|Change)$/ })).toHaveCount(0);
 
 	await member.goto(`${APP}/settings`);
 	await expect(member.getByText('Only an admin can change these settings.')).toBeVisible();
