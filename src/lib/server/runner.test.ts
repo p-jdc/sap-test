@@ -72,6 +72,31 @@ if (mode === 'sign-in-failed') {
 	});
 	emit({ type: 'end', status: 'failed', duration: 5 });
 }
+if (mode === 'sign-out-failed') {
+	// The sign-out runs after the tests. A second test was listed but never ran.
+	const later = { ...test, id: 't2', title: 'changes the order', titlePath: ['changes the order'] };
+	const signOut = {
+		id: 'setup2',
+		title: 'sign out of SAP',
+		titlePath: ['sign out of SAP'],
+		location: { file: join(process.cwd(), 'setup/sign-out.setup.ts'), line: 5, column: 1 }
+	};
+	emit({ type: 'begin', rootDir: process.cwd(), tests: [test, later, signOut] });
+	for (const [testId, status] of [['t1', 'passed'], ['setup2', 'failed']]) {
+		emit({ type: 'testBegin', testId, retry: 0, startTime: new Date().toISOString() });
+		emit({
+			type: 'testEnd',
+			testId,
+			status,
+			expectedStatus: 'passed',
+			duration: 5,
+			retry: 0,
+			...(status === 'failed' ? { error: { message: 'The logoff page did not answer' } } : {}),
+			attachments: []
+		});
+	}
+	emit({ type: 'end', status: 'failed', duration: 5 });
+}
 if (mode === 'secret') {
 	// What Playwright reports for fill(password): the value in the step title and in errors.
 	emit({
@@ -146,7 +171,16 @@ let testsRoot = '';
 
 /** A fresh runner on a fresh test project and data directory. */
 async function freshRunner(
-	run: 'pass' | 'hang' | 'secret' | 'sign-in-failed' | 'forged' | 'flood' | 'env' | 'none',
+	run:
+		| 'pass'
+		| 'hang'
+		| 'secret'
+		| 'sign-in-failed'
+		| 'sign-out-failed'
+		| 'forged'
+		| 'flood'
+		| 'env'
+		| 'none',
 	installed = true
 ) {
 	// The real path: the stand-in reports files under its working directory, and on macOS the
@@ -407,6 +441,19 @@ describe('startRun', () => {
 		expect(state.stats).toMatchObject({ total: 2, failed: 1, skipped: 1 });
 		// Reliability counts flows only.
 		expect(runner.stability()).toEqual([]);
+	});
+
+	test('a failed sign-out does not mark tests as skipped for a failed sign-in', async () => {
+		const runner = await freshRunner('sign-out-failed');
+		const state = await finished(runner, await started(runner));
+
+		expect(state.status).toBe('failed');
+		expect(state.tests.map((t) => [t.title, t.setup, t.status])).toEqual([
+			['creates an order', undefined, 'passed'],
+			['changes the order', undefined, undefined],
+			['sign out of SAP', true, 'failed']
+		]);
+		expect(state.stats).toMatchObject({ passed: 1, failed: 1, skipped: 0 });
 	});
 
 	test('a run in which no test ran is an error, not a pass', async () => {
