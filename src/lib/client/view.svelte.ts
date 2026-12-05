@@ -35,6 +35,8 @@ export const view = $state({
 
 /** Whether the choice is also kept with the signed-in person. */
 let personal = false;
+/** Whether the person has used the switch since the app loaded. */
+let touched = false;
 
 /**
  * Takes over the signed-in person's choice, once when the app loads. Signed out, or with sign-in
@@ -45,6 +47,11 @@ export async function loadPersonView() {
 		const me = await getMe();
 		if (me.technical === null) return;
 		personal = true;
+		// A choice made while this was loading is the newer one: it is kept and saved.
+		if (touched) {
+			void setMyTechnical(view.technical).catch(() => null);
+			return;
+		}
 		view.technical = me.technical;
 		store(TECHNICAL, me.technical);
 	} catch {
@@ -53,6 +60,7 @@ export async function loadPersonView() {
 }
 
 export function setTechnical(on: boolean) {
+	touched = true;
 	view.technical = on;
 	store(TECHNICAL, on);
 	// A choice that could not be saved still holds in this browser.
