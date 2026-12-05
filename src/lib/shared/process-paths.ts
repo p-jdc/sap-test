@@ -51,20 +51,20 @@ function flow(steps: ProcessStep[]) {
 		return exits(parent, seen.add(parent.id));
 	};
 	const edges = new Map<string, Edge[]>();
-	const into = new Map<string, number>();
+	const reached = new Set<string>();
 	const roots: ProcessStep[] = [];
 	for (const step of steps) {
 		const [first, ...others] = entries.get(step.id) ?? [];
 		const list = first === undefined ? exits(step) : [{ to: first }];
 		edges.set(step.id, list);
-		for (const { to } of list) into.set(to, (into.get(to) ?? 0) + 1);
+		for (const { to } of list) reached.add(to);
 		// A second beginning inside a sub-process (an attached event) is a path of its own.
 		for (const id of others) {
 			const other = byId.get(id);
 			if (other) roots.push(other);
 		}
 	}
-	const outer = steps.filter((s) => !into.has(s.id) && !roots.includes(s));
+	const outer = steps.filter((s) => !reached.has(s.id) && !roots.includes(s));
 	// Start events first: an attached event has no connection leading to it either.
 	roots.unshift(
 		...outer.filter((s) => s.kind === 'start'),
@@ -72,6 +72,20 @@ function flow(steps: ProcessStep[]) {
 	);
 	const [firstStep] = steps;
 	if (roots.length === 0 && firstStep) roots.push(firstStep);
+	// How many connections lead to a step, without those that lead back (loops): where more
+	// than one arrives, branches meet.
+	const into = new Map<string, number>();
+	const state = new Map<string, 'open' | 'done'>();
+	const visit = (id: string) => {
+		state.set(id, 'open');
+		for (const { to } of edges.get(id) ?? []) {
+			if (state.get(to) === 'open') continue;
+			into.set(to, (into.get(to) ?? 0) + 1);
+			if (!state.has(to)) visit(to);
+		}
+		state.set(id, 'done');
+	};
+	for (const root of roots) if (!state.has(root.id)) visit(root.id);
 	return { byId, edges, into, roots };
 }
 
@@ -94,9 +108,13 @@ export function processPaths(
 		const steps: PathItem[] = [];
 		const seen = new Set<string>();
 		const took = new Set<string>();
-		// After a parallel split: the branches still to follow, and the joins that wait for them.
-		const waiting: string[] = [];
+		// After a parallel split: the branches still to follow, each with the steps that led to it,
+		// and the steps where branches meet, which wait until every branch has arrived.
+		const waiting: { to: string; trail: Set<string> }[] = [];
 		const joins: string[] = [];
+		// The steps that led to where the walk is now. A step among them is a loop; one that only
+		// another branch passed is where the branches meet.
+		let trail = new Set<string>();
 		let ends: ProcessPath['ends'] = 'open';
 		let back: ProcessStep | undefined;
 		let at: string | undefined = root;
@@ -107,17 +125,19 @@ export function processPaths(
 			if (!step) {
 				// Not a step of this outline.
 			} else if (seen.has(step.id)) {
-				ends = 'loop';
-				back = step;
+				if (trail.has(step.id)) {
+					ends = 'loop';
+					back = step;
+				}
 			} else if (
-				isParallel(step) &&
 				(into.get(step.id) ?? 0) > 1 &&
 				!resumed &&
-				(waiting.length > 0 || joins.includes(step.id))
+				(waiting.length > 0 || joins.length > 0)
 			) {
 				if (!joins.includes(step.id)) joins.push(step.id);
 			} else {
 				seen.add(step.id);
+				trail.add(step.id);
 				const item: PathItem = { step };
 				steps.push(item);
 				const list = out(step.id);
@@ -133,10 +153,11 @@ export function processPaths(
 					item.taken = edge.label || (target ? `to "${stepTitle(target)}"` : `branch ${index + 1}`);
 					next = edge.to;
 				} else {
+					const before = trail;
 					waiting.push(
 						...list
 							.slice(1)
-							.map((e) => e.to)
+							.map((e) => ({ to: e.to, trail: new Set(before) }))
 							.toReversed()
 					);
 					next = only.to;
@@ -144,10 +165,15 @@ export function processPaths(
 			}
 			resumed = false;
 			if (next === undefined) {
-				next = waiting.pop();
-				if (next === undefined) {
+				const branchLeft = waiting.pop();
+				if (branchLeft) {
+					next = branchLeft.to;
+					({ trail } = branchLeft);
+				} else {
 					next = joins.shift();
 					resumed = next !== undefined;
+					// Every branch led here: what any of them passed lies behind it.
+					trail = new Set(seen);
 				}
 			}
 			at = next;

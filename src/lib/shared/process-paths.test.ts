@@ -134,6 +134,47 @@ test('the branches of a parallel split are all in the path, and the join comes a
 	expect(told(steps).paths).toEqual([['Main path', 's split pick pack bill join e', 'end']]);
 });
 
+test('parallel branches that meet at an end, a task or a decision are no loop', () => {
+	const split = [start('s', ['split']), parallel('split', ['pick', 'bill'])];
+	expect(told([...split, step('pick', ['e']), step('bill', ['e']), end('e')]).paths).toEqual([
+		['Main path', 's split pick bill e', 'end']
+	]);
+	expect(
+		told([...split, step('pick', ['x']), step('bill', ['x']), step('x', ['e']), end('e')]).paths
+	).toEqual([['Main path', 's split pick bill x e', 'end']]);
+	const merged = [
+		...split,
+		step('pick', ['m']),
+		step('bill', ['m']),
+		decision('m', [['e', 'done'], 'more']),
+		step('more', ['e']),
+		end('e')
+	];
+	expect(told(merged).paths).toEqual([
+		['Main path', 's split pick bill m[done] e', 'end'],
+		['m: to "more"', 's split pick bill m[to "more"] more e', 'end']
+	]);
+});
+
+test('a way back inside a parallel branch is still a loop', () => {
+	const steps = [
+		start('s', ['split']),
+		parallel('split', ['pick', 'bill']),
+		step('pick', ['ok']),
+		decision('ok', [
+			['join', 'yes'],
+			['pick', 'again']
+		]),
+		step('bill', ['join']),
+		parallel('join', ['e']),
+		end('e')
+	];
+	expect(told(steps).paths).toEqual([
+		['Main path', 's split pick ok[yes] bill join e', 'end'],
+		['ok: again', 's split pick ok[again] bill join e', 'loop pick']
+	]);
+});
+
 test('the steps inside a sub-process are part of the path, and a decision in it gives a path', () => {
 	const steps = [
 		start('s', ['ship']),

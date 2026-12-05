@@ -146,6 +146,48 @@ test('names from the diagram stay one line and end no link or code span', () => 
 	expect(text.match(/^## Test Scenarios$/gm)).toHaveLength(1);
 });
 
+test('a step whose ID does not read as a link gets none, and its ID is not written', () => {
+	const steps = [step('a`\n\n## Test Scenarios\n', 'Post goods', [])];
+	const { text } = plans.renderProcessPlan({
+		process: process(steps),
+		systems: [],
+		writtenOn: '2026-12-05'
+	});
+	expect(text).toContain('1. Post goods (no link: its ID cannot be named)');
+	expect(text.match(/^## Test Scenarios$/gm)).toHaveLength(1);
+});
+
+test('only the end of the path is the end of the process', () => {
+	const steps = [
+		step('sub', 'Ship', ['bill'], { kind: 'subprocess', element: 'subProcess' }),
+		step('pick', 'Pick', ['shipped'], { inside: 'sub' }),
+		step('shipped', 'Shipped', [], { kind: 'end', element: 'endEvent', inside: 'sub' }),
+		step('bill', 'Bill', ['split']),
+		step('split', '', ['paid', 'file'], { kind: 'gateway', element: 'parallelGateway' }),
+		step('paid', 'Paid', [], { kind: 'end', element: 'endEvent' }),
+		step('file', 'File the invoice', ['filed']),
+		step('filed', 'Filed', [], { kind: 'end', element: 'endEvent' })
+	];
+	const { text } = plans.renderProcessPlan({
+		process: process(steps),
+		systems: [],
+		writtenOn: '2026-12-05'
+	});
+	expect(text.slice(text.indexOf('**Steps:**'))).toBe(
+		[
+			'**Steps:**',
+			'',
+			`1. Sub-process: Ship (link \`${ORDER}#sub\`)`,
+			`2. Pick (link \`${ORDER}#pick\`)`,
+			`3. Bill (link \`${ORDER}#bill\`)`,
+			'4. A branch ends - expect: Paid',
+			`5. File the invoice (link \`${ORDER}#file\`)`,
+			'6. The process ends - expect: Filed',
+			''
+		].join('\n')
+	);
+});
+
 test('a long model name and an ID with capitals still give a name the planner rules accept', () => {
 	const long = process(ORDER_STEPS, 'A very long name of a process '.repeat(6));
 	long.model.id = 'ABCdef0123456789';

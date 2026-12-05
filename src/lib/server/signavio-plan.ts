@@ -6,6 +6,7 @@ import { BLANK_SEED, PLAN_NAME, SIGNED_IN_SEED } from './planner-rules.js';
 import { signInSystems } from './systems.js';
 import { processPaths, type ProcessPath } from '#lib/shared/process-paths.js';
 import {
+	PROCESS_LINK_TEXT,
 	processLinkText,
 	stepTitle,
 	type ImportedProcessDetail,
@@ -71,7 +72,14 @@ const where = (step: ProcessStep) =>
 function scenarioSteps(model: string, path: ProcessPath): string[] {
 	const lines: string[] = [];
 	const add = (text: string) => lines.push(`${lines.length + 1}. ${text}`);
-	const link = (step: ProcessStep) => `(link \`${processLinkText(model, step.id)}\`)`;
+	// An ID is written as it is in the diagram: only one that reads as a link is written at all.
+	const link = (step: ProcessStep) => {
+		const text = processLinkText(model, step.id);
+		return PROCESS_LINK_TEXT.test(text)
+			? `(link \`${text}\`)`
+			: '(no link: its ID cannot be named)';
+	};
+	const last = path.steps.at(-1)?.step;
 	for (const { step, taken } of path.steps) {
 		const title = plain(stepTitle(step));
 		const lane = where(step) ? `, lane ${where(step)}` : '';
@@ -93,7 +101,9 @@ function scenarioSteps(model: string, path: ProcessPath): string[] {
 				if (step.name) add(`Starting point: ${title}${lane}`);
 				break;
 			case 'end':
-				if (step.name) add(`The process ends - expect: ${title}`);
+				// An end inside a sub-process, or of one parallel branch, is not the end of the scenario.
+				if (step.name && step === last) add(`The process ends - expect: ${title}`);
+				else if (step.name && step.inside === undefined) add(`A branch ends - expect: ${title}`);
 				break;
 		}
 	}
