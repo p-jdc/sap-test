@@ -4,7 +4,9 @@
 // server does not get.
 //
 //
-// It also gives the server's wait for a text a time limit (wait-limit.ts).
+// It also gives the server's wait for a text a time limit (wait-limit.ts), and for a session
+// inside the run boundary (HEALER_WRITE_ROOT and HEALER_WRITE_DIR) it writes the generator's
+// tests itself, which the server there cannot (test-writer.ts).
 //
 // With `--locator-check` it also offers the tool of locator-check.ts, which the server does not
 // have: a call of it goes to the server as code the app wrote.
@@ -17,6 +19,7 @@ import { createInterface } from 'node:readline';
 import { z } from 'zod';
 import { locatorCheckBridge } from './locator-check.js';
 import { redactor } from './redact.js';
+import { testWriter } from './test-writer.js';
 import { waitLimit } from './wait-limit.js';
 
 const MASK = '***';
@@ -278,7 +281,14 @@ export function masker(
 }
 
 if (import.meta.main) {
-	const { HEALER_MASK, HEALER_CWD, HEALER_ENV_KEYS, ...given } = process.env;
+	const {
+		HEALER_MASK,
+		HEALER_CWD,
+		HEALER_ENV_KEYS,
+		HEALER_WRITE_ROOT,
+		HEALER_WRITE_DIR,
+		...given
+	} = process.env;
 	const secrets = z.array(z.string()).parse(JSON.parse(HEALER_MASK ?? '[]'));
 	// Claude Code starts this process with its own environment under the server's: only the names
 	// the app chose for the server go on (healer.ts, serverEnv).
@@ -301,8 +311,15 @@ if (import.meta.main) {
 	const limit = waitLimit((answer) => {
 		process.stdout.write(`${mask.line(answer)}\n`);
 	});
+	const writer =
+		HEALER_WRITE_ROOT && HEALER_WRITE_DIR ? testWriter(HEALER_WRITE_ROOT, HEALER_WRITE_DIR) : null;
 	createInterface({ input: process.stdin })
 		.on('line', (l) => {
+			const written = writer?.(l);
+			if (written) {
+				process.stdout.write(`${mask.line(written)}\n`);
+				return;
+			}
 			limit.fromClient(l);
 			const to = bridge ? bridge.fromClient(l) : { toServer: l };
 			if ('toServer' in to) server.stdin.write(`${to.toServer}\n`);

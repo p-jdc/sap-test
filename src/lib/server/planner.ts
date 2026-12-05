@@ -21,6 +21,8 @@ import {
 	moveBrowserFiles
 } from './healer.js';
 import { aiSwitch } from './ai/switches.js';
+import { playwrightCommand } from './node-cli.js';
+import { runBoundary, type Boundary } from './run-boundary.js';
 import { LOCATOR_CHECK_TOOL, locatorCheckCode, locatorCheckOutcome } from './locator-check.js';
 import { masker, sessionCookies } from './healer-mask.js';
 import { generatorDecision, MAX_TESTS, testFile } from './generator-rules.js';
@@ -499,6 +501,25 @@ async function startSession(
 	const id = newId();
 	const files = sessionFiles(id);
 	if (!files) return refuse('The session could not be created.');
+	// A generator without sign-in works inside the run boundary, where this computer has one
+	// (run-boundary.ts): its browser, and any test its server runs, reach only the session's proxy,
+	// the test project and the session's own folder. A session that signs in needs the system's
+	// own hosts and its saved session, which the boundary keeps away.
+	let boundary: Boundary | null = null;
+	if (assistant.kind === 'write' && !chosen) {
+		try {
+			boundary = runBoundary({
+				output: files.output,
+				// The browser tools' files go to the session's temporary folder: the repository's
+				// folder for them is not writable inside.
+				shared: [],
+				proxy: proxy.url,
+				node: playwrightCommand([]).cmd
+			});
+		} catch (e) {
+			return refuse(`The run boundary of the ${who} could not be set up: ${errorText(e)}`);
+		}
+	}
 	const redact = redactor(settings.secrets);
 	// The locator check is the app's own tool: no agent file names it.
 	const allowed = new Set([...agent.tools, LOCATOR_CHECK_TOOL]);
@@ -683,6 +704,7 @@ async function startSession(
 			options: {
 				...healerOptions(agent, {
 					locatorCheck: true,
+					...(boundary ? { boundary } : {}),
 					budget,
 					abort,
 					hooks: {
