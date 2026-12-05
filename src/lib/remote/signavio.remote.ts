@@ -1,13 +1,15 @@
 import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
-import { currentUser, recordActivity } from '#lib/server/auth/access.js';
+import { currentUser, recordActivity, requireAdmin } from '#lib/server/auth/access.js';
 import { readTestEnv } from '#lib/server/env-file.js';
 import { signavioConfig, withSignavio, type SignavioSession } from '#lib/server/signavio.js';
 import { processOutline } from '#lib/server/signavio-bpmn.js';
 import { SignavioError } from '#lib/server/signavio-error.js';
+import { getPlanner } from './planner.remote.js';
 import { stability } from '#lib/server/runs-store.js';
 import { signavioCoverage } from '#lib/server/signavio-coverage.js';
+import { planOf, writeProcessPlan } from '#lib/server/signavio-plan.js';
 import { listSpecs } from '#lib/server/specs.js';
 import {
 	importedOutlines,
@@ -20,6 +22,7 @@ import {
 	SIGNAVIO_PAGE_SIZE,
 	type ImportedProcess,
 	type ImportedProcessDetail,
+	type ProcessPlanResult,
 	type SignavioCoverage,
 	type SignavioFolderContent,
 	type SignavioImportResult,
@@ -135,3 +138,32 @@ export const removeImportedProcess = command(id, async (model) => {
 	await getImportedProcesses().refresh();
 	await getSignavioCoverage().refresh();
 });
+
+/** The plan written from an imported process before, relative to sap-tests; null when there is none. */
+export const getProcessPlan = query(id, (model): string | null => planOf(model) ?? null);
+
+/**
+ * Writes the plan skeleton of an imported process into sap-tests/specs: one scenario per path
+ * through its diagram. It is written from what is stored in the app; Signavio is not asked.
+ */
+export const writePlanOfProcess = command(
+	z.object({ model: id, replace: z.boolean() }),
+	async ({ model, replace }): Promise<ProcessPlanResult> => {
+		// A plan is what an admin reads before the generator works from it: only an admin puts
+		// another text in its place. Writing a plan that is new is open to every member.
+		if (replace) requireAdmin();
+		const found = importedProcess(model);
+		if (!found) error(404, 'This process is not imported.');
+		const result = writeProcessPlan(found, replace);
+		if (result.outcome !== 'kept')
+			await recordActivity(
+				result.outcome === 'replaced'
+					? 'Replaced a plan by one written from a Signavio process'
+					: 'Wrote a plan from a Signavio process',
+				`${found.model.name} (${model}): ${result.file}`
+			);
+		await getProcessPlan(model).refresh();
+		await getPlanner().refresh();
+		return result;
+	}
+);

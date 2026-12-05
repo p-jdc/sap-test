@@ -290,8 +290,9 @@ either way, and the e2e test waits for this before it checks that no "off" messa
 				<div class="to-read">
 					{#if planRead.imported}
 						<ui5-message-strip design="Critical" hide-close-button>
-							This plan was imported (from Octane or UFT): its text is what the source held, not
-							what a planner session or you wrote. Read it for lines that are no test steps.
+							This plan was imported (from Octane, UFT or Signavio): its text is what the source
+							held, not what a planner session or you wrote. Read it for lines that are no test
+							steps.
 						</ui5-message-strip>
 					{/if}
 					<details open data-plan-to-read={plan}>

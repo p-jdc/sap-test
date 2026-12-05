@@ -344,7 +344,7 @@ export function planToRead(name: string): { text: string; hash: string; imported
 	if (!PLAN_NAME.test(name)) return null;
 	try {
 		const text = readFileSync(resolve(APP_ROOT, PLANS_DIR, name), 'utf8');
-		return { text, hash: sha256(text), imported: /^(uft|octane)-/.test(name) };
+		return { text, hash: sha256(text), imported: /^(uft|octane|signavio)-/.test(name) };
 	} catch {
 		return null;
 	}

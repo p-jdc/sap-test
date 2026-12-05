@@ -161,6 +161,16 @@ export interface SignavioImportResult {
 	changes?: ProcessChanges;
 }
 
+/** What "Write plan" did with the plan of a process. */
+export interface ProcessPlanResult {
+	/** The plan, relative to sap-tests (`specs/…`). */
+	file: string;
+	/** `kept`: a plan written from this model before is there and was not replaced. */
+	outcome: 'written' | 'replaced' | 'kept';
+	/** How many scenarios the diagram gives now: its paths. */
+	scenarios: number;
+}
+
 /** A test that names a step of an imported process, or the process as a whole. */
 export interface LinkedTest {
 	/** The test's key, as the Tests page and the runs use it. */
