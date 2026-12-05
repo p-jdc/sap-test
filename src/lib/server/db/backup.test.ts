@@ -95,25 +95,31 @@ type Stored = { method: string; url: string; authorization: string; length: stri
 
 /**
  * A stand-in for an S3 bucket on this computer: keeps what is put and answers every request with
- * a status, or never answers. `arrived` and `closed` tell when the first request came in and when
- * its connection ended.
+ * a status, or never answers. `arrived` and `received` tell when the first request came in and
+ * when its body was complete; `open()` tells whether its connection is still there. That follows the
+ * socket: the request's own 'close' event also comes once its body has been read.
  */
 async function bucketServer(answer: number | 'never' = 200) {
 	const requests: Stored[] = [];
-	const first = { arrived: quiet, closed: quiet };
+	const first = { arrived: quiet, received: quiet, open: false };
 	const arrived = new Promise<void>((done) => {
 		first.arrived = done;
 	});
-	const closed = new Promise<void>((done) => {
-		first.closed = done;
+	const received = new Promise<void>((done) => {
+		first.received = done;
 	});
 	const server: Server = createServer((request, response) => {
+		if (requests.length === 0 && !first.open) {
+			first.open = true;
+			request.socket.on('close', () => {
+				first.open = false;
+			});
+		}
 		first.arrived();
 		const chunks: Buffer[] = [];
 		request.on('data', (chunk: Buffer) => {
 			chunks.push(chunk);
 		});
-		request.on('close', first.closed);
 		request.on('end', () => {
 			requests.push({
 				method: request.method ?? '',
@@ -122,6 +128,7 @@ async function bucketServer(answer: number | 'never' = 200) {
 				length: request.headers['content-length'] ?? '',
 				body: Buffer.concat(chunks)
 			});
+			first.received();
 			if (answer === 'never') return;
 			response.writeHead(answer, { etag: '"stand-in"' });
 			response.end(
@@ -136,7 +143,8 @@ async function bucketServer(answer: number | 'never' = 200) {
 	});
 	const address = server.address();
 	const port = typeof address === 'object' && address ? address.port : 0;
-	return { requests, server, arrived, closed, endpoint: `http://127.0.0.1:${port}` };
+	const open = () => first.open;
+	return { requests, server, arrived, received, open, endpoint: `http://127.0.0.1:${port}` };
 }
 
 // paths.ts reads TEST_APP_DATA_DIR when it is first imported: a fresh data directory, with its
@@ -342,11 +350,17 @@ describe('backup', () => {
 		const failed = backupNow(config(bucket.endpoint)).catch(String);
 		await bucket.arrived;
 		expect(readdirSync(join(dataDir, 'backup'))).toHaveLength(1);
-		await vi.advanceTimersByTimeAsync(BACKUP_LIMIT_MS);
+		// The whole file has arrived; just before the limit the connection is still there.
+		await bucket.received;
+		await vi.advanceTimersByTimeAsync(BACKUP_LIMIT_MS - 1);
+		expect(bucket.open()).toBe(true);
+		await vi.advanceTimersByTimeAsync(1);
 
 		expect(await failed).toContain('The upload did not finish within 30 minutes.');
 		// Cancelled, not left running.
-		await bucket.closed;
+		await vi.waitFor(() => {
+			expect(bucket.open()).toBe(false);
+		});
 		expect(readdirSync(join(dataDir, 'backup'))).toEqual([]);
 	});
 
