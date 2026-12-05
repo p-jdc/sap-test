@@ -48,6 +48,7 @@ import { childEnv, extraChildNames, PLAYWRIGHT_PACKAGE, playwrightCommand } from
 import { APP_ROOT, RUNS_DIR, TESTS_DIR, TESTS_ROOT, toPosix, within } from './paths.js';
 import { redactor } from './redact.js';
 import { parseSpec } from './spec-parser.js';
+import type { Boundary } from './run-boundary.js';
 import { activeRunId, getLiveState } from './runner.js';
 import { readRunState } from './runs-store.js';
 import type { HealerState, RunTest } from '#lib/shared/types.js';
@@ -408,6 +409,9 @@ const SYSTEM_ENV = new Set([
 /** Settings of the test project and its tools by their prefix. */
 const TEST_ENV = /^(SAP_|ARIBA_|ODATA_|IDOC_|MFS_|PLAYWRIGHT_|PW_|NODE_|LC_)/;
 
+/** Names of settings that hold a credential, whatever list they are on. */
+const CREDENTIAL_NAME = /TOKEN|PASSWORD|PASSWD|SECRET|KEY|CREDENTIAL/i;
+
 /**
  * The MCP server's environment: the tests' settings (those this app knows, the saved ones, the
  * test project's prefixes) and what the system needs, not the rest of this app's environment
@@ -415,16 +419,26 @@ const TEST_ENV = /^(SAP_|ARIBA_|ODATA_|IDOC_|MFS_|PLAYWRIGHT_|PW_|NODE_|LC_)/;
  * writes would run with. It runs in sap-tests, where its config loads sap-tests/.env as a run's
  * does.
  */
-function serverEnv(extra: Record<string, string>, secrets: readonly string[]) {
+function serverEnv(extra: Record<string, string>, secrets: readonly string[], bounded: boolean) {
 	// The names in TEST_APP_CHILD_ENV too: the healer runs the same tests as a run does.
 	const known = new Set<string>([...settingNames(), ...extraChildNames()]);
 	const env: Record<string, string> = {};
 	for (const [key, value] of Object.entries(childEnv(extra)))
 		if (value !== undefined && (SYSTEM_ENV.has(key) || known.has(key) || TEST_ENV.test(key)))
 			env[key] = value;
-	const allowed = { ...env, ...extra };
+	// Inside the run boundary nothing signs in, and a test there can read the environment its
+	// server started with: no password goes in, and nothing whose name says it is a credential
+	// (the tokens of the app's own mocks among them).
+	const secret = new Set(secrets);
+	const allowed = Object.fromEntries(
+		Object.entries({ ...env, ...extra }).filter(
+			([name, value]) => !bounded || !(secret.has(value) || CREDENTIAL_NAME.test(name))
+		)
+	);
 	return {
 		...allowed,
+		// The server inside the boundary cannot write a test: the mask does (test-writer.ts).
+		...(bounded ? { HEALER_WRITE_ROOT: APP_ROOT, HEALER_WRITE_DIR: TESTS_DIR } : {}),
 		HEALER_CWD: TESTS_ROOT,
 		HEALER_MASK: JSON.stringify(secrets),
 		// Claude Code adds its own environment to this one: healer-mask.ts hands the server only
@@ -441,6 +455,8 @@ type SessionOptions = {
 	secrets: readonly string[];
 	/** Offer the locator check (locator-check.ts): the planner and the generator. */
 	locatorCheck?: boolean;
+	/** Start the server inside the run boundary (run-boundary.ts): a session without sign-in. */
+	boundary?: Boundary;
 };
 
 /**
@@ -448,12 +464,13 @@ type SessionOptions = {
  * repository behind the mask.
  */
 export function healerOptions(agent: AgentFile, o: SessionOptions): Options {
-	const server = playwrightCommand([
+	const command = playwrightCommand([
 		'run-test-mcp-server',
 		'--headless',
 		'-c',
 		resolve(TESTS_ROOT, 'playwright.config.ts')
 	]);
+	const server = o.boundary ? o.boundary.wrap(command.cmd, command.args) : command;
 	// The model process gets no password, neither in its environment nor on its command line.
 	const access = modelAccess();
 	if ('problem' in access) throw new Error(access.problem);
@@ -489,7 +506,7 @@ export function healerOptions(agent: AgentFile, o: SessionOptions): Options {
 					server.cmd,
 					...server.args
 				],
-				env: serverEnv(o.serverEnv, o.secrets),
+				env: serverEnv({ ...o.serverEnv, ...o.boundary?.env }, o.secrets, o.boundary !== undefined),
 				alwaysLoad: true
 			}
 		},

@@ -505,6 +505,7 @@ history; after 10 (the reliability criterion of the Home page) the UFT test can 
 | `TEST_APP_PLANNER_HOSTS`                                             | none                           | Further hosts the planner's browser may reach, separated by commas (`host` or `host:port` for https, `http://host` for plain http): a CDN the application loads UI5 from, an identity provider it signs in through. Everything else is blocked                                                                                                                                                                                                     |
 | `TEST_APP_GENERATOR`                                                 | the admin's switch             | `on` or `off` fixes it; unset, an admin turns the generator on under Settings → "AI assistants" (off at first). On, "Record a test" → "Let the AI write tests" starts the generator on a plan (see "The generator in the app"). Like the planner it sends what the screens show to the AI provider of `TEST_APP_AI`                                                                                                                                |
 | `TEST_APP_GENERATOR_BUDGET_USD`                                      | `5`                            | The most one generator session may cost, as the Agent SDK estimates it; it stops there                                                                                                                                                                                                                                                                                                                                                             |
+| `TEST_APP_RUN_BOUNDARY`                                              | on, on macOS                   | `off` starts a generator session without sign-in outside the sandbox of macOS (see "The generator in the app"). Only for a computer on which the sandbox keeps the browser from starting                                                                                                                                                                                                                                                           |
 | `PLAYWRIGHT_NODE`                                                    | first `node` on PATH           | Node binary used to start Playwright (Bun's `node` shim is skipped). Should be Node 22 (the tested version); set it when the default `node` is another version                                                                                                                                                                                                                                                                                     |
 | `DEV_PORT`                                                           | `5180`                         | Port of `bun run dev` (fails if taken instead of moving to another port)                                                                                                                                                                                                                                                                                                                                                                           |
 | `PREVIEW_PORT`                                                       | `4180`                         | Port of `bun run preview` and of the e2e tests                                                                                                                                                                                                                                                                                                                                                                                                     |
@@ -1028,6 +1029,20 @@ the planner: the same seed tests, the same proxy and host limit (`TEST_APP_PLANN
 included), the passwords only with the MCP server, every answer masked, the sessions kept in the
 same place. It walks through each scenario in the application and writes one test file for it.
 
+- **The run boundary.** On macOS a session without sign-in starts its MCP server, and with it
+  the browser and anything the server runs, inside the system's sandbox
+  (`src/lib/server/run-boundary.ts`, `sandbox-exec`). Inside, the network is the session's proxy
+  and nothing else, also for code that does not go through the browser, and no socket of another
+  program (the ssh-agent, Docker); the home folder, other
+  volumes, the keychain, the clipboard and other programs are out of reach; of this repository
+  only the packages and the test project are read, without its settings file and its saved
+  sign-in sessions; and no password is in the environment. It writes to the session's own folder
+  only, so the generator's test files are written by the app's mask outside
+  (`src/lib/server/test-writer.ts`). This is what a test nobody has read would be held by; the
+  generator still runs none. Limits: a session that signs in to a system has no boundary (it
+  needs the system's hosts and the saved session), other operating systems have none (on a
+  server the pod and its network policy have to be it), system folders stay readable, and
+  `sandbox-exec` is deprecated by Apple. `TEST_APP_RUN_BOUNDARY=off` turns it off.
 - **The review step.** The generator runs none of its tests. Each file goes on the app's record
   of unread code (`src/lib/server/healer-review.ts`, the one the healer's repairs use) before it
   is written, and until a person has read the tests the app runs no test: no run, no healer, no
