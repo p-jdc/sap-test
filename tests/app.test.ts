@@ -125,6 +125,35 @@ async function askedToRun(page: Page, button: Locator): Promise<string> {
 	return asked;
 }
 
+test('the navigation is short in plain view, and the tools come with technical details', async ({
+	page
+}) => {
+	await page.goto('/');
+	const top = page.locator('ui5-side-navigation > ui5-side-navigation-item:not([slot])');
+	await expect(top).toHaveCount(6);
+	const group = (id: string) => page.locator(`ui5-side-navigation-item[data-group="${id}"]`);
+	await expect(group('import')).toHaveAttribute('text', 'Bring tests in');
+	// One line until it is opened: its pages are listed only then.
+	const pages = page.locator('ui5-side-navigation-sub-item[data-href="/uft"]');
+	await expect(pages).toBeHidden();
+	await group('import').click();
+	await expect(pages).toBeVisible();
+	await pages.click();
+	await expect(page).toHaveURL(/\/uft$/);
+	await page.goto('/');
+	await expect(group('tools')).toHaveCount(0);
+
+	// A page of a hidden group still opens by its address, and its group shows while it is open.
+	await page.goto('/mfs');
+	await expect(page.getByRole('heading', { name: 'Mock PLC' })).toBeVisible();
+	await expect(group('tools')).toHaveAttribute('expanded');
+
+	await page.goto('/');
+	await expect(group('tools')).toHaveCount(0);
+	await page.locator('ui5-switch[accessible-name="Technical details"]').click();
+	await expect(group('tools').locator('ui5-side-navigation-sub-item')).toHaveCount(3);
+});
+
 test("the tests of the app's own tools are listed, counted and run with technical details only", async ({
 	page
 }) => {

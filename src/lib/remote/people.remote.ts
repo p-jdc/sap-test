@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { currentUser, requireAdmin } from '#lib/server/auth/access.js';
 import { authMode } from '#lib/server/auth/policy.js';
 import { inviteRefusal } from '#lib/server/auth/rules.js';
+import { defaultTechnical } from '#lib/shared/person-view.js';
 
 /** Bun's SQLite and Better Auth, loaded only with sign-in on. */
 async function signedIn() {
@@ -37,8 +38,25 @@ function inTurn<T>(work: () => Promise<T>): Promise<T> {
 	return mine;
 }
 
-/** Who is signed in, or none with sign-in off. */
-export const getMe = query(() => ({ auth: authMode() !== 'off', user: currentUser() ?? null }));
+/**
+ * Who is signed in, or none with sign-in off. `technical` is the person's choice of "Technical
+ * details", or what their role starts with; null with sign-in off, where the browser keeps it.
+ */
+export const getMe = query(async () => {
+	const user = currentUser() ?? null;
+	if (authMode() === 'off' || !user) return { auth: authMode() !== 'off', user, technical: null };
+	const { store } = await signedIn();
+	return { auth: true, user, technical: store.technical(user.id) ?? defaultTechnical(user.role) };
+});
+
+/** Keeps the signed-in person's choice of "Technical details", so another browser shows it too. */
+export const setMyTechnical = command(z.boolean(), async (technical) => {
+	const user = currentUser();
+	// With sign-in off there is no person to keep it for; the browser does.
+	if (authMode() === 'off' || !user) return;
+	(await signedIn()).store.setTechnical(user.id, technical);
+	await getMe().refresh();
+});
 
 export const getPeople = query(async () => {
 	requireAdmin();
