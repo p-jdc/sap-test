@@ -5,7 +5,9 @@
 // allows what Playwright and Chromium need:
 //
 // - the network: only the session's proxy on this computer (agent-proxy.ts), which reaches the
-//   session's hosts, and connections between the processes inside;
+//   session's hosts, and connections between the processes inside. Unix sockets only in the
+//   session's own folders: the ssh-agent, the printer service and a Docker socket are such
+//   sockets too;
 // - files: no home folder, no other volume, no temporary files of other programs, and of this
 //   repository only the packages and the test project, without its settings file and its saved
 //   sign-in sessions. It writes to the session's own folder and the browser tools' folder only,
@@ -18,7 +20,7 @@
 // them). On other systems there is no boundary here: on a server the pod and its network policy
 // have to be it, and until then such a session runs no unread test.
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { APP_ROOT, DATA_DIR, PACKAGES_DIR, TESTS_ROOT } from './paths.js';
 
@@ -106,7 +108,15 @@ export function profile(limits: ProfileLimits): string {
 			'(literal "/dev/null")',
 			'(literal "/dev/dtracehelper")'
 		]),
-		'(allow network* (local unix-socket) (remote unix-socket))',
+		// Unix sockets only where the session writes: any other belongs to a program outside.
+		...rule(
+			'allow',
+			'network*',
+			subpaths(limits.write).flatMap((folder) => [
+				`(local unix-socket ${folder})`,
+				`(remote unix-socket ${folder})`
+			])
+		),
 		`(allow network-outbound (remote ip "localhost:${limits.port}"))`,
 		// The processes inside talk to each other; nothing outside this computer reaches them.
 		'(allow network-bind (local ip "localhost:*"))',
@@ -140,12 +150,14 @@ export function boundaryOn(
 	return platform === 'darwin' && env.TEST_APP_RUN_BOUNDARY !== 'off' && existsSync(SANDBOX_EXEC);
 }
 
-/**
- * The folders of this user that hold the temporary files and caches of every program: on macOS
- * the folder above the temporary one (/var/folders/…/T), else the temporary folder itself.
- */
-function userFolders(temp: string): string {
-	return /^\/private\/var\/folders\/[^/]+\/[^/]+\/T$/.test(temp) ? dirname(temp) : temp;
+/** Whether `folder` is `path` or a folder above it. */
+const holds = (folder: string, path: string) =>
+	path === folder || path.startsWith(folder.endsWith('/') ? folder : `${folder}/`);
+
+/** The folder of a browser: its application bundle (`….app`) where it is in one. */
+function browserFolder(binary: string): string {
+	const bundle = /^(.*?\.app)\//.exec(binary);
+	return bundle?.[1] ?? dirname(binary);
 }
 
 /**
@@ -167,6 +179,20 @@ export function runBoundary(
 	const tests = real(TESTS_ROOT);
 	const home = real(homedir());
 	const browsers = real(env.PLAYWRIGHT_BROWSERS_PATH || join(home, 'Library/Caches/ms-playwright'));
+	// What is opened for the browser and for Node comes from settings: none of it may be a folder
+	// that holds the home folder or this repository, which would open all of it.
+	const opened = [
+		browsers,
+		...(env.CHROMIUM_PATH ? [browserFolder(real(env.CHROMIUM_PATH))] : []),
+		// Node itself, where it is installed in the home folder (nvm, fnm, ...): the program alone,
+		// by the name it is started with and the file that name leads to.
+		...(session.node.startsWith('/') ? [resolve(session.node), real(session.node)] : [])
+	];
+	const wide = opened.find((folder) => holds(folder, home) || holds(folder, app));
+	if (wide)
+		throw new Error(
+			`The browser or Node is set to a place (${wide}) that would open the home folder or this repository.`
+		);
 	const text = profile({
 		hidden: [
 			'/Users',
@@ -174,7 +200,8 @@ export function runBoundary(
 			'/Volumes',
 			'/private/tmp',
 			'/private/var/tmp',
-			userFolders(real(tmpdir())),
+			// Every user's temporary files and caches; the session has its own temporary folder.
+			'/private/var/folders',
 			'/Library/Keychains',
 			app,
 			tests,
@@ -186,10 +213,7 @@ export function runBoundary(
 			// Node reads these on the way to a test file, to know how to load it.
 			join(app, 'package.json'),
 			join(app, 'tsconfig.json'),
-			browsers,
-			...(env.CHROMIUM_PATH ? [dirname(real(env.CHROMIUM_PATH))] : []),
-			// Node itself, where it is installed in the home folder (nvm, fnm, ...).
-			...(session.node.startsWith('/') ? [dirname(dirname(real(session.node)))] : [])
+			...new Set(opened)
 		],
 		// The bundler of the SAP locators looks for the packages folder from the test project up.
 		list: [app],

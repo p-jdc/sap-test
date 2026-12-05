@@ -1,4 +1,5 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { createInterface } from 'node:readline';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
@@ -24,6 +25,11 @@ describe('profile', () => {
 		expect(text.split('\n').slice(0, 2)).toEqual(['(version 1)', '(deny default)']);
 		expect(text).toContain('(allow network-outbound (remote ip "localhost:4711"))');
 		expect(text.match(/network-outbound/g)).toHaveLength(1);
+		// Unix sockets only in the session's folder.
+		expect(text).toContain(
+			'(allow network* (local unix-socket (subpath "/data/session/results")) (remote unix-socket (subpath "/data/session/results")))'
+		);
+		expect(text.match(/unix-socket/g)).toHaveLength(2);
 	});
 
 	it('hides, then opens what the run needs, then seals', () => {
@@ -107,6 +113,15 @@ const PROBE = `
 const fs = require('node:fs'), net = require('node:net'), os = require('node:os');
 const { execFileSync } = require('node:child_process');
 const [allowed, other, output, app, tests] = process.argv.slice(1);
+const socket = (path) => new Promise((ok, no) => {
+	const s = net.connect(path, () => { s.destroy(); ok(); });
+	s.on('error', no);
+});
+const own = () => new Promise((ok, no) => {
+	const path = os.tmpdir() + '/p.sock';
+	const server = net.createServer().listen(path, () => socket(path).then(ok, no).finally(() => server.close()));
+	server.on('error', no);
+});
 const out = {};
 const attempt = async (name, f) => { try { await f(); out[name] = 'ok'; } catch { out[name] = 'refused'; } };
 const connect = (port, host) => new Promise((ok, no) => {
@@ -118,6 +133,8 @@ const run = (cmd, args) => execFileSync(cmd, args, { stdio: 'pipe', timeout: 500
 	await attempt('proxy', () => connect(allowed, '127.0.0.1'));
 	await attempt('other port', () => connect(other, '127.0.0.1'));
 	await attempt('internet', () => connect(443, '1.1.1.1'));
+	await attempt('own unix socket', own);
+	await attempt('unix socket of the system', () => socket('/var/run/mDNSResponder'));
 	await attempt('read home', () => fs.readdirSync(os.homedir()));
 	await attempt('read app code', () => fs.readdirSync(app + '/src'));
 	await attempt('read test project', () => fs.readFileSync(tests + '/systems.json'));
@@ -167,6 +184,38 @@ function printed(output: string): unknown {
 	return JSON.parse(output.trim().split('\n').at(-1) ?? '{}');
 }
 
+const PATH = process.env.PATH ?? '';
+
+/** What a session's profile opens for reading besides the system, for a Node and settings. */
+function readOpened(output: string, node: string, env: NodeJS.ProcessEnv = {}): string {
+	const run = made(
+		runBoundary({ output, shared: [], proxy: 'http://127.0.0.1:1', node }, env)
+	).wrap('x', []);
+	const lines = (run.args[1] ?? '').split('\n');
+	return lines.find((line) => line.startsWith('(allow file-read* (subpath')) ?? '';
+}
+
+/** Waits for the answer with an id among the lines a JSON-RPC server prints. */
+function answersOf(server: Pick<ChildProcessWithoutNullStreams, 'stdout'>) {
+	const lines: string[] = [];
+	const waiting = new Set<() => void>();
+	createInterface({ input: server.stdout }).on('line', (line) => {
+		lines.push(line);
+		for (const look of waiting) look();
+	});
+	return (id: number) =>
+		new Promise<string>((found) => {
+			const look = () => {
+				const line = lines.find((l) => l.includes(`"id":${id}`));
+				if (!line) return;
+				waiting.delete(look);
+				found(line);
+			};
+			waiting.add(look);
+			look();
+		});
+}
+
 describe.skipIf(!boundaryOn())('inside the boundary', () => {
 	let output: string;
 	let boundary: Boundary;
@@ -201,6 +250,8 @@ describe.skipIf(!boundaryOn())('inside the boundary', () => {
 			proxy: 'ok',
 			'other port': 'refused',
 			internet: 'refused',
+			'own unix socket': 'ok',
+			'unix socket of the system': 'refused',
 			'read home': 'refused',
 			'read app code': 'refused',
 			'read test project': 'ok',
@@ -261,4 +312,89 @@ describe.skipIf(!boundaryOn())('inside the boundary', () => {
 			rmSync(folder, { recursive: true, force: true });
 		}
 	});
+
+	it('opens Node and the browser by themselves, never a folder that holds the home folder', () => {
+		const home = real(homedir());
+		// A Node in ~/bin: the program, not ~ (the folder two above it).
+		const own = readOpened(output, join(home, 'bin', 'node'));
+		expect(own).toContain(`(subpath "${home}/bin/node")`);
+		expect(own).not.toContain(`(subpath "${home}")`);
+		expect(own).not.toContain(`(subpath "${home}/bin")`);
+		// A browser in an application bundle: the bundle, with its frameworks.
+		const bundle = `${home}/Applications/Chromium.app`;
+		expect(
+			readOpened(output, 'node', { CHROMIUM_PATH: `${bundle}/Contents/MacOS/Chromium` })
+		).toContain(`(subpath "${bundle}")`);
+		// Settings that would open everything are refused.
+		expect(() => readOpened(output, 'node', { PLAYWRIGHT_BROWSERS_PATH: home })).toThrow(
+			/home folder/
+		);
+		expect(() => readOpened(output, 'node', { CHROMIUM_PATH: `${home}/chromium` })).toThrow(
+			/home folder/
+		);
+		expect(() => readOpened(output, 'node', { PLAYWRIGHT_BROWSERS_PATH: '/' })).toThrow(
+			/home folder/
+		);
+	});
+
+	it("starts the test agents' server and its seed test inside", async () => {
+		const shared = join(output, 'browser-files');
+		const bounded = made(
+			runBoundary({ output, shared: [shared], proxy: `http://127.0.0.1:${ports[0]}`, node })
+		);
+		const run = bounded.wrap(node, [
+			resolve(APP_ROOT, 'node_modules/@playwright/test/cli.js'),
+			'run-test-mcp-server',
+			'--headless',
+			'-c',
+			resolve(TESTS_ROOT, 'playwright.config.ts')
+		]);
+		const server = spawn(run.cmd, run.args, {
+			cwd: TESTS_ROOT,
+			stdio: ['pipe', 'pipe', 'ignore'],
+			env: {
+				PATH,
+				HOME: homedir(),
+				...bounded.env,
+				SAP_TESTS_OUTPUT_DIR: join(output, 'server-results'),
+				SAP_AGENT_HOSTS: 'localhost',
+				SAP_AGENT_PROXY: `http://127.0.0.1:${ports[0]}`
+			}
+		});
+		try {
+			const answers = answersOf(server);
+			server.stdin.write(
+				`${JSON.stringify({
+					jsonrpc: '2.0',
+					id: 1,
+					method: 'initialize',
+					params: {
+						protocolVersion: '2025-06-18',
+						capabilities: {},
+						clientInfo: { name: 'test', version: '1' }
+					}
+				})}\n`
+			);
+			expect(await answers(1)).toContain('"serverInfo"');
+			server.stdin.write(
+				`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`
+			);
+			server.stdin.write(
+				`${JSON.stringify({
+					jsonrpc: '2.0',
+					id: 2,
+					method: 'tools/call',
+					params: {
+						name: 'generator_setup_page',
+						arguments: { plan: 'x', project: 'chromium', seedFile: 'tests/_agents/seed.spec.ts' }
+					}
+				})}\n`
+			);
+			const setup = await answers(2);
+			expect(setup).not.toContain('"isError":true');
+			expect(setup).toContain('about:blank');
+		} finally {
+			server.kill('SIGTERM');
+		}
+	}, 120_000);
 });

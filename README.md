@@ -1022,7 +1022,8 @@ same place. It walks through each scenario in the application and writes one tes
 - **The run boundary.** On macOS a session without sign-in starts its MCP server, and with it
   the browser and anything the server runs, inside the system's sandbox
   (`src/lib/server/run-boundary.ts`, `sandbox-exec`). Inside, the network is the session's proxy
-  and nothing else, also for code that does not go through the browser; the home folder, other
+  and nothing else, also for code that does not go through the browser, and no socket of another
+  program (the ssh-agent, Docker); the home folder, other
   volumes, the keychain, the clipboard and other programs are out of reach; of this repository
   only the packages and the test project are read, without its settings file and its saved
   sign-in sessions; and no password is in the environment. It writes to the session's own folder
