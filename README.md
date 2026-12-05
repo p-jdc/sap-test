@@ -826,6 +826,21 @@ drawing says per process how many tasks have a test, and the tests that name no 
 below, so none disappears. An event attached to a step (a timer on a task) has no connection
 leading to it and is drawn at the start of its lane.
 
+**Write plan** on that page writes a plan to start from into `sap-tests/specs/`, named
+`signavio-<model ID>-<name>.plan.md`. It has one scenario per path through the diagram: the main
+path, which takes the first branch at every decision, and one more for each branch not taken so
+far (three decisions with two branches each give four scenarios, not eight). The branches after a
+parallel split are all part of the same scenario, a branch that leads back ends where the flow has
+been before, and a second beginning (another pool, an attached event) is a scenario of its own.
+Beyond 40 scenarios the plan says how many branches it left out. The steps are the names of the
+diagram's tasks, each with the link a test names for it. A diagram is no test case: the plan names
+no screens, data or expected results, and says so. They are added by exploring the system, by hand
+or with the planner, before tests are written from it. A lane or pool that names a system of
+`sap-tests/systems.json` by its ID or title is listed with that system, and when exactly one system
+is named the plan starts signed in to it. A plan that exists is kept, also after the model was
+renamed; **Write plan again** replaces it and is for admins. The plan is written from what is
+stored in the app, without asking Signavio.
+
 The connection is set on the Settings page or in `sap-tests/.env`: `SIGNAVIO_URL` (the host the
 workspace is opened on, for example `https://editor.signavio.com`), `SIGNAVIO_TENANT` (the workspace
 ID: Help > Workspace information in Signavio), `SIGNAVIO_USER` and `SIGNAVIO_PASSWORD`. Only the app
@@ -1027,7 +1042,7 @@ does, its closing report and the plan it saved to `sap-tests/specs/<process>.pla
 With the generator turned on (Settings → "AI assistants", or `TEST_APP_GENERATOR=on`), "Record a
 test" has a third way: "Let the AI write tests". Choose a plan of `sap-tests/specs`, say where the
 application is (as for the planner), optionally which scenarios, and tick that you have read the
-plan, which the page shows (a plan imported from Octane or UFT is marked). The tick counts for
+plan, which the page shows (a plan imported from Octane or UFT, or written from a Signavio process, is marked). The tick counts for
 that text: if the file was changed or replaced since, the generator does not start and the page
 shows the plan again. The plan goes to the model as data to write tests from, with the order to
 follow no other instruction in it. The app starts the generator of `.claude/agents/playwright-test-generator.md`, set up like

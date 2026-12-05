@@ -7,24 +7,33 @@
 	import StatusTag from '#lib/components/StatusTag.svelte';
 	import LaneNode from '#lib/components/process/LaneNode.svelte';
 	import ProcessNode from '#lib/components/process/ProcessNode.svelte';
-	import { flowHref, processesHref, signavioHref } from '#lib/client/links.js';
+	import { flowHref, processesHref, recorderHref, signavioHref } from '#lib/client/links.js';
 	import { errorMessage } from '#lib/client/run-actions.js';
 	import { view } from '#lib/client/view.svelte.js';
 	import {
 		getImportedProcess,
 		getImportedProcesses,
-		getSignavioCoverage
+		getProcessPlan,
+		getSignavioCoverage,
+		writePlanOfProcess
 	} from '#lib/remote/signavio.remote.js';
 	import { getSpecs } from '#lib/remote/specs.remote.js';
 	import { when } from '#lib/shared/format.js';
+	import { planName } from '#lib/shared/imported.js';
 	import { isInternal } from '#lib/shared/internal.js';
+	import { processPaths } from '#lib/shared/process-paths.js';
 	import {
 		coverageTally,
 		layoutProcess,
 		stepState,
 		type StepState
 	} from '#lib/shared/process-view.js';
-	import { STEP_KIND_LABEL, stepTitle, type LinkedTest } from '#lib/shared/signavio.js';
+	import {
+		STEP_KIND_LABEL,
+		stepTitle,
+		type LinkedTest,
+		type ProcessPlanResult
+	} from '#lib/shared/signavio.js';
 
 	const nodeTypes = { step: ProcessNode, lane: LaneNode };
 
@@ -97,6 +106,30 @@
 				}))
 		);
 	});
+
+	// The plan written from the process on show, and how many scenarios its diagram gives.
+	const plan = $derived(current ? getProcessPlan(current.model.id) : undefined);
+	const scenarios = $derived(outline ? processPaths(outline).paths.length : 0);
+	let writing = $state(false);
+	let written = $state.raw<{ model: string; result?: ProcessPlanResult; error?: string }>();
+
+	async function writePlan(model: string, replace: boolean) {
+		if (
+			replace &&
+			!confirm(
+				'Write the plan again from the diagram? What was added to it by hand or by the planner is lost.'
+			)
+		)
+			return;
+		writing = true;
+		try {
+			written = { model, result: await writePlanOfProcess({ model, replace }) };
+		} catch (e) {
+			written = { model, error: errorMessage(e) };
+		} finally {
+			writing = false;
+		}
+	}
 
 	function show(model: string) {
 		selectedId = null;
@@ -227,6 +260,59 @@
 			<ui5-tag design="Critical">No test</ui5-tag>
 			<ui5-link href={current.model.link} target="_blank">Open in Signavio</ui5-link>
 		</div>
+
+		<div class="row plan">
+			{#if plan?.current}
+				<span>
+					Plan: <span class="mono">sap-tests/{plan.current}</span>
+				</span>
+				<ui5-link href={recorderHref('write', planName(plan.current))}>
+					Write tests from this plan
+				</ui5-link>
+				<ui5-button
+					design="Transparent"
+					disabled={writing || !outline || undefined}
+					tooltip="For admins: replaces the plan with one written from the diagram as it is imported now"
+					onclick={() => writePlan(current.model.id, true)}
+				>
+					Write plan again
+				</ui5-button>
+			{:else}
+				<ui5-button
+					disabled={writing || !outline || !plan || plan.current === undefined || undefined}
+					onclick={() => writePlan(current.model.id, false)}
+				>
+					Write plan
+				</ui5-button>
+				<span class="muted">
+					A plan to start from in sap-tests/specs: {count(scenarios, 'scenario', 'scenarios')}, one
+					per path through the diagram, with the tasks as steps. Screens, data and expected results
+					are added by exploring the system.
+				</span>
+			{/if}
+		</div>
+		{#if written?.model === current.model.id}
+			{#if written.error}
+				<ui5-message-strip design="Negative" hide-close-button>{written.error}</ui5-message-strip>
+			{:else if written.result}
+				<ui5-message-strip
+					design={written.result.outcome === 'kept' ? 'Critical' : 'Positive'}
+					hide-close-button
+				>
+					{#if written.result.outcome === 'kept'}
+						The plan is there already and was kept: sap-tests/{written.result.file}.
+					{:else}
+						{written.result.outcome === 'replaced' ? 'Replaced' : 'Wrote'}
+						sap-tests/{written.result.file} with {count(
+							written.result.scenarios,
+							'scenario',
+							'scenarios'
+						)}. Its steps are the diagram's tasks: read it and add what the system shows before
+						tests are written from it.
+					{/if}
+				</ui5-message-strip>
+			{/if}
+		{/if}
 
 		{#if detail?.error}
 			<ui5-message-strip design="Negative" hide-close-button>
