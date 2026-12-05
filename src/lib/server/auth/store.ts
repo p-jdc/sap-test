@@ -1,7 +1,15 @@
 import { and, count, desc, eq, gt, isNull, notInArray, or, sql } from 'drizzle-orm';
 import { createHash, randomBytes } from 'node:crypto';
 import type { AppDatabase } from '../db/database.js';
-import { appActivity, appInvite, appRecovery, passkey, session, user } from '../db/schema.js';
+import {
+	appActivity,
+	appInvite,
+	appPersonView,
+	appRecovery,
+	passkey,
+	session,
+	user
+} from '../db/schema.js';
 
 /**
  * The app's own sign-in data next to Better Auth's tables: invites and the activity log, plus
@@ -269,6 +277,23 @@ export function openStore(db: AppDatabase) {
 					lastSignIn: r.lastSignIn === null ? null : new Date(r.lastSignIn).toISOString(),
 					blocked: r.banned === true
 				}));
+		},
+
+		/** Whether this person chose "Technical details", or undefined when they never chose. */
+		technical(userId: string): boolean | undefined {
+			return db
+				.select({ technical: appPersonView.technical })
+				.from(appPersonView)
+				.where(eq(appPersonView.userId, userId))
+				.get()?.technical;
+		},
+
+		setTechnical(userId: string, technical: boolean) {
+			const updatedAt = new Date();
+			db.insert(appPersonView)
+				.values({ userId, technical, updatedAt })
+				.onConflictDoUpdate({ target: appPersonView.userId, set: { technical, updatedAt } })
+				.run();
 		},
 
 		record(who: { id: string; name: string } | null, action: string, detail?: string) {

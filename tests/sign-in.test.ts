@@ -30,6 +30,7 @@ async function person(browser: Browser): Promise<Page> {
 }
 
 const button = (page: Page, text: string) => page.locator('ui5-button', { hasText: text });
+const technical = (page: Page) => page.locator('ui5-switch[accessible-name="Technical details"]');
 const signOutItem = (page: Page) =>
 	page.locator('ui5-side-navigation-item[data-action="sign-out"]');
 
@@ -127,6 +128,24 @@ test('an admin invites a member, who registers once, cannot change settings, is 
 	// Home does not send a member to Settings, where they can change nothing.
 	await expect(member.getByText('Getting started')).toBeVisible();
 	await expect(member.getByRole('link', { name: /^(Open Settings|Change)$/ })).toHaveCount(0);
+
+	// "Technical details" is kept with the person. It starts by role: on for the admin, off for a
+	// member, who then sees no tools in the navigation.
+	await expect(technical(admin)).toHaveAttribute('checked');
+	await expect(technical(member)).not.toHaveAttribute('checked');
+	await expect(member.locator('ui5-side-navigation-item[data-group="tools"]')).toHaveCount(0);
+	// A choice is found again in a browser that does not know it.
+	const saved = member.waitForResponse(
+		(r) => r.url().includes('/_app/remote/') && r.request().method() === 'POST'
+	);
+	await technical(member).click();
+	await saved;
+	await expect(member.locator('ui5-side-navigation-item[data-group="tools"]')).toHaveCount(1);
+	await member.evaluate(() => {
+		localStorage.clear();
+	});
+	await member.reload();
+	await expect(technical(member)).toHaveAttribute('checked');
 
 	await member.goto(`${APP}/settings`);
 	await expect(member.getByText('Only an admin can change these settings.')).toBeVisible();

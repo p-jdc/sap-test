@@ -5,31 +5,62 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { authClient } from '#lib/client/auth.js';
-	import { setShowBrowser, setTechnical, view } from '#lib/client/view.svelte.js';
+	import { loadPersonView, setShowBrowser, setTechnical, view } from '#lib/client/view.svelte.js';
 	import { getMe } from '#lib/remote/people.remote.js';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
 
-	const NAV = [
+	type Item = { href: string; link: ReturnType<typeof resolve>; text: string; icon: string };
+	// What everyone does every day stands at the top level.
+	const TEST: Item[] = [
 		{ href: '/', link: resolve('/'), text: 'Home', icon: 'home' },
 		{ href: '/tests', link: resolve('/tests'), text: 'Tests', icon: 'process' },
 		{ href: '/runs', link: resolve('/runs'), text: 'Results', icon: 'history' },
-		{ href: '/recorder', link: resolve('/recorder'), text: 'Record a test', icon: 'record' },
-		{ href: '/octane', link: resolve('/octane'), text: 'Import from Octane', icon: 'download' },
-		{ href: '/uft', link: resolve('/uft'), text: 'Move from UFT', icon: 'journey-arrive' },
-		{
-			href: '/signavio',
-			link: resolve('/signavio'),
-			text: 'Processes from Signavio',
-			icon: 'workflow-tasks'
-		},
 		{ href: '/processes', link: resolve('/processes'), text: 'Processes', icon: 'org-chart' },
-		{ href: '/mfs', link: resolve('/mfs'), text: 'Mock PLC', icon: 'machine' },
-		{ href: '/idoc', link: resolve('/idoc'), text: 'Mock IDoc', icon: 'inbox' },
-		{ href: '/odata', link: resolve('/odata'), text: 'Mock OData', icon: 'database' },
-		{ href: '/settings', link: resolve('/settings'), text: 'Settings', icon: 'action-settings' }
+		{ href: '/recorder', link: resolve('/recorder'), text: 'Record a test', icon: 'record' }
 	];
+	/**
+	 * The rest is grouped by job, each group one line until it is opened. `technical` groups are
+	 * tools for the people who build tests: they show with "Technical details", and while one of
+	 * their pages is open. Every page stays reachable by its address.
+	 */
+	const GROUPS: { id: string; text: string; icon: string; technical: boolean; items: Item[] }[] = [
+		{
+			id: 'import',
+			text: 'Bring tests in',
+			icon: 'download',
+			technical: false,
+			items: [
+				{ href: '/octane', link: resolve('/octane'), text: 'Import from Octane', icon: 'download' },
+				{ href: '/uft', link: resolve('/uft'), text: 'Move from UFT', icon: 'journey-arrive' },
+				{
+					href: '/signavio',
+					link: resolve('/signavio'),
+					text: 'Processes from Signavio',
+					icon: 'workflow-tasks'
+				}
+			]
+		},
+		{
+			id: 'tools',
+			text: 'Tools',
+			icon: 'wrench',
+			technical: true,
+			items: [
+				{ href: '/mfs', link: resolve('/mfs'), text: 'Mock PLC', icon: 'machine' },
+				{ href: '/idoc', link: resolve('/idoc'), text: 'Mock IDoc', icon: 'inbox' },
+				{ href: '/odata', link: resolve('/odata'), text: 'Mock OData', icon: 'database' }
+			]
+		}
+	];
+	const SETTINGS: Item = {
+		href: '/settings',
+		link: resolve('/settings'),
+		text: 'Settings',
+		icon: 'action-settings'
+	};
+	const NAV = [...TEST, ...GROUPS.flatMap((g) => g.items), SETTINGS];
 
 	// The navigation starts as an icon rail where it would otherwise take most of the window, and
 	// follows the window across that width until the user toggles it.
@@ -50,6 +81,8 @@
 	// The sign-in page stands alone; elsewhere the signed-in person (sign-in on) is at the foot of
 	// the navigation, which signs them out.
 	const signInPage = $derived(page.url.pathname === '/signin');
+	// With sign-in on, "Technical details" follows the person; signing in loads the app anew.
+	void loadPersonView();
 	// Created once, like every page's queries. On the sign-in page it answers 401, which is ignored.
 	const meQuery = getMe();
 	const me = $derived(signInPage ? null : meQuery.current);
@@ -82,6 +115,15 @@
 <svelte:head>
 	<title>{NAV.find((n) => n.href === current)?.text ?? 'Home'} · SAP Test Lab</title>
 </svelte:head>
+
+{#snippet entry(item: Item)}
+	<ui5-side-navigation-item
+		text={item.text}
+		icon={item.icon}
+		data-href={item.href}
+		selected={current === item.href || undefined}
+	></ui5-side-navigation-item>
+{/snippet}
 
 {#if signInPage}
 	{@render children()}
@@ -124,14 +166,38 @@
 		</ui5-shellbar>
 		<div class="body">
 			<ui5-side-navigation {collapsed} onselection-change={onSelect}>
-				{#each NAV as item (item.href)}
-					<ui5-side-navigation-item
-						text={item.text}
-						icon={item.icon}
-						data-href={item.href}
-						selected={current === item.href || undefined}
-					></ui5-side-navigation-item>
+				{#each TEST as item (item.href)}
+					{@render entry(item)}
 				{/each}
+				{#each GROUPS as group (group.id)}
+					{@const here = group.items.some((item) => item.href === current)}
+					{#if !group.technical || view.technical || here}
+						<ui5-side-navigation-item
+							text={group.text}
+							icon={group.icon}
+							data-group={group.id}
+							unselectable
+							expanded={here}
+						>
+							{#each group.items as item (item.href)}
+								<ui5-side-navigation-sub-item
+									text={item.text}
+									icon={item.icon}
+									data-href={item.href}
+									selected={current === item.href || undefined}
+								></ui5-side-navigation-sub-item>
+							{/each}
+						</ui5-side-navigation-item>
+					{/if}
+				{/each}
+				<!-- At the foot, apart from the daily work. -->
+				<ui5-side-navigation-item
+					slot="fixedItems"
+					text={SETTINGS.text}
+					icon={SETTINGS.icon}
+					data-href={SETTINGS.href}
+					selected={current === SETTINGS.href || undefined}
+				></ui5-side-navigation-item>
 				{#if me?.user}
 					<ui5-side-navigation-item
 						slot="fixedItems"

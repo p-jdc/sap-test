@@ -29,6 +29,13 @@
 			"when": 1796335940752,
 			"tag": "0003_signavio_process",
 			"breakpoints": true
+		},
+		{
+			"idx": 4,
+			"version": "6",
+			"when": 1796490132241,
+			"tag": "0004_person_view",
+			"breakpoints": true
 		}
 	]
 }
