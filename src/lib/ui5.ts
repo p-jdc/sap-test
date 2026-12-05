@@ -57,6 +57,7 @@ import '@ui5/webcomponents-icons/dist/menu2.js';
 import '@ui5/webcomponents-icons/dist/inspect.js';
 import '@ui5/webcomponents-icons/dist/lab.js';
 import '@ui5/webcomponents-icons/dist/machine.js';
+import '@ui5/webcomponents-icons/dist/org-chart.js';
 import '@ui5/webcomponents-icons/dist/delete.js';
 import '@ui5/webcomponents-icons/dist/download.js';
 import '@ui5/webcomponents-icons/dist/search.js';

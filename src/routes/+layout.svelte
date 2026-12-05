@@ -24,6 +24,7 @@
 			text: 'Processes from Signavio',
 			icon: 'workflow-tasks'
 		},
+		{ href: '/processes', link: resolve('/processes'), text: 'Processes', icon: 'org-chart' },
 		{ href: '/mfs', link: resolve('/mfs'), text: 'Mock PLC', icon: 'machine' },
 		{ href: '/idoc', link: resolve('/idoc'), text: 'Mock IDoc', icon: 'inbox' },
 		{ href: '/odata', link: resolve('/odata'), text: 'Mock OData', icon: 'database' },
