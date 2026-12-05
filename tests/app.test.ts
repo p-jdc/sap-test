@@ -145,7 +145,7 @@ test('the navigation is short in plain view, and the tools come with technical d
 
 	// A page of a hidden group still opens by its address, and its group shows while it is open.
 	await page.goto('/mfs');
-	await expect(page.getByRole('heading', { name: 'Mock PLC' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Mock PLC', exact: true })).toBeVisible();
 	await expect(group('tools')).toHaveAttribute('expanded');
 
 	await page.goto('/');
