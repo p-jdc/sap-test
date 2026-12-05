@@ -271,6 +271,45 @@ describe('healerOptions', () => {
 		expect(env.NOT_NAMED).toBeUndefined();
 		expect(env.HEALER_ENV_KEYS).toContain('"MY_FLAG"');
 	});
+
+	test('inside the run boundary the server starts wrapped, without passwords, and the mask writes', () => {
+		vi.stubEnv('SAP_URL', 'https://sap.example');
+		vi.stubEnv('SAP_PASSWORD', 'from-the-environment');
+		const options = healer.healerOptions(
+			{ tools: ['mcp__playwright-test__generator_write_test'], prompt: 'p' },
+			{
+				budget: 1,
+				abort: new AbortController(),
+				hooks: {},
+				serverEnv: { SAP_PASSWORD: 'from-the-store', IDOC_HUB_TOKEN: 'kept' },
+				secrets: ['from-the-store', 'from-the-environment'],
+				boundary: {
+					wrap: (cmd, args) => ({ cmd: '/sandbox', args: ['-p', 'profile', cmd, ...args] }),
+					env: { TMPDIR: '/session/tmp' }
+				}
+			}
+		);
+		const { args, env } = z
+			.object({ args: z.array(z.string()), env: z.record(z.string(), z.string()) })
+			.parse(options.mcpServers?.['playwright-test']);
+		// The mask stays outside and starts the boundary's command.
+		expect(args[0]).toMatch(/healer-mask\.ts$/);
+		expect(args.slice(1, 4)).toEqual(['/sandbox', '-p', 'profile']);
+		expect(args).toContain('run-test-mcp-server');
+		expect(env).toMatchObject({
+			SAP_URL: 'https://sap.example',
+			IDOC_HUB_TOKEN: 'kept',
+			TMPDIR: '/session/tmp',
+			HEALER_WRITE_ROOT: process.cwd()
+		});
+		expect(env.HEALER_WRITE_DIR).toMatch(/tests$/);
+		expect(env.SAP_PASSWORD).toBeUndefined();
+		// The mask still knows them, to mask what a page shows.
+		expect(env.HEALER_MASK).toContain('from-the-store');
+		// What the mask hands the server: none of its own settings.
+		expect(env.HEALER_ENV_KEYS).not.toContain('HEALER_WRITE');
+		expect(env.HEALER_ENV_KEYS).not.toContain('SAP_PASSWORD');
+	});
 });
 
 describe('modelAccess', () => {
