@@ -531,7 +531,7 @@ sign-in) to object storage when it starts and then every `TEST_APP_BACKUP_EVERY_
 new object, `<prefix>app-<UTC time>.sqlite`, for example `sap-test-lab/app-20261203T221039Z.sqlite`: a
 complete database as of one moment, also while tests run. While the copy is written the app answers no
 requests: a moment for a small database, seconds for a large one. A backup that fails, or whose upload
-takes longer than 30 minutes, is logged and tried again at the next interval. With a bucket but without working settings, the app does not start and says what is
+takes longer than 30 minutes and is then cancelled, is logged and tried again at the next interval. With a bucket but without working settings, the app does not start and says what is
 missing.
 
 The storage must speak the S3 protocol (AWS S3, MinIO, Ceph, Google Cloud Storage's S3 interface). Azure
@@ -552,6 +552,12 @@ everybody signs in again with their passkey.
 The app always uses the address and region set here, never `S3_ENDPOINT`, `AWS_ENDPOINT` or `AWS_REGION`
 from its environment. It does not start with `S3_SESSION_TOKEN` or `AWS_SESSION_TOKEN` set, because the
 client would send that token along with the backup's own key.
+
+For the upload the copy lies in `TEST_APP_DATA_DIR/backup`, a folder of this user only. The app removes
+its own copies there (`app-<UTC time>.sqlite`) before and after each backup and leaves other files alone.
+The folder must not be a link. A backup is sent in one request, which S3 accepts up to 5 GB; a larger database fails with a message
+that says so. The upload's address is signed for 5 minutes: the app's clock must be in step with the
+storage's, and a proxy that takes the whole file before passing it on must get it within that time.
 
 Not in the backup: the files of each run under `TEST_APP_DATA_DIR/runs` (reports, screenshots, videos,
 traces). After a restore the run history is complete, but runs whose files are gone show no report.
