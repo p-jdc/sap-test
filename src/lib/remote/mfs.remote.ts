@@ -1,12 +1,11 @@
 import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
-import { recordActivity, requireAdmin } from '#lib/server/auth/access.js';
+import { recordActivity } from '#lib/server/auth/access.js';
 import {
 	listScenarios,
 	listSetups,
 	mfsAction,
-	mfsNeedsAdmin,
 	mfsStatus,
 	SETUP_NAME,
 	startEmulator,
@@ -22,11 +21,10 @@ const objectId = z.string().regex(/^[A-Za-z0-9-]{1,20}$/);
 
 /**
  * Runs an action against the Mock PLC and notes it in the activity log; its refusal (unknown HU, wrong state,
- * …) reaches the page as a 409. A Mock PLC that runs elsewhere (MFS_EMULATOR_URL) or in mode `ewm` may be
- * connected to a real EWM: only an admin changes anything on it.
+ * …) reaches the page as a 409. Everyone who is signed in may, also on a Mock PLC that runs elsewhere
+ * (MFS_EMULATOR_URL) or in mode `ewm`, connected to a real EWM: that is what it is tested with. The log says who.
  */
 async function act(what: string, path: string, body: unknown) {
-	if (mfsNeedsAdmin(mfsStatus())) requireAdmin();
 	try {
 		await mfsAction(path, body);
 	} catch (e) {
@@ -49,8 +47,6 @@ export const startMfs = command(
 		scenario: z.string().regex(SETUP_NAME).optional()
 	}),
 	async (input) => {
-		// `ewm` opens the PLC ports on MFS_HOST for a real EWM; `demo` stays on this computer.
-		if (input.mode === 'ewm') requireAdmin();
 		const before = mfsStatus().startedAt;
 		try {
 			await startEmulator(input);
@@ -66,8 +62,6 @@ export const startMfs = command(
 );
 
 export const stopMfs = command(async () => {
-	// Whoever may start one in this mode may stop it.
-	if (mfsNeedsAdmin(mfsStatus())) requireAdmin();
 	const stopped = stopEmulator();
 	if (stopped) await recordActivity('Mock PLC: stopped');
 	return { stopped };

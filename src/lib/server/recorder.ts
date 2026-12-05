@@ -6,7 +6,6 @@ import {
 	acceptsSelfSigned,
 	SELF_SIGNED_SETTING
 } from '../../../sap-tests/sap-plugin/self-signed.js';
-import { authMode, listensLocally } from './auth/policy.js';
 import { readTestEnv } from './env-file.js';
 import { lineSplitter } from './lines.js';
 import { allowsCredentials, sameOrigin } from './origin.js';
@@ -54,16 +53,6 @@ export function recorderState(): RecorderState {
 	return state;
 }
 
-/**
- * Whether starting a recording is an admin's: always, unless the app is local in the app's usual
- * sense, sign-in off and listening on this computer only. The recording browser opens on the app's
- * computer, signed in with the stored SAP login; with sign-in on, the people using the app may sit
- * elsewhere (behind a proxy on the same machine HOST is still local), and nobody is in front of it.
- */
-export function recordingNeedsAdmin(mode = authMode(), local = listensLocally()): boolean {
-	return !(mode === 'off' && local);
-}
-
 export type RecordInput = {
 	/** The folder under tests/ to save in: one of a system's record targets (systems.ts). */
 	folder: string;
@@ -76,7 +65,34 @@ export type RecordInput = {
 	noLogin?: boolean;
 	/** Who starts the recording, with sign-in on: only they and admins may stop it. */
 	by?: Pick<Person, 'id' | 'name'>;
+	/**
+	 * The caller may only start on the system's own address: a member with sign-in on. An admin,
+	 * and anyone with sign-in off, may give another start URL.
+	 */
+	ownAddressOnly?: boolean;
 };
+
+/**
+ * Why a start URL is refused to a caller who may only record on the system's own address, or
+ * undefined when it is allowed. The recording browser opens on the app's computer, so a free
+ * address would let a member make that computer open any page, also one inside its network.
+ * `url` is what the caller sent (empty: the system's address), `home` the system's address from
+ * the settings.
+ */
+export function startAddressRefusal(
+	ownAddressOnly: boolean,
+	url: string | undefined,
+	home: string | undefined,
+	urlVar: string,
+	title: string
+): string | undefined {
+	if (!ownAddressOnly) return undefined;
+	if (!home)
+		return `${urlVar} is not set, and only an admin can record on an address that is not ${title}'s own.`;
+	if (url && !sameOrigin(url, home))
+		return `Only an admin can record on another address: the start URL must be on the same host as ${urlVar}.`;
+	return undefined;
+}
 
 const RECORDED_IMPORT = /from\s+['"]@playwright\/test['"]/;
 
@@ -590,7 +606,7 @@ function saveNew(file: string, source: string): string {
 export async function startRecording(
 	input: RecordInput,
 	limitMs = RECORDING_LIMIT_MS
-): Promise<{ ok: true; file: string } | { ok: false; error: string }> {
+): Promise<{ ok: true; file: string } | { ok: false; error: string; refused?: boolean }> {
 	const { systems, error } = readSystems();
 	if (error) return { ok: false, error };
 	const system = systems.find((s) => s.record.some((t) => t.folder === input.folder));
@@ -619,6 +635,14 @@ export async function startRecording(
 	if (existsSync(full)) return { ok: false, error: `${file} already exists.` };
 
 	const { url: urlVar, user, password } = system.env;
+	const refusal = startAddressRefusal(
+		input.ownAddressOnly === true,
+		input.url,
+		env[urlVar],
+		urlVar,
+		system.title
+	);
+	if (refusal) return { ok: false, refused: true, error: refusal };
 	const url = input.url || env[urlVar];
 	if (!url)
 		return {

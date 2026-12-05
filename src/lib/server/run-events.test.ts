@@ -1,7 +1,17 @@
 import { describe, expect, test } from 'vitest';
 import { must } from '../../test/must.js';
 import { SETUP_DIR, TESTS_DIR, TESTS_ROOT } from './paths.js';
-import { applyEvent, liveSnapshot, type ReporterEvent } from './run-events.js';
+import {
+	applyEvent,
+	eventPrefix,
+	liveSnapshot,
+	MAX_STEPS,
+	newEventToken,
+	parseEvent,
+	splitAtEvent,
+	type ReporterEvent
+} from './run-events.js';
+import { redactor } from './redact.js';
 import type { RunState, TestStatus } from '#lib/shared/types.js';
 
 const DIR = '/data/runs/r1';
@@ -238,5 +248,107 @@ describe('liveSnapshot', () => {
 		expect(snapshot.log).toHaveLength(2);
 		expect(must(state.tests[0]).steps).toHaveLength(1);
 		expect(must(state.tests[0]).stepsOmitted).toBeUndefined();
+	});
+});
+
+describe('parseEvent', () => {
+	const prefix = eventPrefix('a'.repeat(48));
+	const ended = { type: 'end', status: 'passed', duration: 1 };
+
+	test("a line with the run's token and an event's shape is an event", () => {
+		expect(parseEvent(prefix + JSON.stringify(ended), prefix)).toEqual(ended);
+	});
+
+	test("without the token, or with another run's, a line is no event", () => {
+		expect(parseEvent('@@pwlive@@' + JSON.stringify(ended), prefix)).toBeUndefined();
+		const other = eventPrefix(newEventToken());
+		expect(other).not.toBe(prefix);
+		expect(parseEvent(other + JSON.stringify(ended), prefix)).toBeUndefined();
+	});
+
+	test('a secret across the limit of a step title is masked before the title is cut', () => {
+		const secret = 'Pw-of-the-test-user';
+		const begun = {
+			type: 'stepBegin',
+			testId: 't',
+			stepId: 's',
+			// The cut at 2000 characters falls into the middle of the secret.
+			title: 'x'.repeat(1990) + secret,
+			category: 'test.step',
+			startTime: '2026-01-01T00:00:00.000Z'
+		};
+		const mask = redactor([secret]);
+		const event = parseEvent(prefix + JSON.stringify(begun), prefix, mask);
+		expect(JSON.stringify(event)).not.toContain('Pw-of');
+		expect(event).toMatchObject({ title: 'x'.repeat(1990) + '***' });
+		// Without the mask the first part of the secret is what the cut leaves.
+		expect(JSON.stringify(parseEvent(prefix + JSON.stringify(begun), prefix))).toContain('Pw-of');
+	});
+
+	test("a line that is no JSON, or has no event's shape, is dropped", () => {
+		expect(parseEvent(prefix + '{not json', prefix)).toBeUndefined();
+		expect(parseEvent(prefix + '{"type":"end"}', prefix)).toBeUndefined();
+		expect(parseEvent(prefix + '{"type":"other"}', prefix)).toBeUndefined();
+		const bad = { type: 'testEnd', testId: 'a', status: 'won', expectedStatus: 'passed' };
+		expect(parseEvent(prefix + JSON.stringify(bad), prefix)).toBeUndefined();
+	});
+
+	test('a very long title is cut, not refused', () => {
+		const begun = {
+			type: 'stepBegin',
+			testId: 'a',
+			stepId: 's1',
+			title: 't'.repeat(5000),
+			category: 'pw:api',
+			startTime: ''
+		};
+		expect(parseEvent(prefix + JSON.stringify(begun), prefix)).toMatchObject({
+			type: 'stepBegin',
+			title: 't'.repeat(2000) + ' …'
+		});
+	});
+});
+
+describe('splitAtEvent', () => {
+	const prefix = eventPrefix('a'.repeat(48));
+	const ended = { type: 'end', status: 'passed', duration: 1 };
+
+	test('a line without the prefix is output, one that starts with it an event', () => {
+		expect(splitAtEvent('plain output', prefix)).toEqual({ output: 'plain output' });
+		const line = prefix + JSON.stringify(ended);
+		expect(splitAtEvent(line, prefix)).toEqual({ output: '', event: line });
+	});
+
+	test('output that ran into an event line is split from it, and the event still parses', () => {
+		const { output, event } = splitAtEvent('abc' + prefix + JSON.stringify(ended), prefix);
+		expect(output).toBe('abc');
+		expect(parseEvent(must(event), prefix)).toEqual(ended);
+	});
+
+	test("the output part never holds the run's token, also before a malformed event", () => {
+		const { output, event } = splitAtEvent('abc' + prefix + '{not json', prefix);
+		expect(output).not.toContain(prefix);
+		expect(parseEvent(must(event), prefix)).toBeUndefined();
+	});
+
+	test("a marker with another run's token stays output", () => {
+		const line = 'abc' + eventPrefix('b'.repeat(48)) + JSON.stringify(ended);
+		expect(splitAtEvent(line, prefix)).toEqual({ output: line });
+	});
+});
+
+describe('steps', () => {
+	test('a test keeps a limited number of steps', () => {
+		const state = started(['a']);
+		for (let i = 0; i < MAX_STEPS + 10; i++)
+			applyEvent(state, DIR, {
+				type: 'stepBegin',
+				testId: 'a',
+				stepId: 's' + i,
+				title: 'step',
+				category: 'pw:api',
+				startTime: ''
+			});
+		expect(must(state.tests[0]).steps).toHaveLength(MAX_STEPS);
 	});
 });

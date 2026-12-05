@@ -13,7 +13,6 @@ import {
 	listScenarios,
 	listSetups,
 	mfsAction,
-	mfsNeedsAdmin,
 	mfsStatus,
 	missingPackages,
 	readyPort,
@@ -260,16 +259,6 @@ describe('Mock PLC start line', () => {
 			readyPort('MFS_READY → GR refused (NORT): the layout has no connection')
 		).toBeUndefined();
 		expect(readyPort('MFS_READY {')).toBeUndefined();
-	});
-});
-
-describe('Mock PLC for admins only', () => {
-	test("one that runs elsewhere or in mode ewm; the demo on this computer is anyone's", () => {
-		expect(mfsNeedsAdmin({ external: true })).toBe(true);
-		expect(mfsNeedsAdmin({ external: false, mode: 'ewm' })).toBe(true);
-		expect(mfsNeedsAdmin({ external: false, mode: 'demo' })).toBe(false);
-		// Not running: nothing to change, and anyone may start a demo.
-		expect(mfsNeedsAdmin({ external: false })).toBe(false);
 	});
 });
 

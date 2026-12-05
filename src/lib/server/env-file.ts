@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { PLAYWRIGHT_PACKAGE, playwrightNode, RECORDER_PACKAGE } from './node-cli.js';
 import { sameOrigin } from './origin.js';
+import type { Login } from './redact.js';
 import { TESTS_ROOT } from './paths.js';
 import { keychain, type SecretStore } from './secret-store.js';
 import {
@@ -198,16 +199,25 @@ function childVars({ values, withheld }: Resolved): Record<string, string> {
  */
 export async function runSettings(
 	store: SecretStore = keychain()
-): Promise<{ env: Record<string, string>; secrets: string[] }> {
+): Promise<{ env: Record<string, string>; secrets: string[]; logins: Login[] }> {
 	const resolved = await resolveSettings(store);
 	// Every value a password setting has anywhere, not only the one in effect: masking one too
 	// many costs nothing, and a password that is set but shadowed must not show up either.
-	const secrets = secretSettings().flatMap((name) =>
-		[resolved.values.get(name)?.value, process.env[name], resolved.fromFile[name]].filter(
-			(value): value is string => Boolean(value)
+	const everywhere = (name: SettingName) => [
+		...new Set(
+			[resolved.values.get(name)?.value, process.env[name], resolved.fromFile[name]].filter(
+				(value): value is string => Boolean(value)
+			)
 		)
+	];
+	const secrets = secretSettings().flatMap((name) => everywhere(name));
+	// Each system's user with its password, to mask what HTTP Basic makes of the two.
+	const logins = credentialGroups().flatMap(({ credentials: [user, password] }) =>
+		user && password
+			? everywhere(user).flatMap((u) => everywhere(password).map((p) => ({ user: u, password: p })))
+			: []
 	);
-	return { env: childVars(resolved), secrets: [...new Set(secrets)] };
+	return { env: childVars(resolved), secrets: [...new Set(secrets)], logins };
 }
 
 /**

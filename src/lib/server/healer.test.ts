@@ -255,6 +255,22 @@ describe('healerOptions', () => {
 		expect(env.GOOGLE_APPLICATION_CREDENTIALS).toBeUndefined();
 		expect(env.PATH).toBeDefined();
 	});
+
+	test('the server gets the variables TEST_APP_CHILD_ENV names, as a run does', () => {
+		vi.stubEnv('MY_FLAG', '1');
+		vi.stubEnv('NOT_NAMED', '2');
+		vi.stubEnv('TEST_APP_CHILD_ENV', 'MY_FLAG');
+		const options = healer.healerOptions(
+			{ tools: ['mcp__playwright-test__test_run'], prompt: 'p' },
+			{ budget: 1, abort: new AbortController(), hooks: {}, serverEnv: {}, secrets: [] }
+		);
+		const { env } = z
+			.object({ env: z.record(z.string(), z.string()) })
+			.parse(options.mcpServers?.['playwright-test']);
+		expect(env.MY_FLAG).toBe('1');
+		expect(env.NOT_NAMED).toBeUndefined();
+		expect(env.HEALER_ENV_KEYS).toContain('"MY_FLAG"');
+	});
 });
 
 describe('modelAccess', () => {

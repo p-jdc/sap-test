@@ -53,6 +53,48 @@ beforeEach(() => {
 	for (const name of ['SAP_URL', 'SAP_USERNAME', 'SAP_PASSWORD', 'ARIBA_URL']) vi.stubEnv(name, '');
 });
 
+describe('the start page of a recording', () => {
+	const HOME = 'https://sap.example.com/fiori';
+	/** The rule for a member (`true`) or for an admin and sign-in off (`false`). */
+	async function rule() {
+		const { recorder } = await recorderWith(SAP);
+		return (ownAddressOnly: boolean, url?: string, home: string | undefined = HOME) =>
+			recorder.startAddressRefusal(ownAddressOnly, url, home, 'SAP_URL', 'SAP test system');
+	}
+
+	test('a member records on the system: its address, a page on it, or no start page', async () => {
+		const refusal = await rule();
+		expect(refusal(true)).toBeUndefined();
+		expect(refusal(true, HOME)).toBeUndefined();
+		expect(refusal(true, 'https://sap.example.com/sap/bc/gui/sap/its/webgui')).toBeUndefined();
+	});
+
+	test('a member is refused another host, port or scheme, and an address that is none', async () => {
+		const refusal = await rule();
+		for (const url of [
+			'https://evil.example.net/fiori',
+			'https://sap.example.com:8443/fiori',
+			'http://sap.example.com/fiori',
+			'https://sap.example.com.evil.example.net/',
+			'http://169.254.169.254/latest/meta-data/',
+			'not an address'
+		])
+			expect(refusal(true, url)).toContain('Only an admin can record on another address');
+	});
+
+	test('a member is refused when the system has no address, with or without a start page', async () => {
+		const refusal = await rule();
+		expect(refusal(true, undefined, '')).toContain('SAP_URL is not set');
+		expect(refusal(true, 'https://sap.example.com/', '')).toContain('SAP_URL is not set');
+	});
+
+	test('an admin, and anyone with sign-in off, may give any start page', async () => {
+		const refusal = await rule();
+		expect(refusal(false, 'https://evil.example.net/')).toBeUndefined();
+		expect(refusal(false, undefined, '')).toBeUndefined();
+	});
+});
+
 // Every case here is refused before the recorder would start a browser.
 describe('startRecording refuses', () => {
 	test('a start URL on another host when it would log in with the .env credentials', async () => {
@@ -120,6 +162,35 @@ describe('startRecording refuses', () => {
 			noLogin: true
 		});
 		expect(JSON.stringify(result)).toContain('same host as SAP_URL');
+	});
+
+	test('a member a start page that is not on the system, also for a page without login', async () => {
+		const { dir, recorder } = await recorderWith(`${SAP}ARIBA_URL=https://ariba.example.com/\n`);
+		const results = await Promise.all(
+			[
+				{ folder: 'ariba', name: 'x', url: 'https://evil.example.net/' },
+				{ folder: 'ariba', name: 'x', url: 'http://127.0.0.1:8080/' },
+				{ folder: 'fiori', name: 'x', url: 'https://ui5.example.com/cart/', noLogin: true }
+			].map((input) => recorder.startRecording({ ...input, ownAddressOnly: true }))
+		);
+		for (const result of results) {
+			expect(result).toMatchObject({ ok: false, refused: true });
+			expect(JSON.stringify(result)).toContain('Only an admin can record on another address');
+		}
+		expect(recorder.recorderState().status).toBe('idle');
+		expect(existsSync(join(dir, 'tests'))).toBe(false);
+	});
+
+	test('a member any start page for a system whose address is not set', async () => {
+		const { recorder } = await recorderWith(SAP);
+		const result = await recorder.startRecording({
+			folder: 'ariba',
+			name: 'x',
+			url: 'https://ariba.example.com/',
+			ownAddressOnly: true
+		});
+		expect(result).toMatchObject({ ok: false, refused: true });
+		expect(JSON.stringify(result)).toContain('ARIBA_URL is not set');
 	});
 
 	test('a folder no system records into', async () => {
@@ -693,26 +764,6 @@ describe('typedNote', () => {
 		expect(recorder.typedNote('web', `\tawait page.getByRole('button').click();\n`)).toEqual([]);
 		expect(recorder.typedNote('ui5', typing)).toEqual([]);
 		expect(recorder.typedNote('webgui', typing)).toEqual([]);
-	});
-});
-
-describe('recordingNeedsAdmin', () => {
-	test('only a local app with sign-in off lets anyone start a recording', async () => {
-		const { recorder } = await recorderWith(SAP);
-		expect(recorder.recordingNeedsAdmin('off', true)).toBe(false);
-		// Sign-in on with a local HOST: a proxy on the same machine brings people from elsewhere.
-		expect(recorder.recordingNeedsAdmin('passkey', true)).toBe(true);
-		expect(recorder.recordingNeedsAdmin('passkey', false)).toBe(true);
-		expect(recorder.recordingNeedsAdmin('off', false)).toBe(true);
-	});
-
-	test('reads the mode and the address from the environment', async () => {
-		const { recorder } = await recorderWith(SAP);
-		vi.stubEnv('TEST_APP_AUTH', 'passkey');
-		vi.stubEnv('HOST', '127.0.0.1');
-		expect(recorder.recordingNeedsAdmin()).toBe(true);
-		vi.stubEnv('TEST_APP_AUTH', 'off');
-		expect(recorder.recordingNeedsAdmin()).toBe(false);
 	});
 });
 

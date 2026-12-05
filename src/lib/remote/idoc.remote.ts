@@ -1,7 +1,7 @@
 import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
-import { recordActivity, requireAdmin } from '#lib/server/auth/access.js';
+import { recordActivity } from '#lib/server/auth/access.js';
 import { IDOC_SAP_SYSTEMS } from '#lib/shared/idoc.js';
 import {
 	clearInbox,
@@ -12,7 +12,6 @@ import {
 	SAMPLE_NAME,
 	sendSample,
 	sendSampleToSap,
-	sendsIntoSap,
 	sentSummary,
 	setPartnerReply,
 	startReceiver,
@@ -41,15 +40,13 @@ export const getIdocSamples = query(() => listSamples());
 
 export const getRawIdoc = query(z.number().int().positive(), (seq) => act(() => rawRequest(seq)));
 
-// The receiver is one for everyone, and it holds the logins for SAP: an admin starts and stops it.
+// The receiver is one for everyone. Whoever is signed in starts and stops it; the activity log says who.
 export const startIdocReceiver = command(async () => {
-	requireAdmin();
 	await act(() => startReceiver());
 	await recordActivity('Started the IDoc receiver');
 });
 
 export const stopIdocReceiver = command(async () => {
-	requireAdmin();
 	const stopped = stopReceiver();
 	if (stopped) await recordActivity('Stopped the IDoc receiver');
 	return { stopped };
@@ -93,18 +90,14 @@ export const sendIdocSample = command(
 );
 
 /**
- * Sends a sample IDoc into SAP through the receiver, in CPI's place. Into an SAP system only an admin may: it
- * creates documents there under the receiver's login, as any partner that login may post for. Into a stand-in
- * for SAP everyone may.
+ * Sends a sample IDoc into SAP through the receiver, in CPI's place: into an SAP system it creates documents
+ * there under the receiver's login, as any partner that login may post for. Everyone who is signed in may, since
+ * that is what the samples are for; the activity log says who sent what.
  */
 export const sendIdocSampleToSap = command(
 	z.object({ name: z.string().regex(SAMPLE_NAME), to: z.enum(IDOC_SAP_SYSTEMS) }),
 	async ({ name, to }) => {
-		const intoSap = await act(() => sendsIntoSap(to));
-		if (intoSap) requireAdmin();
-		// Without the admin check the send is marked for a stand-in only, and the receiver refuses it if an SAP
-		// system would take it: the answer to the question above and the send are two requests.
-		const sent = await act(() => sendSampleToSap(name, to, !intoSap));
+		const sent = await act(() => sendSampleToSap(name, to));
 		// Who did it belongs in the activity log, like starting a run; and what went out, since the sample can be
 		// changed or deleted afterwards.
 		await recordActivity(

@@ -131,14 +131,6 @@ export function mfsStatus(): MfsStatus {
 }
 
 /**
- * Whether only an admin may change this Mock PLC: one that runs elsewhere is shared, and one in mode `ewm`
- * has its PLC ports open for a real EWM. The demo on this computer is anyone's.
- */
-export function mfsNeedsAdmin(status: Pick<MfsStatus, 'external' | 'mode'>): boolean {
-	return status.external || status.mode === 'ewm';
-}
-
-/**
  * The packages the Mock PLC's source files import: bare specifiers, without `node:` built-ins and relative paths.
  * Read from the files themselves, so the check below follows the code when its dependencies change.
  */
