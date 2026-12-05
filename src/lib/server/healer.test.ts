@@ -298,12 +298,13 @@ describe('healerOptions', () => {
 		expect(args).toContain('run-test-mcp-server');
 		expect(env).toMatchObject({
 			SAP_URL: 'https://sap.example',
-			IDOC_HUB_TOKEN: 'kept',
 			TMPDIR: '/session/tmp',
 			HEALER_WRITE_ROOT: process.cwd()
 		});
 		expect(env.HEALER_WRITE_DIR).toMatch(/tests$/);
 		expect(env.SAP_PASSWORD).toBeUndefined();
+		// Nor a token of the app's own mocks, which is on no password list.
+		expect(env.IDOC_HUB_TOKEN).toBeUndefined();
 		// The mask still knows them, to mask what a page shows.
 		expect(env.HEALER_MASK).toContain('from-the-store');
 		// What the mask hands the server: none of its own settings.

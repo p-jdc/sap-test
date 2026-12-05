@@ -10,7 +10,7 @@
 //   sockets too;
 // - files: no home folder, no other volume, no temporary files of other programs, and of this
 //   repository only the packages and the test project, without its settings file and its saved
-//   sign-in sessions. It writes to the session's own folder and the browser tools' folder only,
+//   sign-in sessions. It writes to the session's own folder only (the browser tools' files too),
 //   so not to a test either: the mask writes the generator's tests (test-writer.ts);
 // - nothing else of the computer: no keychain, no clipboard, no Apple events, no other program's
 //   processes, no starting an app outside the boundary.
@@ -162,7 +162,7 @@ function browserFolder(binary: string): string {
 
 /**
  * The boundary for one session, or null where this computer has none. `output` is the session's
- * own folder, `shared` what it writes besides (the browser tools' folder), `proxy` the address of
+ * own folder, `shared` what it writes besides, `proxy` the address of
  * its proxy and `node` the program its tests run on.
  */
 export function runBoundary(

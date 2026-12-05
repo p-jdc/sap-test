@@ -16,7 +16,6 @@ import {
 	activeHealing,
 	agentProblem,
 	appIsLocal,
-	BROWSER_FILES,
 	browserFiles,
 	healerOptions,
 	moveBrowserFiles
@@ -511,7 +510,9 @@ async function startSession(
 		try {
 			boundary = runBoundary({
 				output: files.output,
-				shared: [BROWSER_FILES],
+				// The browser tools' files go to the session's temporary folder: the repository's
+				// folder for them is not writable inside.
+				shared: [],
 				proxy: proxy.url,
 				node: playwrightCommand([]).cmd
 			});

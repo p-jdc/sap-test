@@ -358,7 +358,7 @@ function healerTask(
  * The browser tools of the MCP server write their console logs and snapshots to .playwright-mcp
  * in the folder Claude Code works in (the repository root), not to a folder of their own.
  */
-export const BROWSER_FILES = resolve(APP_ROOT, '.playwright-mcp');
+const BROWSER_FILES = resolve(APP_ROOT, '.playwright-mcp');
 export const browserFiles = () =>
 	new Set(existsSync(BROWSER_FILES) ? readdirSync(BROWSER_FILES) : []);
 
@@ -409,6 +409,9 @@ const SYSTEM_ENV = new Set([
 /** Settings of the test project and its tools by their prefix. */
 const TEST_ENV = /^(SAP_|ARIBA_|ODATA_|IDOC_|MFS_|PLAYWRIGHT_|PW_|NODE_|LC_)/;
 
+/** Names of settings that hold a credential, whatever list they are on. */
+const CREDENTIAL_NAME = /TOKEN|PASSWORD|PASSWD|SECRET|KEY|CREDENTIAL/i;
+
 /**
  * The MCP server's environment: the tests' settings (those this app knows, the saved ones, the
  * test project's prefixes) and what the system needs, not the rest of this app's environment
@@ -424,10 +427,13 @@ function serverEnv(extra: Record<string, string>, secrets: readonly string[], bo
 		if (value !== undefined && (SYSTEM_ENV.has(key) || known.has(key) || TEST_ENV.test(key)))
 			env[key] = value;
 	// Inside the run boundary nothing signs in, and a test there can read the environment its
-	// server started with: no password goes in.
+	// server started with: no password goes in, and nothing whose name says it is a credential
+	// (the tokens of the app's own mocks among them).
 	const secret = new Set(secrets);
 	const allowed = Object.fromEntries(
-		Object.entries({ ...env, ...extra }).filter(([, value]) => !bounded || !secret.has(value))
+		Object.entries({ ...env, ...extra }).filter(
+			([name, value]) => !bounded || !(secret.has(value) || CREDENTIAL_NAME.test(name))
+		)
 	);
 	return {
 		...allowed,
