@@ -32,13 +32,16 @@ For every scenario (a `#### ` heading) of every plan in `plans/`:
 
 1. Starts a generator session on that one scenario, at the plan's address from `plans.json`,
    exactly as the page "Let the AI write tests" does. The app's rules apply: the generator cannot
-   run code or tests, and reaches only the application's host.
+   run code in the server and reaches only the application's host. Where this computer has the
+   run boundary (macOS), it runs each test it wrote and corrects it, at most three times; a
+   result from such a computer and one from a computer without the boundary measure different
+   generators and are not to be compared.
 2. Takes the place of the person who reads the test (keeps it), then scores the file:
    - **Clean:** no type error in the file (`tsc -p sap-tests`) and no linter finding
      (`oxlint`, with the rules for SAP tests).
    - **Quality check:** the findings the Tests page would show (CSS on SAP screens, fixed waits
      and so on).
-   - **Passed:** one run with Playwright, no retry.
+   - **Passed:** one run with Playwright, no retry, of the file as the session left it.
    - **Can fail:** for a test that passed, the expected value of its last assertion is changed
      and the test runs again. It must fail; a test that still passes checks nothing there.
    - **Assertions / planned:** assertions in the code against `expect:` entries in the plan.

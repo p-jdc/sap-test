@@ -355,6 +355,18 @@ export type GeneratedTest = {
 	hash: string | null;
 	/** It still holds what the generator wrote, and no person has read it. */
 	unread: boolean;
+	/** What the generator's own runs of it showed, inside the run boundary; absent when it ran none. */
+	ran?: GeneratorRuns;
+};
+
+/** The runs of one test in the generator session that wrote it. */
+export type GeneratorRuns = {
+	/** How often the session started it. */
+	runs: number;
+	/** How its latest run ended; absent while it runs, or when the session ended in it. */
+	last?: 'passed' | 'failed';
+	/** The generator wrote the file again after that run: the code as it is now has not run. */
+	changed?: boolean;
 };
 
 /**
@@ -384,6 +396,8 @@ export interface PlannerState {
 	kind?: 'plan' | 'write';
 	/** Generator: the test files it wrote, from the repository root. */
 	tests?: string[];
+	/** Generator: the runs of its own tests inside the run boundary, by file. */
+	runs?: Record<string, GeneratorRuns>;
 	/** Generator: what a person did with its tests after reading them. */
 	review?: 'run' | 'kept' | 'discarded';
 	/** The estimated cost of the model calls, in US dollars. */
