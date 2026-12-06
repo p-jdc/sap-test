@@ -1,4 +1,5 @@
-import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import nodePath from 'node:path';
 import { endpointOf, type MayBeInternal } from './agent-proxy.js';
 import { toolDecision, type ToolDecision, type ToolInput } from './healer-rules.js';
@@ -26,11 +27,25 @@ export type PlannerLimits = {
 	 * scheme or port is not the session's.
 	 */
 	endpoints?: ReadonlySet<string>;
-	/** The plan this session saved before, which it may save again. */
+	/** The plan this session saved before, or started from, which it may save again. */
 	ownPlan?: string;
+	/**
+	 * With `ownPlan`, for a session that started from that plan and has not saved yet: the SHA-256
+	 * of the plan as the person read it. A file with another text is not replaced.
+	 */
+	givenHash?: string;
 	/** The results folder of the seed test it starts. */
 	outputDir?: string;
 };
+
+/** Whether a file holds the text with this SHA-256. */
+function holds(file: string, hash: string): boolean {
+	try {
+		return createHash('sha256').update(readFileSync(file, 'utf8')).digest('hex') === hash;
+	} catch {
+		return false;
+	}
+}
 
 export type PlannerDecision = ToolDecision | { allow: true; plan: string };
 
@@ -147,6 +162,13 @@ export function plannerDecision(
 				return {
 					allow: false,
 					reason: `${rel} exists already; choose another file name.`
+				};
+			// A plan it started from is replaced as the person read it, or not at all: what someone
+			// wrote into it since is not the planner's to overwrite.
+			if (limits.givenHash && rel === limits.ownPlan && !holds(file, limits.givenHash))
+				return {
+					allow: false,
+					reason: `${rel} was changed while you worked, so it is not replaced. Finish with your report, and put the completed plan into it.`
 				};
 			return { allow: true, plan: rel };
 		}

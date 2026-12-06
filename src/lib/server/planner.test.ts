@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { must } from '../../test/must.js';
 import type { PlannerState } from '#lib/shared/types.js';
 
 // paths.ts reads TEST_APP_DATA_DIR when it is first imported.
@@ -46,6 +47,37 @@ describe('startPlanning', () => {
 		expect(planner.plannerProblem()).toMatch(/cannot be read, so no test code runs/);
 		const result = await planner.startPlanning({ address: 'https://example.org', flow: 'x' });
 		expect(result).toHaveProperty('error', expect.stringMatching(/so no test code runs/));
+		expect(planner.activePlanning()).toBeNull();
+	});
+});
+
+const PLAN = 'shopping-cart-checkout.plan.md';
+const startFrom = (plan: string, hash: string, flow = '') =>
+	planner.startPlanning({ address: 'https://example.org', flow, plan, hash });
+
+describe('startPlanning from a plan', () => {
+	test('takes only a plan of sap-tests/specs, as the person read it', async () => {
+		expect(await startFrom('../CLAUDE.md', 'x')).toEqual({
+			ok: false,
+			error: 'Choose a plan from sap-tests/specs.'
+		});
+		expect(await startFrom('none.plan.md', 'x')).toEqual({
+			ok: false,
+			error: 'The plan sap-tests/specs/none.plan.md cannot be read.'
+		});
+		expect(await startFrom(PLAN, 'x')).toHaveProperty(
+			'error',
+			expect.stringMatching(/is not the text you read/)
+		);
+		expect(planner.activePlanning()).toBeNull();
+	});
+
+	test('needs no description, and is held by the same switch as any planner session', async () => {
+		const { hash } = must(planner.planToRead(PLAN));
+		expect(await startFrom(PLAN, hash)).toHaveProperty(
+			'error',
+			expect.stringMatching(/^The planner is off/)
+		);
 		expect(planner.activePlanning()).toBeNull();
 	});
 });

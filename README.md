@@ -839,7 +839,8 @@ or with the planner, before tests are written from it. A lane or pool that names
 `sap-tests/systems.json` by its ID or title is listed with that system, and when exactly one system
 is named the plan starts signed in to it. A plan that exists is kept, also after the model was
 renamed; **Write plan again** replaces it and is for admins. The plan is written from what is
-stored in the app, without asking Signavio.
+stored in the app, without asking Signavio. From there, **Let the planner complete this plan** opens the
+planner with the plan chosen (see "The planner in the app").
 
 The connection is set on the Settings page or in `sap-tests/.env`: `SIGNAVIO_URL` (the host the
 workspace is opened on, for example `https://editor.signavio.com`), `SIGNAVIO_TENANT` (the workspace
@@ -991,6 +992,14 @@ does, its closing report and the plan it saved to `sap-tests/specs/<process>.pla
 - The planner writes a plan and no test code. Nothing is committed: a person reads the plan and
   corrects it before tests are written from it: by the generator in the app (below), or in
   Claude Code, VS Code or Codex.
+- It can start from a plan instead of a description: "Start from" lists the plans of
+  `sap-tests/specs/`, and the Processes page links there for a plan written from a Signavio
+  process. You read the plan first, as before the generator; it reaches the planner as data, not
+  as instructions. The planner walks through its scenarios, adds screens, controls, data and
+  expected results, keeps each step's link to the process, and saves the completed plan in place
+  of the one it was given. It can save under no other name, and it does not replace a plan that
+  was changed after you read it: then the completed plan is in its report only. The plan as it
+  was is not kept by the app, so commit it first if you want it back.
 - With sign-in on, only an admin can start or stop it. One AI session at a time (planner,
   generator or healer), and not during a run. It does not start while a repair of the healer or
   tests of the generator have not been read: its seed test is test code too.
