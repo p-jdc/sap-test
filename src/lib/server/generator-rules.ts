@@ -1,4 +1,4 @@
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import nodePath from 'node:path';
 import { toolDecision, type ToolDecision, type ToolInput } from './healer-rules.js';
 import { toPosix, within } from './paths.js';
@@ -16,6 +16,9 @@ export const MAX_TESTS = 20;
 /** The longest a test file may be, in characters: more is not a test a person reads. */
 const MAX_CODE = 60_000;
 
+/** How often one generator session runs one of its tests: the first run and two repairs. */
+export const MAX_RUNS = 3;
+
 const FOLDER = /^[a-z0-9][a-z0-9-]{0,60}$/;
 const TEST_NAME = /^[a-z0-9][a-z0-9-]{0,100}\.spec\.ts$/;
 
@@ -31,9 +34,105 @@ export type GeneratorLimits = PlannerLimits & {
 	 */
 	systemOf?: (test: string) => string | undefined;
 	folders?: readonly string[];
+	/**
+	 * How often each test of this session has run in it, by file. Set only where the session works
+	 * inside the run boundary (run-boundary.ts): elsewhere the generator runs no test.
+	 */
+	runs?: Readonly<Record<string, number>>;
 };
 
-export type GeneratorDecision = ToolDecision | { allow: true; test: string };
+export type GeneratorDecision =
+	| ToolDecision
+	| { allow: true; test: string }
+	| { allow: true; runs: string };
+
+/** Where a test may import from, from the repository root: code a person has read. */
+const IMPORT_FROM = ['sap-tests/sap-plugin', 'sap-tests/helpers', 'sap-tests/test-data'];
+const IMPORTS = /\b(?:import|export)\s+(?:[^'";]*?\sfrom\s+)?['"]([^'"]+)['"]/g;
+/** What a test of the generator does not need, and what would take it out of its limits. */
+const NOT_IN_A_TEST: readonly (readonly [RegExp, string])[] = [
+	[/\brequire\s*\(/, '`require(...)`'],
+	[/\bimport\s*\(/, 'a dynamic `import(...)`'],
+	[/\bprocess\s*[.[]/, '`process`'],
+	[/\bglobalThis\b/, '`globalThis`'],
+	[/\beval\s*\(|\bnew\s+Function\b|\bFunction\s*\(/, 'code built from a text'],
+	[/\btest\s*\.\s*(?:setTimeout|slow)\b|\.configure\s*\(/, 'a longer time limit for the test']
+];
+
+/**
+ * Why the generator may not run this test of its own, or undefined. A filter, not the limit: the
+ * run boundary holds whatever a test does. This keeps out what a test of a plan has no use for:
+ * code from anywhere but the SAP plugin, the helpers and the test data, Node's own modules, the
+ * process and its environment, and a time limit other than the project's.
+ */
+export function unfitToRun(code: string, rel: string): string | undefined {
+	const folder = nodePath.posix.dirname(rel);
+	for (const [, from = ''] of code.matchAll(IMPORTS)) {
+		const target = from.startsWith('.') ? nodePath.posix.join(folder, from) : null;
+		if (!target || !IMPORT_FROM.some((dir) => target === dir || target.startsWith(`${dir}/`)))
+			return `it imports from '${from.slice(0, 80)}'; a test imports only from the SAP plugin, sap-tests/helpers and sap-tests/test-data`;
+	}
+	const found = NOT_IN_A_TEST.find(([pattern]) => pattern.test(code));
+	return found ? `it uses ${found[1]}` : undefined;
+}
+
+/**
+ * How a run of one test ended, from what `test_run` answered: passed only when a test passed and
+ * none failed, was flaky, was interrupted or did not run.
+ */
+export function runOutcome(response: unknown): 'passed' | 'failed' {
+	const output = JSON.stringify(response ?? null);
+	const passed = Number(/\b(\d+) passed\b/.exec(output)?.[1] ?? 0);
+	return passed > 0 && !/\b\d+ (?:failed|flaky|interrupted|did not run)\b/.test(output)
+		? 'passed'
+		: 'failed';
+}
+
+/** How many assertions a test's code holds. */
+export const assertions = (code: string) =>
+	code.match(/\bexpect\s*(?:\.\s*\w+\s*)*\(/g)?.length ?? 0;
+
+const strings = (value: unknown): string[] | null =>
+	Array.isArray(value) && value.every((item) => typeof item === 'string') ? value : null;
+
+/** Whether one of the generator's own tests may run now (`limits.runs` is set). */
+function runDecision(
+	input: ToolInput,
+	root: string,
+	limits: GeneratorLimits,
+	runs: Readonly<Record<string, number>>
+): GeneratorDecision {
+	const locations = strings(input.locations) ?? [];
+	const projects = strings(input.projects) ?? [];
+	// Playwright reads a location as a pattern: one file of this session, with or without a line.
+	const [location = ''] = locations;
+	const [, file = location] = /^(.*?):\d+(?::\d+)?$/.exec(location) ?? [];
+	const rel = [root, nodePath.join(root, 'sap-tests')]
+		.map((from) => testFile(root, nodePath.relative(root, nodePath.resolve(from, file))))
+		.find((name) => name && limits.ownTests.includes(name));
+	if (locations.length !== 1 || !rel || !existsSync(nodePath.join(root, rel)))
+		return {
+			allow: false,
+			reason: `Run one test you wrote in this session at a time: give test_run its file as the only location (${limits.ownTests.join(', ') || 'you have written none yet'}) and projects ["${limits.seed.project}"].`
+		};
+	if (projects.length !== 1 || projects[0] !== limits.seed.project)
+		return {
+			allow: false,
+			reason: `Run the test in the project of this session: projects ["${limits.seed.project}"].`
+		};
+	if ((runs[rel] ?? 0) >= MAX_RUNS)
+		return {
+			allow: false,
+			reason: `${rel} has run ${MAX_RUNS} times, the most a test runs in one session. Leave it as it is and say in your report how its last run ended.`
+		};
+	const unfit = unfitToRun(readFileSync(nodePath.join(root, rel), 'utf8'), rel);
+	if (unfit)
+		return {
+			allow: false,
+			reason: `${rel} is not run here: ${unfit}. Write it without that, or leave it and say in your report that it has not been run.`
+		};
+	return { allow: true, runs: rel };
+}
 
 /**
  * Where a generator may write a test, from the repository root: a `.spec.ts` in a folder of
@@ -60,9 +159,11 @@ export function testFile(root: string, name?: string): string | null {
  * Whether the generator may make this tool call. On top of the rules of healer-rules.ts (only the
  * tools its agent file lists, no `browser_run_code_unsafe`, no file given to a browser tool, reads
  * only inside the test code) and those it shares with the planner (the seed of its session, its
- * hosts, no upload): it runs no test, because what it wrote has not been read, and it writes only
- * new test files (testFile). `test` is the file a write is about to create, from the repository
- * root.
+ * hosts, no upload): it writes only new test files (testFile), and it runs only tests of its own,
+ * only inside the run boundary (`limits.runs`), each at most MAX_RUNS times and never with fewer
+ * assertions than it ran with before. Without the boundary it runs no test, because what it wrote
+ * has not been read. `test` is the file a write is about to create and `runs` the test a run is
+ * about to start, both from the repository root.
  */
 export function generatorDecision(
 	tool: string,
@@ -77,11 +178,13 @@ export function generatorDecision(
 	if (shared) return shared;
 	switch (tool) {
 		case `${MCP}test_run`:
-			return {
-				allow: false,
-				reason:
-					'In this app a test you wrote runs only after a person has read it. Do not run it: say in your report that the tests have not been run.'
-			};
+			return limits.runs
+				? runDecision(input, root, limits, limits.runs)
+				: {
+						allow: false,
+						reason:
+							'In this app a test you wrote runs only after a person has read it. Do not run it: say in your report that the tests have not been run.'
+					};
 		case `${MCP}generator_write_test`: {
 			const rel = testFile(root, text(input, 'fileName'));
 			if (!rel)
@@ -115,6 +218,16 @@ export function generatorDecision(
 					allow: false,
 					reason: `Give the whole test as code, at most ${MAX_CODE} characters.`
 				};
+			// A test that has run is repaired, not emptied: the same assertions, or more.
+			if (own && (limits.runs?.[rel] ?? 0) > 0 && existsSync(nodePath.join(root, rel))) {
+				const before = assertions(readFileSync(nodePath.join(root, rel), 'utf8'));
+				const now = assertions(code);
+				if (now < before)
+					return {
+						allow: false,
+						reason: `${rel} had ${before} assertions when it ran and this version has ${now}. Do not remove an assertion to make the test pass: keep every one, or leave the test failing and give the error in your report.`
+					};
+			}
 			return { allow: true, test: rel };
 		}
 		default:

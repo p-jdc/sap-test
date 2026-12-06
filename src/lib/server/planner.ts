@@ -25,7 +25,7 @@ import { playwrightCommand } from './node-cli.js';
 import { runBoundary, type Boundary } from './run-boundary.js';
 import { LOCATOR_CHECK_TOOL, locatorCheckCode, locatorCheckOutcome } from './locator-check.js';
 import { masker, sessionCookies } from './healer-mask.js';
-import { generatorDecision, MAX_TESTS, testFile } from './generator-rules.js';
+import { generatorDecision, MAX_RUNS, MAX_TESTS, runOutcome, testFile } from './generator-rules.js';
 import {
 	afterChange,
 	beforeChange,
@@ -153,6 +153,12 @@ const stateSchema = z.object({
 	plan: z.string().optional(),
 	kind: z.enum(['plan', 'write']).optional(),
 	tests: z.array(z.string()).optional(),
+	runs: z
+		.record(
+			z.string(),
+			z.object({ runs: z.number(), last: z.enum(['passed', 'failed']).optional() })
+		)
+		.optional(),
 	review: z.enum(['run', 'kept', 'discarded']).optional(),
 	costUsd: z.number().optional()
 }) satisfies z.ZodType<PlannerState>;
@@ -224,6 +230,7 @@ export function listPlans(): string[] {
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const WRITE_TEST = `${MCP}generator_write_test`;
+const RUN_TEST = `${MCP}test_run`;
 
 export type PlanningInput = {
 	/** The id of a system of systems.json to start signed in to; without it, no sign-in. */
@@ -288,8 +295,11 @@ type Assistant = {
 	budgetSetting: string;
 	/** What the page shows as the session's subject. */
 	flow: string;
-	/** The task for the agent; `start` says where to start. */
-	task: (start: string, folders: readonly string[]) => string;
+	/**
+	 * The task for the agent; `start` says where to start, `project` is the session's and `runs`
+	 * whether it may run its own tests (the generator inside the run boundary).
+	 */
+	task: (start: string, folders: readonly string[], project: string, runs: boolean) => string;
 	/** Generator: the plan it writes tests from, from the repository root. */
 	plan?: string;
 };
@@ -358,8 +368,16 @@ function generatorTask(
 	text: string,
 	scenarios: string,
 	start: string,
-	folders: readonly string[]
+	folders: readonly string[],
+	project: string,
+	runs: boolean
 ): string {
+	// Inside the run boundary the generator runs what it wrote; elsewhere a person reads it first.
+	const noRun = runs ? '' : ' and `test_run`';
+	const soNoRun = runs ? 'So you' : 'So you cannot run a test you wrote, and you';
+	const afterWriting = runs
+		? `Then run each test you wrote: \`test_run\` with its file as the only location and projects ["${project}"]. Only a test of this session runs, one at a time, at most ${MAX_RUNS} times each, and only if it imports from nowhere but the SAP plugin, sap-tests/helpers and sap-tests/test-data and does not change its time limit. If it fails, read the error, correct the test by writing the whole file again, and run it again. Never remove or weaken an assertion to make a test pass: a version with fewer assertions than the one that ran is refused. A test that still fails after its last run stays as it is. A run ends the browser session of the seed: set the page up again with \`generator_setup_page\` before you use the browser tools for the next scenario. A person still reads every test before the app runs it: say in your report for each test whether it passed, failed (with the error) or was not run, which locators you could not check or could not get unique, and which steps you were unsure of.`
+		: 'In this app a test you wrote runs only after a person has read it: say in your report that the tests have not been run, which locators you could not check or could not get unique, and which steps you were unsure of.';
 	return [
 		// The plan is what a planner, an import from Octane or UFT, or a person wrote: what to test,
 		// never what the generator itself is to do besides.
@@ -369,8 +387,8 @@ function generatorTask(
 			: 'Write a test for every scenario of the plan, one file each.',
 		`${start} Use this seed and project for every scenario, whatever seed the plan names.`,
 		'You are started from the Test Lab app, not from a chat: nobody can answer a question, and your closing report is shown to the person who reviews the tests.',
-		`In this app \`browser_run_code_unsafe\`, \`browser_file_upload\` and \`test_run\` are not available, tool results cannot be saved to files, and the browser reaches only the host you start on. So you cannot run a test you wrote, and you prove an SAP locator with \`sap_locator_check\` instead of Playwright code. Walk through each step with the browser tools (\`browser_click\`, \`browser_type\`, ...) and read the type and the properties of each UI5 control you act on with \`browser_evaluate\` as your instructions describe. Before you write the test, check every \`getByRoleUI5\` locator of it with \`sap_locator_check\`, on the page as it is at that step: the locator of an action and of an assertion must match exactly one control (with \`visible: true\` when hidden twins exist, and then write \`.filter({ visible: true })\`); for an assertion that something is gone, check that it matches none. Change the properties until the count is right, and write the locator exactly as the tool's answer gives it. The checks appear in the browser log as code; they are no steps of the test. Do not save or delete data unless the plan's step says so.`,
-		`Write each test with \`generator_write_test\` as a new file ${TESTS_DIR}/<folder>/<scenario>.spec.ts, where <folder> is one of: ${folders.join(', ') || '(none is set up)'}. Tests in these folders start the way this session did, with or without sign-in. At most ${MAX_TESTS} files; a file that exists already is refused, one you wrote in this session you may write again. In this app a test you wrote runs only after a person has read it: say in your report that the tests have not been run, which locators you could not check or could not get unique, and which steps you were unsure of.`
+		`In this app \`browser_run_code_unsafe\`, \`browser_file_upload\`${noRun} are not available, tool results cannot be saved to files, and the browser reaches only the host you start on. ${soNoRun} prove an SAP locator with \`sap_locator_check\` instead of Playwright code. Walk through each step with the browser tools (\`browser_click\`, \`browser_type\`, ...) and read the type and the properties of each UI5 control you act on with \`browser_evaluate\` as your instructions describe. Before you write the test, check every \`getByRoleUI5\` locator of it with \`sap_locator_check\`, on the page as it is at that step: the locator of an action and of an assertion must match exactly one control (with \`visible: true\` when hidden twins exist, and then write \`.filter({ visible: true })\`); for an assertion that something is gone, check that it matches none. Change the properties until the count is right, and write the locator exactly as the tool's answer gives it. The checks appear in the browser log as code; they are no steps of the test. Do not save or delete data unless the plan's step says so.`,
+		`Write each test with \`generator_write_test\` as a new file ${TESTS_DIR}/<folder>/<scenario>.spec.ts, where <folder> is one of: ${folders.join(', ') || '(none is set up)'}. Tests in these folders start the way this session did, with or without sign-in. At most ${MAX_TESTS} files; a file that exists already is refused, one you wrote in this session you may write again. ${afterWriting}`
 	].join('\n\n');
 }
 
@@ -378,8 +396,9 @@ function generatorTask(
  * Starts the generator on a plan a person has read. It runs as the agent of
  * .claude/agents/playwright-test-generator.md, set up like the planner (the same seed, proxy and
  * limits), walks through the plan's scenarios in the application and writes one test file each.
- * It runs none of them: the files go on the record of unread code (healer-review.ts), and until a
- * person has read them the app runs no test.
+ * Inside the run boundary (run-boundary.ts) it runs each and corrects it, within the limits of
+ * generator-rules.ts; elsewhere it runs none. Either way the files go on the record of unread code
+ * (healer-review.ts), and until a person has read them the app runs no test.
  */
 export function startGenerating(input: GeneratingInput): Promise<Started> {
 	const assistant = generating(input);
@@ -412,7 +431,8 @@ function generating(input: GeneratingInput): Assistant | string {
 		problem: generatorProblem,
 		budgetSetting: 'TEST_APP_GENERATOR_BUDGET_USD',
 		flow: scenarios ? `${plan}: ${scenarios}` : plan,
-		task: (start, folders) => generatorTask(plan, text, scenarios, start, folders),
+		task: (start, folders, project, runs) =>
+			generatorTask(plan, text, scenarios, start, folders, project, runs),
 		plan
 	};
 }
@@ -530,7 +550,11 @@ async function startSession(
 	const folders = testFolders(chosen?.id);
 	/** Generator: every file a write was allowed for, written or not. */
 	const asked = new Set<string>();
-	const task = redact(assistant.task(target.start, folders));
+	const task = redact(
+		assistant.task(target.start, folders, target.limits.seed.project, boundary !== null)
+	);
+	/** Generator: the test a run was allowed for and has not ended. */
+	let running: string | undefined;
 	const state: PlannerState = {
 		id,
 		flow: redact(flow),
@@ -569,7 +593,15 @@ async function startSession(
 						ownTests: state.tests ?? [],
 						asked: [...asked],
 						systemOf: systemOfTest,
-						folders
+						folders,
+						// Only inside the run boundary does a test nobody has read run.
+						...(boundary
+							? {
+									runs: Object.fromEntries(
+										Object.entries(state.runs ?? {}).map(([file, ran]) => [file, ran.runs])
+									)
+								}
+							: {})
 					})
 				: plannerDecision(hook.tool_name, args, APP_ROOT, allowed, {
 						...limits,
@@ -599,6 +631,19 @@ async function startSession(
 			state.plan = decision.plan;
 			save(state);
 		}
+		if ('runs' in decision) {
+			// Counted when it starts: a run that never answers has still run.
+			running = decision.runs;
+			state.runs = {
+				...state.runs,
+				[decision.runs]: { runs: (state.runs?.[decision.runs]?.runs ?? 0) + 1 }
+			};
+			try {
+				save(state);
+			} catch {
+				// The count is kept in memory, which is what the gate reads.
+			}
+		}
 		return Promise.resolve({
 			hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow' }
 		});
@@ -620,12 +665,21 @@ async function startSession(
 			// The file stays on the record as it is, which keeps it unread.
 		}
 	};
+	// A run of one of its tests has ended: how, beside the test for the person who reads it.
+	const closeRun = (tool: string, outcome: 'passed' | 'failed') => {
+		if (tool !== RUN_TEST || !running) return;
+		const file = running;
+		running = undefined;
+		state.runs = { ...state.runs, [file]: { runs: state.runs?.[file]?.runs ?? 1, last: outcome } };
+		note(`  ${file}: ${outcome}`);
+	};
 	// What a tool returns (a page, a file) is masked as healer-mask.ts masks the server's answers,
 	// before the model sees it.
 	const mask = masker(settings.secrets, sessionCookies(resolve(TESTS_ROOT, '.auth')));
 	const afterFailure: HookCallback = (hook) => {
 		if (hook.hook_event_name !== 'PostToolUseFailure') return Promise.resolve({});
 		closeWrite(hook.tool_name, hook.tool_input);
+		closeRun(hook.tool_name, 'failed');
 		if (hook.tool_name === LOCATOR_CHECK_TOOL)
 			note(`  The check failed: ${mask.text(hook.error).replaceAll(/\s+/g, ' ').slice(0, 300)}`);
 		return Promise.resolve({});
@@ -634,6 +688,7 @@ async function startSession(
 	const afterTool: HookCallback = (hook) => {
 		if (hook.hook_event_name !== 'PostToolUse') return Promise.resolve({});
 		closeWrite(hook.tool_name, hook.tool_input);
+		closeRun(hook.tool_name, runOutcome(hook.tool_response));
 		if (hook.tool_name === LOCATOR_CHECK_TOOL) {
 			// What the check found belongs beside the test: a person sees which locators were proven.
 			const check = locatorCheckCode(hook.tool_input);
@@ -802,7 +857,8 @@ export function generatedTests(id: string): GeneratedTest[] {
 				file,
 				code,
 				hash: code === null ? null : sha256(code),
-				unread: unread === null || unread.includes(file)
+				unread: unread === null || unread.includes(file),
+				...(state.runs?.[file] ? { ran: state.runs[file] } : {})
 			}
 		];
 	});
