@@ -1066,14 +1066,17 @@ same place. It walks through each scenario in the application and writes one tes
   `sandbox-exec` is deprecated by Apple. `TEST_APP_RUN_BOUNDARY=off` turns it off.
 - **The generator's own runs.** Inside the run boundary the generator runs each test it wrote
   and corrects it, so that what a person reads has already run once. The limits
-  (`src/lib/server/generator-rules.ts`): only a test of this session, one file at a time, in the
-  session's project; at most three runs per test; a test that imports from anywhere but the SAP
-  plugin, `sap-tests/helpers` and `sap-tests/test-data`, uses `process`, `require` or a dynamic
-  import, or changes its time limit is not run (a filter; the boundary is what holds); and a
-  test that has run is not written again with fewer assertions. The session's page shows beside
-  each file how its latest run ended and how many there were. Without the boundary (a session
-  with sign-in, another operating system, `TEST_APP_RUN_BOUNDARY=off`) the generator runs
-  nothing, as before. A passed run says the test passes, not that it tests the right thing.
+  (`src/lib/server/generator-rules.ts`): only a test of this session, one file at a time, named
+  exactly by its file, in the session's project; at most three runs per test; and a test that has
+  run is not written again with fewer assertions (comments do not count). A test is not run if it
+  imports from anywhere but the SAP plugin, `sap-tests/helpers` and `sap-tests/test-data`, uses
+  `process`, `require` or a dynamic import, changes its time limit, or uses `test.fail`,
+  `test.skip`, `test.fixme` or `.only`; that is a filter on the text, the boundary is what holds.
+  The session's page shows beside each file how its latest run ended and how many there were, or
+  that the generator wrote the file again after its last run, so that this code has not run.
+  Without the boundary (a session with sign-in, another operating system,
+  `TEST_APP_RUN_BOUNDARY=off`) the generator runs nothing, as before. A passed run says the test
+  passes, not that it tests the right thing.
 - **The review step.** Whether the generator ran a test or not, each file goes on the app's record
   of unread code (`src/lib/server/healer-review.ts`, the one the healer's repairs use) before it
   is written, and until a person has read the tests the app runs no test: no run, no healer, no

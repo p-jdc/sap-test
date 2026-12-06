@@ -169,10 +169,12 @@
 		}
 	}
 	/** What the generator's own runs of a test showed, beside its file name. */
-	const ranText = (ran: GeneratorRuns | undefined) =>
-		ran
-			? ` · ${ran.last ?? 'not finished'} in the generator's own run${ran.runs > 1 ? ` (${ran.runs} runs)` : ''}`
-			: '';
+	function ranText(ran: GeneratorRuns | undefined) {
+		if (ran === undefined) return '';
+		if (ran.changed) return ' · written again after the generator ran it: this code has not run';
+		const runs = ran.runs > 1 ? ` (${ran.runs} runs)` : '';
+		return ` · ${ran.last ?? 'not finished'} in the generator's own run${runs}`;
+	}
 	const reviewText = {
 		run: 'You read these tests and ran them.',
 		kept: 'You read these tests and kept them.',

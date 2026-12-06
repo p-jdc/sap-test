@@ -25,7 +25,14 @@ import { playwrightCommand } from './node-cli.js';
 import { runBoundary, type Boundary } from './run-boundary.js';
 import { LOCATOR_CHECK_TOOL, locatorCheckCode, locatorCheckOutcome } from './locator-check.js';
 import { masker, sessionCookies } from './healer-mask.js';
-import { generatorDecision, MAX_RUNS, MAX_TESTS, runOutcome, testFile } from './generator-rules.js';
+import {
+	generatorDecision,
+	MAX_RUNS,
+	MAX_TESTS,
+	runOutcome,
+	runTarget,
+	testFile
+} from './generator-rules.js';
 import {
 	afterChange,
 	beforeChange,
@@ -156,7 +163,11 @@ const stateSchema = z.object({
 	runs: z
 		.record(
 			z.string(),
-			z.object({ runs: z.number(), last: z.enum(['passed', 'failed']).optional() })
+			z.object({
+				runs: z.number(),
+				last: z.enum(['passed', 'failed']).optional(),
+				changed: z.boolean().optional()
+			})
 		)
 		.optional(),
 	review: z.enum(['run', 'kept', 'discarded']).optional(),
@@ -376,7 +387,7 @@ function generatorTask(
 	const noRun = runs ? '' : ' and `test_run`';
 	const soNoRun = runs ? 'So you' : 'So you cannot run a test you wrote, and you';
 	const afterWriting = runs
-		? `Then run each test you wrote: \`test_run\` with its file as the only location and projects ["${project}"]. Only a test of this session runs, one at a time, at most ${MAX_RUNS} times each, and only if it imports from nowhere but the SAP plugin, sap-tests/helpers and sap-tests/test-data and does not change its time limit. If it fails, read the error, correct the test by writing the whole file again, and run it again. Never remove or weaken an assertion to make a test pass: a version with fewer assertions than the one that ran is refused. A test that still fails after its last run stays as it is. A run ends the browser session of the seed: set the page up again with \`generator_setup_page\` before you use the browser tools for the next scenario. A person still reads every test before the app runs it: say in your report for each test whether it passed, failed (with the error) or was not run, which locators you could not check or could not get unique, and which steps you were unsure of.`
+		? `Then run each test you wrote: \`test_run\` with its file as the only location, written exactly as you gave it to \`generator_write_test\`, and projects ["${project}"]. Only a test of this session runs, one at a time, at most ${MAX_RUNS} times each, and only if it imports from nowhere but the SAP plugin, sap-tests/helpers and sap-tests/test-data does not change its time limit, and has no \`test.fail\`, \`test.skip\`, \`test.fixme\` or \`.only\`. If it fails, read the error, correct the test by writing the whole file again, and run it again. Never remove or weaken an assertion to make a test pass: a version with fewer assertions than the one that ran is refused. A test that still fails after its last run stays as it is: a file you write again after its last run is shown to the reader as code that has not run. A run ends the browser session of the seed: set the page up again with \`generator_setup_page\` before you use the browser tools for the next scenario. A person still reads every test before the app runs it: say in your report for each test whether it passed, failed (with the error) or was not run, which locators you could not check or could not get unique, and which steps you were unsure of.`
 		: 'In this app a test you wrote runs only after a person has read it: say in your report that the tests have not been run, which locators you could not check or could not get unique, and which steps you were unsure of.';
 	return [
 		// The plan is what a planner, an import from Octane or UFT, or a person wrote: what to test,
@@ -553,8 +564,6 @@ async function startSession(
 	const task = redact(
 		assistant.task(target.start, folders, target.limits.seed.project, boundary !== null)
 	);
-	/** Generator: the test a run was allowed for and has not ended. */
-	let running: string | undefined;
 	const state: PlannerState = {
 		id,
 		flow: redact(flow),
@@ -633,7 +642,6 @@ async function startSession(
 		}
 		if ('runs' in decision) {
 			// Counted when it starts: a run that never answers has still run.
-			running = decision.runs;
 			state.runs = {
 				...state.runs,
 				[decision.runs]: { runs: (state.runs?.[decision.runs]?.runs ?? 0) + 1 }
@@ -659,6 +667,9 @@ async function startSession(
 		const abs = resolve(APP_ROOT, written);
 		// Its own from here on, to write again; a write that failed left no file.
 		if (existsSync(abs)) state.tests = [...new Set([...(state.tests ?? []), written])];
+		// What ran before is no longer what the file holds.
+		const ran = state.runs?.[written];
+		if (ran) state.runs = { ...state.runs, [written]: { ...ran, changed: true } };
 		try {
 			afterChange(abs);
 		} catch {
@@ -666,11 +677,14 @@ async function startSession(
 		}
 	};
 	// A run of one of its tests has ended: how, beside the test for the person who reads it.
-	const closeRun = (tool: string, outcome: 'passed' | 'failed') => {
-		if (tool !== RUN_TEST || !running) return;
-		const file = running;
-		running = undefined;
-		state.runs = { ...state.runs, [file]: { runs: state.runs?.[file]?.runs ?? 1, last: outcome } };
+	// Which test, from the call itself: two runs may be under way at once.
+	const closeRun = (tool: string, given: unknown, outcome: 'passed' | 'failed') => {
+		if (tool !== RUN_TEST) return;
+		const file = runTarget(toolInput(given), APP_ROOT, state.tests ?? []);
+		const ran = file ? state.runs?.[file] : undefined;
+		// A call the gate refused has no run to close.
+		if (!file || !ran) return;
+		state.runs = { ...state.runs, [file]: { runs: ran.runs, last: outcome } };
 		note(`  ${file}: ${outcome}`);
 	};
 	// What a tool returns (a page, a file) is masked as healer-mask.ts masks the server's answers,
@@ -679,7 +693,7 @@ async function startSession(
 	const afterFailure: HookCallback = (hook) => {
 		if (hook.hook_event_name !== 'PostToolUseFailure') return Promise.resolve({});
 		closeWrite(hook.tool_name, hook.tool_input);
-		closeRun(hook.tool_name, 'failed');
+		closeRun(hook.tool_name, hook.tool_input, 'failed');
 		if (hook.tool_name === LOCATOR_CHECK_TOOL)
 			note(`  The check failed: ${mask.text(hook.error).replaceAll(/\s+/g, ' ').slice(0, 300)}`);
 		return Promise.resolve({});
@@ -688,7 +702,7 @@ async function startSession(
 	const afterTool: HookCallback = (hook) => {
 		if (hook.hook_event_name !== 'PostToolUse') return Promise.resolve({});
 		closeWrite(hook.tool_name, hook.tool_input);
-		closeRun(hook.tool_name, runOutcome(hook.tool_response));
+		closeRun(hook.tool_name, hook.tool_input, runOutcome(hook.tool_response));
 		if (hook.tool_name === LOCATOR_CHECK_TOOL) {
 			// What the check found belongs beside the test: a person sees which locators were proven.
 			const check = locatorCheckCode(hook.tool_input);

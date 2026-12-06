@@ -253,7 +253,11 @@ describe('the tests a generator session wrote', () => {
 		generated(A, B);
 		saved({
 			tests: [A, B],
-			runs: { [A]: { runs: 2, last: 'passed' }, 'sap-tests/x.ts': { runs: 1 } }
+			runs: {
+				[A]: { runs: 2, last: 'passed' },
+				[B]: { runs: 3, last: 'passed', changed: true },
+				'sap-tests/x.ts': { runs: 1 }
+			}
 		});
 		expect(planner.generatedTests(ID)).toEqual([
 			{
@@ -263,7 +267,14 @@ describe('the tests a generator session wrote', () => {
 				unread: true,
 				ran: { runs: 2, last: 'passed' }
 			},
-			{ file: B, code: `// ${B}`, hash: sha(`// ${B}`), unread: true }
+			{
+				file: B,
+				code: `// ${B}`,
+				hash: sha(`// ${B}`),
+				unread: true,
+				// Written again since: the page says that this code has not run.
+				ran: { runs: 3, last: 'passed', changed: true }
+			}
 		]);
 	});
 

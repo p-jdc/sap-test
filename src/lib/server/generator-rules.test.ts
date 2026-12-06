@@ -232,6 +232,14 @@ describe('running its own tests', () => {
 			{ locations: ['sap-tests/tests/fiori'], ...chromium },
 			{ locations: [own, 'sap-tests/tests/fiori/demokit/other.spec.ts'], ...chromium },
 			{ locations: ['sap-tests/tests/_agents/seed.spec.ts'], ...chromium },
+			// Playwright reads a location as a pattern: these name the own test as a path, and as a
+			// pattern every test.
+			{ locations: [`s|x/../${own}`], ...chromium },
+			{ locations: [`x/../${own}`], ...chromium },
+			{ locations: [`./${own}`], ...chromium },
+			{ locations: [`/${own}/`], ...chromium },
+			{ locations: ['own.spec.ts'], ...chromium },
+			{ locations: [`${own}|.*`], ...chromium },
 			{ ...chromium },
 			{ locations: 'everything', ...chromium }
 		];
@@ -277,6 +285,10 @@ describe('running its own tests', () => {
 			expect.stringMatching(/had 2 assertions when it ran and this version has 1/)
 		);
 		expect(write(own, ran, CODE.replace("'a'", "'b'"))).toEqual({ allow: true, test: own });
+		// Commented out is removed.
+		expect(
+			write(own, ran, CODE.replace('	await expect(page)', '	// await expect(page)')).allow
+		).toBe(false);
 		expect(write(own, ran, `${CODE}\nexpect(2).toBe(2);`).allow).toBe(true);
 		// Before its first run it is still being written; without the boundary nothing ran.
 		expect(write(own, bounded, fewer).allow).toBe(true);
@@ -316,7 +328,12 @@ describe('unfitToRun', () => {
 		["new Function('return 1')();", /built from a text/],
 		['test.setTimeout(600_000);', /time limit/],
 		['test.slow();', /time limit/],
-		['test.describe.configure({ timeout: 0 });', /time limit/]
+		['test.describe.configure({ timeout: 0 });', /time limit/],
+		['test.fail();', /without its checks/],
+		["test.fixme('x', async () => {});", /without its checks/],
+		["test.skip('x', async () => {});", /without its checks/],
+		["test.only('x', async () => {});", /without its checks/],
+		["test.describe.only('x', () => {});", /without its checks/]
 	])('will not run %s', (code, reason) => {
 		expect(unfitToRun(`${plugin}${code}`, at)).toMatch(reason);
 	});
@@ -332,6 +349,7 @@ describe('runOutcome', () => {
 		expect(runOutcome(answer('  1 flaky\n  1 passed (9s)'))).toBe('failed');
 		expect(runOutcome(answer('  1 passed\n  1 did not run'))).toBe('failed');
 		expect(runOutcome(answer('  1 interrupted'))).toBe('failed');
+		expect(runOutcome(answer('  1 skipped\n  1 passed (2s)'))).toBe('failed');
 		expect(runOutcome(answer('Error: No tests found'))).toBe('failed');
 		expect(runOutcome(answer('  0 passed'))).toBe('failed');
 		expect(runOutcome(null)).toBe('failed');
@@ -346,5 +364,19 @@ describe('assertions', () => {
 			)
 		).toBe(3);
 		expect(assertions('')).toBe(0);
+	});
+
+	test('does not count an assertion in a comment', () => {
+		expect(
+			assertions(
+				[
+					"await expect(page).toHaveURL('https://example.org/a'); // expect(this) too",
+					'// await expect(a).toBeVisible();',
+					'/* await expect(b).toBeVisible();',
+					'   expect(c).toBe(1); */',
+					'expect(d).toBe(2);'
+				].join('\n')
+			)
+		).toBe(2);
 	});
 });

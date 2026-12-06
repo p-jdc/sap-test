@@ -365,6 +365,8 @@ export type GeneratorRuns = {
 	runs: number;
 	/** How its latest run ended; absent while it runs, or when the session ended in it. */
 	last?: 'passed' | 'failed';
+	/** The generator wrote the file again after that run: the code as it is now has not run. */
+	changed?: boolean;
 };
 
 /**

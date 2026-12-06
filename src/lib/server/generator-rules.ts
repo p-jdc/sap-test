@@ -56,7 +56,12 @@ const NOT_IN_A_TEST: readonly (readonly [RegExp, string])[] = [
 	[/\bprocess\s*[.[]/, '`process`'],
 	[/\bglobalThis\b/, '`globalThis`'],
 	[/\beval\s*\(|\bnew\s+Function\b|\bFunction\s*\(/, 'code built from a text'],
-	[/\btest\s*\.\s*(?:setTimeout|slow)\b|\.configure\s*\(/, 'a longer time limit for the test']
+	[/\btest\s*\.\s*(?:setTimeout|slow)\b|\.configure\s*\(/, 'a longer time limit for the test'],
+	// A run of such a test passes without its checks having held.
+	[
+		/\b(?:test|describe)\s*\.\s*(?:fail|fixme|skip|only)\b/,
+		'`test.fail`, `test.fixme`, `test.skip` or `.only`, which let a test pass without its checks'
+	]
 ];
 
 /**
@@ -78,22 +83,47 @@ export function unfitToRun(code: string, rel: string): string | undefined {
 
 /**
  * How a run of one test ended, from what `test_run` answered: passed only when a test passed and
- * none failed, was flaky, was interrupted or did not run.
+ * none failed, was flaky, was skipped, was interrupted or did not run.
  */
 export function runOutcome(response: unknown): 'passed' | 'failed' {
 	const output = JSON.stringify(response ?? null);
 	const passed = Number(/\b(\d+) passed\b/.exec(output)?.[1] ?? 0);
-	return passed > 0 && !/\b\d+ (?:failed|flaky|interrupted|did not run)\b/.test(output)
+	return passed > 0 && !/\b\d+ (?:failed|flaky|skipped|interrupted|did not run)\b/.test(output)
 		? 'passed'
 		: 'failed';
 }
 
-/** How many assertions a test's code holds. */
+/** The code without its comments (`//` after a colon is an address, and stays). */
+const uncommented = (code: string) =>
+	code.replaceAll(/\/\*[\s\S]*?\*\//g, '').replaceAll(/(^|[^:])\/\/.*$/gm, '$1');
+
+/** How many assertions a test's code holds, not counting those in comments. */
 export const assertions = (code: string) =>
-	code.match(/\bexpect\s*(?:\.\s*\w+\s*)*\(/g)?.length ?? 0;
+	uncommented(code).match(/\bexpect\s*(?:\.\s*\w+\s*)*\(/g)?.length ?? 0;
 
 const strings = (value: unknown): string[] | null =>
 	Array.isArray(value) && value.every((item) => typeof item === 'string') ? value : null;
+
+/**
+ * The test of the session that a call of `test_run` names, from the repository root, or undefined.
+ * Playwright reads a location as a pattern that may match anywhere in a path, so only the file's
+ * own name counts, letter for letter: from the repository root, from sap-tests, or absolute, with
+ * or without a line. A name of testFile holds nothing a pattern reads as more than itself, but
+ * for the dot.
+ */
+export function runTarget(
+	input: ToolInput,
+	root: string,
+	ownTests: readonly string[]
+): string | undefined {
+	const locations = strings(input.locations) ?? [];
+	const [location = ''] = locations;
+	if (locations.length !== 1) return undefined;
+	const [, file = location] = /^(.*?):\d+(?::\d+)?$/.exec(location) ?? [];
+	return ownTests.find((rel) =>
+		[rel, rel.slice('sap-tests/'.length), nodePath.join(root, rel)].includes(file)
+	);
+}
 
 /** Whether one of the generator's own tests may run now (`limits.runs` is set). */
 function runDecision(
@@ -102,18 +132,12 @@ function runDecision(
 	limits: GeneratorLimits,
 	runs: Readonly<Record<string, number>>
 ): GeneratorDecision {
-	const locations = strings(input.locations) ?? [];
 	const projects = strings(input.projects) ?? [];
-	// Playwright reads a location as a pattern: one file of this session, with or without a line.
-	const [location = ''] = locations;
-	const [, file = location] = /^(.*?):\d+(?::\d+)?$/.exec(location) ?? [];
-	const rel = [root, nodePath.join(root, 'sap-tests')]
-		.map((from) => testFile(root, nodePath.relative(root, nodePath.resolve(from, file))))
-		.find((name) => name && limits.ownTests.includes(name));
-	if (locations.length !== 1 || !rel || !existsSync(nodePath.join(root, rel)))
+	const rel = runTarget(input, root, limits.ownTests);
+	if (!rel || !testFile(root, rel) || !existsSync(nodePath.join(root, rel)))
 		return {
 			allow: false,
-			reason: `Run one test you wrote in this session at a time: give test_run its file as the only location (${limits.ownTests.join(', ') || 'you have written none yet'}) and projects ["${limits.seed.project}"].`
+			reason: `Run one test you wrote in this session at a time: give test_run its file as the only location, written exactly like this (${limits.ownTests.join(', ') || 'you have written none yet'}) and projects ["${limits.seed.project}"].`
 		};
 	if (projects.length !== 1 || projects[0] !== limits.seed.project)
 		return {
