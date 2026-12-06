@@ -226,6 +226,7 @@ export function listPlans(): string[] {
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const WRITE_TEST = `${MCP}generator_write_test`;
+const SAVE_PLAN = `${MCP}planner_save_plan`;
 
 export type PlanningInput = {
 	/** The id of a system of systems.json to start signed in to; without it, no sign-in. */
@@ -657,7 +658,6 @@ async function startSession(
 		}
 		if ('plan' in decision) {
 			state.plan = decision.plan;
-			if (state.from) state.saved = true;
 			save(state);
 		}
 		return Promise.resolve({
@@ -695,6 +695,12 @@ async function startSession(
 	const afterTool: HookCallback = (hook) => {
 		if (hook.hook_event_name !== 'PostToolUse') return Promise.resolve({});
 		closeWrite(hook.tool_name, hook.tool_input);
+		// Saved, not only allowed to: until here the plan it started from is the text a person
+		// read, and the gate replaces no other.
+		if (state.from && !state.saved && hook.tool_name === SAVE_PLAN) {
+			state.saved = true;
+			save(state);
+		}
 		if (hook.tool_name === LOCATOR_CHECK_TOOL) {
 			// What the check found belongs beside the test: a person sees which locators were proven.
 			const check = locatorCheckCode(hook.tool_input);
