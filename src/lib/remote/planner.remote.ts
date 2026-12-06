@@ -71,11 +71,24 @@ export const startPlanner = command(
 	z.object({
 		system: z.string().max(100).optional(),
 		address: z.string().max(2000).optional(),
-		flow: z.string().min(1).max(4000)
+		flow: z.string().max(4000),
+		/**
+		 * A plan to start from, which the planner completes and replaces: the person says they
+		 * have read it, with the hash of the text the page showed them.
+		 */
+		from: z
+			.object({
+				plan: z.string().max(200),
+				read: z.literal(true),
+				hash: z.string().regex(/^[0-9a-f]{64}$/)
+			})
+			.optional()
 	}),
-	async (input) => {
+	async ({ from, ...input }) => {
 		requireAdmin();
-		const result = await startPlanning(input);
+		const result = await startPlanning(
+			from ? { ...input, plan: from.plan, hash: from.hash } : input
+		);
 		if (!result.ok) error(409, result.error);
 		// The description with passwords masked, as the session keeps it.
 		await recordActivity('Started the planner', result.flow.slice(0, 300));
