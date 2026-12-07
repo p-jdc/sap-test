@@ -1,7 +1,7 @@
 // KI-generiert, geprüft von: <Name>
 // Covers SAP's public UI5 demo kit app "Tool Page App" (sap.tnt ToolPage); needs internet access.
 import { test, expect } from '../../../sap-plugin';
-import { iconButton, navItem, title } from '../../../helpers/fiori';
+import { iconButton, navItem, title, visible } from '../../../helpers/fiori';
 
 const URL =
 	'https://ui5.sap.com/test-resources/sap/tnt/demokit/toolpageapp/webapp/index.html?sap-ui-theme=sap_horizon_dark';
@@ -61,7 +61,9 @@ test('demo kit: collapse the side navigation, open usage statistics from it and 
 	await usageStatistics.click();
 	await expect(title(page, 'Usage Statistics')).toBeVisible();
 	await expect(page).toHaveURL(/#\/usageStatistics$/);
+	// Choosing the sub-item closes the popover; UI5 keeps its copy of the item in the page.
+	await expect(usageStatistics).toBeHidden();
 
 	await iconButton(page, SIDE_NAV_TOGGLE_ICON).click();
-	await expect(usageStatistics).toBeVisible();
+	await expect(visible(usageStatistics)).toBeVisible();
 });
