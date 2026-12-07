@@ -172,6 +172,16 @@ test('ui5role: an entry with sub-entries resolves to its own link, not to its su
 	);
 	await expect(statistics).toBeVisible();
 	expect(await statistics.evaluate(tag)).toBe('A');
+	// A locator chained on it still searches the whole entry, sub-entries included.
+	await expect(
+		statistics.getByRoleUI5('NavigationListItem', { text: 'Usage Statistics' })
+	).toHaveCount(1);
+	await expect(
+		statistics.locateUI5Control({
+			controlType: 'sap.tnt.NavigationListItem',
+			properties: { text: 'Order Statistics' }
+		})
+	).toHaveCount(1);
 	await statistics.click();
 	await expect(page.getByRoleUI5('Title', { text: 'Shopping Card Statistics' })).toBeVisible();
 	// An entry without sub-entries still resolves to its root.

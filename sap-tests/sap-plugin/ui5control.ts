@@ -33,7 +33,10 @@ export const ui5ControlSelector = (selector: UI5ControlSelector) =>
 
 type ControlFinder = { _findElements(selector: unknown): Element[] };
 type AutoWaiter = { hasToWait(): boolean };
+type Ui5Control = { getDomRef(): Element | null; getMetadata(): { getName(): string } };
+type Ui5Element = { closestTo?(element: Element): Ui5Control | undefined };
 type Ui5Require = {
+	(module: 'sap/ui/core/Element'): Ui5Element | undefined;
 	(module: 'sap/ui/test/_ControlFinder'): ControlFinder | undefined;
 	(module: 'sap/ui/test/autowaiter/_autoWaiter'): AutoWaiter | undefined;
 	(modules: string[]): void;
@@ -50,6 +53,27 @@ type Ui5Require = {
  * text is lost.
  */
 export function ui5ControlEngine() {
+	/**
+	 * The root of the control around the scope when that control holds controls of its own kind
+	 * (a side navigation entry with sub-entries); any other scope as it is. Inside the engine,
+	 * because Playwright runs the engine from its source, without imports.
+	 */
+	// oxlint-disable-next-line unicorn/consistent-function-scoping -- the engine runs from its own source in the page: an outer function does not exist there
+	function searchArea(scope: Node, ui5Element: Ui5Element | undefined): Node {
+		if (scope.nodeType !== 1 /* an element */ || !ui5Element?.closestTo) return scope;
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- checked above: an element
+		const element = scope as Element;
+		const control = ui5Element.closestTo(element);
+		const controlRoot = control?.getDomRef();
+		if (!control || !controlRoot || controlRoot === element) return scope;
+		const type = control.getMetadata().getName();
+		const holdsOwnKind = [...controlRoot.querySelectorAll('[data-sap-ui]')].some((inner) => {
+			const other = ui5Element.closestTo?.(inner);
+			return other !== undefined && other !== control && other.getMetadata().getName() === type;
+		});
+		return holdsOwnKind ? controlRoot : scope;
+	}
+
 	return {
 		queryAll(root: Node, body: string): Element[] {
 			// oxlint-disable-next-line typescript/no-unsafe-type-assertion, anti-slop/no-chained-type-assertions -- UI5's loader is a global of the page; ui5.ts declares it without these two modules
@@ -82,7 +106,10 @@ export function ui5ControlEngine() {
 					{ cause: error }
 				);
 			}
-			return found.filter((element) => root === element || root.contains(element));
+			// Chained on an entry with sub-entries, the scope is the entry's link (what getByRoleUI5
+			// resolves it to), and the sub-entries lie beside it: search the whole entry.
+			const area = searchArea(root, require('sap/ui/core/Element'));
+			return found.filter((element) => area === element || area.contains(element));
 		}
 	};
 }

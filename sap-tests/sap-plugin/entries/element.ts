@@ -15,6 +15,7 @@ const TYPING = new Set(['INPUT', 'SELECT']);
 interface Ui5Control {
 	getMetadata(): { hasProperty(name: string): boolean; getName(): string };
 	isA?(type: string): boolean;
+	getDomRef?(): Element | null;
 }
 interface Ui5Window {
 	sap?: {
@@ -102,13 +103,27 @@ export function elementOf(root: Element, win: Window): Element {
 }
 
 /**
+ * Where a chained search looks: inside the whole control when the scope is the element a UI5
+ * locator resolved it to. An entry with sub-entries resolves to its link, and its sub-entries lie
+ * beside that link, inside the entry's root. Any other scope stays as it is.
+ */
+function searchArea(scope: Node, win: Window): Node {
+	if (scope.nodeType !== 1 /* an element */) return scope;
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- checked above: an element
+	const element = scope as Element;
+	const root = controlAt(element, win)?.getDomRef?.();
+	return root && root !== element && elementOf(root, win) === element ? root : scope;
+}
+
+/**
  * The elements of the matched controls, each once, and only those inside the scope: a locator
  * chained on another one (`row.getByRoleUI5(...)`) finds what is in that row. The fork searched
  * the whole page for any scope.
  */
 export function elementsOf(roots: Element[], scope: Node, win: Window): Element[] {
+	const area = searchArea(scope, win);
 	const inScope = (element: Element) =>
-		scope.nodeType === 9 /* a document */ || scope === element || scope.contains(element);
+		area.nodeType === 9 /* a document */ || area === element || area.contains(element);
 	const found = new Set<Element>();
 	for (const root of roots) if (inScope(root)) found.add(elementOf(root, win));
 	return [...found];
