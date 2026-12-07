@@ -1,3 +1,5 @@
+import { testsOfProcess } from '#lib/shared/process-view.js';
+import { stepTitle } from '#lib/shared/signavio.js';
 import type {
 	LinkedTest,
 	ProcessCoverage,
@@ -84,5 +86,27 @@ export function signavioCoverage(
 	return {
 		processes: Object.fromEntries(coverage),
 		elsewhere: [...elsewhere].map(([model, tests]) => ({ model, tests }))
+	};
+}
+
+/**
+ * What a run of a process's tests is given: the tests linked to it, or to one of its steps, each
+ * once as `file:line`, and what the selection is called. No files when nothing is linked.
+ */
+export function linkedSelection(
+	process: { model: { id: string; name: string }; outline: ProcessOutline },
+	specs: SpecFile[],
+	step?: string
+): { files: string[]; about: string } {
+	const { id, name } = process.model;
+	const coverage = signavioCoverage([{ id, outline: process.outline }], specs);
+	const tests = testsOfProcess(coverage.processes[id], step);
+	const inStep = process.outline.steps.find((s) => s.id === step);
+	// A step the process no longer has is named by its ID: tests may still be linked to it.
+	const stepName = inStep ? `"${stepTitle(inStep)}"` : step;
+	return {
+		files: [...new Set(tests.map((t) => `${t.file}:${t.line}`))],
+		about:
+			step === undefined ? `the process "${name}"` : `the step ${stepName} of the process "${name}"`
 	};
 }

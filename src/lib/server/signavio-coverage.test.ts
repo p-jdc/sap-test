@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { signavioCoverage } from './signavio-coverage.js';
+import { linkedSelection, signavioCoverage } from './signavio-coverage.js';
 import { parseSpec } from './spec-parser.js';
 import type { ProcessOutline, ProcessStep } from '#lib/shared/signavio.js';
 
@@ -104,4 +104,26 @@ test('a step whose BPMN ID is a name every object has is a step like any other',
 	const process = signavioCoverage([{ id: ORDER, outline: odd }], [linked]).processes[ORDER];
 	expect(process?.steps).toMatchObject([{ step: 'constructor', tests: [{ title: 'odd' }] }]);
 	expect(process?.tasks).toBe(1);
+});
+
+test("a run of a process takes each linked test once, a run of a step only that step's", () => {
+	const process = { model: { id: ORDER, name: 'Order to cash' }, outline };
+	// Both tests are linked twice: by the describe block to the process, and to a step.
+	expect(linkedSelection(process, [spec])).toEqual({
+		files: ['fiori/order.spec.ts:2', 'fiori/order.spec.ts:3'],
+		about: 'the process "Order to cash"'
+	});
+	expect(linkedSelection(process, [spec], 'sid-order')).toEqual({
+		files: ['fiori/order.spec.ts:2'],
+		about: 'the step "Create order" of the process "Order to cash"'
+	});
+	// A step the process no longer has still has its tests; one without a test has none.
+	expect(linkedSelection(process, [spec], 'sid-billing')).toEqual({
+		files: ['fiori/order.spec.ts:3'],
+		about: 'the step sid-billing of the process "Order to cash"'
+	});
+	expect(linkedSelection(process, [spec], 'sid-delivery').files).toEqual([]);
+	expect(linkedSelection({ ...process, model: { id: 'c1', name: 'Other' } }, [spec]).files).toEqual(
+		[]
+	);
 });

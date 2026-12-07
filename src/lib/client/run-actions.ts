@@ -27,7 +27,7 @@ export function errorMessage(e: unknown): string {
  * Returns an error message instead of throwing.
  */
 export async function runAndOpen(
-	input: { files?: string[]; grep?: string },
+	input: { files?: string[]; grep?: string; process?: { model: string; step?: string } },
 	open = true
 ): Promise<string | null> {
 	try {

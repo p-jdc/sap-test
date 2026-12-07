@@ -8,7 +8,8 @@
 	import LaneNode from '#lib/components/process/LaneNode.svelte';
 	import ProcessNode from '#lib/components/process/ProcessNode.svelte';
 	import { flowHref, processesHref, recorderHref, signavioHref } from '#lib/client/links.js';
-	import { errorMessage } from '#lib/client/run-actions.js';
+	import { errorMessage, runAndOpen } from '#lib/client/run-actions.js';
+	import { getRuns } from '#lib/remote/runs.remote.js';
 	import { view } from '#lib/client/view.svelte.js';
 	import {
 		getImportedProcess,
@@ -24,6 +25,7 @@
 	import { processPaths } from '#lib/shared/process-paths.js';
 	import {
 		coverageTally,
+		testsOfProcess,
 		layoutProcess,
 		stepState,
 		type StepState
@@ -131,7 +133,18 @@
 		}
 	}
 
+	// Running the tests linked to the process on show, or to the step selected in it. The server
+	// reads the links again when the run starts.
+	const runs = getRuns();
+	const running = $derived(!!runs.current?.active);
+	const processTests = $derived(testsOfProcess(covered).length);
+	let runError = $state<string | null>(null);
+	async function run(model: string, step?: string) {
+		runError = await runAndOpen({ process: step === undefined ? { model } : { model, step } });
+	}
+
 	function show(model: string) {
+		runError = null;
 		selectedId = null;
 		void goto(processesHref(model));
 	}
@@ -259,7 +272,23 @@
 			<ui5-tag design="Information">Not run yet</ui5-tag>
 			<ui5-tag design="Critical">No test</ui5-tag>
 			<ui5-link href={current.model.link} target="_blank">Open in Signavio</ui5-link>
+			<ui5-button
+				design="Emphasized"
+				icon="play"
+				disabled={running || processTests === 0 || undefined}
+				tooltip={processTests === 0
+					? 'No test is linked to this process yet'
+					: 'Runs every test linked to this process or to one of its steps'}
+				onclick={() => run(current.model.id)}
+			>
+				Run its {count(processTests, 'test', 'tests')}
+			</ui5-button>
 		</div>
+		{#if runError}
+			<ui5-message-strip design="Negative" onclose={() => (runError = null)}>
+				{runError}
+			</ui5-message-strip>
+		{/if}
 
 		<div class="row plan">
 			{#if plan?.current}
@@ -359,6 +388,13 @@
 										{@render testLine(test)}
 									{/each}
 								</ul>
+								<ui5-button
+									icon="play"
+									disabled={running || undefined}
+									onclick={() => run(current.model.id, selected.id)}
+								>
+									Run {selectedTests.length === 1 ? 'this test' : 'these tests'}
+								</ui5-button>
 							{:else}
 								<span class="muted">
 									To link a test, copy the step's line on the
