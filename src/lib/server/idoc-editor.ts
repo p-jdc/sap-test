@@ -10,10 +10,16 @@ import {
 	readFileSync,
 	renameSync,
 	rmSync,
+	statSync,
 	writeFileSync
 } from 'node:fs';
 import { resolve } from 'node:path';
-import { IdocError, idocTypeName, type Idoc } from '../../../sap-tests/idoc/idoc.mts';
+import {
+	hasControlChars,
+	IdocError,
+	idocTypeName,
+	type Idoc
+} from '../../../sap-tests/idoc/idoc.mts';
 import {
 	checkIdoc,
 	MAX_SCHEMA,
@@ -32,6 +38,8 @@ const SAMPLES_DIR = resolve(TESTS_ROOT, 'idoc/samples');
 /** A basic type or extension, with an optional namespace: ORDERS05, ZPWMOCK01, /PWM/ZORD01. */
 export const TYPE_NAME = /^(?:\/[A-Z0-9_]{1,10}\/)?[A-Z0-9_]{1,30}$/;
 const MAX_DESCRIPTION = 300;
+/** Imported types kept: each can be 10 MB, and listing them reads every one. */
+export const MAX_TYPES = 200;
 
 /** A refusal for the person at the page: what they sent can't be imported or saved, and why. */
 export class IdocEditorError extends Error {}
@@ -43,25 +51,44 @@ function countSegments(defs: SegmentDef[]): number {
 	return defs.reduce((sum, def) => sum + 1 + countSegments(def.children), 0);
 }
 
+const typeFiles = () =>
+	existsSync(TYPES_DIR) ? readdirSync(TYPES_DIR).filter((file) => file.endsWith('.xsd')) : [];
+
+/** What listing a type file found, kept until the file changes: a schema can be 10 MB, and the page lists the
+ * types every time it opens. */
+const listed = new Map<string, { stamp: string; info: IdocTypeInfo }>();
+
+function typeInfo(file: string): IdocTypeInfo {
+	const path = resolve(TYPES_DIR, file);
+	let stamp: string;
+	try {
+		const { mtimeMs, size } = statSync(path);
+		stamp = `${mtimeMs}:${size}`;
+	} catch (error) {
+		// Gone since the folder was read, or a link to nothing: listed with why, and looked at again next time.
+		listed.delete(file);
+		return { file, error: error instanceof Error ? error.message : String(error) };
+	}
+	const known = listed.get(file);
+	if (known?.stamp === stamp) return known.info;
+	let info: IdocTypeInfo;
+	try {
+		const type = parseIdocXsd(readFileSync(path, 'utf8'));
+		info = { file, name: type.name, segments: countSegments(type.segments) };
+		if (type.description) info.description = type.description;
+	} catch (error) {
+		info = { file, error: error instanceof Error ? error.message : String(error) };
+	}
+	listed.set(file, { stamp, info });
+	return info;
+}
+
 /** The imported types, by name; a file that isn't a readable schema is listed with why. */
 export function listIdocTypes(): IdocTypeInfo[] {
-	if (!existsSync(TYPES_DIR)) return [];
-	return readdirSync(TYPES_DIR)
-		.filter((file) => file.endsWith('.xsd'))
-		.map((file): IdocTypeInfo => {
-			try {
-				const type = parseIdocXsd(readFileSync(resolve(TYPES_DIR, file), 'utf8'));
-				const info: IdocTypeInfo = {
-					file,
-					name: type.name,
-					segments: countSegments(type.segments)
-				};
-				if (type.description) info.description = type.description;
-				return info;
-			} catch (error) {
-				return { file, error: error instanceof Error ? error.message : String(error) };
-			}
-		})
+	const files = typeFiles();
+	for (const file of listed.keys()) if (!files.includes(file)) listed.delete(file);
+	return files
+		.map((file) => typeInfo(file))
 		.toSorted((a, b) => (a.name ?? a.file).localeCompare(b.name ?? b.file));
 }
 
@@ -110,6 +137,10 @@ export function importIdocSchema(gzipBase64: string): { name: string; replaced: 
 	mkdirSync(TYPES_DIR, { recursive: true });
 	const file = typeFile(type.name);
 	const replaced = existsSync(file);
+	if (!replaced && typeFiles().length >= MAX_TYPES)
+		throw new IdocEditorError(
+			`There are ${MAX_TYPES} IDoc types already, the most the app keeps: remove one from sap-tests/idoc/types first.`
+		);
 	writeAtomically(file, text);
 	return { name: type.name, replaced };
 }
@@ -174,6 +205,13 @@ export function saveSample(input: {
 	if (description.length > MAX_DESCRIPTION)
 		throw new IdocEditorError(`The description is longer than ${MAX_DESCRIPTION} characters.`);
 	if (description.includes('--')) throw new IdocEditorError('The description may not hold "--".');
+	// The control record says what the IDoc is and between whom it travels, on one line each: SAP's fields hold no
+	// line breaks, and logs and lists show these values.
+	for (const [name, value] of Object.entries(input.idoc.control))
+		if (hasControlChars(value) || hasControlChars(name))
+			throw new IdocEditorError(
+				`The control field ${name.replaceAll(/[^A-Za-z0-9_]/g, '?')} holds a line break or control character.`
+			);
 	const problems = checkIdoc(readIdocType(idocTypeName(input.idoc)), input.idoc);
 	if (problems.length > 0) return { saved: false, problems };
 	const replaced = existsSync(file);

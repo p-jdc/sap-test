@@ -31,8 +31,10 @@
 //   IDOC_FAKE_SAP=1     every system without an address gets a stand-in for SAP in this process (fake-sap.mts),
 //                       for trying it out
 // With a login for SAP, IDOC_CONTROL_TOKEN is required: the control API could otherwise send in its name.
-// When ready it prints one line `IDOC_READY {"idocUrl":…,"controlUrl":…}` for programs that start it.
+// When ready it prints one line `IDOC_READY {"idocUrl":…,"controlUrl":…}` for programs that start it. Nothing it
+// prints later starts a line with text from an IDoc: those values go through oneLine.
 import { readFileSync } from 'node:fs';
+import { oneLine } from './idoc.mts';
 import { startFakeSap, type RunningFakeSap } from './fake-sap.mts';
 import { startReceiver } from './receiver.mts';
 import { SAP_SYSTEMS, type SapService, type SapSystem } from './sender.mts';
@@ -164,7 +166,7 @@ for (const [system, { target, standIn }] of Object.entries(sap))
 console.log(`IDOC_READY ${JSON.stringify({ idocUrl, controlUrl })}`);
 inbox.onIdoc(({ seq, partner, accepted, idoc: { control } }) =>
 	console.log(
-		`${new Date().toISOString().slice(11, 23)}  #${seq} ${control.IDOCTYP ?? '?'} ${control.MESTYP ?? '?'} for ${partner}${accepted ? '' : ' (rejected)'}`
+		`${new Date().toISOString().slice(11, 23)}  #${seq} ${oneLine(control.IDOCTYP ?? '?', 40)} ${oneLine(control.MESTYP ?? '?', 40)} for ${oneLine(partner, 40)}${accepted ? '' : ' (rejected)'}`
 	)
 );
 

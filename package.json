@@ -114,6 +114,10 @@
 		"vitest-browser-svelte": "3.1.0",
 		"xpath": "0.0.34"
 	},
+	"overrides": {
+		"body-parser": "2.4.0",
+		"qs": "6.17.1"
+	},
 	"patchedDependencies": {
 		"@sveltejs/adapter-bun@1.0.2": "patches/@sveltejs%2Fadapter-bun@1.0.2.patch",
 		"knip@6.46.1": "patches/knip@6.46.1.patch"

@@ -2,6 +2,7 @@
 	import { errorMessage } from '#lib/client/run-actions.js';
 	import { view } from '#lib/client/view.svelte.js';
 	import {
+		allowOdataTestsOnSystem,
 		clearOdataLog,
 		getOdataEntitySets,
 		getOdataRequest,
@@ -13,11 +14,15 @@
 		stopOdata,
 		watchOdataLive
 	} from '#lib/remote/odata.remote.js';
+	import { getMe } from '#lib/remote/people.remote.js';
 	import type { OdataAnswer, OdataRequestSummary } from '#lib/shared/odata.js';
 
 	const live = watchOdataLive();
 	const snap = $derived(live.current);
 	const status = $derived(snap?.status);
+	const me = getMe();
+	// With sign-in on, only admins choose where the API tests go (the server checks this too).
+	const admin = $derived(!me.current?.auth || me.current.user?.role === 'admin');
 
 	let error = $state<string | null>(null);
 	let notice = $state<string | null>(null);
@@ -252,6 +257,20 @@
 {#if status?.error}
 	<ui5-message-strip design="Negative" hide-close-button>{status.error}</ui5-message-strip>
 {/if}
+{#if snap?.testsBlocked}
+	<ui5-message-strip design="Critical" hide-close-button>
+		{snap.testsBlocked}
+		{#if admin}
+			<ui5-button
+				design="Transparent"
+				disabled={busy || undefined}
+				onclick={() => run(() => allowOdataTestsOnSystem())}
+			>
+				Let the API tests call the SAP system
+			</ui5-button>
+		{/if}
+	</ui5-message-strip>
+{/if}
 
 {#if !snap}
 	<ui5-busy-indicator active size="L" class="page-busy"></ui5-busy-indicator>
@@ -300,7 +319,7 @@
 					id="for-tests"
 					accessible-name="API tests started here call the mock"
 					checked={snap.forTests || undefined}
-					disabled={busy || undefined}
+					disabled={busy || !admin || undefined}
 					onchange={(e: Event) => {
 						const use = (e.target as HTMLInputElement).checked;
 						void run(() => setOdataForTests(use));
@@ -310,8 +329,11 @@
 			</div>
 			<p class="muted">
 				{snap.forTests
-					? 'Tests started here call the mock instead of the SAP system in the settings, until you switch this off or stop the mock.'
+					? 'Tests started here call the mock instead of the SAP system in the settings. Switching this off or stopping the mock keeps runs from starting until the mock is started again, which puts the tests back on it, or an admin confirms that they may call the SAP system.'
 					: 'Tests started here call the SAP system in the settings.'}
+				{#if !admin}
+					Only an admin can change this.
+				{/if}
 			</p>
 		</div>
 	</ui5-card>

@@ -41,6 +41,7 @@ export const getIdocType = query(z.string().regex(TYPE_NAME), (name) =>
 export const importIdocType = command(
 	z.string().min(1).max(MAX_PACKED_SCHEMA),
 	async (gzipBase64) => {
+		// A type says what a sample may hold, for everyone, and replaces one of its name: noted in the activity log.
 		const imported = act(() => importIdocSchema(gzipBase64));
 		await recordActivity(
 			imported.replaced ? 'Replaced an IDoc type' : 'Imported an IDoc type',

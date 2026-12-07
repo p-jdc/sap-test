@@ -35,6 +35,18 @@ Every request then needs `Authorization: Bearer <token>`, except `GET /health`. 
 must be JSON (`content-type: application/json`). The app makes up a token for each emulator it starts; for one
 that runs elsewhere (`MFS_EMULATOR_URL`), give the app its token as `MFS_EMULATOR_TOKEN`.
 
+The token needs at least 32 characters (`openssl rand -hex 24`). The app and the test fixture do not send it over
+plain http to another computer: give `MFS_EMULATOR_URL` as https, or set `MFS_EMULATOR_ALLOW_HTTP=1` when the
+network encrypts the connection itself (a service mesh). Without a token the control API answers this computer
+only: a request that names another host, or comes from a web page of another site, gets 403.
+
+MFS has no sign-in: whoever reaches a PLC port is taken for EWM. `MFS_ALLOWED_PEERS` lists the addresses that may
+connect (EWM's application servers, comma-separated, exact addresses); on the cluster, restrict the PLC ports
+with a NetworkPolicy as well. A value that names no address (a stray comma) stops the start. With
+`MFS_FAKE_EWM=1` the list still holds for other hosts; this computer's own addresses are added, so that the fake
+EWM connects. A telegram whose sender and receiver are not the setup's EWM and the PLC of the
+port is logged and ignored, and so is one with characters outside printable ASCII.
+
 ## What's real and what's made up
 
 | Part                                         | Status                                                                                                                                                                                                           |
@@ -127,7 +139,7 @@ how EWM copes when a PLC misbehaves:
 - Rules only act on telegrams the PLC sends. What EWM sends is untouched; `dropAcks` withholds acknowledgements.
 - A dropped telegram appears in the log marked `notSent`, and telegram conditions do not count it. A delayed one
   that was not sent when the connection ends goes out after the reconnect, without further delay. A fresh demo
-  run drops the delayed ones still held.
+  run drops the delayed ones still held, and stops sending again what EWM has not acknowledged yet.
 - A telegram goes through the rules once. Sent again after a reconnect, it goes out as it was first sent.
 - `sendTelegram` makes a PLC send what no device reported: a telegram built from type and fields (it goes through
   the rules and waits for its acknowledgement), or `raw` text exactly as given, start and end characters included,
@@ -211,6 +223,27 @@ would always pass. The event's own `count` (how many telegrams were kept or drop
 Control API: `GET /scenarios` (what this Mock PLC can run), `GET /scenario` (current or last run),
 `POST /scenario/start {"name":…, "hus": {"A": "<HU number>"}}` (`hus` is optional in the demo), `POST /scenario/pause`, `/resume`, `/stop`.
 
+A Mock PLC runs one scenario at a time, and the run belongs to whoever started it, so that several people can
+share one Mock PLC (one per EWM system on the cluster):
+
+- `POST /scenario/start` answers with the run and a `token`. Only this answer carries it; `GET /scenario` does not.
+- While the run goes on (running or paused), every request that changes something needs the header
+  `x-mfs-run: <token>`: pause, resume, stop, and also HUs, device states, faults, telegrams and the fake EWM's
+  actions. Without it the answer is `423`, also for a second `POST /scenario/start`. Reading is open to all.
+- Once the run has ended, the Mock PLC is free for all again.
+- `GET /scenario` with the header says in `own` whether the current run is the caller's. `GET /scenario/own`
+  answers with the caller's run also after the next one has started (the last 20 runs are kept).
+- A lost token (the test process was killed, the app restarted with a paused run):
+  `POST /scenario/stop {"force": true}` stops the run without it. The app's page offers this as "Stop anyway" for
+  a run it did not start.
+
+The `mfs` fixture and the app do this by themselves. Both must be at least as new as the Mock PLC: an older
+fixture or app sends no run token, so its own stop and pause are refused, and the old fixture does not show
+that. On a shared Mock PLC, update the app and the branches that test against it first, or together with it.
+
+Two runs against the same EWM still share its HUs and warehouse tasks: the token keeps the Mock PLC to one
+scenario, not EWM.
+
 ## In tests: the `mfs` fixture
 
 ```ts
@@ -239,7 +272,9 @@ test('putaway against EWM Dev', async ({ mfs, page }) => {
 - Each scenario step is a step in the Playwright report. The run is attached to the test.
 - The test fails with the failed step or the unmet expectation. `{ expectPass: false }` returns the failed run
   instead.
-- A scenario still running when the test ends is stopped.
+- When the Mock PLC is running someone else's scenario, `runScenario` waits for it to end (a step in the report),
+  within `timeout`.
+- A scenario of this test still running when the test ends is stopped.
 - Which Mock PLC: `MFS_EMULATOR_URL` (and `MFS_EMULATOR_TOKEN` when it needs one), the same settings the app uses.
   With `MFS_MOCK=1` (`bun run test:mfs`), Playwright starts a local one with the simulated EWM. Without either, tests
   with the fixture are skipped.

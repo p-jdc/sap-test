@@ -1,4 +1,5 @@
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { user } from './auth-schema.js';
 
 /** Invite links (lib/server/auth/store.ts). The token is only in the link; this keeps its hash. */
 export const appInvite = sqliteTable('app_invite', {
@@ -30,4 +31,16 @@ export const appRecovery = sqliteTable('app_recovery', {
 	createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
 	expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
 	usedAt: integer('used_at', { mode: 'timestamp_ms' })
+});
+
+/**
+ * How a person wants the app to look, with sign-in on: it follows them to another browser. No row
+ * means they have not chosen, and their role decides (lib/shared/person-view.ts).
+ */
+export const appPersonView = sqliteTable('app_person_view', {
+	userId: text('user_id')
+		.primaryKey()
+		.references(() => user.id, { onDelete: 'cascade' }),
+	technical: integer('technical', { mode: 'boolean' }).notNull(),
+	updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull()
 });

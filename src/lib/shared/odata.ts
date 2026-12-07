@@ -113,4 +113,9 @@ export type OdataSnapshot = {
 	answers: Record<string, OdataAnswer>;
 	/** Whether the API tests this app starts call the mock instead of the system in the settings. */
 	forTests: boolean;
+	/**
+	 * Why no run starts now: the API tests were set to call the mock and it was stopped or switched off for them.
+	 * Unset when runs may start.
+	 */
+	testsBlocked?: string;
 };

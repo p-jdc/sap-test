@@ -1,7 +1,7 @@
 import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
-import { recordActivity } from '#lib/server/auth/access.js';
+import { recordActivity, requireAdmin } from '#lib/server/auth/access.js';
 import { readTestEnv } from '#lib/server/env-file.js';
 import { octaneConfig, PAGE_SIZE } from '#lib/server/octane.js';
 import { OctaneError } from '#lib/server/octane-error.js';
@@ -48,6 +48,9 @@ export const importOctaneTests = command(
 		replacePlans: z.boolean()
 	}),
 	async (input) => {
+		// A plan is what an admin reads before the generator works from it: only an admin puts
+		// another text in its place. Importing tests that are new is open to every member.
+		if (input.replacePlans) requireAdmin();
 		const ids = [...new Set(input.ids)];
 		let results;
 		try {
@@ -56,6 +59,9 @@ export const importOctaneTests = command(
 			return octaneFailure(e);
 		}
 		await recordActivity('Imported tests from Octane', ids.join(', '));
+		const replaced = results.filter((r) => r.plan.outcome === 'replaced').map((r) => r.plan.file);
+		if (replaced.length > 0)
+			await recordActivity('Replaced plans by an Octane import', replaced.join(', '));
 		await getSpecs().refresh();
 		return results;
 	}

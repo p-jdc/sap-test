@@ -12,6 +12,7 @@ import {
 	SAMPLE_NAME,
 	sendSample,
 	sendSampleToSap,
+	sentSummary,
 	setPartnerReply,
 	startReceiver,
 	stopReceiver,
@@ -39,11 +40,22 @@ export const getIdocSamples = query(() => listSamples());
 
 export const getRawIdoc = query(z.number().int().positive(), (seq) => act(() => rawRequest(seq)));
 
-export const startIdocReceiver = command(() => act(() => startReceiver()));
+// The receiver is one for everyone. Whoever is signed in starts and stops it; the activity log says who.
+export const startIdocReceiver = command(async () => {
+	await act(() => startReceiver());
+	await recordActivity('Started the IDoc receiver');
+});
 
-export const stopIdocReceiver = command(() => ({ stopped: stopReceiver() }));
+export const stopIdocReceiver = command(async () => {
+	const stopped = stopReceiver();
+	if (stopped) await recordActivity('Stopped the IDoc receiver');
+	return { stopped };
+});
 
-export const clearIdocInbox = command(() => act(() => clearInbox()));
+export const clearIdocInbox = command(async () => {
+	await act(() => clearInbox());
+	await recordActivity('Cleared the IDoc inbox');
+});
 
 /** How the receiver answers a partner's IDocs, for everyone using it, until it is set back. */
 export const setIdocReply = command(
@@ -61,8 +73,14 @@ export const setIdocReply = command(
 			])
 			.nullable()
 	}),
-	({ partner, reply }) =>
-		act(() => setPartnerReply(partner, reply?.mode === 'accept' ? null : reply))
+	async ({ partner, reply }) => {
+		const inEffect = reply?.mode === 'accept' ? null : reply;
+		await act(() => setPartnerReply(partner, inEffect));
+		await recordActivity(
+			'Set an IDoc partner’s reply',
+			`${partner}: ${inEffect?.mode ?? 'accept'}`
+		);
+	}
 );
 
 /** Posts a sample IDoc to the receiver in SAP's place, for trying it without an SAP system. */
@@ -71,18 +89,26 @@ export const sendIdocSample = command(
 	({ name, partner }) => act(() => sendSample(name, partner))
 );
 
-/** Sends a sample IDoc into SAP through the receiver, in CPI's place. */
+/**
+ * Sends a sample IDoc into SAP through the receiver, in CPI's place: into an SAP system it creates documents
+ * there under the receiver's login, as any partner that login may post for. Everyone who is signed in may, since
+ * that is what the samples are for; the activity log says who sent what.
+ */
 export const sendIdocSampleToSap = command(
 	z.object({ name: z.string().regex(SAMPLE_NAME), to: z.enum(IDOC_SAP_SYSTEMS) }),
 	async ({ name, to }) => {
 		const sent = await act(() => sendSampleToSap(name, to));
-		// It acts in SAP under the receiver's login: who did it belongs in the activity log, like starting a run.
+		// Who did it belongs in the activity log, like starting a run; and what went out, since the sample can be
+		// changed or deleted afterwards.
 		await recordActivity(
-			'Sent an IDoc into SAP',
-			`${name} to ${to}: ${sent.result.ok ? 'taken' : `refused (${sent.result.status})`}`
+			sent.standIn ? 'Sent an IDoc to the stand-in for SAP' : 'Sent an IDoc into SAP',
+			`${name} to ${to}: ${sent.result.ok ? 'taken' : `refused (${sent.result.status})`}; ${sentSummary(sent)}`
 		);
 		return sent;
 	}
 );
 
-export const clearSentIdocs = command(() => act(() => clearSent()));
+export const clearSentIdocs = command(async () => {
+	await act(() => clearSent());
+	await recordActivity('Cleared the list of sent IDocs');
+});

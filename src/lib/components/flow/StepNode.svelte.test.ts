@@ -21,6 +21,8 @@ const step: FlowStep = {
 	issues: []
 };
 
+const nodeIn = (container: Element) => container.querySelector('.svelte-flow__node .node');
+
 afterEach(() => {
 	setTechnical(false);
 });
@@ -56,6 +58,25 @@ test('reflects the run overlay: failed status and duration', async () => {
 	await expect.poll(node).not.toBeNull();
 	expect(node()!.classList.contains('failed')).toBe(true);
 	expect(node()!.textContent).toContain('2.0 s');
+});
+
+test('the failed step says why in plain words, and leaves it to the error with technical details', async () => {
+	const data = {
+		step,
+		overlay: { status: 'failed' as const, duration: 2000, calls: [] },
+		why: 'The “Sold-To Party” field did not appear.'
+	};
+	const plain = await render(Harness, { data });
+	await expect.poll(() => nodeIn(plain.container)).not.toBeNull();
+	expect(nodeIn(plain.container)!.textContent).toContain(
+		'The “Sold-To Party” field did not appear.'
+	);
+	await plain.unmount();
+
+	setTechnical(true);
+	const technical = await render(Harness, { data });
+	await expect.poll(() => nodeIn(technical.container)).not.toBeNull();
+	expect(nodeIn(technical.container)!.textContent).not.toContain('did not appear');
 });
 
 test('marks rule findings with the worst severity', async () => {

@@ -1,12 +1,14 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import {
 	authMode,
+	crossSiteWrite,
 	exposureProblem,
 	foreignOrigin,
 	isPublicPath,
 	listensLocally,
 	localAuthHosts,
-	safeRedirect,
+	localPeer,
 	signedOutResponse
 } from './policy.js';
 
@@ -20,6 +22,19 @@ describe('authMode', () => {
 });
 
 describe('exposureProblem', () => {
+	test('an unset HOST is local because the built server then listens on 127.0.0.1', () => {
+		// listensLocally(undefined) is true only as long as this default stands.
+		const config = readFileSync(new URL('../../../../vite.config.ts', import.meta.url), 'utf8');
+		expect(config).toContain("serverOptions: { hostname: '127.0.0.1' }");
+	});
+
+	test('with sign-in off, only requests from this computer are answered', () => {
+		for (const address of ['127.0.0.1', '127.0.0.9', '::1', '::ffff:127.0.0.1'])
+			expect(localPeer(address)).toBe(true);
+		for (const address of [undefined, '', '10.1.2.3', '::ffff:10.1.2.3', 'fe80::1', '0.0.0.0'])
+			expect(localPeer(address)).toBe(false);
+	});
+
 	test('listening on this computer needs no sign-in', () => {
 		for (const host of [undefined, '', '127.0.0.1', '127.0.0.5', 'localhost', '::1', '[::1]'])
 			expect(listensLocally(host)).toBe(true);
@@ -107,10 +122,27 @@ describe('requests without a session', () => {
 		);
 		expect(data.status).toBe(401);
 	});
+});
 
-	test('after signing in, the browser goes back only to a path on this app', () => {
-		expect(safeRedirect('/runs/1?x=2')).toBe('/runs/1?x=2');
-		for (const target of [null, '', 'https://evil.example', '//evil.example', '/\\evil.example'])
-			expect(safeRedirect(target)).toBe('/');
+describe('requests that change something', () => {
+	const app = 'http://localhost:5180';
+
+	test('from a page of the app, or from a tool, are let through', () => {
+		expect(crossSiteWrite('POST', app, new Headers({ origin: app }))).toBe(false);
+		expect(crossSiteWrite('POST', app, new Headers())).toBe(false);
+		expect(crossSiteWrite('POST', app, new Headers({ 'sec-fetch-site': 'same-origin' }))).toBe(
+			false
+		);
+	});
+
+	test('from a page of another origin are refused, another local port included', () => {
+		for (const origin of ['https://evil.example', 'http://localhost:9999', 'null'])
+			expect(crossSiteWrite('POST', app, new Headers({ origin }))).toBe(true);
+		for (const site of ['cross-site', 'same-site'])
+			expect(crossSiteWrite('DELETE', app, new Headers({ 'sec-fetch-site': site }))).toBe(true);
+	});
+
+	test('reading is not their concern', () => {
+		expect(crossSiteWrite('GET', app, new Headers({ origin: 'https://evil.example' }))).toBe(false);
 	});
 });

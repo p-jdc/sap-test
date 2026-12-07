@@ -39,7 +39,7 @@ export interface SapTarget {
 		/** CA (PEM) to trust for SAP's server certificate, besides the usual ones. */
 		ca?: string | Buffer;
 	};
-	/** How long to wait for SAP's answer (default 60 s). */
+	/** How long to wait for SAP's whole answer (default 60 s): also the longest SAP may stay silent. */
 	timeoutMs?: number;
 }
 
@@ -146,7 +146,9 @@ export function readSapAnswer(
 	body: string
 ): Pick<SendResult, 'ok' | 'idocNumbers' | 'reason'> {
 	let parsed: unknown;
-	if (/^\s*</.test(body) && !/<!DOCTYPE/i.test(body.slice(0, 500))) {
+	// An answer with a DOCTYPE, wherever it stands, is never parsed: SAP's services send none, and it rules out
+	// entity expansion whatever the parser's own limits are.
+	if (/^\s*</.test(body) && !/<!DOCTYPE/i.test(body)) {
 		try {
 			parsed = answerParser.parse(body);
 		} catch {
@@ -185,18 +187,30 @@ export function readSapAnswer(
 	};
 }
 
-function readAnswer(response: IncomingMessage): Promise<string> {
+/** Reads SAP's answer up to MAX_ANSWER bytes. Beyond that nothing more is read: the connection is closed. */
+function readAnswer(response: IncomingMessage, maxAnswer = MAX_ANSWER): Promise<string> {
 	return new Promise((resolve, reject) => {
 		const chunks: Buffer[] = [];
 		let size = 0;
-		response.on('data', (chunk: Buffer) => {
-			size += chunk.length;
-			if (size <= MAX_ANSWER) chunks.push(chunk);
-		});
-		response.on('end', () => {
+		let done = false;
+		const finish = () => {
+			if (done) return;
+			done = true;
 			resolve(Buffer.concat(chunks).toString('utf8'));
+		};
+		response.on('data', (chunk: Buffer) => {
+			if (done) return;
+			const room = maxAnswer - size;
+			size += chunk.length;
+			chunks.push(chunk.length > room ? chunk.subarray(0, room) : chunk);
+			if (size < maxAnswer) return;
+			finish();
+			response.destroy();
 		});
-		response.on('error', reject);
+		response.on('end', finish);
+		response.on('error', (error) => {
+			if (!done) reject(error);
+		});
 	});
 }
 
@@ -221,6 +235,7 @@ export async function sendToSap(target: SapTarget, idocs: Idoc | Idoc[]): Promis
 	const started = Date.now();
 	const timeout = target.timeoutMs ?? 60_000;
 	const https = url.protocol === 'https:';
+	let deadline: ReturnType<typeof setTimeout> | undefined;
 	const { status, text } = await new Promise<{ status: number; text: string }>(
 		(resolve, reject) => {
 			const options = {
@@ -243,17 +258,28 @@ export async function sendToSap(target: SapTarget, idocs: Idoc | Idoc[]): Promis
 			const request = https
 				? httpsRequest(url, options, onResponse)
 				: httpRequest(url, options, onResponse);
+			const late = () => new IdocError(`SAP did not answer within ${timeout / 1000} s`);
+			// `timeout` above only ends a connection that stays silent that long. This one ends the send as a whole,
+			// so an answer that trickles in byte by byte cannot hold it open for good.
+			deadline = setTimeout(() => {
+				reject(late());
+				request.destroy();
+			}, timeout);
 			request.on('timeout', () => {
-				request.destroy(new IdocError(`SAP did not answer within ${timeout / 1000} s`));
+				request.destroy(late());
 			});
 			request.on('error', reject);
 			request.end(body);
 		}
-	).catch((error: unknown) => {
-		if (error instanceof IdocError) throw error;
-		const message = error instanceof Error ? error.message : String(error);
-		throw new IdocError(`could not reach SAP at ${origin.origin}: ${message}`);
-	});
+	)
+		.finally(() => {
+			clearTimeout(deadline);
+		})
+		.catch((error: unknown) => {
+			if (error instanceof IdocError) throw error;
+			const message = error instanceof Error ? error.message : String(error);
+			throw new IdocError(`could not reach SAP at ${origin.origin}: ${message}`);
+		});
 
 	return {
 		...readSapAnswer(service, status, text),

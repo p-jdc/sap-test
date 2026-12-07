@@ -55,7 +55,12 @@ function splitPhysical(text: string): { parts: string[]; comment?: string } {
 			parts.push(current);
 			return { parts, comment: text.slice(i + 1) };
 		}
-		if (!inString && /^rem(\s|$)/i.test(text.slice(i)) && current.trim() === '') {
+		if (
+			!inString &&
+			(c === 'r' || c === 'R') &&
+			/^rem(\s|$)/i.test(text.slice(i, i + 4)) &&
+			current.trim() === ''
+		) {
 			parts.push(current);
 			return { parts, comment: text.slice(i + 3) };
 		}
@@ -81,38 +86,77 @@ function continues(text: string): boolean {
 	return !inString && /(?:^|\s)_\s*$/.test(text);
 }
 
-/** The logical statements of a script. */
-export function scriptLines(script: string): Line[] {
-	const physical = script.replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n');
+/**
+ * Lines of one script that are read, and statements it is taken apart into (a line can hold many,
+ * with `:` between them). A UFT action is seldom more than a few hundred lines; a file far beyond
+ * that is not a script a person wrote, and each of its statements would become several lines of
+ * the test file and the plan. The rest of it is left out with a note.
+ */
+export const MAX_SCRIPT_LINES = 20_000;
+
+/**
+ * Blocks (If, For, …) that are tracked inside one another. Deeper ones count as the innermost
+ * tracked block: every statement in them stays for a person either way.
+ */
+const MAX_BLOCK_DEPTH = 64;
+
+/** The logical statements of a script, of its first `limit` lines and up to `limit` statements. */
+export function scriptLines(script: string, limit = MAX_SCRIPT_LINES): Line[] {
+	const all = script.replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n');
+	const physical = all.length > limit ? all.slice(0, limit) : all;
+	let cut = all.length > limit;
 	const out: Line[] = [];
-	const blocks: string[] = [];
+	// Never changed in place: each line holds the array as it was, and a new one is made only when a
+	// block opens or closes.
+	let blocks: string[] = [];
+	// Blocks opened beyond MAX_BLOCK_DEPTH, so that their closing lines close them and no other.
+	let deeper = 0;
 	const withs: string[] = [];
 	for (let i = 0; i < physical.length; i++) {
+		if (out.length >= limit) {
+			// Blank lines after the last statement that was read are no rest of the script.
+			if (physical.slice(i).some((l) => l.trim())) cut = true;
+			break;
+		}
 		const start = i + 1;
 		let text = physical[i] ?? '';
-		while (continues(text) && i + 1 < physical.length) {
-			text = text.replace(/\s_\s*$|^_\s*$/, ' ') + (physical[++i] ?? '').trim();
+		// Each physical line is looked at once: a string cannot go on over a line break, so whether
+		// a line continues depends on that line alone.
+		if (continues(text) && i + 1 < physical.length) {
+			const pieces: string[] = [];
+			let piece = text;
+			while (continues(piece) && i + 1 < physical.length) {
+				pieces.push(piece.replace(/\s_\s*$|^_\s*$/, ' '));
+				piece = (physical[++i] ?? '').trim();
+			}
+			pieces.push(piece);
+			text = pieces.join('');
 		}
 		const { parts, comment } = splitPhysical(text);
 		// `If x Then A : B` runs B only when x holds, like A: every part after a one-line If is in it.
 		let oneLineIf = false;
 		for (const part of parts) {
+			if (out.length >= limit) {
+				cut = true;
+				break;
+			}
 			const source = part.trim();
 			if (!source) continue;
 			const resolved = resolveWith(source, withs);
 			if (/^with\s+/i.test(source)) {
 				withs.push(resolved.replace(/^with\s+/i, '').trim());
-				out.push({ line: start, source, text: resolved, blocks: [...blocks], structure: true });
+				out.push({ line: start, source, text: resolved, blocks, structure: true });
 				continue;
 			}
 			if (/^end\s+with$/i.test(source)) {
 				withs.pop();
-				out.push({ line: start, source, text: source, blocks: [...blocks], structure: true });
+				out.push({ line: start, source, text: source, blocks, structure: true });
 				continue;
 			}
 			if (BLOCK_CLOSE.test(source)) {
-				blocks.pop();
-				out.push({ line: start, source, text: source, blocks: [...blocks], structure: true });
+				if (deeper > 0) deeper--;
+				else blocks = blocks.slice(0, -1);
+				out.push({ line: start, source, text: source, blocks, structure: true });
 				continue;
 			}
 			if (BLOCK_MIDDLE.test(source)) {
@@ -127,11 +171,12 @@ export function scriptLines(script: string): Line[] {
 			}
 			const opened = BLOCK_OPEN.find(([re]) => re.test(source))?.[1];
 			if (opened) {
-				out.push({ line: start, source, text: resolved, blocks: [...blocks], structure: true });
-				blocks.push(opened);
+				out.push({ line: start, source, text: resolved, blocks, structure: true });
+				if (blocks.length >= MAX_BLOCK_DEPTH) deeper++;
+				else blocks = [...blocks, opened];
 				continue;
 			}
-			const line: Line = { line: start, source, text: resolved, blocks: [...blocks] };
+			const line: Line = { line: start, source, text: resolved, blocks };
 			if (DECLARATION.test(source)) line.structure = true;
 			// A one-line If (`If x Then y`) runs `y` only sometimes.
 			if (/^if\b.*\bthen\b\s*\S/i.test(source)) oneLineIf = true;
@@ -143,10 +188,17 @@ export function scriptLines(script: string): Line[] {
 				line: start,
 				source: `'${comment}`,
 				text: '',
-				blocks: [...blocks],
+				blocks,
 				comment: comment.trim()
 			});
 	}
+	if (cut)
+		out.push({
+			line: Math.min(all.length, limit + 1),
+			source: `(the rest of the script was not read: the import reads the first ${limit} lines and statements of a script)`,
+			text: '',
+			blocks: []
+		});
 	return out;
 }
 
@@ -232,8 +284,15 @@ export type Expr =
 	| { kind: 'concat'; parts: Expr[] }
 	| { kind: 'other'; text: string };
 
+/**
+ * Parentheses inside one another that a statement may have. A deeper one is not parsed (the
+ * statement comes back as `other`): the parser calls itself once per level.
+ */
+const MAX_NESTING = 40;
+
 class Parser {
 	private i = 0;
+	private depth = 0;
 	constructor(private readonly tokens: Token[]) {}
 
 	done() {
@@ -283,8 +342,11 @@ class Parser {
 			return { kind: 'number', value: `-${n?.v ?? ''}` };
 		}
 		if (t.t === 'punct' && t.v === '(') {
+			if (this.depth >= MAX_NESTING) return undefined;
 			this.take();
+			this.depth++;
 			const inner = this.expr();
+			this.depth--;
 			if (!inner || !this.isPunct(')')) return undefined;
 			this.take();
 			return inner;
@@ -300,8 +362,11 @@ class Parser {
 			if (name?.t !== 'name') return undefined;
 			const segment: Segment = { name: name.v };
 			if (this.isPunct('(')) {
+				if (this.depth >= MAX_NESTING) return undefined;
 				this.take();
+				this.depth++;
 				const args = this.args(')');
+				this.depth--;
 				if (!args) return undefined;
 				segment.args = args;
 			}

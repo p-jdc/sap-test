@@ -15,6 +15,31 @@ if (!url || !username || !password) {
 	console.error('Set SAP_API_URL, SAP_API_USERNAME and SAP_API_PASSWORD in .env.');
 	process.exit(1);
 }
+// The password goes out with every request: over https, or over http only to this computer (a local
+// stand-in). The same rule as the sapApi fixture's (sap-plugin/secure-url.ts), for an address that
+// was only ever written into the settings file.
+const isLoopback = (hostname) => {
+	const name = hostname.replaceAll(/^\[|\]$/g, '').toLowerCase();
+	return (
+		name === 'localhost' ||
+		name.endsWith('.localhost') ||
+		name === '::1' ||
+		/^127(?:\.\d{1,3}){3}$/.test(name)
+	);
+};
+let target;
+try {
+	target = new URL(url);
+} catch {
+	console.error('SAP_API_URL is not a URL.');
+	process.exit(1);
+}
+if (target.protocol !== 'https:' && !(target.protocol === 'http:' && isLoopback(target.hostname))) {
+	console.error(
+		'SAP_API_URL must start with https:// (http:// only to this computer): the password would cross the network unencrypted.'
+	);
+	process.exit(1);
+}
 const authorization = `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
 
 for (const [file, { basePath }] of Object.entries(services)) {

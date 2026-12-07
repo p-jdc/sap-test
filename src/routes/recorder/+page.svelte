@@ -2,11 +2,12 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import PlannerPanel from '#lib/components/PlannerPanel.svelte';
-	import { recorderHref, settingsHref, testsHref } from '#lib/client/links.js';
+	import SettingsLink from '#lib/components/SettingsLink.svelte';
+	import { flowHref, recorderHref, settingsHref, testsHref } from '#lib/client/links.js';
 	import { errorMessage } from '#lib/client/run-actions.js';
 	import { view } from '#lib/client/view.svelte.js';
-	import { RECORDER_LABEL } from '#lib/shared/format.js';
-	import { getEnvStatus } from '#lib/remote/specs.remote.js';
+	import { RECORDER_LABEL, specName } from '#lib/shared/format.js';
+	import { getEnvStatus, getSpecs } from '#lib/remote/specs.remote.js';
 	import { getRecorder, startRecorder, stopRecorder } from '#lib/remote/recorder.remote.js';
 
 	/**
@@ -55,6 +56,15 @@
 	let error = $state<string | null>(null);
 
 	const recording = $derived(rec.current?.status === 'recording');
+	// The new test, once the list of tests has it: "Your test is saved" then opens its steps.
+	const specs = getSpecs();
+	const saved = $derived(rec.current?.status === 'saved' ? rec.current.file : undefined);
+	$effect(() => {
+		if (saved) void specs.refresh();
+	});
+	const savedKey = $derived(
+		saved ? specs.current?.find((f) => f.file === saved)?.tests[0]?.key : undefined
+	);
 	$effect(() => {
 		if (!recording) return;
 		const t = setInterval(() => void rec.refresh(), 1000);
@@ -86,6 +96,16 @@
 				url: url.trim(),
 				noLogin: withoutLogin
 			});
+		} catch (e) {
+			error = errorMessage(e);
+		}
+	}
+
+	/** Stopping is refused for a recording someone else started. */
+	async function stop() {
+		error = null;
+		try {
+			await stopRecorder();
 		} catch (e) {
 			error = errorMessage(e);
 		}
@@ -205,9 +225,7 @@
 			<span></span>
 			<div class="row">
 				{#if recording}
-					<ui5-button icon="stop" design="Negative" onclick={() => stopRecorder()}>
-						Stop recording
-					</ui5-button>
+					<ui5-button icon="stop" design="Negative" onclick={stop}> Stop recording </ui5-button>
 				{:else}
 					<ui5-button
 						icon="record"
@@ -224,7 +242,7 @@
 							Enter the start page to record.
 						{:else}
 							The connection to this system is not set up yet.
-							<a href={settingsHref()}>Open Settings</a>
+							<SettingsLink />
 						{/if}
 					</span>
 				{:else if !name.trim() && !recording}
@@ -247,8 +265,13 @@
 			</ui5-message-strip>
 		{:else if status === 'saved'}
 			<ui5-message-strip design="Positive" hide-close-button>
-				Your test is saved. <a href={testsHref()}>Open it under Tests</a> to look at its steps and
-				run it.
+				Your test is saved.
+				{#if savedKey}
+					<a href={flowHref(savedKey)}>Open its steps</a> to look at them and run it.
+				{:else}
+					<a href={testsHref(saved ? { q: specName(saved) } : {})}>Find it under Tests</a> to look at
+					its steps and run it.
+				{/if}
 				{#if view.technical}Clean it up with the AI assistant first (guide §4.7).{/if}
 			</ui5-message-strip>
 		{:else}

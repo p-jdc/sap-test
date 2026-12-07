@@ -58,6 +58,9 @@
 			<div class="value" title={step.value}>“{step.value}”</div>
 		{/if}
 	{/if}
+	{#if data.why && !view.technical}
+		<div class="why" title={data.why}>{data.why}</div>
+	{/if}
 	<div class="meta">
 		{#if view.technical}
 			<span>{step.hook ? 'beforeEach · ' : ''}line {step.line}</span>
@@ -173,6 +176,16 @@
 	}
 	.value {
 		color: var(--sapContent_LabelColor);
+	}
+	/* Why the step failed, in words. The flow leaves room for these three lines below the step. */
+	.why {
+		margin-top: 0.25rem;
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 3;
+		line-clamp: 3;
+		overflow: hidden;
+		line-height: 1.3;
 	}
 	.mono {
 		font-family: var(--sapFontFamilyMono, ui-monospace, monospace);

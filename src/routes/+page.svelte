@@ -1,10 +1,12 @@
 <script lang="ts">
 	import HistoryDots from '#lib/components/HistoryDots.svelte';
 	import StatusTag from '#lib/components/StatusTag.svelte';
-	import { flowHref, recorderHref, runHref, settingsHref, testsHref } from '#lib/client/links.js';
+	import SettingsLink from '#lib/components/SettingsLink.svelte';
+	import { flowHref, recorderHref, runHref, testsHref } from '#lib/client/links.js';
 	import { runAndOpen } from '#lib/client/run-actions.js';
 	import { view } from '#lib/client/view.svelte.js';
 	import { duration, kindLabel, when } from '#lib/shared/format.js';
+	import { businessScope, isInternal } from '#lib/shared/internal.js';
 	import { getEnvStatus, getSpecs } from '#lib/remote/specs.remote.js';
 	import { getRuns, getStability } from '#lib/remote/runs.remote.js';
 	import type { SettingName, SignInSystemInfo } from '#lib/shared/types.js';
@@ -20,9 +22,13 @@
 	let error = $state<string | null>(null);
 
 	const lastRun = $derived(runs.current?.runs[0]);
-	const tests = $derived(specs.current?.flatMap((f) => f.tests) ?? []);
+	// The tests of the project's own tools are listed, counted and run with technical details only.
+	const listed = $derived(
+		(specs.current ?? []).filter((f) => view.technical || !isInternal(f.file))
+	);
+	const tests = $derived(listed.flatMap((f) => f.tests));
 	const byKind = $derived(
-		(specs.current ?? [])
+		listed
 			.flatMap((f) => f.tests.map((t) => kindLabel(t.surface, f.systemTitle)))
 			.reduce<Record<string, number>>((acc, label) => {
 				acc[label] = (acc[label] ?? 0) + 1;
@@ -31,7 +37,7 @@
 	);
 	// Findings on steps, plus findings on a whole file (an AI-generated test nobody has signed off).
 	const issueCount = $derived(
-		(specs.current ?? []).reduce(
+		listed.reduce(
 			(n, f) =>
 				n +
 				f.issues.length +
@@ -40,7 +46,12 @@
 		)
 	);
 	const target = $derived(stab.current?.target ?? 10);
-	const stableCount = $derived(stab.current?.rows.filter((r) => r.streak >= target).length ?? 0);
+	const stabRows = $derived(
+		(stab.current?.rows ?? []).filter((r) => view.technical || !isInternal(r.file))
+	);
+	const stableCount = $derived(stabRows.filter((r) => r.streak >= target).length);
+	/** What "Run all tests" runs: the business flows, without internal tests and the demo. */
+	const scope = $derived(businessScope((specs.current ?? []).map((f) => f.file)));
 
 	const has = (...names: SettingName[]) =>
 		names.every((n) => env.current?.vars.find((v) => v.name === n)?.set);
@@ -63,9 +74,25 @@
 <div class="page-head">
 	<ui5-title level="H2">Home</ui5-title>
 	<span class="spacer"></span>
-	<ui5-button icon="play" design="Emphasized" onclick={() => run()} disabled={busy || undefined}>
+	<ui5-button
+		icon="play"
+		design="Emphasized"
+		onclick={() => run(scope)}
+		disabled={busy || scope.length === 0 || undefined}
+		tooltip="Runs the tests of your SAP systems. The demo has its own button."
+	>
 		Run all tests
 	</ui5-button>
+	{#if view.technical}
+		<ui5-button
+			icon="play"
+			onclick={() => run()}
+			disabled={busy || undefined}
+			tooltip="Also runs the demo and the tests of the plugin, the mocks and the recorder"
+		>
+			Run everything
+		</ui5-button>
+	{/if}
 	<ui5-button icon="lab" onclick={() => run(['_demo'])} disabled={busy || undefined}>
 		Try the demo
 	</ui5-button>
@@ -116,7 +143,10 @@
 						Enter its address and a test user once. Tests that need SAP are skipped until then.
 					</span>
 				</div>
-				<a href={settingsHref()}>{sapReady ? 'Change' : 'Open Settings'}</a>
+				<SettingsLink
+					label={sapReady ? 'Change' : 'Open Settings'}
+					ask={sapReady ? '' : 'Ask an admin to connect it.'}
+				/>
 			</li>
 			<li>
 				<ui5-icon name="record"></ui5-icon>
@@ -170,7 +200,10 @@
 				{#if !toolsReady}
 					<span class="muted">Ask the person who installed this app to run its setup again.</span>
 				{/if}
-				<a href={settingsHref()}>{sapReady ? 'Change the connection' : 'Set up the connection'}</a>
+				<SettingsLink
+					label={sapReady ? 'Change the connection' : 'Set up the connection'}
+					ask={sapReady ? '' : 'Ask an admin to set up the connection.'}
+				/>
 				{#if view.technical}
 					<div class="row">
 						<StatusTag
@@ -224,7 +257,7 @@
 			slot="header"
 			title-text="Your tests"
 			subtitle-text={view.technical
-				? `${tests.length} tests in ${specs.current?.length ?? 0} files`
+				? `${tests.length} tests in ${listed.length} files`
 				: `${tests.length} tests`}
 		></ui5-card-header>
 		<div class="card-body">
@@ -282,11 +315,12 @@
 </div>
 
 <ui5-panel
-	header-text="Reliability: {stableCount} of {stab.current?.rows.length ??
-		0} tests passed {target} times in a row{view.technical ? ' (guide §4.8)' : ''}"
+	header-text="Reliability: {stableCount} of {stabRows.length} tests passed {target} times in a row{view.technical
+		? ' (guide §4.8)'
+		: ''}"
 	fixed
 >
-	{#if stab.current && stab.current.rows.length}
+	{#if stabRows.length}
 		<p class="muted explain">
 			A test counts as reliable once it has passed {target} times in a row. Each dot is one run, oldest
 			first: green passed, red failed. Click a dot to open that run.
@@ -298,7 +332,7 @@
 				<ui5-table-header-cell min-width="200px">Passes in a row</ui5-table-header-cell>
 				<ui5-table-header-cell>History</ui5-table-header-cell>
 			</ui5-table-header-row>
-			{#each stab.current.rows as row (row.key)}
+			{#each stabRows as row (row.key)}
 				<ui5-table-row>
 					<ui5-table-cell>
 						<div>

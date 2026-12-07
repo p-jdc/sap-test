@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } fro
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { z } from 'zod';
 import { must } from '../../test/must.js';
 import type { RunState } from '#lib/shared/types.js';
 import { copySystems } from '../../test/systems.js';
@@ -17,7 +18,9 @@ const FAKE_CLI = String.raw`
 const { writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 writeFileSync('argv.json', JSON.stringify(process.argv.slice(2)));
-const emit = (event) => process.stdout.write('@@pwlive@@' + JSON.stringify(event) + '\n');
+// As reporter/live-reporter.ts does: the run's token from the environment, in every event line.
+const PREFIX = '@@pwlive@@' + process.env.PW_LIVE_TOKEN + '@@';
+const emit = (event) => process.stdout.write(PREFIX + JSON.stringify(event) + '\n');
 const test = {
 	id: 't1',
 	title: 'creates an order',
@@ -25,13 +28,16 @@ const test = {
 	location: { file: join(process.cwd(), 'tests/a.spec.ts'), line: 3, column: 1 }
 };
 const mode = process.env.FAKE_RUN;
-if (mode === 'pass' || mode === 'hang' || mode === 'secret') {
+if (['pass', 'hang', 'secret', 'forged', 'flood'].includes(mode)) {
 	emit({ type: 'begin', rootDir: process.cwd(), tests: [test] });
 	emit({ type: 'testBegin', testId: 't1', retry: 0, startTime: new Date().toISOString() });
 }
 if (mode === 'pass') {
 	console.log('\u001B[32mhello ä\u001B[0m');
-	process.stdout.write('@@pwlive@@{not json\n');
+	process.stdout.write(PREFIX + '{not json\n');
+	process.stdout.write(PREFIX + '{"type":"testEnd","testId":"t1","status":"no such status"}\n');
+	// Output without a newline runs into the reporter's next line.
+	process.stdout.write('no newline before the event');
 	emit({
 		type: 'testEnd',
 		testId: 't1',
@@ -66,6 +72,31 @@ if (mode === 'sign-in-failed') {
 	});
 	emit({ type: 'end', status: 'failed', duration: 5 });
 }
+if (mode === 'sign-out-failed') {
+	// The sign-out runs after the tests. A second test was listed but never ran.
+	const later = { ...test, id: 't2', title: 'changes the order', titlePath: ['changes the order'] };
+	const signOut = {
+		id: 'setup2',
+		title: 'sign out of SAP',
+		titlePath: ['sign out of SAP'],
+		location: { file: join(process.cwd(), 'setup/sign-out.setup.ts'), line: 5, column: 1 }
+	};
+	emit({ type: 'begin', rootDir: process.cwd(), tests: [test, later, signOut] });
+	for (const [testId, status] of [['t1', 'passed'], ['setup2', 'failed']]) {
+		emit({ type: 'testBegin', testId, retry: 0, startTime: new Date().toISOString() });
+		emit({
+			type: 'testEnd',
+			testId,
+			status,
+			expectedStatus: 'passed',
+			duration: 5,
+			retry: 0,
+			...(status === 'failed' ? { error: { message: 'The logoff page did not answer' } } : {}),
+			attachments: []
+		});
+	}
+	emit({ type: 'end', status: 'failed', duration: 5 });
+}
 if (mode === 'secret') {
 	// What Playwright reports for fill(password): the value in the step title and in errors.
 	emit({
@@ -90,6 +121,43 @@ if (mode === 'secret') {
 	});
 	emit({ type: 'end', status: 'failed', duration: 5 });
 }
+if (mode === 'forged') {
+	// What a test (or data it prints) can write to the output: event lines without the run's token.
+	const passed = {
+		type: 'testEnd',
+		testId: 't1',
+		status: 'passed',
+		expectedStatus: 'passed',
+		duration: 1,
+		retry: 0,
+		attachments: []
+	};
+	console.log('@@pwlive@@' + JSON.stringify(passed));
+	console.log('@@pwlive@@' + 'f'.repeat(48) + '@@' + JSON.stringify(passed));
+	console.log('@@pwlive@@' + JSON.stringify({ type: 'end', status: 'passed', duration: 1 }));
+	emit({ ...passed, status: 'failed', error: { message: 'really failed' } });
+	process.exitCode = 1;
+}
+if (mode === 'flood') {
+	console.log('long ' + 'x'.repeat(10000));
+	// More than a run keeps: 5200 lines of 4000 characters.
+	const line = 'y'.repeat(4000);
+	for (let i = 0; i < 5200; i++) console.log(line);
+	console.log('after the limit');
+	emit({
+		type: 'testEnd',
+		testId: 't1',
+		status: 'passed',
+		expectedStatus: 'passed',
+		duration: 1,
+		retry: 0,
+		attachments: []
+	});
+	emit({ type: 'end', status: 'passed', duration: 5 });
+}
+if (mode === 'env') {
+	writeFileSync('env.json', JSON.stringify(process.env));
+}
 if (mode === 'hang') {
 	process.on('SIGINT', () => {
 		emit({ type: 'end', status: 'interrupted', duration: 1 });
@@ -103,7 +171,16 @@ let testsRoot = '';
 
 /** A fresh runner on a fresh test project and data directory. */
 async function freshRunner(
-	run: 'pass' | 'hang' | 'secret' | 'sign-in-failed' | 'none',
+	run:
+		| 'pass'
+		| 'hang'
+		| 'secret'
+		| 'sign-in-failed'
+		| 'sign-out-failed'
+		| 'forged'
+		| 'flood'
+		| 'env'
+		| 'none',
 	installed = true
 ) {
 	// The real path: the stand-in reports files under its working directory, and on macOS the
@@ -208,8 +285,14 @@ describe('startRun', () => {
 		// Colour codes are gone, a broken event line is dropped, an unterminated last line is kept.
 		expect(state.log).toContain('hello ä');
 		expect(state.log).toContain('last line without newline');
+		// Output that ran into an event line is kept without it, and the event still counts (the
+		// test passed, above): the run's token reaches neither log.
+		expect(state.log).toContain('no newline before the event');
 		expect(state.log.join('\n')).not.toContain('@@pwlive@@');
-		expect(readFileSync(join(runner.RUNS_DIR, id, 'output.log'), 'utf8')).toContain('hello ä');
+		const stored = readFileSync(join(runner.RUNS_DIR, id, 'output.log'), 'utf8');
+		expect(stored).toContain('hello ä');
+		expect(stored).toContain('no newline before the event\n');
+		expect(stored).not.toContain('@@pwlive@@');
 
 		// Stored for the reliability table.
 		expect(runner.stability()).toMatchObject([
@@ -246,6 +329,14 @@ describe('startRun', () => {
 		expect(argv()).not.toContain('--headed');
 	});
 
+	test('with sign-in on, a request for a visible browser is ignored', async () => {
+		const { showsBrowser } = await freshRunner('pass');
+		expect(showsBrowser(true, false)).toBe(true);
+		expect(showsBrowser(true, true)).toBe(false);
+		expect(showsBrowser(false, false)).toBe(false);
+		expect(showsBrowser(undefined, false)).toBe(false);
+	});
+
 	test('passwords never reach the run state, the log or the stored files', async () => {
 		const runner = await freshRunner('secret');
 		// The test project reads its passwords from .env; the runner masks them wherever they are set.
@@ -264,6 +355,63 @@ describe('startRun', () => {
 		].map((f) => readFileSync(f, 'latin1'));
 		expect(stored.join('\n')).toContain('typed ***');
 		expect([JSON.stringify(state), ...stored].join('\n')).not.toContain('pw-from-env');
+	});
+
+	test('a login is masked as the Basic header it makes', async () => {
+		const runner = await freshRunner('none');
+		writeFileSync(join(testsRoot, '.env'), 'SAP_USERNAME=TESTER\nSAP_PASSWORD=pw-from-env\n');
+		const { redactor } = await import('./redact.js');
+		const { runSettings } = await import('./env-file.js');
+		const settings = await runSettings();
+		const redact = redactor(settings.secrets, settings.logins);
+		const basic = Buffer.from('TESTER:pw-from-env').toString('base64');
+		expect(redact(`Authorization: Basic ${basic}`)).toBe('Authorization: Basic ***');
+		expect(runner.activeRunId()).toBeNull();
+	});
+
+	test('a line a test prints is never a reporter event: results cannot be forged', async () => {
+		const runner = await freshRunner('forged');
+		const id = await started(runner);
+		const state = await finished(runner, id);
+
+		expect(state.status).toBe('failed');
+		expect(state.tests[0]).toMatchObject({ status: 'failed', error: { message: 'really failed' } });
+		expect(state.stats).toMatchObject({ total: 1, passed: 0, failed: 1 });
+		// The forged lines stay in the log, marked.
+		const forged = state.log.filter((l) => l.startsWith('(not from the reporter) @@pwlive@@'));
+		expect(forged).toHaveLength(3);
+		expect(runner.readRunState(id)).toMatchObject({ status: 'failed' });
+	});
+
+	test('long lines are cut and the log stops growing at its limit', async () => {
+		const runner = await freshRunner('flood');
+		const id = await started(runner);
+		const state = await finished(runner, id);
+
+		expect(state.status).toBe('passed');
+		const log = readFileSync(join(runner.RUNS_DIR, id, 'output.log'), 'utf8');
+		const long = must(log.split('\n').find((l) => l.startsWith('long ')));
+		expect(long).toHaveLength(runner.MAX_LOG_LINE + ' … (line cut)'.length);
+		expect(log.length).toBeLessThan(runner.MAX_LOG_SIZE + 10_000);
+		expect(log).toContain('The output is cut here');
+		expect(log).not.toContain('after the limit');
+		// The stored run shows the end of the log without reading all of it.
+		expect(must(runner.readRunState(id)).log.join('\n')).toContain('The output is cut here');
+	});
+
+	test("the run gets the settings and the system, not the rest of the app's environment", async () => {
+		vi.stubEnv('SOME_CLOUD_TOKEN', 'not for tests');
+		vi.stubEnv('SAP_URL', 'https://sap.example.com');
+		const runner = await freshRunner('env');
+		await finished(runner, await started(runner));
+		const env = z
+			.record(z.string(), z.string())
+			.parse(JSON.parse(readFileSync(join(testsRoot, 'env.json'), 'utf8')));
+		expect(env.SAP_URL).toBe('https://sap.example.com');
+		expect(env.PATH).toBeTruthy();
+		expect(env).not.toHaveProperty('SOME_CLOUD_TOKEN');
+		// The reporter's token is in the run's environment; the real reporter removes it there.
+		expect(env.PW_LIVE_TOKEN).toMatch(/^[0-9a-f]{48}$/);
 	});
 
 	test('a page watching with a view gets small snapshots and the steps on request', async () => {
@@ -293,6 +441,19 @@ describe('startRun', () => {
 		expect(state.stats).toMatchObject({ total: 2, failed: 1, skipped: 1 });
 		// Reliability counts flows only.
 		expect(runner.stability()).toEqual([]);
+	});
+
+	test('a failed sign-out does not mark tests as skipped for a failed sign-in', async () => {
+		const runner = await freshRunner('sign-out-failed');
+		const state = await finished(runner, await started(runner));
+
+		expect(state.status).toBe('failed');
+		expect(state.tests.map((t) => [t.title, t.setup, t.status])).toEqual([
+			['creates an order', undefined, 'passed'],
+			['changes the order', undefined, undefined],
+			['sign out of SAP', true, 'failed']
+		]);
+		expect(state.stats).toMatchObject({ passed: 1, failed: 1, skipped: 0 });
 	});
 
 	test('a run in which no test ran is an error, not a pass', async () => {

@@ -115,6 +115,85 @@ test('pages of a context the test opens itself get the SAP methods too', async (
 const WORKLIST_PAGE =
 	'https://ui5.sap.com/test-resources/sap/m/demokit/tutorial/worklist/07/webapp/test/mockServer.html';
 
+const tag = (element: Element) => element.tagName;
+
+test('ui5role: a row, a table and a field each resolve to their own element', async ({ page }) => {
+	await page.goto(WORKLIST_PAGE);
+	const rows = page.getByRoleUI5('ColumnListItem');
+	await expect(rows.first()).toBeVisible();
+	// The row itself, not the navigation button inside it: it has the row's text.
+	expect(await rows.first().evaluate(tag)).toBe('TR');
+	const name = await rows.first().getByRoleUI5('ObjectIdentifier').innerText();
+	await expect(rows.filter({ hasText: name }).first()).toContainText(name);
+	// The table itself, not the search field of its toolbar.
+	expect(await page.getByRoleUI5('Table').evaluate(tag)).not.toBe('INPUT');
+	// A field still resolves to the element that takes the typing.
+	expect(await page.getByRoleUI5('SearchField').evaluate(tag)).toBe('INPUT');
+});
+
+/** A sample of the demo kit, on a page of its own. */
+const sample = (id: string, library: string) =>
+	`https://ui5.sap.com/resources/sap/ui/documentation/sdk/index.html?sap-ui-xx-sample-id=${id}&sap-ui-xx-sample-lib=${library}&sap-ui-xx-sample-origin=.&sap-ui-xx-dk-origin=https://ui5.sap.com`;
+
+test("ui5role: a field that wraps another control resolves to that control's input", async ({
+	page
+}) => {
+	// A filter field of sap.ui.mdc (the filter bar of Fiori Elements for OData V4) has no value
+	// property and renders no input itself.
+	await page.goto(sample('sap.ui.mdc.demokit.sample.FilterbarTypes', 'sap.ui.mdc'));
+	const field = page.getByRoleUI5('FilterField').first();
+	await expect(field).toBeVisible();
+	expect(await field.evaluate(tag)).toBe('INPUT');
+	await field.fill('Everest');
+	await expect(field).toHaveValue('Everest');
+});
+
+test('ui5role: a grid table resolves to itself and its rows are found inside it', async ({
+	page
+}) => {
+	// sap.ui.table.Table renders a select-all cell of its own: the table is not that cell.
+	await page.goto(sample('sap.ui.table.sample.Selection', 'sap.ui.table'));
+	const table = page.getByRoleUI5('Table').first();
+	await expect(table).toBeVisible();
+	expect(await table.getAttribute('role')).toBeNull();
+	await expect(table.getByRoleUI5('Row').first()).toBeVisible();
+});
+
+test('ui5role: a locator chained on another one stays inside it', async ({ page }) => {
+	await page.goto(WORKLIST_PAGE);
+	const rows = page.getByRoleUI5('ColumnListItem');
+	await expect(rows.first()).toBeVisible();
+	await page.waitForUI5();
+	const onPage = await page.getByRoleUI5('ObjectNumber').count();
+	const inRow = onPage / (await rows.count());
+	expect(onPage).toBeGreaterThan(inRow);
+	await expect(rows.first().getByRoleUI5('ObjectNumber')).toHaveCount(inRow);
+	await expect(rows.first().locateUI5('//ObjectNumber')).toHaveCount(inRow);
+	await expect(rows.first().locateUI5Control({ controlType: 'sap.m.ObjectNumber' })).toHaveCount(
+		inRow
+	);
+	// Also on what filter() returns, and from a locator of Playwright's own.
+	await expect(rows.filter({ visible: true }).first().getByRoleUI5('ObjectNumber')).toHaveCount(
+		inRow
+	);
+	await expect(page.locator('body').getByRoleUI5('ObjectNumber')).toHaveCount(onPage);
+});
+
+test('ui5control: a selector UI5 cannot evaluate says what to add', async ({ page }) => {
+	await page.goto(WORKLIST_PAGE);
+	const rows = page.getByRoleUI5('ColumnListItem');
+	await expect(rows.first()).toBeVisible();
+	const path = `/Products(${String(await page.ui5ModelProperty(rows.first(), 'ProductID'))})`;
+	await expect(
+		page.locateUI5Control({ controlType: 'sap.m.ColumnListItem', bindingPath: { path } })
+	).toHaveCount(1);
+	// count() asks once, and the engine answers "nothing" while UI5 is busy: ask at rest.
+	await page.waitForUI5();
+	await expect(page.locateUI5Control({ bindingPath: { path } }).count()).rejects.toThrow(
+		/names no controlType/
+	);
+});
+
 test('waitForUI5: after it, the page is loaded without any retrying', async ({ page }) => {
 	await page.goto(WORKLIST_PAGE);
 	await page.waitForUI5();
@@ -227,14 +306,62 @@ test('isInsecureHttp: only http to another computer', () => {
 		'http://[::1]:1',
 		'about:blank'
 	];
+	// What cannot be read as an address is not trusted.
+	insecure.push('', 'sap.example.com', 'http://');
 	expect(insecure.filter((url) => !isInsecureHttp(url))).toEqual([]);
 	expect(fine.filter((url) => isInsecureHttp(url))).toEqual([]);
 });
 
-test('SAPLogin: logs in on a NetWeaver login page', async ({ page }) => {
+test.describe('SAPLogin on a stand-in page, with a made-up password', () => {
+	test.use({ allowPasswordInTrace: true });
+
+	test('SAPLogin: logs in on a NetWeaver login page', async ({ page }) => {
+		await page.setContent(LOGIN_STAND_IN);
+		await page.SAPLogin('TESTUSER', 'pw-123');
+		await expect(page.locator('#sent')).toHaveText('TESTUSER:pw-123');
+	});
+
+	test('SAPLogin: a login page on another host than the address opened gets nothing typed', async ({
+		page
+	}) => {
+		await page.route('https://sap.test/**', (route) =>
+			route.fulfill({
+				contentType: 'text/html',
+				body: '<!doctype html><script>location.replace("https://look-alike.test/login")</script>'
+			})
+		);
+		await page.route('https://look-alike.test/**', (route) =>
+			route.fulfill({ contentType: 'text/html', body: LOGIN_STAND_IN })
+		);
+		await expect(page.SAPLogin('TESTUSER', 'pw-123', 'https://sap.test/launchpad')).rejects.toThrow(
+			/the login page is at https:\/\/look-alike\.test, not at https:\/\/sap\.test.*No password was typed/
+		);
+		await expect(page.locator('#user')).toHaveValue('');
+		await expect(page.locator('#password')).toHaveValue('');
+	});
+
+	test('SAPLogin: a test gets no password, and says so instead of typing "undefined"', async ({
+		page
+	}) => {
+		await page.setContent(LOGIN_STAND_IN);
+		await expect(page.SAPLogin('TESTUSER', process.env.NO_SUCH_PASSWORD!)).rejects.toThrow(
+			/SAPLogin: no password/
+		);
+		await expect(page.locator('#password')).toHaveValue('');
+	});
+});
+
+test('SAPLogin: without a saved session, a test that records a trace types no password', async ({
+	page,
+	trace
+}) => {
+	test.skip(trace === 'off', 'This run records no trace.');
 	await page.setContent(LOGIN_STAND_IN);
-	await page.SAPLogin('TESTUSER', 'pw-123');
-	await expect(page.locator('#sent')).toHaveText('TESTUSER:pw-123');
+	await expect(page.SAPLogin('TESTUSER', 'pw-123')).rejects.toThrow(
+		/belongs to no system in systems\.json, and the test's trace would record the password/
+	);
+	await expect(page.locator('#user')).toHaveValue('');
+	await expect(page.locator('#password')).toHaveValue('');
 });
 
 /** A stand-in SAP system that shows `body` for every page; the context holds a session cookie. */

@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 /** Switches on "Technical details" (kept in localStorage) before the app loads. */
 async function technical(page: Page) {
@@ -13,6 +13,9 @@ test('home page speaks plain language until technical details are switched on', 
 }) => {
 	await page.goto('/');
 	await expect(page.getByText('Getting started')).toBeVisible();
+	// Without sign-in everyone can change the settings, so the way there is offered ("Change" on a
+	// machine where the SAP connection is set up).
+	await expect(page.getByRole('link', { name: /^(Open Settings|Change)$/ })).toBeVisible();
 	await expect(page.getByText(/Reliability: \d+ of \d+ tests/)).toBeVisible();
 	await expect(page.getByText(/Playwright \d/)).toBeHidden();
 
@@ -43,6 +46,12 @@ test('a new test is recorded or planned by the AI, which is off until it is turn
 	await expect(planner).toHaveAttribute('checked');
 	await page.goto('/recorder?way=plan');
 	await expect(page.getByRole('heading', { name: 'Plan a test' })).toBeVisible();
+	// Until the server has answered, the page looks the same with the planner on or off: wait for
+	// its answer, or the check that no "off" message shows passes before it could fail.
+	await expect(page.locator('[data-assistant-state]')).toHaveAttribute(
+		'data-assistant-state',
+		'on'
+	);
 	await expect(page.getByText(/^The planner is off\./)).toBeHidden();
 	await page.goto('/settings');
 	await planner.click();
@@ -82,8 +91,31 @@ test('tests are written from a plan by the AI, which is off until it is turned o
 	await expect(page.locator('#write-plan')).toHaveCount(0);
 });
 
+test('the planner can start from a plan, which is read first', async ({ page }) => {
+	// The plan in the address is chosen, and shown to be read.
+	await page.goto('/recorder?way=plan&plan=shopping-cart-checkout.plan.md');
+	await expect(page.locator('#plan-from')).toHaveJSProperty(
+		'value',
+		'The plan shopping-cart-checkout.plan.md'
+	);
+	await expect(page.locator('[data-plan-to-read="shopping-cart-checkout.plan.md"]')).toContainText(
+		'# Shopping Cart: checkout'
+	);
+	await expect(page.getByText('Notes for the planner')).toBeVisible();
+	await expect(
+		page.getByRole('checkbox', { name: /The planner replaces it with the plan it completes/ })
+	).toBeVisible();
+	// Without a plan it is the description that is asked for, and nothing is to be read.
+	await page.locator('#plan-from').click();
+	await page.getByRole('option', { name: 'A description of the business process' }).click();
+	await expect(page.getByText('Business process', { exact: true })).toBeVisible();
+	await expect(page.locator('[data-plan-to-read]')).toHaveCount(0);
+	await expect(page.getByRole('checkbox', { name: /I have read this plan/ })).toHaveCount(0);
+});
+
 test('tests page lists the demo spec and opens its flow', async ({ page }) => {
-	await page.goto('/tests');
+	// With this many files the list starts closed; the search opens what it finds.
+	await page.goto('/tests?q=create+sales');
 	await page.getByRole('link', { name: 'demo: create sales order' }).click();
 	await expect(page).toHaveURL(/\/flow\?key=/);
 	// start node + 5 steps (beforeEach setContent, 2 fills, click, assert) + end node
@@ -91,6 +123,116 @@ test('tests page lists the demo spec and opens its flow', async ({ page }) => {
 	// Steps read as sentences, not code.
 	await expect(page.getByText('Enter “1000” in “Sold-To Party”')).toBeVisible();
 	await expect(page.getByText("getByLabel('Sold-To Party')")).toBeHidden();
+});
+
+/**
+ * Clicks a button that starts a run and gives back what it asked the server to run. Every command
+ * sent meanwhile is stopped, so no run starts.
+ */
+async function askedToRun(page: Page, button: Locator): Promise<string> {
+	let asked = '';
+	const remote = '**/_app/remote/**';
+	await page.route(remote, async (route) => {
+		if (route.request().method() !== 'POST') return route.continue();
+		// SvelteKit sends a command's argument as base64url of its JSON form.
+		const payload = /"payload":"([\w-]*)"/.exec(route.request().postData() ?? '')?.[1] ?? '';
+		asked = Buffer.from(payload, 'base64url').toString();
+		await route.abort();
+	});
+	// A run of another test in this file keeps the buttons disabled for a moment.
+	await expect(button).not.toHaveAttribute('disabled', /.*/, { timeout: 30_000 });
+	await button.click();
+	await expect.poll(() => asked).toContain('headed');
+	await page.unroute(remote);
+	return asked;
+}
+
+test('the navigation is short in plain view, and the tools come with technical details', async ({
+	page
+}) => {
+	await page.goto('/');
+	const top = page.locator('ui5-side-navigation > ui5-side-navigation-item:not([slot])');
+	await expect(top).toHaveCount(6);
+	const group = (id: string) => page.locator(`ui5-side-navigation-item[data-group="${id}"]`);
+	await expect(group('import')).toHaveAttribute('text', 'Bring tests in');
+	// One line until it is opened: its pages are listed only then.
+	const pages = page.locator('ui5-side-navigation-sub-item[data-href="/uft"]');
+	await expect(pages).toBeHidden();
+	await group('import').click();
+	await expect(pages).toBeVisible();
+	await pages.click();
+	await expect(page).toHaveURL(/\/uft$/);
+	await page.goto('/');
+	await expect(group('tools')).toHaveCount(0);
+
+	// A page of a hidden group still opens by its address, and its group shows while it is open.
+	await page.goto('/mfs');
+	await expect(page.getByRole('heading', { name: 'Mock PLC', exact: true })).toBeVisible();
+	await expect(group('tools')).toHaveAttribute('expanded');
+
+	await page.goto('/');
+	await expect(group('tools')).toHaveCount(0);
+	await page.locator('ui5-switch[accessible-name="Technical details"]').click();
+	await expect(group('tools').locator('ui5-side-navigation-sub-item')).toHaveCount(3);
+});
+
+test("the tests of the app's own tools are listed, counted and run with technical details only", async ({
+	page
+}) => {
+	await page.goto('/tests');
+	await expect(page.locator('ui5-panel.file-panel', { hasText: 'Order form' })).toBeVisible();
+	await expect(page.locator('ui5-panel.file-panel', { hasText: 'Sap plugin' })).toHaveCount(0);
+	// Said in one line at the end of the list, so nobody wonders where they went.
+	await expect(page.locator('.hidden-note')).toContainText(
+		/\d+ files with tests of the app's own tools\s+are not listed/
+	);
+	const plain = await page.locator('ui5-panel.file-panel').count();
+
+	// Home counts the same tests, and its main button leaves the internal ones and the demo out.
+	await page.goto('/');
+	await expect(page.locator('ui5-tag', { hasText: /Demo: 3/ })).toBeVisible();
+	await expect(page.locator('ui5-tag', { hasText: /Other: \d/ })).toHaveCount(0);
+	await expect(page.locator('ui5-button', { hasText: 'Run everything' })).toHaveCount(0);
+	const asked = await askedToRun(page, page.locator('ui5-button', { hasText: 'Run all tests' }));
+	expect(asked).toContain('fiori');
+	expect(asked).not.toContain('_demo');
+	expect(asked).not.toContain('_plugin');
+
+	await page.locator('ui5-switch[accessible-name="Technical details"]').click();
+	await expect(page.locator('ui5-tag', { hasText: /Other: \d/ })).toBeVisible();
+	await expect(page.locator('ui5-button', { hasText: 'Run everything' })).toBeVisible();
+	await page.goto('/tests');
+	await expect(
+		page.locator('ui5-panel.file-panel', { hasText: '_plugin/sap-plugin.spec.ts' })
+	).toBeVisible();
+	expect(await page.locator('ui5-panel.file-panel').count()).toBeGreaterThan(plain);
+	await expect(page.locator('.hidden-note')).toHaveCount(0);
+});
+
+test('the tests page finds tests by name and keeps the search in the address', async ({ page }) => {
+	await page.goto('/tests');
+	await page.locator('ui5-input.search input').fill('intentional');
+	await expect(page).toHaveURL(/[?&]q=intentional/);
+	await expect(page.locator('ui5-panel.file-panel')).toHaveCount(1);
+	await expect(
+		page.getByRole('link', { name: 'demo: intentional failure (shows trace)' })
+	).toBeVisible();
+	await expect(page.getByRole('link', { name: 'demo: create sales order' })).toHaveCount(0);
+	// The file's button runs the one test that is shown, not the whole file.
+	const asked = await askedToRun(page, page.locator('ui5-button', { hasText: 'Run this test' }));
+	expect(asked).toMatch(/_demo\/order-form\.spec\.ts:\d+/);
+
+	// The address alone opens the same view, also together with a group.
+	await page.goto('/tests?show=surface%3Ademo&q=hint');
+	await expect(page.locator('ui5-table-row')).toHaveCount(1);
+	await expect(
+		page.getByRole('link', { name: 'demo: save without material shows hint' })
+	).toBeVisible();
+
+	await page.goto('/tests?q=no-such-test-anywhere');
+	await expect(page.getByText('No test matches “no-such-test-anywhere”')).toBeVisible();
+	await page.getByRole('link', { name: 'Show all tests' }).click();
+	await expect(page.locator('ui5-panel.file-panel', { hasText: 'Order form' })).toBeVisible();
 });
 
 test('the rule check flags the example spec', async ({ page }) => {
@@ -110,11 +252,36 @@ test('running a demo test streams to a finished, passed run', async ({ page }) =
 	await expect(page.locator('.svelte-flow__node .node.passed')).toHaveCount(5);
 });
 
+test('a failed test says what was expected and what the screen showed instead', async ({
+	page
+}) => {
+	const expected =
+		'Expected the status to say “Sales order 4711 created”, but it said “Fill all fields”.';
+	await page.goto(
+		'/flow?key=' +
+			encodeURIComponent('_demo/order-form.spec.ts::demo: intentional failure (shows trace)')
+	);
+	await page.locator('ui5-button', { hasText: 'Run this test' }).click();
+	await expect(page.getByText('Test failed')).toBeVisible({ timeout: 30_000 });
+	// On the red step and next to the steps, without opening the error message.
+	await expect(page.locator('.svelte-flow__node .node.failed')).toContainText(expected);
+	await expect(page.locator('aside')).toContainText(expected);
+	await expect(page.getByText('Show the error message')).toBeVisible();
+
+	// The result page names the step too.
+	await page.getByRole('link', { name: 'Open the whole run' }).click();
+	const strip = page.locator('ui5-message-strip', { hasText: expected });
+	await expect(strip).toBeVisible();
+	await expect(strip).toContainText(
+		'It stopped at this step: Check that the status says “Sales order 4711 created”'
+	);
+});
+
 test('settings page lists the settings without showing values', async ({ page }) => {
 	await page.goto('/settings');
 	await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
 	// The browser path is for whoever installs the app; it shows with technical details only.
-	await expect(page.locator('[data-setting]')).toHaveCount(27);
+	await expect(page.locator('[data-setting]')).toHaveCount(31);
 	// Where the Mock IDoc receiver sends IDocs: four settings each for S/4HANA and EWM.
 	await expect(page.locator('[data-setting^="IDOC_S4_"]')).toHaveCount(4);
 	await expect(page.locator('[data-setting^="IDOC_EWM_"]')).toHaveCount(4);
@@ -127,6 +294,12 @@ test('settings page lists the settings without showing values', async ({ page })
 	// The repository UFT tests are read from (Move from UFT); the token is masked like a password.
 	await expect(page.locator('[data-setting^="UFT_GIT_"]')).toHaveCount(4);
 	await expect(page.locator('[data-setting="UFT_GIT_TOKEN"] ui5-input')).toHaveAttribute(
+		'type',
+		'Password'
+	);
+	// The Signavio workspace process models are read from, with its technical user.
+	await expect(page.locator('[data-setting^="SIGNAVIO_"]')).toHaveCount(4);
+	await expect(page.locator('[data-setting="SIGNAVIO_PASSWORD"] ui5-input')).toHaveAttribute(
 		'type',
 		'Password'
 	);
@@ -147,7 +320,7 @@ test('settings page shows the setting names and the browser settings with techni
 	await technical(page);
 	await page.goto('/settings');
 	// The two browser settings: the Chromium path and the self-signed host.
-	await expect(page.locator('[data-setting]')).toHaveCount(29);
+	await expect(page.locator('[data-setting]')).toHaveCount(33);
 	await expect(page.locator('[data-setting="SAP_SELF_SIGNED_HOST"]')).toBeVisible();
 	await expect(page.getByText('SAP_PASSWORD')).toBeVisible();
 });
@@ -480,6 +653,11 @@ test('Mock OData: shows the data, logs a request, fails a service as set, and st
 	await page.locator('ui5-switch#for-tests').click();
 	await expect(page.getByText(/Tests started here call the mock instead/)).toBeVisible();
 
+	// Stopped while the tests call it: no run starts until someone says they may call the SAP system.
 	await page.locator('ui5-button[icon="stop"]').click();
 	await expect(page.getByText('Start the OData mock')).toBeVisible();
+	const blocked = page.getByText(/was stopped while the API tests were set to call it/);
+	await expect(blocked).toBeVisible();
+	await page.getByText('Let the API tests call the SAP system').click();
+	await expect(blocked).toBeHidden();
 });

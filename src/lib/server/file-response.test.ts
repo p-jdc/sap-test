@@ -71,6 +71,22 @@ describe('fileResponse', () => {
 	});
 });
 
+describe('a file the app did not write', () => {
+	test('is never read as another type than the one named', async () => {
+		const response = await fileResponse(fileWith('report.html', '<p>'), null);
+		expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+		expect(response.headers.has('content-security-policy')).toBe(false);
+	});
+
+	test('opens without scripts and without the origin of the app', async () => {
+		const response = await fileResponse(fileWith('attached.html', '<script>'), null, {
+			inert: true
+		});
+		expect(response.headers.get('content-security-policy')).toBe('sandbox');
+		expect(await response.text()).toBe('<script>');
+	});
+});
+
 describe('a large file', () => {
 	test('arrives complete, in several chunks', async () => {
 		const content = 'abcdefghij'.repeat(30_000);

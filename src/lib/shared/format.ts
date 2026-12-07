@@ -7,6 +7,15 @@ export function duration(ms: number | undefined): string {
 	return s < 60 ? `${s.toFixed(1)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
 }
 
+/**
+ * True for the sign-out after a system's tests, which Playwright runs as a test like the sign-in
+ * (`setup`) and which is told apart by its title: sap-tests/setup/sign-out.setup.ts names it
+ * "sign out of <system>". Its result says nothing about signing in or about the tests.
+ */
+export function isSignOut(test: { setup?: boolean; title: string }): boolean {
+	return test.setup === true && test.title.startsWith('sign out of ');
+}
+
 export function when(iso: string | undefined): string {
 	return iso ? new Date(iso).toLocaleString() : '–';
 }

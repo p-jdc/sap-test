@@ -2,7 +2,7 @@
 // own service on the cluster later, and reached only through its HTTP control API. The browser never talks to
 // the receiver; the page goes through the remote functions in idoc.remote.ts.
 import { spawn, type ChildProcess } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { z } from 'zod';
@@ -25,11 +25,13 @@ import {
 	type ReceivedIdoc,
 	type SentIdocs
 } from '#lib/shared/idoc.js';
+import { oneLine } from '../../../sap-tests/idoc/idoc.mts';
 import { parseIdocXml } from '../../../sap-tests/idoc/xml.mts';
 import { readTestEnv } from './env-file.js';
 import { lineSplitter } from './lines.js';
 import { importedPackages, missingPackages } from './mfs.js';
 import { childEnv } from './node-cli.js';
+import { allowsCredentials } from './origin.js';
 import { PACKAGES_DIR, TESTS_ROOT } from './paths.js';
 import { settingNames } from './systems.js';
 
@@ -101,6 +103,24 @@ type Running = {
 	startedAt: string;
 	stopping: boolean;
 };
+
+const ReadySchema = z.object({ idocUrl: z.url(), controlUrl: z.url() });
+
+/**
+ * The addresses in the receiver's `IDOC_READY {…}` line, or nothing for any other line. A line that only looks
+ * like it is no reason to fail: what the receiver prints later can hold text from the IDocs it was sent.
+ */
+export function readyLine(line: string): z.infer<typeof ReadySchema> | undefined {
+	if (!line.startsWith(READY)) return undefined;
+	let value: unknown;
+	try {
+		value = JSON.parse(line.slice(READY.length));
+	} catch {
+		return undefined;
+	}
+	const ready = ReadySchema.safeParse(value);
+	return ready.success ? ready.data : undefined;
+}
 
 let running: Running | null = null;
 let starting = false;
@@ -182,16 +202,18 @@ async function launch(): Promise<void> {
 			proc.kill('SIGTERM');
 			failed(new Error(`The receiver did not start within ${START_TIMEOUT_MS / 1000} s.`));
 		}, START_TIMEOUT_MS);
+		// Only the first ready line counts, and only while starting: afterwards the receiver's output is read
+		// for nothing but the last lines shown when it stops.
+		let started = false;
 		const onLine = (line: string) => {
-			output.push(line);
+			output.push(line.slice(0, 2000));
 			if (output.length > 30) output.shift();
-			if (!line.startsWith(READY)) return;
-			const ready = z
-				.object({ idocUrl: z.url(), controlUrl: z.url() })
-				.safeParse(JSON.parse(line.slice(READY.length)));
-			if (!ready.success) return;
+			if (started) return;
+			const ready = readyLine(line);
+			if (!ready) return;
+			started = true;
 			clearTimeout(timer);
-			done(ready.data);
+			done(ready);
 		};
 		const lines = lineSplitter(onLine);
 		proc.stdout.setEncoding('utf8').on('data', (chunk: string) => {
@@ -245,7 +267,14 @@ function baseUrl(): string {
 
 async function request(path: string, init?: RequestInit): Promise<Response> {
 	// The token of the receiver this app started, or the one set for a receiver run elsewhere.
-	const token = externalUrl() ? process.env.IDOC_HUB_TOKEN : running?.token;
+	const external = externalUrl();
+	const token = external ? process.env.IDOC_HUB_TOKEN : running?.token;
+	// The same rule as the tests' fixture (sap-plugin/idoc.ts) and the Settings page: the token allows sending
+	// into SAP, so it travels over https, or over http only to this computer.
+	if (external && token && !allowsCredentials(external))
+		throw new Error(
+			'IDOC_HUB_URL must start with https://: over http:// the token (IDOC_HUB_TOKEN) would cross the network unencrypted.'
+		);
 	const headers = new Headers(init?.headers);
 	headers.set('content-type', 'application/json');
 	if (token) headers.set('authorization', `Bearer ${token}`);
@@ -365,6 +394,25 @@ export function sendSampleToSap(name: string, to: IdocSapSystem): Promise<SentId
 	});
 }
 
+/** The control fields that say what an IDoc is and between whom it travels. */
+const SUMMARY_FIELDS = ['MESTYP', 'IDOCTYP', 'CIMTYP', 'SNDPRT', 'SNDPRN', 'RCVPRT', 'RCVPRN'];
+
+/**
+ * What a send was, for the activity log: the start of a SHA-256 over the IDocs as they went out, and each one's
+ * type and partners. The sample's name alone says little once the sample has been changed or deleted.
+ */
+export function sentSummary(sent: SentIdocs): string {
+	const hash = createHash('sha256').update(JSON.stringify(sent.idocs)).digest('hex').slice(0, 16);
+	const idocs = sent.idocs.slice(0, 3).map(({ control }) =>
+		SUMMARY_FIELDS.flatMap((field) => {
+			const value = control[field];
+			return value ? [`${field} ${oneLine(value, 40)}`] : [];
+		}).join(', ')
+	);
+	const more = sent.idocs.length > 3 ? ` and ${sent.idocs.length - 3} more` : '';
+	return `sha256 ${hash}; ${idocs.join(' | ')}${more}`;
+}
+
 export async function clearSent(): Promise<void> {
 	await call('/sent', z.unknown(), { method: 'DELETE' });
 }
@@ -402,6 +450,7 @@ export async function* watchIdoc(): AsyncGenerator<IdocSnapshot, void, void> {
 	let sap: IdocSapTarget[] = [];
 	let idocs: ReceivedIdoc[] = [];
 	let cursor = 0;
+	let sent: SentIdocs[] = [];
 	let last = '';
 	for (;;) {
 		const status = idocStatus();
@@ -426,14 +475,25 @@ export async function* watchIdoc(): AsyncGenerator<IdocSnapshot, void, void> {
 					sap = info.sap;
 					idocs = [];
 					cursor = 0;
+					sent = [];
 				}
+				// Only the sends newer than the ones held are asked for: a send can be megabytes. What the receiver
+				// let go of meanwhile (cleared, or pushed out) is dropped here. A receiver that doesn't say which
+				// ones it holds is asked for all of them, as before.
+				const held = info.sent;
+				if (held) sent = sent.filter((entry) => held.oldest !== null && entry.seq >= held.oldest);
+				else sent = [];
+				const sentAfter = sent.at(-1)?.seq ?? 0;
 				// oxlint-disable-next-line no-await-in-loop
-				const [list, replies, failures, sent] = await Promise.all([
+				const [list, replies, failures, newlySent] = await Promise.all([
 					call(`/idocs?after=${cursor}&limit=${KEEP}`, IdocListSchema),
 					call('/replies', z.record(z.string(), IdocReplyInEffectSchema)),
 					call('/failures', z.array(IdocFailureSchema)),
-					sap.length > 0 ? call('/sent', z.array(SentIdocsSchema)) : Promise.resolve([])
+					sap.length > 0 && (!held || held.newest > sentAfter)
+						? call(`/sent?after=${sentAfter}`, z.array(SentIdocsSchema))
+						: Promise.resolve([])
 				]);
+				sent = [...sent, ...newlySent].slice(-KEEP_SENT);
 				// oxlint-disable-next-line no-await-in-loop
 				idocs = [...(await refreshPending(idocs)), ...list.idocs].slice(-KEEP);
 				cursor = list.idocs.at(-1)?.seq ?? cursor;
@@ -447,7 +507,7 @@ export async function* watchIdoc(): AsyncGenerator<IdocSnapshot, void, void> {
 					failures: failures.slice(-50),
 					canSendSamples: sampleTarget() !== undefined,
 					sap,
-					sent: sent.slice(-KEEP_SENT)
+					sent
 				};
 			} catch (error) {
 				snapshot = {
@@ -462,6 +522,7 @@ export async function* watchIdoc(): AsyncGenerator<IdocSnapshot, void, void> {
 			instance = undefined;
 			idocs = [];
 			cursor = 0;
+			sent = [];
 		}
 		const text = JSON.stringify(snapshot);
 		if (text !== last) {

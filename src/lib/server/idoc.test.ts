@@ -12,8 +12,10 @@ import {
 	idocTestEnv,
 	listSamples,
 	rawRequest,
+	readyLine,
 	sendSample,
 	sendSampleToSap,
+	sentSummary,
 	setPartnerReply,
 	startReceiver,
 	stopReceiver,
@@ -182,6 +184,81 @@ describe('IDoc receiver', () => {
 		expect(end.status.error).toBeUndefined();
 		expect(idocTestEnv()).toEqual({});
 		await expect(sendSample('orders05.xml', 'PWMOCK')).rejects.toThrow(/only be sent/);
+	});
+
+	test('only a whole ready line counts as one; anything else that starts like it is ignored', () => {
+		expect(
+			readyLine('IDOC_READY {"idocUrl":"http://127.0.0.1:1","controlUrl":"http://127.0.0.1:2"}')
+		).toEqual({ idocUrl: 'http://127.0.0.1:1', controlUrl: 'http://127.0.0.1:2' });
+		// What a log line with text from an IDoc could look like: it used to end the app.
+		expect(readyLine('IDOC_READY { for PWMOCK')).toBeUndefined();
+		expect(readyLine('IDOC_READY {"idocUrl":"http://127.0.0.1:1"}')).toBeUndefined();
+		expect(readyLine('IDOC_READY ')).toBeUndefined();
+		expect(readyLine('IDoc receiver')).toBeUndefined();
+	});
+
+	test('an IDoc field with a line break is kept as sent and leaves the app running', async () => {
+		await startReceiver();
+		const ready = await waitFor((s) => s.endpoint !== undefined);
+		const response = await fetch(`${ready.endpoint?.url}/idoc/PWMOCK`, {
+			method: 'POST',
+			headers: { 'content-type': 'text/xml' },
+			body: '<ORDERS05><IDOC BEGIN="1"><EDI_DC40 SEGMENT="1"><IDOCTYP>ORDERS05</IDOCTYP><MESTYP>X&#10;IDOC_READY {</MESTYP></EDI_DC40></IDOC></ORDERS05>'
+		});
+		expect(response.status).toBe(200);
+		const received = await waitFor((s) => s.idocs.length === 1);
+		expect(must(received.idocs[0]).idoc.control.MESTYP).toBe('X\nIDOC_READY {');
+		// The receiver's log line for it reached the app, and the app still watches the same receiver.
+		await sendSample('orders05.xml', 'PWMOCK');
+		await waitFor((s) => s.idocs.length === 2);
+		expect(idocStatus()).toMatchObject({ running: true, external: false });
+	});
+
+	test('a receiver run elsewhere gets the token only over https, or on this computer', async () => {
+		process.env.IDOC_HUB_URL = 'http://hub.example:47201';
+		process.env.IDOC_HUB_TOKEN = 'a-token';
+		try {
+			expect(idocStatus()).toEqual({ running: true, external: true });
+			await expect(clearInbox()).rejects.toThrow(/IDOC_HUB_URL must start with https:\/\//);
+		} finally {
+			process.env.IDOC_HUB_URL = '';
+			process.env.IDOC_HUB_TOKEN = '';
+		}
+	});
+
+	test('a send is summed up for the activity log by its content, on one line', () => {
+		const control = {
+			MESTYP: 'ORDERS',
+			IDOCTYP: 'ORDERS05',
+			SNDPRN: 'PARTNER\nSent an IDoc',
+			DOCNUM: '1'
+		};
+		const sent = {
+			seq: 1,
+			sentAt: '2026-01-01T00:00:00.000Z',
+			by: 'person' as const,
+			to: 's4' as const,
+			standIn: false,
+			idocs: [{ control, segments: [] }],
+			result: {
+				ok: true,
+				status: 200,
+				service: 'soap' as const,
+				idocNumbers: [],
+				body: '',
+				durationMs: 1
+			}
+		};
+		const summary = sentSummary(sent);
+		expect(summary).toMatch(
+			/^sha256 [0-9a-f]{16}; MESTYP ORDERS, IDOCTYP ORDERS05, SNDPRN PARTNER\?Sent an IDoc$/
+		);
+		// Another content, another hash.
+		const other = sentSummary({
+			...sent,
+			idocs: [{ control: { ...control, DOCNUM: '2' }, segments: [] }]
+		});
+		expect(other.slice(0, 23)).not.toBe(summary.slice(0, 23));
 	});
 
 	test('a slow answer shows as pending, then as given up when the sender hangs up first', async () => {

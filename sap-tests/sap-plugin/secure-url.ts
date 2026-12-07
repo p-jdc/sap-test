@@ -3,7 +3,8 @@
 // Settings page applies the same rule (app/src/lib/server/origin.ts); this one also covers values
 // from .env.
 
-function isLoopback(hostname: string): boolean {
+/** A host on this computer: localhost, a name under .localhost, or a loopback address. */
+export function isLoopback(hostname: string): boolean {
 	const name = hostname.replaceAll(/^\[|\]$/g, '').toLowerCase();
 	return (
 		name === 'localhost' ||
@@ -13,12 +14,12 @@ function isLoopback(hostname: string): boolean {
 	);
 }
 
-/** True for an http:// URL to another computer: no password may be sent there. */
+/**
+ * True for an http:// URL to another computer: no password may be sent there. Also true for text
+ * that is no URL at all: what cannot be checked is not trusted.
+ */
 export function isInsecureHttp(url: string): boolean {
-	try {
-		const { protocol, hostname } = new URL(url);
-		return protocol === 'http:' && !isLoopback(hostname);
-	} catch {
-		return false;
-	}
+	if (!URL.canParse(url)) return true;
+	const { protocol, hostname } = new URL(url);
+	return protocol === 'http:' && !isLoopback(hostname);
 }

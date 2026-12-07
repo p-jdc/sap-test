@@ -2,6 +2,9 @@ import { describe, expect, test } from 'vitest';
 import {
 	breakLastAssertion,
 	BROKEN,
+	byChance,
+	byScenario,
+	compare,
 	planScenarios,
 	report,
 	summarize,
@@ -212,5 +215,96 @@ describe('summarize and report', () => {
 		);
 		expect(text).toContain('toBeVisible() \\| failed |');
 		expect(text).toContain('| cart#1.3 nothing | no | – | – | – | – | – |  | no test written |');
+		// Without repeats there is no table of attempts.
+		expect(text).not.toContain('| Scenario | Attempts |');
+	});
+
+	test('a run with repeats numbers the attempts and adds them up per scenario', () => {
+		const [add] = results;
+		const text = report('try', [
+			{ ...add!, attempt: 1 },
+			{ ...add!, attempt: 2, passed: false, clean: false },
+			{ ...add!, attempt: 3 }
+		]);
+		expect(text).toContain('| cart#1.1 (2) add | yes | no | no |');
+		expect(text).toContain('| Scenario | Attempts | Written | Clean | Passed |');
+		expect(text).toContain('| cart#1.1 add | 3 | 3 | 2 | 2 |');
+		expect(text).toContain('Counted in attempts: 1 scenarios, 3 attempts.');
+		expect(text).toContain('($0.30 per attempt)');
+	});
+});
+
+const attempts = (id: string, passed: number, all: number, costUsd = 0.25) =>
+	Array.from({ length: all }, (_, i) => ({
+		id,
+		title: 't',
+		written: true,
+		clean: true,
+		passed: i < passed,
+		costUsd
+	}));
+describe('comparing two sides', () => {
+	test('the chance of a difference between equally good generators', () => {
+		// No difference at all.
+		expect(byChance(5, 10, 5, 10)).toBe(1);
+		// Known values of Fisher's exact test, two-sided.
+		expect(byChance(12, 24, 14, 24)).toBeCloseTo(0.773, 2);
+		expect(byChance(1, 10, 9, 10)).toBeCloseTo(0.0011, 3);
+		expect(byChance(3, 4, 0, 4)).toBeCloseTo(0.143, 2);
+		// Nothing on one side: nothing to tell.
+		expect(byChance(0, 0, 3, 4)).toBe(1);
+	});
+
+	test('adds the attempts up per scenario in their first order', () => {
+		expect(
+			byScenario([...attempts('b#1', 1, 2), ...attempts('a#1', 0, 1), ...attempts('b#1', 1, 1)])
+		).toEqual([
+			{ id: 'b#1', title: 't', attempts: 3, written: 3, clean: 3, passed: 2 },
+			{ id: 'a#1', title: 't', attempts: 1, written: 1, clean: 1, passed: 0 }
+		]);
+	});
+
+	test('a small difference is called chance, with the scenarios side by side', () => {
+		const text = compare(
+			{ label: 'old', results: [...attempts('a#1', 1, 2), ...attempts('a#2', 0, 2)] },
+			{ label: 'new', results: [...attempts('a#1', 2, 2), ...attempts('a#3', 1, 2, 0.5)] }
+		);
+		// Only a#1 is on both sides: the numbers and the verdict are about it alone.
+		expect(text).toContain('2 scenarios are on one side only and left out');
+		expect(text).toContain('| Pass on the first run | 1 of 2 (50 %) | 2 of 2 (100 %) |');
+		expect(text).toContain('| Cost per attempt | $0.25 | $0.25 |');
+		expect(text).toContain('cannot be told from chance');
+		expect(text).toContain('| a#1 t | 1 of 2 | 2 of 2 |');
+		expect(text).toContain('| a#2 t | 0 of 2 | – |');
+		expect(text).toContain('| a#3 t | – | 1 of 2 |');
+	});
+
+	test('an easy scenario on one side alone makes no difference between equal generators', () => {
+		// All attempts added up would be 6 of 12 against 12 of 12: "more than chance".
+		const text = compare(
+			{ label: 'all', results: [...attempts('easy#1', 6, 6), ...attempts('hard#1', 0, 6)] },
+			{ label: 'only', results: attempts('easy#1', 12, 12) }
+		);
+		expect(text).toContain('1 scenario is on one side only');
+		expect(text).toContain('| Pass on the first run | 6 of 6 (100 %) | 12 of 12 (100 %) |');
+		expect(text).toContain('cannot be told from chance');
+	});
+
+	test('sides without a common scenario are not compared', () => {
+		const text = compare(
+			{ label: 'a', results: attempts('a#1', 0, 5) },
+			{ label: 'b', results: attempts('b#1', 5, 5) }
+		);
+		expect(text).toContain('share no scenario');
+		expect(text).not.toContain('more than chance');
+	});
+
+	test('a large difference is called more than chance', () => {
+		const text = compare(
+			{ label: 'old', results: attempts('a#1', 2, 20) },
+			{ label: 'new', results: attempts('a#1', 18, 20) }
+		);
+		expect(text).toContain('differ by more than chance explains');
+		expect(text).toContain('fewer than 1 of 100');
 	});
 });

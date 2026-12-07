@@ -60,16 +60,23 @@ function samePath(a: string, b: string): boolean {
 	return x === y || x.endsWith(`/${y}`) || y.endsWith(`/${x}`);
 }
 
-/** The folders above a test, as file name parts. */
-const parentsOf = (t: UftTest) =>
-	t.path
+/** The file name parts of a test, worked out once: its own name and the folders above it. */
+interface NameParts {
+	own: string;
+	parents: string[];
+}
+
+const namePartsOf = (t: UftTest): NameParts => ({
+	own: slug(t.name),
+	parents: t.path
 		.split('/')
 		.slice(0, -1)
-		.map((p) => slug(p));
+		.map((p) => slug(p))
+});
 
 /** `uft-<test folder>`, with the `depth` folders above it in front. */
-const candidate = (t: UftTest, depth: number) =>
-	`uft-${[...parentsOf(t).slice(parentsOf(t).length - depth), slug(t.name)].join('-')}`;
+const candidate = (parts: NameParts, depth: number) =>
+	`uft-${[...parts.parents.slice(parts.parents.length - depth), parts.own].join('-')}`;
 
 /**
  * The file name of each test, `uft-<test folder>`. A test imported before keeps its file, found by
@@ -80,27 +87,56 @@ const candidate = (t: UftTest, depth: number) =>
 function fileNames(tests: UftTest[], imported: ImportedSpec[]): Map<string, ImportedSpec | string> {
 	const names = new Map<string, ImportedSpec | string>();
 	const taken = new Set(imported.map((i) => i.name));
+	// Each name part once per test, and the tests of the same name found by it: a source may hold
+	// thousands of tests, and comparing each with every other would work the names out millions
+	// of times.
+	const parts = new Map<UftTest, NameParts>();
+	const sameName = new Map<string, NameParts[]>();
 	for (const t of tests) {
+		const p = namePartsOf(t);
+		parts.set(t, p);
+		const group = sameName.get(p.own);
+		if (group) group.push(p);
+		else sameName.set(p.own, [p]);
+	}
+	const partsOf = (t: UftTest) => parts.get(t) ?? namePartsOf(t);
+	// How many tests of one name share a candidate at a depth, counted once per name and depth.
+	const shared = new Map<string, Map<string, number>>();
+	const sharing = (mine: NameParts, depth: number): number => {
+		const key = `${depth} ${mine.own}`;
+		let counts = shared.get(key);
+		if (!counts) {
+			counts = new Map();
+			for (const other of sameName.get(mine.own) ?? []) {
+				const name = candidate(other, depth);
+				counts.set(name, (counts.get(name) ?? 0) + 1);
+			}
+			shared.set(key, counts);
+		}
+		return counts.get(candidate(mine, depth)) ?? 0;
+	};
+	const withoutPath = new Map(imported.filter((i) => !i.uftPath).map((i) => [i.name, i]));
+	for (const t of tests) {
+		const mine = partsOf(t);
 		// A file without the path (written by hand, or renamed) counts as this test by its name.
 		const before =
 			imported.find((i) => i.uftPath && samePath(i.uftPath, t.path)) ??
-			imported.find((i) => !i.uftPath && i.name === candidate(t, 0));
+			withoutPath.get(candidate(mine, 0));
 		if (before) {
 			names.set(t.path, before);
 			taken.add(before.name);
 			continue;
 		}
-		// Tests of this source with the same name: the depth at which their names differ.
-		const twins = tests.filter((o) => o !== t && slug(o.name) === slug(t.name));
+		// Tests of this source with the same name: the depth at which their names differ (more
+		// than this one test has the candidate).
 		let depth = 0;
 		while (
-			depth < parentsOf(t).length &&
-			(twins.some((o) => candidate(o, depth) === candidate(t, depth)) ||
-				taken.has(candidate(t, depth)))
+			depth < mine.parents.length &&
+			(sharing(mine, depth) > 1 || taken.has(candidate(mine, depth)))
 		)
 			depth++;
-		let name = candidate(t, depth);
-		for (let n = 2; taken.has(name); n++) name = `${candidate(t, depth)}-${n}`;
+		let name = candidate(mine, depth);
+		for (let n = 2; taken.has(name); n++) name = `${candidate(mine, depth)}-${n}`;
 		taken.add(name);
 		names.set(t.path, name);
 	}

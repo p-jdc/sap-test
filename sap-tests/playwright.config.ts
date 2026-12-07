@@ -5,7 +5,15 @@ import 'dotenv/config';
 import { defineConfig, devices } from '@playwright/test';
 import type { SapOptions } from './sap-plugin';
 import { acceptsSelfSigned, SELF_SIGNED_SETTING } from './sap-plugin/self-signed';
-import { signInSystems, signInTag, testFiles } from './sap-plugin/systems';
+import { withoutPasswords } from './sap-plugin/sign-in-broker';
+import {
+	signInProject,
+	signInSystems,
+	signInTag,
+	signOutProject,
+	signOutTag,
+	testFiles
+} from './sap-plugin/systems';
 import { testWorkers, WORKERS_SETTING } from './sap-plugin/workers';
 
 // Optional escape hatch for machines where `npx playwright install` cannot download
@@ -34,10 +42,10 @@ if (odataMock)
 // inherit both.
 const idocMock = process.env.IDOC_HUB_MOCK === '1';
 // The SAP systems the IDoc receiver sends into, and their logins, are the receiver's alone: tests send through it.
-// The Octane importer's address and API key, and the repository UFT tests are read from with its token, are the
-// app's alone. dotenv may have loaded them from the environment file; no test or worker keeps them.
+// The Octane importer's address and API key, the repository UFT tests are read from with its token, and the
+// Signavio workspace with its technical user are the app's alone. dotenv may have loaded them from the environment file; no test or worker keeps them.
 for (const name of Object.keys(process.env))
-	if (/^(IDOC_(S4|EWM)_|OCTANE_|UFT_GIT_)/.test(name)) delete process.env[name];
+	if (/^(IDOC_(S4|EWM)_|OCTANE_|UFT_GIT_|SIGNAVIO_)/.test(name)) delete process.env[name];
 /** The settings each SAP system IDocs are sent into has (IDOC_S4_URL and so on; idoc/server.mts). */
 const SAP_SETTINGS = [
 	'URL',
@@ -145,6 +153,9 @@ const webServers: WebServer[] = [
 // and runs only when a selected test needs it, and a project for its tests, which start with the
 // saved session (sap-plugin/session.ts). The test agents' seed-signed-in.spec.ts belongs to each.
 const systems = signInSystems();
+// A worker loads this file, and with it the environment file, again: the systems' passwords, which
+// the main process holds since the global setup (sap-plugin/sign-in-broker.ts), stay out of it.
+withoutPasswords(systems);
 const SIGNED_IN_SEED = /[\\/]tests[\\/]_agents[\\/]seed-signed-in\.spec\.ts$/;
 const browser = { ...devices['Desktop Chrome'] };
 // The password is typed only in the sign-in projects: no trace (it would record the filled field
@@ -162,6 +173,8 @@ const certificate = (system: (typeof systems)[number]) =>
 
 export default defineConfig<SapOptions>({
 	webServer: webServers.length > 0 ? webServers : undefined,
+	// Takes the systems' passwords out of the environment before the first worker starts.
+	globalSetup: './sap-plugin/global-setup.ts',
 	testDir: './tests',
 	// The app's healer starts Playwright's MCP server, which takes no --output: its traces,
 	// screenshots and videos of SAP screens go to the healer's folder of the run this way.
@@ -187,12 +200,29 @@ export default defineConfig<SapOptions>({
 	},
 	projects: [
 		...systems.map((system) => ({
-			name: `${system.id}-sign-in`,
+			name: signInProject(system),
 			testDir: './setup',
 			testMatch: 'sign-in.setup.ts',
 			grep: new RegExp(`${signInTag(system)}(?:\\s|$)`),
+			// After the last test that needs the session: an SAP system's is ended and deleted.
+			...(system.signIn.method === 'sapLogin' ? { teardown: signOutProject(system) } : {}),
 			use: { ...signIn, ...certificate(system), baseURL: process.env[system.env.url] }
 		})),
+		...systems
+			.filter((system) => system.signIn.method === 'sapLogin')
+			.map((system) => ({
+				name: signOutProject(system),
+				testDir: './setup',
+				testMatch: 'sign-out.setup.ts',
+				grep: new RegExp(`${signOutTag(system)}(?:\\s|$)`),
+				// With the saved session, which it ends; like the sign-in without trace or video.
+				use: {
+					...signIn,
+					...certificate(system),
+					system: system.id,
+					baseURL: process.env[system.env.url]
+				}
+			})),
 		// First of the projects no other one depends on: the test agents' MCP server uses it when a
 		// tool call names no project.
 		{
@@ -203,7 +233,7 @@ export default defineConfig<SapOptions>({
 		...systems.map((system) => ({
 			name: system.id,
 			testMatch: [testFiles(system), SIGNED_IN_SEED],
-			dependencies: [`${system.id}-sign-in`],
+			dependencies: [signInProject(system)],
 			// A relative address in a test of this system means this system, not SAP.
 			use: {
 				...browser,

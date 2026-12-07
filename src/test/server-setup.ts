@@ -12,3 +12,8 @@ vi.mock('#lib/server/secret-store.js', () => ({
 		available: () => Promise.resolve(false)
 	})
 }));
+
+// The stand-ins for Playwright's and the recorder's CLI (runner.test.ts, recorder.test.ts) are told
+// what to do through these variables, which the app hands to a child process only when named here
+// (childEnv in node-cli.ts).
+process.env.TEST_APP_CHILD_ENV = 'FAKE_RUN,FAKE_RECORDER';

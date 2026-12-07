@@ -71,6 +71,26 @@ export class IdocError extends Error {
 	}
 }
 
+// Control characters, also line breaks and the Unicode line separators.
+// oxlint-disable-next-line no-control-regex
+const CONTROL_CHARS = /[\u0000-\u001F\u007F-\u009F\u2028\u2029]/g;
+
+/** True when the text holds a control character or line break. */
+export function hasControlChars(text: string): boolean {
+	CONTROL_CHARS.lastIndex = 0;
+	return CONTROL_CHARS.test(text);
+}
+
+/**
+ * Text from an IDoc or a request for a log line or a list: control characters and line breaks become `?`, and it
+ * is cut off after `max` characters. Whoever can post to the receiver decides what an IDoc holds, and a program
+ * that reads the log line by line must not take a field's content for a line of its own.
+ */
+export function oneLine(text: string, max = 200): string {
+	const flat = text.replaceAll(CONTROL_CHARS, '?');
+	return flat.length > max ? `${flat.slice(0, max)}…` : flat;
+}
+
 /** The name an IDoc goes by in IDoc-XML: the extension (`CIMTYP`) if there is one, otherwise the basic type
  * (`IDOCTYP`). */
 export function idocTypeName(idoc: Idoc): string {

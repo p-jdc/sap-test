@@ -3,7 +3,13 @@
 // reaches the session's hosts and nothing else, whatever a page or a script in it tries.
 import { createServer, type Server } from 'node:http';
 import { expect, test } from '../../sap-plugin';
-import { agentHosts, agentProxy, hostAllowed, limitHosts } from '../../sap-plugin/agent-hosts';
+import {
+	agentHosts,
+	agentLimited,
+	agentProxy,
+	hostAllowed,
+	limitHosts
+} from '../../sap-plugin/agent-hosts';
 
 function portOf(server: Server): number {
 	const address = server.address();
@@ -161,4 +167,17 @@ test('hostAllowed judges the real host of an address', () => {
 	expect(hostAllowed('https://app.test.elsewhere.test/', hosts)).toBe(false);
 	expect(hostAllowed('file:///etc/hosts', hosts)).toBe(false);
 	expect(hostAllowed('not an address', hosts)).toBe(false);
+});
+
+// The healer's session runs the failed test itself, not a seed: sap-plugin's `test` applies the
+// limit to every test of a limited session.
+test('a limited session limits every test of its projects, but not the sign-in', () => {
+	expect(agentLimited('/repo/sap-tests/tests', 'sap.example:44300')).toBe(true);
+	expect(agentLimited('C:\\repo\\sap-tests\\tests', 'sap.example')).toBe(true);
+	// The sign-in may need an identity provider's host; it runs only setup/sign-in.setup.ts.
+	expect(agentLimited('/repo/sap-tests/setup', 'sap.example:44300')).toBe(false);
+	expect(agentLimited('C:\\repo\\sap-tests\\setup\\', 'sap.example')).toBe(false);
+	// No session that limits its hosts: a run, Claude Code, VS Code.
+	expect(agentLimited('/repo/sap-tests/tests', '')).toBe(false);
+	expect(agentLimited('/repo/sap-tests/tests', ' , ')).toBe(false);
 });

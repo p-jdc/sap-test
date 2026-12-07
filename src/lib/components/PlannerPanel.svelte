@@ -6,6 +6,7 @@
 	import { duration, when } from '#lib/shared/format.js';
 	import {
 		discardGeneratedTests,
+		getPlan,
 		getPlanner,
 		getPlanning,
 		keepGeneratedTests,
@@ -20,7 +21,8 @@
 	 * `plan`, the planner: describe a business process, and the AI explores the application in a
 	 * browser of its own and writes a test plan to sap-tests/specs for a person to review. It writes
 	 * no code. `write`, the generator: it walks through a plan a person has read and writes its
-	 * tests, which run only after a person has read them too. `plan` preselects a plan for it.
+	 * tests, which run only after a person has read them too. `plan` preselects a plan: for the
+	 * generator the one to write from, for the planner one to start from and complete.
 	 */
 	let { kind, plan: wanted = null }: { kind: 'plan' | 'write'; plan?: string | null } = $props();
 	const writing = $derived(kind === 'write');
@@ -37,15 +39,25 @@
 	let flow = $state('');
 	let error = $state<string | null>(null);
 
-	// The generator's form: a plan of sap-tests/specs, which scenarios of it, and that it was read.
+	// A plan of sap-tests/specs: the one the generator writes from, with the scenarios of it, or
+	// one the planner starts from. Either way the person has read it.
 	const plans = $derived(planner.current?.plans ?? []);
+	/** For the planner: no plan, it starts from the description alone. */
+	const NO_PLAN = '';
 	let chosenPlan = $state<string | null>(null);
-	const plan = $derived(
-		(chosenPlan && plans.includes(chosenPlan) ? chosenPlan : null) ??
-			(wanted && plans.includes(wanted) ? wanted : (plans[0] ?? ''))
-	);
+	const plan = $derived.by(() => {
+		if (chosenPlan !== null && (plans.includes(chosenPlan) || (!writing && chosenPlan === NO_PLAN)))
+			return chosenPlan;
+		if (wanted && plans.includes(wanted)) return wanted;
+		return writing ? (plans[0] ?? '') : NO_PLAN;
+	});
 	let scenarios = $state('');
-	let readPlan = $state(false);
+	// The plan as it is now, to read here: what counts as read is this text, by its hash.
+	const toRead = $derived(plan ? getPlan(plan) : null);
+	const planRead = $derived(toRead?.current ?? null);
+	/** The hash of the plan text the person ticked as read; another text is not read. */
+	let readHash = $state<string | null>(null);
+	const readPlan = $derived(readHash !== null && readHash === planRead?.hash);
 
 	/** The sessions of this assistant; the list holds the planner's and the generator's. */
 	const sessions = $derived(
@@ -64,7 +76,7 @@
 	const working = $derived(session?.status === 'running');
 	const busy = $derived(!!planner.current?.active);
 	const ready = $derived(
-		(writing ? !!plan && readPlan : !!flow.trim()) && (system !== NO_SIGN_IN || !!address.trim())
+		(plan ? readPlan : !writing && !!flow.trim()) && (system !== NO_SIGN_IN || !!address.trim())
 	);
 	/** Which assistant holds the one session there can be. */
 	const busyWho = $derived(
@@ -109,13 +121,20 @@
 						...where,
 						plan,
 						...(scenarios.trim() ? { scenarios: scenarios.trim() } : {}),
-						read: true
+						read: true,
+						hash: readHash ?? ''
 					})
-				: await startPlanner({ ...where, flow });
+				: await startPlanner({
+						...where,
+						flow,
+						...(plan ? { from: { plan, read: true as const, hash: readHash ?? '' } } : {})
+					});
 			picked = id;
-			readPlan = false;
+			readHash = null;
 		} catch (e) {
 			error = errorMessage(e);
+			// The plan as it is now, to read again: it may have been replaced since.
+			await toRead?.refresh();
 		}
 	}
 	async function stop() {
@@ -177,6 +196,33 @@
 	};
 </script>
 
+{#snippet planToRead(confirmation: string)}
+	{#if planRead}
+		<span></span>
+		<div class="to-read">
+			{#if planRead.imported}
+				<ui5-message-strip design="Critical" hide-close-button>
+					This plan was imported (from Octane, UFT or Signavio): its text is what the source held,
+					not what a planner session or you wrote. Read it for lines that are no test steps.
+				</ui5-message-strip>
+			{/if}
+			<details open data-plan-to-read={plan}>
+				<summary class="mono">sap-tests/specs/{plan}</summary>
+				<pre class="plan">{planRead.text}</pre>
+			</details>
+		</div>
+	{/if}
+
+	<span></span>
+	<ui5-checkbox
+		text={confirmation}
+		checked={readPlan || undefined}
+		disabled={!planRead || undefined}
+		onchange={(e: Event) =>
+			(readHash = (e.target as HTMLInputElement).checked ? (planRead?.hash ?? null) : null)}
+	></ui5-checkbox>
+{/snippet}
+
 <ui5-message-strip design="Information" hide-close-button>
 	{#if writing}
 		Choose a plan you have read and corrected, and the AI generator walks through its scenarios in
@@ -190,7 +236,8 @@
 	{:else}
 		Describe a business process, and the AI planner clicks through the application in a browser of
 		its own and writes a test plan: the scenarios, their steps and what to check. It writes no test
-		code. You read the plan and correct it before a test is written from it.
+		code. You read the plan and correct it before a test is written from it. It can also start from
+		a plan that is there, for example one written from a Signavio process, and complete it.
 		{#if view.technical}
 			The planner is the agent of
 			<span class="mono">.claude/agents/playwright-test-planner.md</span>; its plans go to
@@ -206,7 +253,12 @@
 	</ui5-message-strip>
 {/if}
 
-<ui5-card class="form-card">
+<!-- Whether the assistant is on, once the server has said so: before that the page looks the same
+either way, and the e2e test waits for this before it checks that no "off" message shows. -->
+<ui5-card
+	class="form-card"
+	data-assistant-state={planner.current ? (on ? 'on' : 'off') : 'loading'}
+>
 	<div class="form">
 		{#if writing}
 			<ui5-label for="write-plan" show-colon required>Plan</ui5-label>
@@ -215,7 +267,7 @@
 					id="write-plan"
 					onchange={(e: CustomEvent<{ selectedOption: HTMLElement }>) => {
 						chosenPlan = e.detail.selectedOption.dataset.value ?? null;
-						readPlan = false;
+						readHash = null;
 					}}
 				>
 					{#each plans as name (name)}
@@ -228,6 +280,24 @@
 					<a href={recorderHref('plan')}>Let the AI plan one</a>
 				</span>
 			{/if}
+		{:else if plans.length > 0}
+			<ui5-label for="plan-from" show-colon>Start from</ui5-label>
+			<ui5-select
+				id="plan-from"
+				onchange={(e: CustomEvent<{ selectedOption: HTMLElement }>) => {
+					chosenPlan = e.detail.selectedOption.dataset.value ?? NO_PLAN;
+					readHash = null;
+				}}
+			>
+				<ui5-option data-value={NO_PLAN} selected={plan === NO_PLAN || undefined}>
+					A description of the business process
+				</ui5-option>
+				{#each plans as name (name)}
+					<ui5-option data-value={name} selected={plan === name || undefined}>
+						The plan {name}
+					</ui5-option>
+				{/each}
+			</ui5-select>
 		{/if}
 
 		<ui5-label for="plan-system" show-colon>Application</ui5-label>
@@ -271,23 +341,29 @@
 					(scenarios = e.currentTarget.value)}
 			></ui5-textarea>
 
-			<span></span>
-			<ui5-checkbox
-				text="I have read this plan and corrected what was wrong or missing"
-				checked={readPlan || undefined}
-				onchange={(e: Event) => (readPlan = (e.target as HTMLInputElement).checked)}
-			></ui5-checkbox>
+			{@render planToRead(
+				'I have read this plan, as shown here, and corrected what was wrong or missing'
+			)}
 		{:else}
-			<ui5-label for="plan-flow" show-colon required>Business process</ui5-label>
+			<ui5-label for="plan-flow" show-colon required={!plan || undefined}>
+				{plan ? 'Notes for the planner' : 'Business process'}
+			</ui5-label>
 			<ui5-textarea
 				id="plan-flow"
 				value={flow}
-				rows="4"
+				rows={plan ? 2 : 4}
 				maxlength="4000"
-				placeholder="For example: add a product to the cart, change its quantity and check out as a guest"
+				placeholder={plan
+					? 'Optional: what the plan does not say, for example which customer and material to use'
+					: 'For example: add a product to the cart, change its quantity and check out as a guest'}
 				oninput={(e: Event & { currentTarget: HTMLTextAreaElement }) =>
 					(flow = e.currentTarget.value)}
 			></ui5-textarea>
+			{#if plan}
+				{@render planToRead(
+					'I have read this plan, as shown here. The planner replaces it with the plan it completes'
+				)}
+			{/if}
 		{/if}
 
 		<span></span>
@@ -385,7 +461,12 @@
 			{/if}
 
 			{#if !writing && session.plan && !working}
-				{#if planning?.current?.plan}
+				{#if planning?.current?.plan && session.from && !session.saved}
+					<ui5-message-strip design="Information" hide-close-button>
+						The planner started from <span class="mono">{session.from}</span> and did not save: the plan
+						is as it was.
+					</ui5-message-strip>
+				{:else if planning?.current?.plan}
 					<ui5-message-strip design="Critical" hide-close-button>
 						The plan is saved as <span class="mono">{session.plan}</span>. Nothing is committed and
 						no test exists yet: read it, correct what is wrong or missing, and only then have tests
@@ -458,6 +539,12 @@
 	.form ui5-input,
 	.form ui5-textarea {
 		width: 100%;
+	}
+	.to-read {
+		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
+		min-width: 0;
 	}
 	.form ui5-select {
 		justify-self: start;

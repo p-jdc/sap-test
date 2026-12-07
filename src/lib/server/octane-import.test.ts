@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import ts from 'typescript';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { FAKE_KEY, fakeOctane, type FakeOctane } from '../../test/fake-octane.js';
 import { must } from '../../test/must.js';
@@ -264,6 +265,29 @@ describe('the files', () => {
 		// summary line, so the output is checked for findings, then the exit status.
 		expect(lint.stdout + lint.stderr).not.toMatch(/\b(warning|error) [\w-]+\(/);
 		expect(lint.status).toBe(0);
+	});
+});
+
+describe('a name with a line break', () => {
+	test('gives a test file that still parses, with the name on one line', async () => {
+		const { importOctane } = await importer();
+		const broken = {
+			id: '1507',
+			name: "Bare\nfeature');\r\nprocess.exit(1); ('",
+			subtype: 'gherkin_test',
+			script: 'Feature: x'
+		};
+		octane = fakeOctane([broken]);
+		vi.stubGlobal('fetch', octane.fetch);
+		const [result] = await importOctane({ ids: ['1507'], folder: 'webgui', replacePlans: false });
+		const spec = read(must(result).spec.file);
+		expect(spec).toContain(
+			`test.fixme("Bare feature'); process.exit(1); ('", { tag: '@octane-1507' }, async () => {`
+		);
+		const parsed = ts.transpileModule(spec, { reportDiagnostics: true });
+		expect(parsed.diagnostics).toEqual([]);
+		// The name is in the title only: nothing of it is a line of its own.
+		expect(spec.split('\n').filter((l) => l.includes('process.exit'))).toHaveLength(1);
 	});
 });
 

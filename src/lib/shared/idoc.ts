@@ -90,6 +90,8 @@ const SapTargetSchema = z.object({
 export const IdocInfoSchema = z.object({
 	idocUrl: z.string(),
 	instance: z.string(),
+	/** The seq of the oldest and newest send the receiver holds; missing from a receiver that doesn't say. */
+	sent: z.object({ oldest: z.number().int().nullable(), newest: z.number().int() }).optional(),
 	/** The SAP systems set, S/4HANA first; none when none is set. A receiver from before sending to S/4HANA
 	 * and EWM existed answers differently: then none either. */
 	sap: z.union([

@@ -195,7 +195,7 @@ test('a delayed telegram that cannot be built fails at once, and held ones can b
 		'longer than 4 characters'
 	);
 	plc.channel.send('WTCO', confirmation('2'));
-	plc.channel.dropDelayed('the warehouse was reset');
+	plc.channel.dropOutstanding('the warehouse was reset');
 
 	expect(plc.log.filter((entry) => entry.notSent)).toMatchObject([
 		{ note: 'dropped while delayed: the warehouse was reset', fields: { tanum: '2' } }
@@ -347,4 +347,68 @@ test.describe('a layout with a one-digit sequence number', () => {
 		expect(ewm.log.filter((entry) => entry.note?.startsWith('resent'))).toEqual([]);
 		expect(plc.log.filter((entry) => entry.note?.startsWith('repeated'))).toEqual([]);
 	});
+});
+
+test('a telegram that is not from the other side to this side is ignored and proves no life', async ({
+	pair
+}) => {
+	const { ewm, plc } = pair;
+	// Without EWM's life telegrams: one of them would prove life in the middle of the test.
+	ewm.channel.faults = { stopLife: true };
+	const heard = plc.channel.lastHeardAt;
+	// Written to the connection as they are: a task under another sender's name, one for another PLC, and bytes
+	// that are no telegram at all.
+	const forged = (sender: string, receiver: string, seq: string) =>
+		encode(demoLayout, 'WT', { sender, receiver, seq }, task('1'));
+	ewm.channel.sendRaw(forged('EVIL', 'CONS', '901'));
+	ewm.channel.sendRaw(forged('EWM1', 'SRM1', '902'));
+	ewm.channel.sendRaw('x'.repeat(5000));
+
+	const ignored = () => plc.log.filter((entry) => entry.note?.endsWith('ignored'));
+	await expect.poll(() => ignored().length).toBe(2);
+	const garbage = () => plc.log.find((entry) => entry.note === 'bytes outside a telegram');
+	await expect.poll(garbage).toBeDefined();
+	expect(plc.received).toEqual([]);
+	// Not acknowledged either: an acknowledgement would tell the sender it was taken.
+	expect(plc.log.filter((entry) => entry.from === 'CONS' && entry.type === 'ACK')).toEqual([]);
+	expect(plc.channel.lastHeardAt).toBe(heard);
+	// The log keeps the beginning of the bytes and says how many there were.
+	expect(garbage()?.fields.bytes?.length).toBeLessThan(300);
+	expect(garbage()?.fields.bytes).toContain('(5000 bytes)');
+
+	// A telegram of this channel is taken as before, and shows the other side is alive.
+	await expect.poll(() => Date.now()).toBeGreaterThan(heard);
+	ewm.channel.send('WT', task('2'));
+	await expect.poll(() => plc.received.length).toBe(1);
+	expect(plc.channel.lastHeardAt).toBeGreaterThan(heard);
+});
+
+test('a connection whose other side does not read is closed, and the last telegram is handed back too', async () => {
+	const server = createServer();
+	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+	const address = server.address();
+	const port = typeof address === 'object' && address ? address.port : 0;
+	const accepted = new Promise<Socket>((resolve) => server.once('connection', resolve));
+	// Connected, but nothing ever reads from it: what the PLC writes piles up on the PLC's side.
+	const deaf = connect(port, '127.0.0.1');
+	deaf.pause();
+	const plc = side(await accepted, 'CONS', 'EWM1', demoLayout);
+	try {
+		let last = 0;
+		// Written in one go, so nothing is acknowledged or resent in between.
+		while (plc.channel.open && last < 500_000)
+			plc.channel.send('WTCO', { ...task(String(++last)), result: 'OK' });
+
+		expect(plc.channel.open).toBe(false);
+		expect(plc.log.some((entry) => entry.note === 'the other side does not read: closed')).toBe(
+			true
+		);
+		await expect.poll(() => plc.closedWith()).toBeDefined();
+		// The telegram whose write closed the connection is among those to send again after a reconnect.
+		expect(plc.closedWith()?.map((telegram) => Number(telegram.fields.tanum))).toContain(last);
+	} finally {
+		plc.channel.close();
+		deaf.destroy();
+		await new Promise<void>((resolve) => server.close(() => resolve()));
+	}
 });
