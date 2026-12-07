@@ -11,6 +11,7 @@ import {
 	type Emulator,
 	type EmulatorEvent
 } from './emulator.mts';
+import type { Clock } from './clock.mts';
 import type { FakeEwm } from './fake-ewm.mts';
 import { faultRuleProblems, FaultRuleSchema, type FaultRuleInput } from './channel.mts';
 import { UserError } from './http.mts';
@@ -333,10 +334,6 @@ const ms = (duration: string) => {
 	const value = Number.parseFloat(duration);
 	return duration.endsWith('ms') ? value : value * 1000;
 };
-const sleep = (time: number) =>
-	new Promise<void>((done) => {
-		setTimeout(done, time);
-	});
 
 /** `*` matches any text; `bin` matches any rack bin of the setup. */
 function locationMatches(
@@ -360,6 +357,8 @@ function locationMatches(
 
 export class ScenarioRunner {
 	#emulator: Emulator;
+	/** The Mock PLC's clock: pauses, limits and the settling time pass as its time does. */
+	#clock: Clock;
 	#ewm: FakeEwm | undefined;
 	#speed: number;
 	#waitTimeoutMs: number;
@@ -381,6 +380,7 @@ export class ScenarioRunner {
 		settleMs?: number;
 	}) {
 		this.#emulator = options.emulator;
+		this.#clock = options.emulator.clock;
 		this.#ewm = options.ewm;
 		this.#speed = options.speed ?? 1;
 		this.#waitTimeoutMs = options.waitTimeoutMs ?? 120_000;
@@ -447,7 +447,7 @@ export class ScenarioRunner {
 			steps: scenario.steps.map((step) => ({ title: this.#stepTitle(step), status: 'pending' })),
 			checks: [],
 			hus: { ...hus },
-			startedAt: new Date().toISOString()
+			startedAt: new Date(this.#clock.now()).toISOString()
 		};
 		this.#run = run;
 		void this.#execute(scenario, run);
@@ -550,7 +550,7 @@ export class ScenarioRunner {
 			}
 			for (const rest of run.steps.slice(index + 1)) rest.status = 'skipped';
 		}
-		run.finishedAt = new Date().toISOString();
+		run.finishedAt = new Date(this.#clock.now()).toISOString();
 	}
 
 	#mark(): Mark {
@@ -561,9 +561,15 @@ export class ScenarioRunner {
 	}
 
 	/** Holds while paused; throws when stopped. */
+	#sleep(time: number): Promise<void> {
+		return new Promise<void>((done) => {
+			this.#clock.setTimeout(done, time);
+		});
+	}
+
 	async #gate() {
 		while (this.#paused && !this.#stopped) {
-			await sleep(50);
+			await this.#sleep(50);
 		}
 		if (this.#stopped) throw new Stopped();
 	}
@@ -649,10 +655,10 @@ export class ScenarioRunner {
 			return undefined;
 		}
 		if ('pause' in step) {
-			const until = Date.now() + ms(step.pause) / this.#speed;
-			while (Date.now() < until) {
+			const until = this.#clock.now() + ms(step.pause) / this.#speed;
+			while (this.#clock.now() < until) {
 				await this.#gate();
-				await sleep(Math.min(50, until - Date.now()));
+				await this.#sleep(Math.min(50, until - this.#clock.now()));
 			}
 			return undefined;
 		}
@@ -673,14 +679,14 @@ export class ScenarioRunner {
 		from: Mark
 	): Promise<string | undefined> {
 		return new Promise((resolve, reject) => {
-			const deadline = Date.now() + limit;
+			const deadline = this.#clock.now() + limit;
 			let finished = false;
 			const finish = (done: () => void) => {
 				if (finished) return;
 				finished = true;
 				offEvents();
 				offLog();
-				clearInterval(timer);
+				this.#clock.clear(timer);
 				done();
 			};
 			const check = () => {
@@ -688,7 +694,7 @@ export class ScenarioRunner {
 				if (this.#paused) return;
 				const { ok, detail } = this.#evaluate(condition, run, from);
 				if (ok) return finish(() => resolve(detail));
-				if (Date.now() > deadline)
+				if (this.#clock.now() > deadline)
 					finish(() =>
 						reject(
 							new Error(
@@ -699,7 +705,7 @@ export class ScenarioRunner {
 			};
 			const offEvents = this.#emulator.onEvent(check);
 			const offLog = this.#emulator.onLog(check);
-			const timer = setInterval(check, 100);
+			const timer = this.#clock.setInterval(check, 100);
 			check();
 		});
 	}
@@ -707,21 +713,21 @@ export class ScenarioRunner {
 	/** Resolves when every expectation holds, or after the settling time; checked on each event and telegram. */
 	#settle(expectations: ConditionDef[], run: ScenarioRun): Promise<void> {
 		return new Promise((resolve) => {
-			const deadline = Date.now() + this.#settleMs;
+			const deadline = this.#clock.now() + this.#settleMs;
 			let finished = false;
 			const check = () => {
 				if (finished) return;
 				const all = expectations.every((condition) => this.#evaluate(condition, run).ok);
-				if (!all && Date.now() <= deadline) return;
+				if (!all && this.#clock.now() <= deadline) return;
 				finished = true;
 				offEvents();
 				offLog();
-				clearInterval(timer);
+				this.#clock.clear(timer);
 				resolve();
 			};
 			const offEvents = this.#emulator.onEvent(check);
 			const offLog = this.#emulator.onLog(check);
-			const timer = setInterval(check, 50);
+			const timer = this.#clock.setInterval(check, 50);
 			check();
 		});
 	}

@@ -2,8 +2,9 @@
 // in the simplest form: connects to each PLC channel, reacts to identification results, finds a bin, sends one
 // warehouse task per stage between communication points (like layout-oriented storage control) and moves on when
 // the PLC confirms. Real EWM replaces it; nothing here is meant to imitate EWM's Customizing or strategies.
-import { connect } from 'node:net';
 import { Channel, type ChannelTiming, type LogEntry } from './channel.mts';
+import { realClock, type Clock, type Timer } from './clock.mts';
+import { tcpNetwork, type Connection, type Network } from './network.mts';
 import { craneBins, deviceFor, type LoadedSetup, type StackerCraneDef } from './setup.mts';
 import { fromWire, toWire, type Fields, type Telegram } from './telegram.mts';
 
@@ -61,7 +62,9 @@ export class FakeEwm {
 	#nextAisle = 0;
 	#log: (entry: LogEntry) => void;
 	#outbox = new Map<string, { type: string; fields: Fields }[]>();
-	#timers = new Set<NodeJS.Timeout>();
+	#timers = new Set<Timer>();
+	#clock: Clock;
+	#network: Network;
 	#closed = false;
 	#reconnectMs: number;
 
@@ -71,11 +74,16 @@ export class FakeEwm {
 		log?: (entry: LogEntry) => void;
 		/** Wait before connecting again after a PLC dropped the connection. */
 		reconnectMs?: number;
+		/** The same clock and network as the Mock PLC it talks to. */
+		clock?: Clock;
+		network?: Network;
 	}) {
 		this.#setup = options.setup;
 		this.#timing = { ackTimeoutMs: 2000, maxResends: 3, lifeIntervalMs: 10_000, ...options.timing };
 		this.#log = options.log ?? (() => undefined);
 		this.#reconnectMs = options.reconnectMs ?? 1000;
+		this.#clock = options.clock ?? realClock;
+		this.#network = options.network ?? tcpNetwork;
 	}
 
 	/**
@@ -93,38 +101,41 @@ export class FakeEwm {
 		);
 	}
 
-	#open(plc: string, port: number, host: string): Promise<void> {
-		return new Promise<void>((resolve, reject) => {
-			const socket = connect(port, host, () => {
-				const channel = new Channel({
-					name: plc,
-					local: this.#setup.ewm,
-					remote: plc,
-					layout: this.#setup.layout,
-					socket,
-					timing: this.#timing,
-					log: this.#log,
-					onTelegram: (telegram) => this.#onTelegram(telegram),
-					onClose: () => {
-						if (!this.#closed) this.#reconnect(plc, port, host);
-					}
-				});
-				this.#channels.set(plc, channel);
-				const waiting = this.#outbox.get(plc) ?? [];
-				this.#outbox.delete(plc);
-				for (const { type, fields } of waiting) channel.send(type, fields);
-				resolve();
-			});
-			socket.once('error', (error) => {
-				reject(error);
-				// A refused reconnect is retried, like the first lost connection.
-				if (this.#channels.has(plc) && !this.#closed) this.#reconnect(plc, port, host);
-			});
+	async #open(plc: string, port: number, host: string): Promise<void> {
+		// A refused attempt is retried, like a lost connection, once this PLC was connected before.
+		const again = () => {
+			if (this.#channels.has(plc) && !this.#closed) this.#reconnect(plc, port, host);
+		};
+		let socket: Connection;
+		try {
+			socket = await this.#network.connect(port, host);
+		} catch (error) {
+			again();
+			throw error;
+		}
+		socket.once('error', again);
+		const channel = new Channel({
+			name: plc,
+			local: this.#setup.ewm,
+			remote: plc,
+			layout: this.#setup.layout,
+			socket,
+			clock: this.#clock,
+			timing: this.#timing,
+			log: this.#log,
+			onTelegram: (telegram) => this.#onTelegram(telegram),
+			onClose: () => {
+				if (!this.#closed) this.#reconnect(plc, port, host);
+			}
 		});
+		this.#channels.set(plc, channel);
+		const waiting = this.#outbox.get(plc) ?? [];
+		this.#outbox.delete(plc);
+		for (const { type, fields } of waiting) channel.send(type, fields);
 	}
 
 	#reconnect(plc: string, port: number, host: string) {
-		const retry = setTimeout(() => {
+		const retry = this.#clock.setTimeout(() => {
 			this.#timers.delete(retry);
 			// The timer callback only starts the attempt; a failed attempt schedules the next one itself.
 			this.#open(plc, port, host).catch(() => undefined);
@@ -134,7 +145,7 @@ export class FakeEwm {
 
 	close(): void {
 		this.#closed = true;
-		for (const timer of this.#timers) clearTimeout(timer);
+		for (const timer of this.#timers) this.#clock.clear(timer);
 		this.#timers.clear();
 		for (const channel of this.#channels.values()) channel.close();
 	}

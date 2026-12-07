@@ -1,20 +1,55 @@
 // KI-generiert, geprüft von: <Name>
-// The MFS PLC emulator (mfs/) on SAP's example warehouse, driven by the fake EWM over real TCP channels. No SAP
-// system involved: these tests check the emulator itself. Travel times run 50 times faster, protocol timeouts
-// are shortened.
-import { connect, type Socket } from 'node:net';
+// The MFS PLC emulator (mfs/) on SAP's example warehouse, driven by the fake EWM. No SAP system involved: these
+// tests check the emulator itself. Time is virtual and the channels are in memory (mfs/clock.mts, network.mts):
+// a test moves time on itself, so it takes no real time and no timeout fires because the computer was busy.
+// The protocol over real TCP is checked in channel.spec.mts, the whole Mock PLC over TCP and HTTP in
+// fixture.spec.mts.
 import { test as base, expect } from '../../sap-plugin';
+import { VirtualClock } from '../../mfs/clock.mts';
 import { Emulator } from '../../mfs/emulator.mts';
 import { FakeEwm } from '../../mfs/fake-ewm.mts';
+import { MemoryNetwork, type Connection } from '../../mfs/network.mts';
 import { loadSetup, type LoadedSetup } from '../../mfs/setup.mts';
 import { foreignLayout } from './foreign-layout.mts';
 
 const timing = { ackTimeoutMs: 150, maxResends: 3, lifeIntervalMs: 200 };
 
+/** The clock and the network each test's emulator runs on. */
+const worlds = new WeakMap<Emulator, { clock: VirtualClock; network: MemoryNetwork }>();
+function worldOf(emulator: Emulator) {
+	const world = worlds.get(emulator);
+	if (!world) throw new Error('this emulator was not made by the fixture');
+	return world;
+}
+
+/**
+ * Lets the emulator's time pass until the assertion holds. If it never does, the assertion itself fails the
+ * test, with its usual message.
+ */
+async function eventually(emulator: Emulator, assertion: () => void, limitMs = 600_000) {
+	const holds = () => {
+		try {
+			assertion();
+			return true;
+		} catch {
+			return false;
+		}
+	};
+	try {
+		await worldOf(emulator).clock.until(holds, limitMs);
+	} catch (error) {
+		assertion();
+		// The assertion holds after all, so time stopped for another reason: a timer's action failed.
+		throw error;
+	}
+}
+
 const test = base.extend<{ setup: LoadedSetup; emulator: Emulator; ewm: FakeEwm }>({
 	setup: [loadSetup('sap-example'), { option: true }],
 	emulator: async ({ setup }, use) => {
-		const emulator = new Emulator({ setup, speed: 50, timing });
+		const world = { clock: new VirtualClock(), network: new MemoryNetwork() };
+		const emulator = new Emulator({ setup, speed: 50, timing, ...world });
+		worlds.set(emulator, world);
 		await emulator.start();
 		await use(emulator);
 		await emulator.stop();
@@ -22,7 +57,7 @@ const test = base.extend<{ setup: LoadedSetup; emulator: Emulator; ewm: FakeEwm 
 	// Automatic: every test runs with EWM connected to all PLCs, also those that only watch the channels.
 	ewm: [
 		async ({ emulator }, use) => {
-			const ewm = new FakeEwm({ setup: emulator.setup, timing });
+			const ewm = new FakeEwm({ setup: emulator.setup, timing, ...worldOf(emulator) });
 			await ewm.connect(Object.fromEntries(emulator.state().plcs.map((plc) => [plc.id, plc.port])));
 			await use(ewm);
 			ewm.close();
@@ -43,7 +78,7 @@ test('putaway: an HU from goods receipt is identified and stored via transfer ca
 }) => {
 	emulator.enter('100001');
 
-	await expect.poll(() => ewm.hu('100001')?.status).toBe('stored');
+	await eventually(emulator, () => expect(ewm.hu('100001')?.status).toBe('stored'));
 	expect(ewm.hu('100001')?.path).toEqual(['IP', 'A1-IN', 'A1-01-01']);
 	expect(emulator.hu('100001')?.at).toBe('A1-01-01');
 	expect(telegramTypes(emulator)).toEqual([
@@ -82,7 +117,7 @@ test('contour error at the identification point: the HU goes to clearing', async
 }) => {
 	emulator.enter('100002', undefined, { idPoint: 'CONT' });
 
-	await expect.poll(() => ewm.hu('100002')?.status).toBe('in-clearing');
+	await eventually(emulator, () => expect(ewm.hu('100002')?.status).toBe('in-clearing'));
 	expect(ewm.hu('100002')).toMatchObject({ scan: 'CONT', path: ['IP', 'CLEAR'] });
 	expect(emulator.hu('100002')?.at).toBe('CLEAR');
 });
@@ -93,7 +128,7 @@ test('no read: the HU goes to clearing and its ident appears in no telegram', as
 }) => {
 	emulator.enter('100003', undefined, { idPoint: 'NORD' });
 
-	await expect.poll(() => ewm.hu('NOREAD-1')?.status).toBe('in-clearing');
+	await eventually(emulator, () => expect(ewm.hu('NOREAD-1')?.status).toBe('in-clearing'));
 	expect(emulator.hu('100003')?.at).toBe('CLEAR');
 	const huFields = emulator
 		.log()
@@ -108,7 +143,7 @@ test('bin occupied: the crane refuses the putaway and EWM sends the HU to anothe
 }) => {
 	emulator.enter('100004', undefined, { binOccupied: true });
 
-	await expect.poll(() => ewm.hu('100004')?.status).toBe('stored');
+	await eventually(emulator, () => expect(ewm.hu('100004')?.status).toBe('stored'));
 	const tasks = [...ewm.tasks.values()];
 	expect(tasks.map((task) => `${task.dst}:${task.result}`)).toEqual([
 		'A1-IN:OK',
@@ -123,19 +158,19 @@ test('removal to the pick point and back into storage, then to goods issue', asy
 	ewm
 }) => {
 	emulator.enter('100005');
-	await expect.poll(() => ewm.hu('100005')?.status).toBe('stored');
+	await eventually(emulator, () => expect(ewm.hu('100005')?.status).toBe('stored'));
 
 	ewm.retrieve('100005', 'PP');
-	await expect.poll(() => ewm.hu('100005')?.status).toBe('at-pick-point');
+	await eventually(emulator, () => expect(ewm.hu('100005')?.status).toBe('at-pick-point'));
 	expect(emulator.hu('100005')?.at).toBe('PP');
 
 	ewm.picked('100005');
-	await expect.poll(() => ewm.hu('100005')?.status).toBe('stored');
+	await eventually(emulator, () => expect(ewm.hu('100005')?.status).toBe('stored'));
 	const bin = ewm.hu('100005')?.bin;
 	expect(bin).toMatch(/^A2-/);
 
 	ewm.retrieve('100005', 'GI');
-	await expect.poll(() => ewm.hu('100005')?.status).toBe('shipped');
+	await eventually(emulator, () => expect(ewm.hu('100005')?.status).toBe('shipped'));
 	expect(ewm.hu('100005')?.path).toEqual([
 		'IP',
 		'A1-IN',
@@ -157,7 +192,7 @@ test('missing acknowledgement: EWM sends the task again and the PLC runs it once
 	emulator.setFaults('CONS', { dropAcks: 1 });
 	emulator.enter('100006');
 
-	await expect.poll(() => ewm.hu('100006')?.status).toBe('stored');
+	await eventually(emulator, () => expect(ewm.hu('100006')?.status).toBe('stored'));
 	// The first telegram CONS receives is EWM's task for the transfer car. Its acknowledgement is withheld, so EWM
 	// sends it again with the same sequence number; the PLC acknowledges the repeat but doesn't run it twice.
 	const tasksToCons = emulator
@@ -181,15 +216,15 @@ test('a task the layout cannot run is refused: no connection, or sent to the wro
 	ewm
 }) => {
 	emulator.enter('100007');
-	await expect.poll(() => ewm.hu('100007')?.status).toBe('stored');
+	await eventually(emulator, () => expect(ewm.hu('100007')?.status).toBe('stored'));
 
 	const noRoute = ewm.sendTask('SRM1', '100007', 'GR-IN', 'A1-01-01');
 	const wrongPlc = ewm.sendTask('CONS', '100007', 'A1-01-01', 'A1-OUT');
 	const notThere = ewm.sendTask('SRM1', '100007', 'A1-01-05', 'A1-OUT');
 
-	await expect.poll(() => ewm.tasks.get(noRoute)?.result).toBe('NORT');
-	await expect.poll(() => ewm.tasks.get(wrongPlc)?.result).toBe('WPLC');
-	await expect.poll(() => ewm.tasks.get(notThere)?.result).toBe('NOHU');
+	await eventually(emulator, () => expect(ewm.tasks.get(noRoute)?.result).toBe('NORT'));
+	await eventually(emulator, () => expect(ewm.tasks.get(wrongPlc)?.result).toBe('WPLC'));
+	await eventually(emulator, () => expect(ewm.tasks.get(notThere)?.result).toBe('NOHU'));
 	expect(emulator.hu('100007')?.at).toBe('A1-01-01');
 	expect(ewm.hu('100007')?.status).toBe('stored');
 });
@@ -199,10 +234,10 @@ test('stacker crane down: EWM is told and puts away into another aisle', async (
 	ewm
 }) => {
 	emulator.setDeviceStatus('SRM1', 'DOWN');
-	await expect.poll(() => telegramTypes(emulator)).toContain('SRM1>EWM1 STAT');
+	await eventually(emulator, () => expect(telegramTypes(emulator)).toContain('SRM1>EWM1 STAT'));
 
 	emulator.enter('100008');
-	await expect.poll(() => ewm.hu('100008')?.status).toBe('stored');
+	await eventually(emulator, () => expect(ewm.hu('100008')?.status).toBe('stored'));
 	expect(ewm.hu('100008')?.bin).toMatch(/^A2-/);
 });
 
@@ -214,7 +249,7 @@ test('life telegrams: a PLC with the fault stops sending them, the others keep g
 	const lifeFrom = (plc: string) =>
 		emulator.log(from).filter((entry) => entry.type === 'LIFE' && entry.from === plc).length;
 
-	await expect.poll(() => lifeFrom('SRM1')).toBeGreaterThanOrEqual(2);
+	await eventually(emulator, () => expect(lifeFrom('SRM1')).toBeGreaterThanOrEqual(2));
 	expect(lifeFrom('CONS')).toBe(0);
 });
 
@@ -230,7 +265,7 @@ test('control API: testers and tests put HUs in and read the state over HTTP', a
 		body: JSON.stringify({ hu: '100009', script: { idPoint: 'WGHT' } })
 	});
 	expect(entered.status).toBe(201);
-	await expect.poll(() => ewm.hu('100009')?.status).toBe('in-clearing');
+	await eventually(emulator, () => expect(ewm.hu('100009')?.status).toBe('in-clearing'));
 
 	const state: unknown = await (await fetch(`${api}/state`)).json();
 	expect(state).toMatchObject({
@@ -257,7 +292,7 @@ test('a PLC that confirms twice: EWM ignores the second confirmation and sends t
 	});
 	emulator.enter('100010');
 
-	await expect.poll(() => ewm.hu('100010')?.status).toBe('stored');
+	await eventually(emulator, () => expect(ewm.hu('100010')?.status).toBe('stored'));
 	expect(emulator.state().plcs.find((plc) => plc.id === 'CONS')?.faults.rules).toEqual([]);
 	const tasks = [...ewm.tasks.values()];
 	expect(tasks.map((task) => [task.dst, task.lateConfirmations])).toEqual([
@@ -308,7 +343,9 @@ test('control API: fault rules and telegrams sent on request, checked against th
 	expect((await post('/plcs/NOPE/send', { raw: 'x' })).status).toBe(404);
 	expect(emulator.log().filter((entry) => entry.note === 'raw, sent as written')).toHaveLength(1);
 	ewm.close();
-	await expect.poll(() => emulator.state().plcs.every((plc) => !plc.connected)).toBe(true);
+	await eventually(emulator, () =>
+		expect(emulator.state().plcs.every((plc) => !plc.connected)).toBe(true)
+	);
 	expect((await post('/plcs/CONS/send', { raw: 'x' })).status).toBe(409);
 });
 
@@ -333,15 +370,17 @@ test('control API: a request the emulator cannot read is refused and the emulato
 	expect(await (await fetch(`${api}/health`)).json()).toEqual({ ok: true });
 });
 
-/** A connection to a PLC port that says nothing: an EWM that is there but gone quiet. */
-async function silentPeer(port: number): Promise<{ socket: Socket; data: () => string }> {
-	const socket = connect(port, '127.0.0.1');
+/** A connection to a PLC that says nothing: an EWM that is there but gone quiet. */
+async function silentPeer(
+	emulator: Emulator,
+	plc: string
+): Promise<{ socket: Connection; data: () => string }> {
+	const socket = await worldOf(emulator).network.connect(portOf(emulator, plc));
 	let received = '';
 	socket.setEncoding('latin1').on('data', (chunk: string) => {
 		received += chunk;
 	});
 	socket.on('error', () => undefined);
-	await new Promise<void>((resolve) => socket.once('connect', () => resolve()));
 	return { socket, data: () => received };
 }
 
@@ -354,9 +393,9 @@ const connected = (emulator: Emulator, plc: string) =>
  * "not connected" would otherwise be true before EWM was ever there.
  */
 async function ewmGone(emulator: Emulator, ewm: FakeEwm) {
-	await expect.poll(() => connected(emulator, 'CONS')).toBe(true);
+	await eventually(emulator, () => expect(connected(emulator, 'CONS')).toBe(true));
 	ewm.close();
-	await expect.poll(() => connected(emulator, 'CONS')).toBe(false);
+	await eventually(emulator, () => expect(connected(emulator, 'CONS')).toBe(false));
 }
 
 const eventKinds = (emulator: Emulator) => emulator.events().map((event) => event.kind);
@@ -367,29 +406,28 @@ test('a second connection is refused while EWM is alive, and replaces one that w
 	emulator,
 	ewm
 }) => {
-	const port = portOf(emulator, 'CONS');
 	// The fake EWM is connected and sends life telegrams: nobody else gets in.
-	await expect.poll(() => connected(emulator, 'CONS')).toBe(true);
-	const intruder = await silentPeer(port);
-	await expect.poll(() => intruder.socket.destroyed).toBe(true);
+	await eventually(emulator, () => expect(connected(emulator, 'CONS')).toBe(true));
+	const intruder = await silentPeer(emulator, 'CONS');
+	await eventually(emulator, () => expect(intruder.socket.destroyed).toBe(true));
 	expect(emulator.events()).toContainEqual(
 		expect.objectContaining({ kind: 'connection-refused', plc: 'CONS' })
 	);
 
 	// EWM goes away properly; then one connects and falls silent without closing (a dead pod).
 	await ewmGone(emulator, ewm);
-	const dead = await silentPeer(port);
-	await expect.poll(() => connected(emulator, 'CONS')).toBe(true);
+	const dead = await silentPeer(emulator, 'CONS');
+	await eventually(emulator, () => expect(connected(emulator, 'CONS')).toBe(true));
 
 	// A new EWM keeps trying. Once the old connection has been silent long enough, it gets in.
-	const retries: Socket[] = [];
-	await expect
-		.poll(async () => {
-			retries.push((await silentPeer(port)).socket);
-			return eventKinds(emulator).includes('connection-replaced');
-		})
-		.toBe(true);
-	await expect.poll(() => dead.socket.destroyed).toBe(true);
+	const retries: Connection[] = [];
+	const { clock } = worldOf(emulator);
+	while (!eventKinds(emulator).includes('connection-replaced')) {
+		expect(retries.length, 'the silent connection never made way').toBeLessThan(20);
+		retries.push((await silentPeer(emulator, 'CONS')).socket);
+		await clock.advance(timing.lifeIntervalMs);
+	}
+	await eventually(emulator, () => expect(dead.socket.destroyed).toBe(true));
 	expect(connected(emulator, 'CONS')).toBe(true);
 	for (const socket of retries) socket.destroy();
 });
@@ -399,24 +437,25 @@ test('a telegram EWM never acknowledged goes out again when EWM connects again',
 	ewm
 }) => {
 	await ewmGone(emulator, ewm);
-	const port = portOf(emulator, 'CONS');
 	const device = emulator.setup.devices.find((d) => d.plc === 'CONS')?.id ?? '';
 
 	// EWM receives the status report but is gone before it acknowledges it.
-	const first = await silentPeer(port);
-	await expect.poll(() => connected(emulator, 'CONS')).toBe(true);
+	const first = await silentPeer(emulator, 'CONS');
+	await eventually(emulator, () => expect(connected(emulator, 'CONS')).toBe(true));
 	emulator.setDeviceStatus(device, 'DOWN');
-	await expect.poll(() => first.data()).toContain('STAT');
+	await eventually(emulator, () => expect(first.data()).toContain('STAT'));
 	first.socket.destroy();
-	await expect
-		.poll(() => emulator.events())
-		.toContainEqual(expect.objectContaining({ kind: 'telegrams-kept', plc: 'CONS', count: 1 }));
+	await eventually(emulator, () =>
+		expect(emulator.events()).toContainEqual(
+			expect.objectContaining({ kind: 'telegrams-kept', plc: 'CONS', count: 1 })
+		)
+	);
 	// It went through the fault rules when it was first sent; a rule set since does not apply to it.
 	const drop = { type: 'STAT', action: 'drop', times: 1 } as const;
 	emulator.setFaults('CONS', { rules: [drop] });
 
-	const second = await silentPeer(port);
-	await expect.poll(() => second.data()).toContain('STAT');
+	const second = await silentPeer(emulator, 'CONS');
+	await eventually(emulator, () => expect(second.data()).toContain('STAT'));
 	expect(second.data()).toContain(device);
 	expect(emulator.state().plcs.find((plc) => plc.id === 'CONS')?.faults.rules).toEqual([drop]);
 	second.socket.destroy();
@@ -429,10 +468,10 @@ test('a reset stops the resends of telegrams EWM has not acknowledged yet', asyn
 	await ewmGone(emulator, ewm);
 	const device = emulator.setup.devices.find((d) => d.plc === 'CONS')?.id ?? '';
 	// This EWM receives telegrams and acknowledges none of them.
-	const peer = await silentPeer(portOf(emulator, 'CONS'));
-	await expect.poll(() => connected(emulator, 'CONS')).toBe(true);
+	const peer = await silentPeer(emulator, 'CONS');
+	await eventually(emulator, () => expect(connected(emulator, 'CONS')).toBe(true));
 	emulator.setDeviceStatus(device, 'DOWN');
-	await expect.poll(() => peer.data()).toContain('DOWN');
+	await eventually(emulator, () => expect(peer.data()).toContain('DOWN'));
 
 	// The reset brings the device up again and reports that; what was reported before belongs to the past.
 	// Counted from here: on a busy machine the report may have been sent again before the reset.
@@ -443,7 +482,7 @@ test('a reset stops the resends of telegrams EWM has not acknowledged yet', asyn
 			.log(before)
 			.filter((entry) => entry.note?.startsWith('resent'))
 			.map((entry) => entry.fields.status);
-	await expect.poll(resent).toContain('UP');
+	await eventually(emulator, () => expect(resent()).toContain('UP'));
 	expect(resent()).not.toContain('DOWN');
 	peer.socket.destroy();
 });
@@ -471,11 +510,11 @@ test.describe('with a device whose name does not fit the status telegram', () =>
 		emulator.setDeviceStatus(device, 'DOWN');
 		expect(eventKinds(emulator)).toContain('telegram-queued');
 
-		const peer = await silentPeer(portOf(emulator, 'CONS'));
-		await expect.poll(() => eventKinds(emulator)).toContain('telegram-not-sent');
+		const peer = await silentPeer(emulator, 'CONS');
+		await eventually(emulator, () => expect(eventKinds(emulator)).toContain('telegram-not-sent'));
 		expect(connected(emulator, 'CONS')).toBe(true);
 		// The PLC is still there: its life telegrams keep coming.
-		await expect.poll(() => peer.data()).toContain('LIFE');
+		await eventually(emulator, () => expect(peer.data()).toContain('LIFE'));
 		peer.socket.destroy();
 	});
 });
@@ -489,8 +528,8 @@ test.describe('with a telegram layout that shares nothing with the DEMO layout',
 		emulator.enter('100001');
 		emulator.enter('100002', undefined, { idPoint: 'NORD' });
 
-		await expect.poll(() => emulator.hu('100001')?.at).toBe('A1-01-01');
-		await expect.poll(() => emulator.hu('100002')?.at).toBe('CLEAR');
+		await eventually(emulator, () => expect(emulator.hu('100001')?.at).toBe('A1-01-01'));
+		await eventually(emulator, () => expect(emulator.hu('100002')?.at).toBe('CLEAR'));
 		const sent = emulator
 			.log()
 			.filter((entry) => !entry.technical && entry.fields.HUIDENT === '100001')
@@ -520,9 +559,9 @@ test.describe('with a telegram layout that shares nothing with the DEMO layout',
 		emulator.enter('100001', 'GI');
 		ewm.sendTask('CONS', '100001', 'GI', 'GR-IN');
 
-		await expect
-			.poll(() => emulator.log().find((entry) => entry.type === 'TCONF')?.fields.ERROR)
-			.toBe('99');
+		await eventually(emulator, () =>
+			expect(emulator.log().find((entry) => entry.type === 'TCONF')?.fields.ERROR).toBe('99')
+		);
 		// A device going down has nothing to report in this layout, and the emulator keeps running.
 		emulator.setDeviceStatus('SRM1', 'DOWN');
 		expect(emulator.events().at(-1)).toMatchObject({
