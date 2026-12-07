@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { plainDuration, problemReport, runTitle } from './handover.js';
+import { plainDuration, problemReport, runTitle, summaryTests } from './handover.js';
 import { when } from './format.js';
 
 const startedAt = '2026-12-02T22:32:11.000Z';
@@ -12,6 +12,32 @@ describe('runTitle', () => {
 	});
 	it('says when the run started while it has no name', () => {
 		expect(runTitle({ startedAt })).toBe(`Run from ${when(startedAt)}`);
+	});
+});
+
+const signIn = (status: 'passed' | 'failed' | 'timedOut') => ({
+	title: 'sign in to SAP test system',
+	setup: true,
+	status
+});
+
+describe('summaryTests', () => {
+	const flow = { title: 'create order', status: 'skipped' as const };
+
+	it('lists the flows and leaves out a sign-in that worked', () => {
+		expect(summaryTests([signIn('passed'), flow])).toEqual([flow]);
+	});
+	it('lists a sign-in that failed or took too long, which is why the flows did not run', () => {
+		expect(summaryTests([signIn('failed'), flow])).toHaveLength(2);
+		expect(summaryTests([signIn('timedOut'), flow])).toHaveLength(2);
+	});
+	it('leaves out a sign-out, also one that failed', () => {
+		const signOut = {
+			title: 'sign out of SAP test system',
+			setup: true,
+			status: 'failed' as const
+		};
+		expect(summaryTests([flow, signOut])).toEqual([flow]);
 	});
 });
 

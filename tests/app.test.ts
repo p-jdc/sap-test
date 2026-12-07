@@ -307,8 +307,9 @@ test('a failed test says what was expected and what the screen showed instead', 
 	await expect(page.getByText('The order message is wrong.')).toBeVisible();
 	const runUrl = page.url();
 	await page.goto('/runs');
+	// The newest of them: the data of these tests is kept, so an earlier run has the same name.
 	await expect(
-		page.getByRole('link', { name: 'Sign-off for the December transport' })
+		page.getByRole('link', { name: 'Sign-off for the December transport' }).first()
 	).toBeVisible();
 	await page.goto(
 		'/flow?key=' +

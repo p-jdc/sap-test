@@ -1,11 +1,26 @@
 // A run's result, worded for the people it is handed to: its title, durations that mean something
 // to them, and the text of "Report a problem".
-import { duration, statusLabel, when } from './format.js';
+import { duration, isSignOut, statusLabel, when } from './format.js';
 import type { RunMeta, RunTest } from './types.js';
 
 /** What a run is called: the name a person gave it, else when it started. */
 export function runTitle(run: Pick<RunMeta, 'name' | 'startedAt'>): string {
 	return run.name ?? `Run from ${when(run.startedAt)}`;
+}
+
+/** A test that did not do what it should: it failed, or its time ran out. */
+export const didFail = (test: Pick<RunTest, 'status'>): boolean =>
+	test.status === 'failed' || test.status === 'timedOut';
+
+/**
+ * The tests a summary for people outside the app lists. A sign-in is no flow of its own, so it is
+ * listed only when it did not succeed: then the tests that needed it did not run, and the summary
+ * has to say why. A sign-out says nothing about the tests either way.
+ */
+export function summaryTests<T extends Pick<RunTest, 'setup' | 'status' | 'title'>>(
+	tests: T[]
+): T[] {
+	return tests.filter((t) => !t.setup || (didFail(t) && !isSignOut(t)));
 }
 
 /**

@@ -3,8 +3,8 @@
 	import { runFileHref, runHref, runsHref } from '#lib/client/links.js';
 	import { failureOf } from '#lib/shared/failure-text.js';
 	import { matchFlow } from '#lib/shared/flow-match.js';
-	import { isSignOut, kindLabel, scopeLabel, statusLabel, when } from '#lib/shared/format.js';
-	import { plainDuration, runTitle } from '#lib/shared/handover.js';
+	import { kindLabel, scopeLabel, statusLabel, when } from '#lib/shared/format.js';
+	import { didFail, plainDuration, runTitle, summaryTests } from '#lib/shared/handover.js';
 	import { getRun } from '#lib/remote/runs.remote.js';
 	import { getSpecs } from '#lib/remote/specs.remote.js';
 	import type { RunTest } from '#lib/shared/types.js';
@@ -20,10 +20,7 @@
 	const specs = getSpecs();
 	const specTests = $derived(specs.current?.flatMap((f) => f.tests) ?? []);
 
-	// A sign-in is no flow of its own; it is listed only when it failed, because then tests did not run.
-	const tests = $derived(
-		(run?.tests ?? []).filter((t) => !t.setup || (t.status === 'failed' && !isSignOut(t)))
-	);
+	const tests = $derived(summaryTests(run?.tests ?? []));
 	/** What the tests of this run drive: the systems by their titles, else the kind of test. */
 	const systems = $derived([
 		...new Set(
@@ -33,7 +30,6 @@
 			})
 		)
 	]);
-	const failed = (t: RunTest) => t.status === 'failed' || t.status === 'timedOut';
 	const failure = (t: RunTest) => failureOf(matchFlow(specTests, run?.tests ?? [], t.key).test, t);
 	const screen = (t: RunTest) => t.attachments.find((a) => a.contentType.startsWith('image/'));
 	const took = $derived(
@@ -89,16 +85,17 @@
 			</thead>
 			<tbody>
 				{#each tests as t (t.testId)}
-					{@const f = failed(t) && t.error ? failure(t) : null}
-					{@const picture = failed(t) ? screen(t) : undefined}
-					<tr class={{ last: !(f || picture) }}>
+					{@const f = didFail(t) && t.error ? failure(t) : null}
+					{@const picture = didFail(t) ? screen(t) : undefined}
+					{@const detail = !!f || !!picture || t.setup === true}
+					<tr class={{ last: !detail }}>
 						<td>{t.setup ? 'Signing in' : t.title}</td>
 						<td class={['status', t.status]}>
 							{statusLabel(t.status)}{t.expectedFailure ? ' (failed as expected)' : ''}
 						</td>
 						<td class="num">{plainDuration(t.duration, false)}</td>
 					</tr>
-					{#if f || picture}
+					{#if detail}
 						<tr class="detail last">
 							<td colspan="3">
 								{#if t.setup}
