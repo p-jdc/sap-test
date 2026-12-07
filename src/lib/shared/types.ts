@@ -172,7 +172,15 @@ export interface RunMeta {
 	grep?: string;
 	stats: { total: number; passed: number; failed: number; skipped: number };
 	exitCode?: number | null;
+	/** What a person called the run ("Regression before the December transport"). */
+	name?: string;
+	/** Their note on it. */
+	note?: string;
 }
+
+/** The longest name and note a run can get. */
+export const RUN_NAME_MAX = 80;
+export const RUN_NOTE_MAX = 500;
 
 export interface RunState extends RunMeta {
 	tests: RunTest[];

@@ -127,6 +127,45 @@ describe('runsPage', () => {
 	});
 });
 
+describe('a run with a name', () => {
+	test('shows its name and note in the list and when it is opened', async () => {
+		const store = await freshStore();
+		const id = writeRun({ flow: 'passed' });
+		expect(
+			store.labelRun(id, { name: '  Regression before the transport ', note: 'For Kim' })
+		).toBe(true);
+		expect(store.runsPage().runs[0]).toMatchObject({
+			name: 'Regression before the transport',
+			note: 'For Kim'
+		});
+		expect(store.readRunState(id)).toMatchObject({ name: 'Regression before the transport' });
+		expect(store.runLabel(id)).toEqual({
+			name: 'Regression before the transport',
+			note: 'For Kim'
+		});
+	});
+
+	test('keeps its name when the run is stored again at its end', async () => {
+		const store = await freshStore();
+		const state = runState({ flow: 'passed' }, 'running');
+		mkdirSync(join(dataDir, 'runs', state.id), { recursive: true });
+		store.saveRun(state);
+		store.labelRun(state.id, { name: 'Sign-off', note: '' });
+		store.saveRun({ ...state, status: 'passed', finishedAt: state.startedAt });
+		expect(store.runsPage().runs[0]).toMatchObject({ name: 'Sign-off', status: 'passed' });
+	});
+
+	test('loses them again with empty texts, and an unknown run is refused', async () => {
+		const store = await freshStore();
+		const id = writeRun({ flow: 'passed' });
+		store.labelRun(id, { name: 'Sign-off', note: 'x' });
+		store.labelRun(id, { name: ' ', note: '' });
+		expect(store.runLabel(id)).toEqual({});
+		expect(store.runsPage().runs[0]).not.toHaveProperty('name');
+		expect(store.labelRun('20260101-000099-zzzz', { name: 'x', note: '' })).toBe(false);
+	});
+});
+
 describe('runs cut off by an app restart', () => {
 	test('a stored "running" run that is not live shows as interrupted', async () => {
 		const store = await freshStore();
