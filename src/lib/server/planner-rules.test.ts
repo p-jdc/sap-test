@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -122,6 +123,34 @@ describe('plannerDecision', () => {
 			allow: true,
 			plan: fileName
 		});
+	});
+
+	test('replaces the plan it started from only while that is the text a person read', () => {
+		const ownPlan = 'sap-tests/specs/a-person.plan.md';
+		const read = createHash('sha256').update('# theirs').digest('hex');
+		const other = createHash('sha256').update('# as it was before').digest('hex');
+		expect(
+			decide('planner_save_plan', { fileName: ownPlan }, { ownPlan, givenHash: read })
+		).toEqual({ allow: true, plan: ownPlan });
+		expect(
+			decide('planner_save_plan', { fileName: ownPlan }, { ownPlan, givenHash: other })
+		).toEqual({
+			allow: false,
+			reason: `${ownPlan} was changed while you worked, so it is not replaced. Finish with your report, and put the completed plan into it.`
+		});
+		// Removed meanwhile: not written anew either.
+		const gone = 'sap-tests/specs/gone.plan.md';
+		expect(
+			decide('planner_save_plan', { fileName: gone }, { ownPlan: gone, givenHash: read }).allow
+		).toBe(false);
+		// It started from a plan: no other name is its own.
+		expect(
+			decide(
+				'planner_save_plan',
+				{ fileName: 'sap-tests/specs/new.plan.md' },
+				{ ownPlan, givenHash: read }
+			)
+		).toEqual({ allow: false, reason: `Save your plan again as ${ownPlan}.` });
 	});
 
 	test('saves one plan: a second save must use the name of the first', () => {

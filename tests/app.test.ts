@@ -91,6 +91,28 @@ test('tests are written from a plan by the AI, which is off until it is turned o
 	await expect(page.locator('#write-plan')).toHaveCount(0);
 });
 
+test('the planner can start from a plan, which is read first', async ({ page }) => {
+	// The plan in the address is chosen, and shown to be read.
+	await page.goto('/recorder?way=plan&plan=shopping-cart-checkout.plan.md');
+	await expect(page.locator('#plan-from')).toHaveJSProperty(
+		'value',
+		'The plan shopping-cart-checkout.plan.md'
+	);
+	await expect(page.locator('[data-plan-to-read="shopping-cart-checkout.plan.md"]')).toContainText(
+		'# Shopping Cart: checkout'
+	);
+	await expect(page.getByText('Notes for the planner')).toBeVisible();
+	await expect(
+		page.getByRole('checkbox', { name: /The planner replaces it with the plan it completes/ })
+	).toBeVisible();
+	// Without a plan it is the description that is asked for, and nothing is to be read.
+	await page.locator('#plan-from').click();
+	await page.getByRole('option', { name: 'A description of the business process' }).click();
+	await expect(page.getByText('Business process', { exact: true })).toBeVisible();
+	await expect(page.locator('[data-plan-to-read]')).toHaveCount(0);
+	await expect(page.getByRole('checkbox', { name: /I have read this plan/ })).toHaveCount(0);
+});
+
 test('tests page lists the demo spec and opens its flow', async ({ page }) => {
 	// With this many files the list starts closed; the search opens what it finds.
 	await page.goto('/tests?q=create+sales');

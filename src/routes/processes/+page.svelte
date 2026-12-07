@@ -266,6 +266,9 @@
 				<span>
 					Plan: <span class="mono">sap-tests/{plan.current}</span>
 				</span>
+				<ui5-link href={recorderHref('plan', planName(plan.current))}>
+					Let the planner complete this plan
+				</ui5-link>
 				<ui5-link href={recorderHref('write', planName(plan.current))}>
 					Write tests from this plan
 				</ui5-link>

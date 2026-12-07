@@ -392,6 +392,10 @@ export interface PlannerState {
 	 * session: the plan it writes tests from.
 	 */
 	plan?: string;
+	/** Planner: the plan it started from, which it completes and saves in its place. */
+	from?: string;
+	/** With `from`: whether it saved. Until then the plan is as the person read it. */
+	saved?: boolean;
 	/** 'write' for a session of the generator, which writes tests from a plan; else the planner. */
 	kind?: 'plan' | 'write';
 	/** Generator: the test files it wrote, from the repository root. */
