@@ -159,6 +159,27 @@ test('ui5role: a grid table resolves to itself and its rows are found inside it'
 	await expect(table.getByRoleUI5('Row').first()).toBeVisible();
 });
 
+test('ui5role: an entry with sub-entries resolves to its own link, not to its sub-entries', async ({
+	page
+}) => {
+	// The root of a side navigation entry holds the list of its sub-entries: a click in the
+	// middle of it opened the first sub-entry.
+	await page.goto(TOOL_PAGE);
+	const statistics = page.getByRoleUI5(
+		'NavigationListItem',
+		{ text: 'Statistics' },
+		{ exact: true }
+	);
+	await expect(statistics).toBeVisible();
+	expect(await statistics.evaluate(tag)).toBe('A');
+	await statistics.click();
+	await expect(page.getByRoleUI5('Title', { text: 'Shopping Card Statistics' })).toBeVisible();
+	// An entry without sub-entries still resolves to its root.
+	expect(
+		await page.getByRoleUI5('NavigationListItem', { text: 'Home' }, { exact: true }).evaluate(tag)
+	).toBe('LI');
+});
+
 test('ui5role: a locator chained on another one stays inside it', async ({ page }) => {
 	await page.goto(WORKLIST_PAGE);
 	const rows = page.getByRoleUI5('ColumnListItem');
