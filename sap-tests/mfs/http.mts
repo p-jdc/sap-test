@@ -31,12 +31,39 @@ const sameText = (a: string, b: string) => {
 	return left.length === right.length && timingSafeEqual(left, right);
 };
 
+/** The shortest control token the server starts with. */
+export const MIN_TOKEN_LENGTH = 32;
+
+/** Text for a log line: control characters written out (`\n` → `\u000a`), so it stays one line. */
+export function printable(text: string): string {
+	// \p{Cc}: the control characters; the two others are Unicode's line and paragraph separators.
+	return text.replace(
+		/[\p{Cc}\u2028\u2029]/gu,
+		(char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`
+	);
+}
+
+/** The host of a Host or Origin header value, without port and brackets. */
+function hostOf(value: string): string {
+	try {
+		return new URL(value.includes('://') ? value : `http://${value}`).hostname.replace(
+			/^\[|\]$/g,
+			''
+		);
+	} catch {
+		return '';
+	}
+}
+
 /**
  * Who may use the control API. It puts HUs in, switches devices off and breaks connections, so:
  * - with a token set, every request must carry it (`Authorization: Bearer <token>`); only
  *   `GET /health` is open, for the cluster's probes;
  * - a request that changes something must be JSON. A web page open in a browser on the same
- *   computer can send plain forms to any local port, but not JSON, without the server allowing it.
+ *   computer can send plain forms to any local port, but not JSON, without the server allowing it;
+ * - without a token (only possible on this computer), the request must name this computer as its host
+ *   and must not come from a web page of another site. A page can point a name of its own at
+ *   127.0.0.1 (DNS rebinding) and would then count as the same site; its Host header gives it away.
  */
 export function authorize(request: IncomingMessage, token: string | undefined): void {
 	const { method, path } = requestTarget(request);
@@ -45,6 +72,13 @@ export function authorize(request: IncomingMessage, token: string | undefined): 
 		const given = request.headers.authorization ?? '';
 		if (!sameText(given, `Bearer ${token}`))
 			throw new UserError('the control token is missing or wrong', 401);
+	} else {
+		const host = request.headers.host;
+		if (host !== undefined && !isLoopback(hostOf(host)))
+			throw new UserError(`the control API is for this computer only, not for host "${host}"`, 403);
+		const origin = request.headers.origin;
+		if (origin !== undefined && !isLoopback(hostOf(origin)))
+			throw new UserError('requests from a web page of another site are refused', 403);
 	}
 	const type = request.headers['content-type'] ?? '';
 	if (method !== 'GET' && !type.toLowerCase().startsWith('application/json'))

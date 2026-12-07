@@ -6,6 +6,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import type { OdataSnapshot } from '#lib/shared/odata.js';
 import { must } from '../../test/must.js';
 import {
+	allowTestsOnSystem,
 	clearOdataRequests,
 	odataEntitySets,
 	odataMockPid,
@@ -51,6 +52,7 @@ const limiting = (s: OdataSnapshot) => {
 
 afterEach(async () => {
 	if (stopOdataMock()) await waitFor(stopped);
+	allowTestsOnSystem();
 });
 
 /** The address the mock serves at, from the live view. */
@@ -129,15 +131,98 @@ describe('OData mock', () => {
 		expect((await waitFor((s) => s.forTests)).forTests).toBe(true);
 		useOdataMockForTests(false);
 		expect(odataTestEnv()).toEqual({});
+		allowTestsOnSystem();
 
-		// Stopped, tests go back to the system in the settings, and a new start doesn't remember the choice.
+		// A new start doesn't remember the choice, once an admin confirmed that the tests may call the system.
 		useOdataMockForTests(true);
 		stopOdataMock();
 		await waitFor(stopped);
 		expect(odataTestEnv()).toEqual({});
-		expect(odataTestProblem()).toBeUndefined();
+		allowTestsOnSystem();
 		await started();
 		expect(odataTestEnv()).toEqual({});
+		expect(odataTestProblem()).toBeUndefined();
+	});
+
+	test('a new start after a stop puts the API tests back on the mock, never on the SAP system', async () => {
+		await started();
+		useOdataMockForTests(true);
+		stopOdataMock();
+		await waitFor(stopped);
+		expect(odataTestProblem()).toContain('was stopped');
+
+		// Starting is open to everyone, so it must not be a way around the admin's confirmation.
+		const url = await started();
+		expect(odataTestProblem()).toBeUndefined();
+		expect(odataTestEnv().SAP_API_URL).toBe(url);
+		expect((await waitFor((s) => s.forTests)).forTests).toBe(true);
+	});
+
+	test('a new start after the switch went off unconfirmed puts the API tests back on the mock', async () => {
+		await started();
+		useOdataMockForTests(true);
+		useOdataMockForTests(false);
+		stopOdataMock();
+		await waitFor(stopped);
+		expect(odataTestProblem()).toContain('no run starts until that is confirmed');
+
+		const url = await started();
+		expect(odataTestProblem()).toBeUndefined();
+		expect(odataTestEnv().SAP_API_URL).toBe(url);
+	});
+
+	test('a mock that is stopping cannot be switched on for tests', async () => {
+		await started();
+		useOdataMockForTests(true);
+		stopOdataMock();
+		// Still exiting: switching on now would lift the block and leave no mock behind it.
+		expect(() => {
+			useOdataMockForTests(true);
+		}).toThrow('not running');
+		expect(odataTestProblem()).toContain('was stopped');
+		await waitFor(stopped);
+		expect(odataTestProblem()).toContain('was stopped');
+	});
+
+	test('switching the mock off for tests keeps runs from starting until that is confirmed', async () => {
+		await started();
+		// Never on: nothing changes for the tests, so nothing to confirm.
+		useOdataMockForTests(false);
+		expect(odataTestProblem()).toBeUndefined();
+
+		useOdataMockForTests(true);
+		useOdataMockForTests(false);
+		expect(odataTestProblem()).toContain('no run starts until that is confirmed');
+		// The mock still runs, so the way out is not to start it.
+		const { testsBlocked } = await waitFor((s) => !!s.testsBlocked);
+		expect(testsBlocked).toContain('Have an admin switch them back to the mock');
+		expect(testsBlocked).toContain('stopping the mock and starting it again');
+		expect(testsBlocked).not.toContain('Start the mock again');
+		// Back on the mock: the tests no longer reach the SAP system.
+		useOdataMockForTests(true);
+		expect(odataTestProblem()).toBeUndefined();
+
+		useOdataMockForTests(false);
+		allowTestsOnSystem();
+		expect(odataTestProblem()).toBeUndefined();
+	});
+
+	test('stopping the mock while the API tests call it keeps runs from starting', async () => {
+		await started();
+		useOdataMockForTests(true);
+		expect(stopOdataMock()).toBe(true);
+		const snapshot = await waitFor(stopped);
+		expect(odataTestEnv()).toEqual({});
+		expect(odataTestProblem()).toContain('was stopped while the API tests were set to call it');
+		expect(snapshot.testsBlocked).toBe(odataTestProblem());
+		allowTestsOnSystem();
+		expect(odataTestProblem()).toBeUndefined();
+
+		// Not used for tests: stopping it changes nothing for them.
+		await started();
+		stopOdataMock();
+		await waitFor(stopped);
+		expect(odataTestProblem()).toBeUndefined();
 	});
 
 	test('a mock that stops unexpectedly while the API tests call it keeps runs from starting', async () => {
@@ -150,8 +235,10 @@ describe('OData mock', () => {
 		expect(odataTestEnv()).toEqual({});
 		expect(odataTestProblem()).toContain('Start the mock again');
 
-		await started();
+		// The new start takes the tests back: the block may go because they do not reach the SAP system.
+		const url = await started();
 		expect(odataTestProblem()).toBeUndefined();
+		expect(odataTestEnv().SAP_API_URL).toBe(url);
 	});
 
 	test('fails a service as set, until set back', async () => {

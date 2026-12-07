@@ -8,10 +8,15 @@
 import { existsSync } from 'node:fs';
 import { test as base, expect, selectors } from '@playwright/test';
 import type { BrowserContext, Locator, Page, Response } from '@playwright/test';
+import { agentLimited, agentProxy, limitHosts } from './agent-hosts';
 import { ENGINES, ENGINE_NAMES, engineSource } from './engines';
 import { sapLogin } from './login';
+import type { LoginRules } from './login';
 import { fillSecret } from './secret';
 import { sessionFile } from './session';
+import { forgetBroker } from './sign-in-broker';
+import { signInProject, signInSystems } from './systems';
+import { withClient } from './target';
 import {
 	UI5_CHART_POINT_ENGINE,
 	UI5_CONTROL_ENGINE,
@@ -47,7 +52,10 @@ export interface SapPageMethods {
 	/**
 	 * Logs in on a Fiori launchpad or NetWeaver login page. When the test starts with a saved
 	 * session (the SAP projects, see session.ts), it only opens `url` and types nothing; a login
-	 * page there means the session has expired, which fails the test.
+	 * page there means the session has expired, which fails the test. Tests get no password (it
+	 * stays with the sign-in setup), so `process.env.SAP_PASSWORD!` is undefined there. Without a saved session a
+	 * test types nothing either, because its trace would record the password; a test against a
+	 * stand-in page allows it with `test.use({ allowPasswordInTrace: true })`.
 	 */
 	SAPLogin(username: string, password: string, url?: string): Promise<Response | null>;
 	/**
@@ -63,9 +71,20 @@ export interface SapPageMethods {
 	ui5HasPendingChanges(control: Locator, model?: string): Promise<boolean>;
 }
 
+/**
+ * The UI5 locators on a locator: what is inside the control it stands for, as with Playwright's
+ * own `row.getByRole(...)`. `page.getByRoleUI5('ColumnListItem', …).getByRoleUI5('Text')`.
+ */
+export type SapLocatorMethods = Pick<
+	SapPageMethods,
+	'getByRoleUI5' | 'locateUI5' | 'locateUI5Control'
+>;
+
 declare module 'playwright-core' {
 	// oxlint-disable-next-line no-shadow -- declaration merging: this extends Playwright's Page
 	interface Page extends SapPageMethods {}
+	// oxlint-disable-next-line no-shadow -- declaration merging: this extends Playwright's Locator
+	interface Locator extends SapLocatorMethods {}
 }
 
 // Same escaping as Playwright's escapeForAttributeSelector: `s` = exact, `i` = case-insensitive.
@@ -98,11 +117,75 @@ export function getByRoleSIDSelector(role: string, options: ByRoleSIDOptions): s
 }
 
 /**
+ * Adds the UI5 locators to Playwright's locators, once: all of them share one prototype, so the
+ * locators that `filter`, `first` or another page return have the methods too.
+ */
+function withSapLocatorMethods(page: Page) {
+	const prototype: unknown = Object.getPrototypeOf(page.locator(':root'));
+	if (typeof prototype !== 'object' || prototype === null || 'getByRoleUI5' in prototype) return;
+	const methods: SapLocatorMethods & ThisType<Locator> = {
+		getByRoleUI5(role, properties, options) {
+			return this.locator(getByRoleUI5Selector(role, properties, options));
+		},
+		locateUI5(xpath) {
+			return this.locator(locateUI5Selector(xpath));
+		},
+		locateUI5Control(selector) {
+			return this.locator(ui5ControlSelector(selector));
+		}
+	};
+	Object.assign(prototype, methods);
+}
+
+/**
  * Adds the SAP methods to one page object. The fixture below does this for every page of the
  * worker's browser; call it yourself only for a page from another browser (a second launch, a
  * persistent context, a remote connection).
  */
+/**
+ * What the running test lets SAPLogin do, set by the `sapLoginRules` fixture below. One test at a
+ * time runs in a worker. Undefined outside a test of this plugin (a script of its own, the
+ * recorder), which decides for itself.
+ */
+let currentTest: { system: string | undefined; rules: LoginRules } | undefined;
+
+/** `mode` of Playwright's `trace` option, which is that or an object holding it. */
+const traceMode = (trace: unknown): unknown =>
+	typeof trace === 'object' && trace !== null && 'mode' in trace ? trace.mode : trace;
+
+function rulesFor(
+	system: string | undefined,
+	trace: unknown,
+	allowPasswordInTrace: boolean
+): LoginRules {
+	const found = system ? signInSystems().find((s) => s.id === system) : undefined;
+	const address = found ? process.env[found.env.url] : undefined;
+	const rules: LoginRules = {
+		...(address && URL.canParse(address) ? { origin: new URL(address).origin } : {}),
+		...(found?.signIn.loginHosts ? { loginHosts: found.signIn.loginHosts } : {})
+	};
+	if (traceMode(trace) === 'off' || allowPasswordInTrace) return rules;
+	const why = found
+		? `this browser context has no saved session of "${found.id}" (its sign-in was skipped or left out with --no-deps, or the test opened a context of its own)`
+		: 'this test starts without a saved session: its folder belongs to no system in systems.json';
+	return {
+		...rules,
+		refuse: `SAPLogin: ${why}, and the test's trace would record the password, so none was typed. Tests that sign in belong in a folder of a system in systems.json, which signs in once without a trace. A test against a stand-in login page allows it with test.use({ allowPasswordInTrace: true }).`
+	};
+}
+
+/**
+ * An address on the running test's system gets that system's client (systems.json, `target`). One
+ * without a host (`/sap/bc/ui2/flp`) too: it is read against the system's address, which is the
+ * project's base address.
+ */
+function inClient<T extends string | undefined>(url: T, system: string | undefined): T | string {
+	const found = system ? signInSystems().find((s) => s.id === system) : undefined;
+	return url && found ? withClient(url, found, process.env[found.env.url]) : url;
+}
+
 export function withSapMethods(page: Page): Page {
+	withSapLocatorMethods(page);
 	const methods: SapPageMethods = {
 		getByRoleUI5: (role, properties, options) =>
 			page.locator(getByRoleUI5Selector(role, properties, options)),
@@ -110,13 +193,20 @@ export function withSapMethods(page: Page): Page {
 		locateUI5Control: (selector) => page.locator(ui5ControlSelector(selector)),
 		locateSID: (sid) => page.locator(locateSIDSelector(sid)),
 		getByRoleSID: (role, options) => page.locator(getByRoleSIDSelector(role, options)),
-		SAPLogin: (username, password, url) => sapLogin(page, username, password, url),
+		SAPLogin: (username, password, url) =>
+			sapLogin(page, username, password, inClient(url, currentTest?.system), currentTest?.rules),
 		waitForUI5: (options) => waitForUI5(page, options),
 		ui5BoundData,
 		ui5ModelProperty,
 		ui5HasPendingChanges
 	};
-	return Object.assign(page, methods);
+	// page.goto as well: a test that opens a path of its system would otherwise land in the
+	// system's default client. Without a client in systems.json the address stays as it is.
+	const goto = page.goto.bind(page);
+	const inSystemClient: Pick<Page, 'goto'> = {
+		goto: (url, options) => goto(inClient(url, currentTest?.system), options)
+	};
+	return Object.assign(page, methods, inSystemClient);
 }
 
 const onContext = (context: BrowserContext) => context.on('page', withSapMethods);
@@ -128,6 +218,11 @@ export type SapOptions = {
 	 * or none. Set per project; the sign-in project that saves it must be one of its dependencies.
 	 */
 	system: string | undefined;
+	/**
+	 * Lets page.SAPLogin type a password in a test that records a trace. Off by default: the trace
+	 * holds the typed password. Only for tests against a stand-in login page with a made-up password.
+	 */
+	allowPasswordInTrace: boolean;
 };
 
 export type SapFixtures = {
@@ -140,8 +235,31 @@ export type SapFixtures = {
 	testData: <K extends TestDataKey>(key: K) => TestDataValue<K>;
 };
 
-export const test = base.extend<SapOptions & SapFixtures, { sapSelectorEngines: void }>({
+export const test = base.extend<
+	SapOptions & SapFixtures & { sapLoginRules: void },
+	{ sapSelectorEngines: void; sapNoPasswords: void }
+>({
 	system: [undefined, { option: true }],
+	allowPasswordInTrace: [false, { option: true }],
+	sapLoginRules: [
+		async ({ system, trace, allowPasswordInTrace }, use) => {
+			currentTest = { system, rules: rulesFor(system, trace, allowPasswordInTrace) };
+			await use();
+			currentTest = undefined;
+		},
+		{ auto: true }
+	],
+	// A worker that runs tests has no use for a password or for the way to ask for one: only the
+	// sign-in projects type it (sign-in-broker.ts).
+	sapNoPasswords: [
+		// oxlint-disable-next-line no-empty-pattern -- Playwright requires the destructuring form
+		async ({}, use, workerInfo) => {
+			const systems = signInSystems();
+			if (!systems.some((s) => signInProject(s) === workerInfo.project.name)) forgetBroker(systems);
+			await use();
+		},
+		{ scope: 'worker', auto: true }
+	],
 	// Read on first use, so a test that asks for no test data does not depend on the file.
 	// oxlint-disable-next-line no-empty-pattern -- Playwright requires the destructuring form
 	testData: async ({}, use, testInfo) => {
@@ -160,6 +278,17 @@ export const test = base.extend<SapOptions & SapFixtures, { sapSelectorEngines: 
 	storageState: async ({ system, storageState }, use) => {
 		const file = system ? sessionFile(system) : undefined;
 		await use(file && existsSync(file) ? file : storageState);
+	},
+	// A test agent's session that limits its hosts (SAP_AGENT_HOSTS, agent-hosts.ts): every test
+	// of it goes through the session's proxy and reaches no other host, not only the agents' seeds.
+	// The sign-in projects are left out: they may need an identity provider's host, and run only
+	// the sign-in of setup/.
+	proxy: async ({ proxy }, use, testInfo) => {
+		await use(agentLimited(testInfo.project.testDir) ? (agentProxy() ?? proxy) : proxy);
+	},
+	context: async ({ context }, use, testInfo) => {
+		if (agentLimited(testInfo.project.testDir)) await limitHosts(context);
+		await use(context);
 	},
 	// Once per worker. Not a content script: the UI5 engines read window.sap, which only the page's
 	// own JavaScript world has.
@@ -194,12 +323,13 @@ export const test = base.extend<SapOptions & SapFixtures, { sapSelectorEngines: 
 
 export { expect, fillSecret };
 export { sapLoginPage } from './login';
-export { clearSession, saveSession, signingIn } from './session';
-export { signIn } from './sign-in';
+export { clearSession, removeSession, saveSession, signingIn } from './session';
+export { signIn, signOut } from './sign-in';
 export {
 	signInSystem,
 	signInSystems,
 	signInTag,
+	signOutTag,
 	testFiles,
 	type SignInMethod,
 	type SignInSystem

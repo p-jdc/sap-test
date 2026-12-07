@@ -1,9 +1,9 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { z } from 'zod';
-import type { HealerState } from '#lib/shared/types.js';
+import type { HealerState, RunState } from '#lib/shared/types.js';
 
 // paths.ts reads TEST_APP_DATA_DIR and SAP_TESTS_DIR when it is first imported, so each test gets
 // fresh folders and a fresh copy of the module.
@@ -255,6 +255,62 @@ describe('healerOptions', () => {
 		expect(env.GOOGLE_APPLICATION_CREDENTIALS).toBeUndefined();
 		expect(env.PATH).toBeDefined();
 	});
+
+	test('the server gets the variables TEST_APP_CHILD_ENV names, as a run does', () => {
+		vi.stubEnv('MY_FLAG', '1');
+		vi.stubEnv('NOT_NAMED', '2');
+		vi.stubEnv('TEST_APP_CHILD_ENV', 'MY_FLAG');
+		const options = healer.healerOptions(
+			{ tools: ['mcp__playwright-test__test_run'], prompt: 'p' },
+			{ budget: 1, abort: new AbortController(), hooks: {}, serverEnv: {}, secrets: [] }
+		);
+		const { env } = z
+			.object({ env: z.record(z.string(), z.string()) })
+			.parse(options.mcpServers?.['playwright-test']);
+		expect(env.MY_FLAG).toBe('1');
+		expect(env.NOT_NAMED).toBeUndefined();
+		expect(env.HEALER_ENV_KEYS).toContain('"MY_FLAG"');
+	});
+
+	test('inside the run boundary the server starts wrapped, without passwords, and the mask writes', () => {
+		vi.stubEnv('SAP_URL', 'https://sap.example');
+		vi.stubEnv('SAP_PASSWORD', 'from-the-environment');
+		const options = healer.healerOptions(
+			{ tools: ['mcp__playwright-test__generator_write_test'], prompt: 'p' },
+			{
+				budget: 1,
+				abort: new AbortController(),
+				hooks: {},
+				serverEnv: { SAP_PASSWORD: 'from-the-store', IDOC_HUB_TOKEN: 'kept' },
+				secrets: ['from-the-store', 'from-the-environment'],
+				boundary: {
+					wrap: (cmd, args) => ({ cmd: '/sandbox', args: ['-p', 'profile', cmd, ...args] }),
+					env: { TMPDIR: '/session/tmp' }
+				}
+			}
+		);
+		const { args, env } = z
+			.object({ args: z.array(z.string()), env: z.record(z.string(), z.string()) })
+			.parse(options.mcpServers?.['playwright-test']);
+		// The mask stays outside and starts the boundary's command.
+		expect(args[0]).toMatch(/healer-mask\.ts$/);
+		expect(args.slice(1, 4)).toEqual(['/sandbox', '-p', 'profile']);
+		expect(args).toContain('run-test-mcp-server');
+		expect(env).toMatchObject({
+			SAP_URL: 'https://sap.example',
+			TMPDIR: '/session/tmp',
+			HEALER_WRITE_ROOT: process.cwd()
+		});
+		expect(env.HEALER_WRITE_DIR).toMatch(/tests$/);
+		expect(env.SAP_PASSWORD).toBeUndefined();
+		// Nor a token of the app's own mocks, which is on no password list.
+		expect(env.IDOC_HUB_TOKEN).toBeUndefined();
+		// The mask still knows them, to mask what a page shows.
+		expect(env.HEALER_MASK).toContain('from-the-store');
+		// What the mask hands the server: none of its own settings.
+		expect(env.HEALER_ENV_KEYS).not.toContain('HEALER_WRITE');
+		expect(env.HEALER_ENV_KEYS).not.toContain('SAP_PASSWORD');
+	});
 });
 
 describe('modelAccess', () => {
@@ -313,5 +369,344 @@ describe('startHealing', () => {
 		const result = await healer.startHealing(RUN, TEST);
 		expect(result).toHaveProperty('ok', false);
 		expect(result).toHaveProperty('error', expect.stringMatching(/^The healer is off/));
+	});
+});
+
+describe('selectsTest', () => {
+	const source = [
+		"import { test } from '../../sap-plugin';",
+		"test('first', async () => {});",
+		'',
+		"test('second', async () => {});"
+	].join('\n');
+	const second = { file: 'fiori/a.spec.ts', key: 'fiori/a.spec.ts::second', line: 3 };
+
+	test('finds the line the test starts at now, and that the file holds another', () => {
+		// It was on line 3 in the run; a person has added a line since.
+		expect(healer.selectsTest(second, source)).toEqual({ line: 4, alone: false });
+	});
+
+	test('knows no line for a test the file no longer holds', () => {
+		expect(healer.selectsTest({ ...second, key: 'fiori/a.spec.ts::renamed' }, source)).toEqual({
+			line: undefined,
+			alone: false
+		});
+	});
+
+	test('says when the test is the only one of its file', () => {
+		expect(
+			healer.selectsTest(
+				{ ...second, key: 'fiori/a.spec.ts::only' },
+				"import { test } from '../../sap-plugin';\ntest('only', async () => {});"
+			)
+		).toEqual({ line: 2, alone: true });
+	});
+});
+
+const nothing = () => {};
+
+/** A session of Claude Code that says nothing and ends when it is told to. */
+async function* silentSession(ended: Promise<void>): AsyncGenerator<never> {
+	await ended;
+	yield* [];
+}
+
+/** What the healer hands Claude Code, as far as these tests look at it. */
+const sessionInput = z.object({
+	prompt: z.string(),
+	options: z.object({
+		mcpServers: z.object({
+			'playwright-test': z.object({ env: z.record(z.string(), z.string()) })
+		})
+	})
+});
+
+describe('startHealing on a failed test', () => {
+	const AGENT =
+		'---\nname: healer\ndescription: Fixes tests\ntools: Read, Edit, mcp__playwright-test__test_run\nmodel: sonnet\n---\n\nYou are the healer.\n';
+	const PROXY = 'http://127.0.0.1:9';
+	let root = '';
+	let run: RunState;
+	/** What each proxy of a session was started with. */
+	let proxies: string[][] = [];
+	let closed = 0;
+	/** What the proxy found out about its hosts at the start. */
+	let found: { unresolved: string[]; internal: string[] } = { unresolved: [], internal: [] };
+	let runGoing: string | null = null;
+	/** The sessions handed to Claude Code. */
+	let queries: { prompt: string; hosts: string | undefined; proxy: string | undefined }[] = [];
+	/** Ends the sessions: until then the healer is at work. */
+	let end: () => void = nothing;
+
+	const spec = (name: string, ...lines: string[]) => {
+		writeFileSync(
+			join(root, 'sap-tests/tests', name),
+			["import { test } from '../../sap-plugin';", ...lines].join('\n')
+		);
+		run = {
+			...run,
+			tests: [
+				{
+					testId: TEST,
+					key: `${name}::a test`,
+					file: name,
+					title: 'a test',
+					line: 2,
+					status: 'failed',
+					error: { message: 'boom' },
+					steps: [],
+					attachments: []
+				}
+			]
+		};
+	};
+
+	beforeEach(async () => {
+		root = mkdtempSync(join(tmpdir(), 'healer-root-'));
+		const data = mkdtempSync(join(tmpdir(), 'healer-data-'));
+		for (const folder of [
+			'sap-tests/tests/fiori',
+			'sap-tests/tests/api',
+			'.claude/agents',
+			'src/lib/server',
+			'node_modules/@playwright/test',
+			'data'
+		])
+			mkdirSync(join(root, folder), { recursive: true });
+		writeFileSync(join(root, '.claude/agents/playwright-test-healer.md'), AGENT);
+		writeFileSync(join(root, 'src/lib/server/healer-mask.ts'), '');
+		writeFileSync(
+			join(root, 'sap-tests/systems.json'),
+			JSON.stringify({
+				systems: [
+					{
+						id: 'sap',
+						title: 'SAP test system',
+						description: 'For Fiori tests',
+						signIn: { method: 'sapLogin' },
+						env: { url: 'SAP_URL', user: 'SAP_USERNAME', password: 'SAP_PASSWORD' },
+						tests: ['fiori']
+					}
+				]
+			})
+		);
+		mkdirSync(join(data, 'runs', RUN), { recursive: true });
+		writeFileSync(join(data, 'runs', RUN, 'output.log'), '');
+		run = {
+			id: RUN,
+			status: 'failed',
+			startedAt: '2026-01-01T00:00:00.000Z',
+			files: [],
+			stats: { total: 1, passed: 0, failed: 1, skipped: 0 },
+			tests: [],
+			log: [],
+			hasReport: false
+		};
+		proxies = [];
+		closed = 0;
+		found = { unresolved: [], internal: [] };
+		runGoing = null;
+		queries = [];
+		const ended = new Promise<void>((resolve) => {
+			end = resolve;
+		});
+
+		vi.spyOn(process, 'cwd').mockReturnValue(root);
+		vi.stubEnv('TEST_APP_DATA_DIR', data);
+		for (const name of ['SAP_TESTS_DIR', 'TEST_APP_PACKAGES_DIR', 'TEST_APP_AUTH', 'HOST'])
+			vi.stubEnv(name, '');
+		vi.stubEnv('TEST_APP_AI', '');
+		vi.stubEnv('TEST_APP_PLANNER_HOSTS', '');
+		vi.stubEnv('TEST_APP_HEALER', 'on');
+		vi.stubEnv('SAP_URL', 'https://sap.example:44300/sap/bc/ui2/flp');
+		vi.resetModules();
+		vi.doMock('./agent-proxy.js', async (original) => ({
+			...(await original<typeof import('./agent-proxy.js')>()),
+			startHostProxy: (endpoints: ReadonlySet<string>) => {
+				proxies.push([...endpoints].toSorted());
+				return Promise.resolve({
+					url: PROXY,
+					close: () => {
+						closed += 1;
+					},
+					...found
+				});
+			}
+		}));
+		vi.doMock('./runs-store.js', async (original) => ({
+			...(await original<typeof import('./runs-store.js')>()),
+			readRunState: () => run
+		}));
+		vi.doMock('./runner.js', async (original) => ({
+			...(await original<typeof import('./runner.js')>()),
+			activeRunId: () => runGoing
+		}));
+		vi.doMock('@anthropic-ai/claude-agent-sdk', async (original) => ({
+			...(await original<typeof import('@anthropic-ai/claude-agent-sdk')>()),
+			query: (input: unknown) => {
+				const { prompt, options } = sessionInput.parse(input);
+				const { env } = options.mcpServers['playwright-test'];
+				queries.push({ prompt, hosts: env.SAP_AGENT_HOSTS, proxy: env.SAP_AGENT_PROXY });
+				return silentSession(ended);
+			}
+		}));
+		healer = await import('./healer.js');
+	});
+
+	afterEach(() => {
+		end();
+		for (const module of [
+			'./agent-proxy.js',
+			'./runs-store.js',
+			'./runner.js',
+			'@anthropic-ai/claude-agent-sdk'
+		])
+			vi.doUnmock(module);
+		vi.restoreAllMocks();
+	});
+
+	test("keeps the test's browser on its system and on the addresses its code names", async () => {
+		spec(
+			'fiori/a.spec.ts',
+			"test('a test', async ({ page }) => {",
+			'	// see https://tracker.example/issues/12',
+			"	await page.goto('https://ui5.example/cart');",
+			'});'
+		);
+		expect(await healer.startHealing(RUN, TEST)).toEqual({ ok: true });
+		expect(proxies).toEqual([['sap.example:44300', 'ui5.example:443']]);
+		// Without these two the tests of the session would reach any host.
+		expect(queries).toHaveLength(1);
+		expect(queries[0]).toMatchObject({ hosts: 'sap.example:44300,ui5.example', proxy: PROXY });
+		expect(queries[0]?.prompt).toMatch(/reaches only sap\.example:44300, ui5\.example:/);
+		expect(queries[0]?.prompt).toContain(`${join(root, 'sap-tests/tests/fiori/a.spec.ts')}:2`);
+		expect(healer.healingState(RUN, TEST)?.activity[0]).toBe(
+			"The test's browser reaches only: sap.example:44300, ui5.example"
+		);
+		expect(closed).toBe(0);
+		end();
+		await vi.waitFor(() => {
+			expect(closed).toBe(1);
+		});
+	});
+
+	test('starts on a test that opens no address, with a browser that reaches nothing', async () => {
+		spec(
+			'api/b.spec.ts',
+			"test('a test', async ({ sapApi }) => {",
+			'	await sapApi.read();',
+			'});'
+		);
+		expect(await healer.startHealing(RUN, TEST)).toEqual({ ok: true });
+		expect(proxies).toEqual([[]]);
+		expect(queries).toHaveLength(1);
+		expect(queries[0]).toMatchObject({ hosts: 'no-host.invalid', proxy: PROXY });
+		expect(queries[0]?.prompt).toMatch(/reaches no host/);
+		expect(healer.healingState(RUN, TEST)?.activity[0]).toMatch(/reaches no host/);
+	});
+
+	test('adds the hosts an operator named', async () => {
+		vi.stubEnv('TEST_APP_PLANNER_HOSTS', 'cdn.example, http://mock.internal:8080');
+		spec('api/b.spec.ts', "test('a test', async () => {});");
+		expect(await healer.startHealing(RUN, TEST)).toEqual({ ok: true });
+		expect(proxies).toEqual([['cdn.example:443', 'mock.internal:8080']]);
+		expect(queries[0]?.hosts).toBe('cdn.example,mock.internal:8080');
+	});
+
+	test('refuses a test of a system that has no address, before any proxy starts', async () => {
+		vi.stubEnv('SAP_URL', '');
+		spec('fiori/a.spec.ts', "test('a test', async () => {});");
+		expect(await healer.startHealing(RUN, TEST)).toHaveProperty(
+			'error',
+			expect.stringMatching(/^SAP test system has no address yet \(SAP_URL/)
+		);
+		expect(proxies).toEqual([]);
+		expect(queries).toEqual([]);
+	});
+
+	test.each([
+		['lies in the network a session does not reach', 'internal', /own server or in its network/],
+		[
+			'has no address on this computer',
+			'unresolved',
+			/^This computer finds no address for sap\.example\./
+		]
+	] as const)(
+		'refuses when the host of the system %s, and closes the proxy',
+		async (_why, how, error) => {
+			found = { unresolved: [], internal: [], [how]: ['sap.example'] };
+			spec('fiori/a.spec.ts', "test('a test', async () => {});");
+			expect(await healer.startHealing(RUN, TEST)).toHaveProperty(
+				'error',
+				expect.stringMatching(error)
+			);
+			expect(closed).toBe(1);
+			expect(queries).toEqual([]);
+			expect(healer.activeHealing()).toBeNull();
+		}
+	);
+
+	test('starts all the same when another host of the test has no address, and says so', async () => {
+		found = { unresolved: ['ui5.example'], internal: [] };
+		spec(
+			'fiori/a.spec.ts',
+			"test('a test', async ({ page }) => {",
+			"	await page.goto('https://ui5.example/');",
+			'});'
+		);
+		expect(await healer.startHealing(RUN, TEST)).toEqual({ ok: true });
+		expect(healer.healingState(RUN, TEST)?.activity).toContain(
+			'Not reachable in this session, as this computer finds no address: ui5.example'
+		);
+	});
+
+	test('closes the proxy on every refusal after it started', async () => {
+		spec('fiori/a.spec.ts', "test('a test', async () => {});");
+		const lock = await import('./healing-run.js');
+		const review = await import('./healer-review.js');
+
+		runGoing = RUN;
+		expect(await healer.startHealing(RUN, TEST)).toHaveProperty(
+			'error',
+			expect.stringMatching(/^A run is going/)
+		);
+		expect(closed).toBe(1);
+		runGoing = null;
+
+		lock.setPlanning('check out');
+		expect(await healer.startHealing(RUN, TEST)).toHaveProperty(
+			'error',
+			expect.stringMatching(/^The planner is exploring/)
+		);
+		expect(closed).toBe(2);
+		lock.setPlanning(null);
+
+		// The healer at work on this test: a second start changes nothing of the first.
+		expect(await healer.startHealing(RUN, TEST)).toEqual({ ok: true });
+		expect(await healer.startHealing(RUN, TEST)).toHaveProperty(
+			'error',
+			'The healer is working on "a test".'
+		);
+		expect(closed).toBe(3);
+		expect(queries).toHaveLength(1);
+		end();
+		await vi.waitFor(() => {
+			expect(healer.activeHealing()).toBeNull();
+		});
+		expect(closed).toBe(4);
+
+		// Code an assistant wrote that nobody has read.
+		const changed = join(root, 'sap-tests/tests/fiori/x.ts');
+		writeFileSync(changed, 'before');
+		review.beforeChange({ runId: RUN, testId: 'another', title: 'another test' }, changed);
+		writeFileSync(changed, 'after');
+		review.afterChange();
+		expect(await healer.startHealing(RUN, TEST)).toHaveProperty(
+			'error',
+			expect.stringMatching(/has not been read yet/)
+		);
+		expect(closed).toBe(5);
+		expect(proxies).toHaveLength(5);
+		expect(queries).toHaveLength(1);
 	});
 });

@@ -24,7 +24,7 @@ import {
 	requestTarget,
 	UserError
 } from '../mfs/http.mts';
-import { IdocError, type Idoc } from './idoc.mts';
+import { IdocError, type Idoc, type Segment } from './idoc.mts';
 import { z } from 'zod';
 import {
 	IdocBodySchema,
@@ -70,6 +70,11 @@ export interface ReceiverOptions {
 	inbox?: IdocInbox;
 	/** Largest request SAP may send, in bytes (default 10 MB). */
 	maxBody?: number;
+	/** Most IDocs one request may hold, received or sent (default 1,000). */
+	maxIdocs?: number;
+	/** Most segments one request's IDocs may hold together (default 50,000). A request of nothing but empty
+	 * segments would otherwise take many times its size in memory for as long as the inbox keeps it. */
+	maxSegments?: number;
 	/** The SAP systems `POST /send` sends IDocs into. Without any, the receiver only receives. */
 	sap?: SapDestinations;
 }
@@ -115,6 +120,27 @@ const SendBodySchema = z.object({
 });
 /** Largest send body: IDocs for a test are small, but a pasted document may hold several. */
 const MAX_SEND = 5 * 1024 * 1024;
+const MAX_IDOCS = 1000;
+const MAX_SEGMENTS = 50_000;
+
+/** Refuses more IDocs or segments than one request may hold. Counting stops at the limit. */
+function checkCounts(idocs: Idoc[], options: Pick<ReceiverOptions, 'maxIdocs' | 'maxSegments'>) {
+	const maxIdocs = options.maxIdocs ?? MAX_IDOCS;
+	const maxSegments = options.maxSegments ?? MAX_SEGMENTS;
+	if (idocs.length > maxIdocs)
+		throw new UserError(
+			`one request may hold ${maxIdocs} IDocs, this one has ${idocs.length}`,
+			413
+		);
+	let segments = 0;
+	const pending: Segment[][] = idocs.map((idoc) => idoc.segments);
+	for (let list = pending.pop(); list; list = pending.pop()) {
+		segments += list.length;
+		if (segments > maxSegments)
+			throw new UserError(`one request may hold ${maxSegments} segments, this one has more`, 413);
+		for (const segment of list) if (segment.children.length > 0) pending.push(segment.children);
+	}
+}
 
 function targetInfo(system: SapSystem, { target, standIn }: SapDestination): SapTargetInfo {
 	const user = Boolean(target.basicAuth);
@@ -141,7 +167,8 @@ function targetInfo(system: SapSystem, { target, standIn }: SapDestination): Sap
 async function sendAndRecord(
 	inbox: IdocInbox,
 	{ target: sap, standIn }: SapDestination,
-	body: z.output<typeof SendBodySchema>
+	body: z.output<typeof SendBodySchema>,
+	limits: Pick<ReceiverOptions, 'maxIdocs' | 'maxSegments'>
 ): Promise<SentIdocs> {
 	if (Boolean(body.xml) === Boolean(body.idocs))
 		throw new UserError('send either "xml" or "idocs"');
@@ -149,6 +176,7 @@ async function sendAndRecord(
 	let idocs: Idoc[];
 	try {
 		idocs = (body.idocs ?? parseIdocXml(body.xml!).idocs).map(asInbound);
+		checkCounts(idocs, limits);
 		toIdocXml(idocs);
 	} catch (error) {
 		if (error instanceof IdocError) throw new UserError(error.message);
@@ -305,9 +333,15 @@ function idocHandler(inbox: IdocInbox, options: ReceiverOptions) {
 		if (method !== 'POST' || parts[0] !== 'idoc' || parts.length !== 2)
 			throw new UserError('SAP sends IDocs with POST to /idoc/<partner>', 404);
 		const counted = { bytes: 0 };
+		// Until the sender is known (the address, certificate, login and, without a login, the Host check passed),
+		// anyone who reaches the endpoint decides what a refusal says and how many there are.
+		let senderKnown = false;
 		try {
 			if (!PARTNER.test(partner))
-				throw new UserError(`"${partner}" is not a partner name (letters, digits, _ . -)`, 404);
+				throw new UserError(
+					`"${partner.slice(0, 60)}" is not a partner name (letters, digits, _ . -)`,
+					404
+				);
 			checkClientCertificate(request, options.tls?.clientFingerprint);
 			checkLogin(request, options.basicAuth);
 			// Without a login, on this computer: turn away what a web page open in a browser could send.
@@ -317,8 +351,10 @@ function idocHandler(inbox: IdocInbox, options: ReceiverOptions) {
 				if (!XML_TYPES.has(type))
 					throw new UserError(`send IDoc-XML as text/xml, not as "${type || 'nothing'}"`, 415);
 			}
+			senderKnown = true;
 			const { text, body, encoding } = await readXml(request, maxBody, counted);
 			const parsed = parseIdocXml(text);
+			checkCounts(parsed.idocs, options);
 			const reply = inbox.replyFor(partner);
 			const added = inbox.add(partner, parsed, { body, encoding }, reply);
 			// SAP gave up waiting: for SAP the IDoc was not sent.
@@ -332,7 +368,7 @@ function idocHandler(inbox: IdocInbox, options: ReceiverOptions) {
 			const status =
 				error instanceof UserError ? error.status : error instanceof IdocError ? 400 : 500;
 			const message = error instanceof Error ? error.message : String(error);
-			inbox.fail({ partner, status, error: message, bytes: counted.bytes });
+			inbox.fail({ partner, status, error: message, bytes: counted.bytes }, !senderKnown);
 			if (status === 401) response.setHeader('www-authenticate', 'Basic realm="IDoc mock"');
 			response.writeHead(status, { 'content-type': 'text/plain; charset=utf-8' });
 			response.end(message);
@@ -363,7 +399,8 @@ function controlHandler(
 	inbox: IdocInbox,
 	token: string | undefined,
 	idocUrl: () => string,
-	sap: SapDestinations
+	sap: SapDestinations,
+	limits: Pick<ReceiverOptions, 'maxIdocs' | 'maxSegments'>
 ) {
 	return async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
 		if (!token) checkHost(request);
@@ -374,6 +411,8 @@ function controlHandler(
 			return json(response, 200, {
 				idocUrl: idocUrl(),
 				instance: inbox.instance,
+				// For a client that asks only for sends newer than the ones it holds (GET /sent?after=).
+				sent: inbox.sentRange(),
 				sap: SAP_SYSTEMS.flatMap((system) => {
 					const destination = sap[system];
 					return destination ? [targetInfo(system, destination)] : [];
@@ -388,7 +427,7 @@ function controlHandler(
 					`no ${SAP_SYSTEM_TITLES[body.to]} system to send to: start the receiver with IDOC_${body.to.toUpperCase()}_URL (or IDOC_FAKE_SAP=1)`,
 					409
 				);
-			return json(response, 200, await sendAndRecord(inbox, destination, body));
+			return json(response, 200, await sendAndRecord(inbox, destination, body, limits));
 		}
 		// Only with a stand-in: how it answers, to test a refusal from "SAP".
 		if (method === 'PUT' && parts[0] === 'fake-sap' && parts[2] === 'reply' && parts.length === 3) {
@@ -472,6 +511,13 @@ function controlHandler(
 
 /** Refuses settings that would expose the IDocs, a password or the control API to the network. */
 function checkExposure(options: ReceiverOptions): void {
+	// Bun's HTTPS server checks a client certificate against the CA, but does not hand it to the request
+	// (request.socket has no getPeerCertificate; seen with Bun 1.4.5, tests/_idoc/bun-receiver.spec.mts). Every
+	// sender would be turned away, SAP's own certificate included, with nothing to say why.
+	if (options.tls?.clientFingerprint && process.versions.bun)
+		throw new Error(
+			'IDOC_TLS_CLIENT_FINGERPRINT cannot be checked here: Bun does not hand the client certificate to the receiver. Run the receiver with Node (node idoc/server.mts), or leave the fingerprint out and set a user and password besides the CA.'
+		);
 	for (const { target } of Object.values(options.sap ?? {})) {
 		checkTarget(target);
 		if ((target.basicAuth || target.tls?.cert) && !options.controlToken)
@@ -553,7 +599,13 @@ export async function startReceiver(options: ReceiverOptions = {}): Promise<Runn
 	const idocPort = await listen(idocServer, options.port ?? 0, host);
 	const idocUrl = `${options.tls ? 'https' : 'http'}://${urlHost(host)}:${idocPort}`;
 
-	const onControl = controlHandler(inbox, options.controlToken, () => idocUrl, options.sap ?? {});
+	const onControl = controlHandler(
+		inbox,
+		options.controlToken,
+		() => idocUrl,
+		options.sap ?? {},
+		options
+	);
 	const controlListener = (request: IncomingMessage, response: ServerResponse) => {
 		onControl(request, response).catch((error: unknown) => fail(response, error));
 	};

@@ -2,11 +2,12 @@
  * The app's side of the Mock PLC: it starts the real emulator from sap-tests/mfs as its own process, in demo
  * mode (with the simulated EWM), and drives it only through the control API, like the page does.
  */
+import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import type { MfsSnapshot } from '#lib/shared/mfs.js';
+import { MfsEventSchema, MfsTelegramSchema, type MfsSnapshot } from '#lib/shared/mfs.js';
 import {
 	importedPackages,
 	listScenarios,
@@ -14,8 +15,10 @@ import {
 	mfsAction,
 	mfsStatus,
 	missingPackages,
+	readyPort,
 	startEmulator,
 	stopEmulator,
+	tokenProblem,
 	watchMfs
 } from './mfs.js';
 import { PACKAGES_DIR, TESTS_ROOT } from './paths.js';
@@ -40,6 +43,39 @@ const stored = (hu: string) => (s: MfsSnapshot) =>
 const stopped = (s: MfsSnapshot) => !s.status.running;
 const runEnded = (s: MfsSnapshot) =>
 	s.run?.status === 'passed' || s.run?.status === 'failed' || s.run?.status === 'stopped';
+
+/** Starts a Mock PLC with the simulated EWM as its own process, the way one runs on the cluster. */
+async function externalMockPlc() {
+	const proc = spawn('bun', [resolve(TESTS_ROOT, 'mfs', 'server.mts')], {
+		cwd: TESTS_ROOT,
+		// Everything the Mock PLC reads is set here: MFS_* settings of the developer's shell (a control
+		// token, another setup, an address open to the network) must not reach this one.
+		env: {
+			...process.env,
+			MFS_FAKE_EWM: '1',
+			MFS_SETUP: 'sap-example',
+			MFS_SPEED: '1',
+			MFS_HOST: '127.0.0.1',
+			MFS_BASE_PORT: '0',
+			MFS_CONTROL_HOST: '127.0.0.1',
+			MFS_CONTROL_PORT: '0',
+			MFS_CONTROL_TOKEN: ''
+		},
+		stdio: ['ignore', 'pipe', 'inherit']
+	});
+	const port = await new Promise<string>((found, failed) => {
+		let output = '';
+		proc.stdout.on('data', (chunk: Buffer) => {
+			output += chunk.toString();
+			const ready = /MFS_READY \{"control":(\d+)/.exec(output)?.[1];
+			if (ready) found(ready);
+		});
+		proc.once('exit', () => {
+			failed(new Error(`the Mock PLC did not start:\n${output}`));
+		});
+	});
+	return { proc, port };
+}
 
 afterEach(async () => {
 	if (stopEmulator()) await waitFor(stopped);
@@ -105,6 +141,56 @@ describe('Mock PLC', () => {
 		expect(end.status.error).toBeUndefined();
 	});
 
+	test('a scenario the app started can be paused and stopped by the app: it sends the run token', async () => {
+		await startEmulator({ setup: 'sap-example', mode: 'demo', speed: 1, scenario: 'crane-down' });
+		await waitFor((snapshot) => snapshot.run?.status === 'running');
+
+		// Without the run token the Mock PLC refuses both (423): the run belongs to whoever started it.
+		await mfsAction('/scenario/pause', {});
+		await waitFor((snapshot) => snapshot.run?.status === 'paused');
+		await mfsAction('/scenario/stop', {});
+		await waitFor((snapshot) => snapshot.run?.status === 'stopped');
+
+		expect(stopEmulator()).toBe(true);
+		await waitFor(stopped);
+	});
+
+	test("a scenario someone else started on a shared Mock PLC: the app's stop is refused, a forced one works", async () => {
+		// A Mock PLC that runs elsewhere, as on the cluster: the app only watches and controls it.
+		const { proc, port } = await externalMockPlc();
+		try {
+			process.env.MFS_EMULATOR_URL = `http://127.0.0.1:${port}`;
+			delete process.env.MFS_EMULATOR_TOKEN;
+			// Started by someone else: the app never saw this run's token.
+			const started = await fetch(`${process.env.MFS_EMULATOR_URL}/scenario/start`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ name: 'crane-down' })
+			});
+			expect(started.status).toBe(201);
+
+			const foreign = await waitFor((snapshot) => snapshot.run?.status === 'running');
+			expect(foreign.run?.own).toBe(false);
+			await expect(mfsAction('/scenario/stop', {})).rejects.toThrow(
+				/belongs to whoever started it/
+			);
+			await expect(mfsAction('/hus', { hu: '100001' })).rejects.toThrow(/belongs to whoever/);
+
+			await mfsAction('/scenario/stop', { force: true });
+			await waitFor((snapshot) => snapshot.run?.status === 'stopped');
+
+			// A run the app starts itself is its own.
+			await mfsAction('/scenario/start', { name: 'crane-down' });
+			const own = await waitFor((snapshot) => snapshot.run?.status === 'running');
+			expect(own.run?.own).toBe(true);
+			await mfsAction('/scenario/stop', {});
+			await waitFor((snapshot) => snapshot.run?.status === 'stopped');
+		} finally {
+			delete process.env.MFS_EMULATOR_URL;
+			proc.kill('SIGTERM');
+		}
+	});
+
 	test('lists the scenario files with their setup and modes', () => {
 		expect(listScenarios()).toEqual(
 			expect.arrayContaining([
@@ -159,5 +245,55 @@ describe('Mock PLC', () => {
 			/no setup "nope"/
 		);
 		expect(mfsStatus().running).toBe(false);
+	});
+});
+
+describe('Mock PLC start line', () => {
+	test('only a well-formed ready line gives the control port', () => {
+		expect(readyPort('MFS_READY {"control":4711,"plcs":{},"fakeEwm":true}')).toBe(4711);
+		expect(readyPort('  PLC CONS on port 47101')).toBeUndefined();
+		expect(readyPort('MFS_READY {"control":"x"}')).toBeUndefined();
+		// Text from a telegram that reached the emulator's log: no JSON behind it. This used to throw in the
+		// stream's listener and ended the app.
+		expect(
+			readyPort('MFS_READY → GR refused (NORT): the layout has no connection')
+		).toBeUndefined();
+		expect(readyPort('MFS_READY {')).toBeUndefined();
+	});
+});
+
+describe('Mock PLC texts', () => {
+	test('a text longer than the limit is cut, so one entry does not fail the whole answer', () => {
+		const long = 'x'.repeat(3000);
+		const telegram = MfsTelegramSchema.parse({
+			n: 1,
+			at: 0,
+			channel: 'CONS',
+			from: 'EWM1',
+			to: 'CONS',
+			type: '?',
+			seq: '',
+			fields: { bytes: long },
+			note: long
+		});
+		expect(telegram.fields.bytes).toHaveLength(2000);
+		expect(telegram.note).toHaveLength(2000);
+		expect(telegram.channel).toBe('CONS');
+		expect(MfsEventSchema.parse({ n: 1, at: 0, text: long }).text).toHaveLength(2000);
+	});
+});
+
+describe('Mock PLC elsewhere', () => {
+	const token = { MFS_EMULATOR_TOKEN: 't'.repeat(48) };
+	test('the control token is not sent over plain http to another computer', () => {
+		expect(tokenProblem('http://mfs.cluster.local:47100', token)).toMatch(/not https/);
+		expect(tokenProblem('https://mfs.cluster.local', token)).toBeUndefined();
+		expect(tokenProblem('http://127.0.0.1:47100', token)).toBeUndefined();
+		expect(tokenProblem('http://localhost:47100', token)).toBeUndefined();
+		// Nothing to protect without a token; and a network that encrypts by itself can say so.
+		expect(tokenProblem('http://mfs.cluster.local:47100', {})).toBeUndefined();
+		expect(
+			tokenProblem('http://mfs.cluster.local:47100', { ...token, MFS_EMULATOR_ALLOW_HTTP: '1' })
+		).toBeUndefined();
 	});
 });

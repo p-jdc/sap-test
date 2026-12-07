@@ -152,7 +152,7 @@ describe('settings in the credential store', () => {
 		const env = await withEnvFile(FILE);
 		vi.stubEnv('ARIBA_PASS', 'env-ariba');
 		const { store } = fakeStore({ SAP_API_PASSWORD: 'stored-api', ARIBA_USER: 'buyer' });
-		expect(await env.runSettings(store)).toEqual({
+		expect(await env.runSettings(store)).toMatchObject({
 			env: { SAP_API_PASSWORD: 'stored-api', ARIBA_USER: 'buyer' },
 			secrets: ['file-pw', 'env-ariba', 'stored-api']
 		});
@@ -331,13 +331,40 @@ describe('the Octane importer', () => {
 			OCTANE_CLIENT_ID: 'importer',
 			OCTANE_CLIENT_SECRET: 'octane-secret'
 		});
-		expect(await env.runSettings(store)).toEqual({ env: {}, secrets: ['octane-secret'] });
+		expect(await env.runSettings(store)).toMatchObject({ env: {}, secrets: ['octane-secret'] });
 
 		// Another Octane server: the key saved for the old one is removed.
 		expect(await env.changeSetting('OCTANE_URL', 'https://other.example.net', store)).toEqual({
 			cleared: ['OCTANE_CLIENT_ID', 'OCTANE_CLIENT_SECRET']
 		});
 		expect(await env.readTestEnv(store)).not.toHaveProperty('OCTANE_CLIENT_SECRET');
+	});
+});
+
+describe('the Signavio connection', () => {
+	test('reads its technical user in the app only, never in a run, and the password is masked', async () => {
+		const env = await withEnvFile(null);
+		const { store } = fakeStore({
+			SIGNAVIO_URL: 'https://editor.signavio.com',
+			SIGNAVIO_TENANT: 'a1b2c3d4e5f60718293a4b5c6d7e8f90',
+			SIGNAVIO_USER: 'api-tests@example.com'
+		});
+		await env.changeSetting('SIGNAVIO_PASSWORD', 'signavio-secret', store);
+		expect(await env.readTestEnv(store)).toMatchObject({
+			SIGNAVIO_USER: 'api-tests@example.com',
+			SIGNAVIO_PASSWORD: 'signavio-secret'
+		});
+		expect(await env.runSettings(store)).toEqual({
+			env: {},
+			secrets: ['signavio-secret'],
+			logins: [{ user: 'api-tests@example.com', password: 'signavio-secret' }]
+		});
+
+		// Another workspace host: the user saved for the old one is removed.
+		expect(await env.changeSetting('SIGNAVIO_URL', 'https://app-us.signavio.com', store)).toEqual({
+			cleared: ['SIGNAVIO_USER', 'SIGNAVIO_PASSWORD']
+		});
+		expect(await env.readTestEnv(store)).not.toHaveProperty('SIGNAVIO_PASSWORD');
 	});
 });
 
@@ -355,7 +382,7 @@ describe('the SAP systems the IDoc receiver sends into', () => {
 			IDOC_EWM_USER: 'IDOC_IN',
 			IDOC_EWM_PASSWORD: 'ewm-pw'
 		});
-		expect(await env.runSettings(store)).toEqual({ env: {}, secrets: ['ewm-pw'] });
+		expect(await env.runSettings(store)).toMatchObject({ env: {}, secrets: ['ewm-pw'] });
 
 		// Moving EWM to another host drops the login saved for the old one.
 		expect(await env.changeSetting('IDOC_EWM_URL', 'https://other.example.net', store)).toEqual({
@@ -419,16 +446,21 @@ describe('systems from sap-tests/systems.json', () => {
 			'UFT_GIT_URL',
 			'UFT_GIT_BRANCH',
 			'UFT_GIT_USER',
-			'UFT_GIT_TOKEN'
+			'UFT_GIT_TOKEN',
+			'SIGNAVIO_URL',
+			'SIGNAVIO_TENANT',
+			'SIGNAVIO_USER',
+			'SIGNAVIO_PASSWORD'
 		]);
 		expect((await env.runSettings(NONE)).secrets).toEqual(['sf-pw']);
 
 		// The address saved in the app points elsewhere: the .env user and password are not sent there.
 		const { store } = fakeStore({ SF_URL: 'https://other.example.net' });
-		expect(await env.runSettings(store)).toEqual({
+		expect(await env.runSettings(store)).toMatchObject({
 			env: { SF_URL: 'https://other.example.net', SF_USERNAME: '', SF_PASSWORD: '' },
-			// Withheld from the run, and masked all the same.
-			secrets: ['sf-pw']
+			// Withheld from the run, and masked all the same: alone and as the login it makes.
+			secrets: ['sf-pw'],
+			logins: [{ user: 'tester', password: 'sf-pw' }]
 		});
 	});
 

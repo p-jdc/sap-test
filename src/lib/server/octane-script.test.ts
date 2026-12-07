@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { htmlToText, parseGherkinScript, parseManualScript } from './octane-script.js';
+import { growth, LINEAR } from '../../test/growth.js';
+import { htmlToText, MAX_HTML, parseGherkinScript, parseManualScript } from './octane-script.js';
 
 describe('parseManualScript', () => {
 	test('a validation checks the step before it; a call names the test it runs', () => {
@@ -147,5 +148,32 @@ describe('htmlToText', () => {
 
 	test('leaves a code point out of range as it was', () => {
 		expect(htmlToText('&#9999999999;')).toBe('&#9999999999;');
+	});
+});
+
+describe('a hostile description', () => {
+	// How the time grows from a quarter of the longest description to all of it: an absolute limit
+	// would depend on what else the machine is doing.
+	test.each([
+		['nothing but <', '<'],
+		['list items that never end', '<li'],
+		['line breaks that never end', '< ']
+	])('%s is read once', { timeout: 60_000 }, (_, piece) => {
+		const html = (length: number) => piece.repeat(length / piece.length);
+		expect(growth(MAX_HTML / 4, html, htmlToText)).toBeLessThan(LINEAR);
+	});
+
+	test('is read to its first 100,000 characters', () => {
+		const text = htmlToText(`<p>${'a'.repeat(MAX_HTML * 10)}</p><p>the end</p>`);
+		expect(text.length).toBeLessThanOrEqual(MAX_HTML + 2);
+		expect(text.endsWith('…')).toBe(true);
+		expect(text).not.toContain('the end');
+	});
+
+	test('tags are still taken out, and a < that opens no tag stays', () => {
+		expect(htmlToText('<p>a <b class="x">b</b></p><ul><li data-x="1">c</li></ul>')).toBe(
+			'a b\n\n- c'
+		);
+		expect(htmlToText('1 < 2 and <i>3</i> > 2')).toBe('1 < 2 and 3 > 2');
 	});
 });

@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { growth, LINEAR } from '../../test/growth.js';
 import { copySystems } from '../../test/systems.js';
 import { uftSource } from '../../test/uft/fixtures.js';
 
@@ -66,6 +67,77 @@ describe('scan', () => {
 			'upload'
 		);
 		expect(result.notes.join(' ')).toContain('Export to XML');
+	});
+});
+
+/** Tests of one name, each in a folder of its own. */
+const manyTests = (count: number) =>
+	Array.from({ length: count }, (_, i) => ({
+		path: `Area ${i % 50}/Suite ${i}/Create Order/Action1/Script.mts`,
+		text: 'Wait 1'
+	}));
+
+describe('a source of thousands of tests', () => {
+	test(
+		'of one name gets its file names without comparing each test with every other',
+		{ timeout: 60_000 },
+		async () => {
+			const { scan } = await importer();
+			// The growth from 1250 tests to 5000, not the time itself, which depends on the machine.
+			expect(growth(1250, manyTests, (source) => scan(source, 'upload'))).toBeLessThan(LINEAR);
+			const result = scan(manyTests(5000), 'upload');
+			expect(result.tests).toHaveLength(5000);
+			// Each its own file: the folders above make the names differ.
+			expect(new Set(result.tests.map((t) => t.spec)).size).toBe(5000);
+			expect(result.tests[0]?.spec).toBe('tests/webgui/uft-suite-0-create-order.spec.ts');
+		}
+	);
+
+	test('tests of one name and one folder name get a number', async () => {
+		const { scan } = await importer();
+		const files = ['a/X/T', 'b/X/T', 'T'].map((path) => ({
+			path: `${path}/Action1/Script.mts`,
+			text: 'Wait 1'
+		}));
+		expect(scan(files, 'upload').tests.map((t) => t.spec)).toEqual([
+			'tests/webgui/uft-a-x-t.spec.ts',
+			'tests/webgui/uft-b-x-t.spec.ts',
+			'tests/webgui/uft-t.spec.ts'
+		]);
+	});
+});
+
+describe('passwords in the UFT scripts', () => {
+	test('reach neither the test file nor the plan', async () => {
+		const { importTests } = await importer();
+		const files = [
+			{
+				path: 'lib/Common.qfl',
+				text: 'Public Sub OpenSystem(user, password)\nEnd Sub'
+			},
+			{
+				path: 'Sales/Blocked/Action1/Script.mts',
+				text: [
+					"' the password of ALICE is Hunter2a",
+					'strPassword = "Hunter2b"',
+					'SAPGuiSession("Session").SAPGuiWindow("Logon").SAPGuiEdit("Password").Set "Hunter2c"',
+					'If retry Then',
+					'  SAPGuiSession("Session").SAPGuiWindow("Logon").SAPGuiEdit("Kennwort").SetSecure "Hunter2d"',
+					'End If',
+					'OpenSystem "ALICE", "Hunter2e"',
+					'Browser("B").Page("P").WebEdit("Search").Set "Hunter boots"'
+				].join('\n')
+			}
+		];
+		await importTests(files, { paths: ['Sales/Blocked'], replacePlans: false }, 'uploaded');
+		const spec = read('tests/webgui/uft-blocked.spec.ts');
+		const plan = read('specs/uft-blocked.plan.md');
+		expect(spec + plan).not.toContain('Hunter2');
+		// The statements are still there for a person, and an ordinary value is kept.
+		expect(spec).toContain('SAPGuiEdit("Password").Set "***"');
+		expect(spec).toContain('OpenSystem "***", "***"');
+		expect(plan).toContain('strPassword = "***"');
+		expect(spec + plan).toContain('Hunter boots');
 	});
 });
 

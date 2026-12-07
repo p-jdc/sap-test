@@ -6,6 +6,8 @@ import { Duplex } from 'node:stream';
 
 /** One end of a connection: a TCP socket, or its in-memory stand-in. */
 export interface Connection extends Duplex {
+	/** The address of the other side; an in-memory connection has none. */
+	remoteAddress?: string;
 	setKeepAlive?(enable: boolean, initialDelay: number): unknown;
 }
 

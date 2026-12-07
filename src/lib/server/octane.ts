@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { OctaneError } from './octane-error.js';
+import { allowsCredentials } from './origin.js';
 import { OCTANE_SETTINGS, type OctaneSetting, type OctaneTestKind } from '#lib/shared/octane.js';
 
 /**
@@ -34,6 +35,14 @@ export function octaneConfig(
 		return {
 			missing: [],
 			problem: 'OCTANE_URL is not a web address such as https://octane.example.com.'
+		};
+	// Also for a value from the environment, which never passed the Settings page: the client
+	// secret is posted to this address.
+	if (!allowsCredentials(url.href))
+		return {
+			missing: [],
+			problem:
+				'OCTANE_URL must start with https://. Over http:// the API access key would cross the network unencrypted; only an address on this computer (localhost) may use http://.'
 		};
 	for (const name of ['OCTANE_SHARED_SPACE', 'OCTANE_WORKSPACE'] as const)
 		if (!/^\d+$/.test(value(name)))
@@ -119,9 +128,63 @@ export const PAGE_SIZE = 50;
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
+/** Bytes of one answer that are read: a page of tests with their descriptions, or one script. */
+export const MAX_ANSWER_BYTES = 10_000_000;
+/** Bytes of an error answer that are read: its message is in the first few hundred. */
+const MAX_ERROR_BYTES = 64_000;
+
+/**
+ * The text of an answer, read up to `max` bytes. Beyond that the rest is not read (the connection
+ * is given up): undefined when `whole` is asked for, else what was read so far.
+ */
+async function readText(
+	response: Response,
+	max: number,
+	whole: boolean
+): Promise<string | undefined> {
+	const declared = Number(response.headers.get('content-length') ?? 0);
+	if (whole && declared > max) {
+		await response.body?.cancel().catch(() => null);
+		return undefined;
+	}
+	const reader = response.body?.getReader();
+	if (!reader) return '';
+	const chunks: Uint8Array[] = [];
+	let size = 0;
+	for (;;) {
+		// oxlint-disable-next-line no-await-in-loop -- the parts of one answer, in their order
+		const { done, value } = await reader.read();
+		if (done) break;
+		size += value.byteLength;
+		if (size > max) {
+			// oxlint-disable-next-line no-await-in-loop
+			await reader.cancel().catch(() => null);
+			if (whole) return undefined;
+			chunks.push(value.subarray(0, value.byteLength - (size - max)));
+			break;
+		}
+		chunks.push(value);
+	}
+	return Buffer.concat(chunks).toString('utf8');
+}
+
+/** The JSON of an answer within MAX_ANSWER_BYTES; null when it is not JSON. */
+async function readJson(response: Response, what: string): Promise<unknown> {
+	const text = await readText(response, MAX_ANSWER_BYTES, true);
+	if (text === undefined)
+		throw new OctaneError(
+			`${what}: Octane's answer is larger than ${MAX_ANSWER_BYTES / 1_000_000} MB and was not read.`
+		);
+	try {
+		return JSON.parse(text) as unknown;
+	} catch {
+		return null;
+	}
+}
+
 /** Reads the message of an Octane error response, which is JSON with `description` where it can be. */
 async function failure(response: Response, what: string): Promise<OctaneError> {
-	const text = await response.text().catch(() => '');
+	const text = (await readText(response, MAX_ERROR_BYTES, false).catch(() => '')) ?? '';
 	let detail = text.slice(0, 300);
 	try {
 		const body: unknown = JSON.parse(text);
@@ -225,7 +288,7 @@ export class OctaneSession {
 			// The query keeps its own encoding rules; URLSearchParams would turn spaces into `+`.
 			const url = `${this.base}/tests?query=${encodeURIComponent(`"${query}"`)}&${search.toString()}`;
 			const response = await this.send(url, what);
-			const parsed = TestCollection.safeParse(await response.json().catch(() => null));
+			const parsed = TestCollection.safeParse(await readJson(response, what));
 			if (!parsed.success)
 				throw new OctaneError(`${what}: Octane's answer is not a list of tests.`);
 			return parsed.data;
@@ -263,11 +326,11 @@ export class OctaneSession {
 
 	/** The script of a test: the steps of a manual test, the feature file of a Gherkin test. */
 	async script(id: string): Promise<string> {
-		const response = await this.send(
-			`${this.base}/tests/${encodeURIComponent(id)}/script`,
-			`Reading the steps of test ${id}`
-		);
-		return Script.parse(await response.json()).script ?? '';
+		const what = `Reading the steps of test ${id}`;
+		const response = await this.send(`${this.base}/tests/${encodeURIComponent(id)}/script`, what);
+		const parsed = Script.safeParse(await readJson(response, what));
+		if (!parsed.success) throw new OctaneError(`${what}: Octane's answer is not a script.`);
+		return parsed.data.script ?? '';
 	}
 }
 

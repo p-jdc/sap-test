@@ -121,6 +121,15 @@ const SEEN = 64;
 
 let logCounter = 0;
 
+/** Bytes shown in a log entry: the other side decides how many it sends, the log does not keep them all. */
+const SHOWN = 200;
+const shown = (bytes: string) =>
+	JSON.stringify(bytes.slice(0, SHOWN)) +
+	(bytes.length > SHOWN ? ` … (${bytes.length} bytes)` : '');
+
+/** Bytes waiting to be written to a peer that does not read them. Beyond this the connection is closed. */
+const MAX_BACKLOG = 1024 * 1024;
+
 /** A sequence number as it is compared: without padding. */
 const bare = (seq: string) => seq.trim().replace(/^0+(?=\d)/, '');
 
@@ -264,7 +273,7 @@ export class Channel {
 		this.#socket.write(text, 'latin1');
 		let type = '?';
 		let seq = '';
-		let fields: Fields = { raw: JSON.stringify(text) };
+		let fields: Fields = { raw: shown(text) };
 		try {
 			const [frame] = new Framer(this.#layout).push(text).frames;
 			if (frame !== undefined) {
@@ -380,10 +389,24 @@ export class Channel {
 		this.#entry(this.local, this.remote, type, seq, fields, options.note, {
 			technical: options.technical
 		});
+		// A peer that sends but never reads would make every answer pile up in memory.
+		if (this.#socket.writableLength > MAX_BACKLOG) {
+			this.#entry(this.local, this.remote, '?', '', {}, 'the other side does not read: closed', {
+				technical: true,
+				notSent: true
+			});
+			this.close();
+		}
 		return seq;
 	}
 
 	#expectAck(seq: string, type: string, fields: Fields, tries: number) {
+		// The write itself closed the connection (the other side does not read): nobody will acknowledge this
+		// telegram, so it is handed back with the others.
+		if (this.#closed) {
+			this.#unacknowledged.push({ type, fields });
+			return;
+		}
 		const key = bare(seq);
 		const timer = this.#clock.setTimeout(() => {
 			this.#pending.delete(key);
@@ -407,7 +430,6 @@ export class Channel {
 	}
 
 	#receive(chunk: string) {
-		this.lastHeardAt = this.#clock.now();
 		const { frames, garbage } = this.#framer.push(chunk);
 		for (const bytes of garbage)
 			this.#entry(
@@ -415,7 +437,7 @@ export class Channel {
 				this.local,
 				'?',
 				'',
-				{ bytes: JSON.stringify(bytes) },
+				{ bytes: shown(bytes) },
 				'bytes outside a telegram'
 			);
 		for (const frame of frames) {
@@ -429,13 +451,20 @@ export class Channel {
 					this.local,
 					'?',
 					'',
-					{ frame: JSON.stringify(frame) },
+					{ frame: shown(frame) },
 					`decode error: ${message}`
 				);
 				continue;
 			}
 			this.#handle(telegram);
 		}
+	}
+
+	/** Whether a header field names `id`; a numeric field by its value. */
+	#names(telegram: Telegram, field: string, id: string): boolean {
+		const value = telegram.header[field] ?? '';
+		const numeric = this.#layout.header.find((def) => def.name === field)?.type === 'numc';
+		return numeric ? bare(value) === bare(id) : value === id;
 	}
 
 	#handle(telegram: Telegram) {
@@ -445,6 +474,27 @@ export class Channel {
 			handshake.mode === 'telegram'
 				? telegram.type === handshake.type
 				: telegram.header[handshake.field] === handshake.confirm;
+		// A telegram is from the other side of this channel to this side. An echoed acknowledgement that keeps
+		// its addresses still names this side as the sender.
+		const kept = isAck && handshake.mode === 'echo' && !handshake.swapAddresses;
+		const [sender, receiver] = kept ? [this.local, this.remote] : [this.remote, this.local];
+		if (
+			!this.#names(telegram, roles.senderField, sender) ||
+			!this.#names(telegram, roles.receiverField, receiver)
+		) {
+			this.#entry(
+				telegram.header[roles.senderField] ?? '',
+				telegram.header[roles.receiverField] ?? '',
+				telegram.type,
+				seq,
+				telegram.fields,
+				`not from ${sender} to ${receiver}: ignored`,
+				{ notSent: true }
+			);
+			return;
+		}
+		// Only a telegram of this channel shows the other side is alive; any other bytes do not.
+		this.lastHeardAt = this.#clock.now();
 		if (isAck) {
 			const acked =
 				handshake.mode === 'telegram' ? bare(telegram.fields[handshake.seqField] ?? '') : seq;

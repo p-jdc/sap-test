@@ -5,9 +5,11 @@
 // state the click will meet, and the selector is checked in the page against UI5's own finder.
 // On a page without UI5 it records WebGUI elements by their SID, read from the `lsdata` attribute
 // the way the Playwright-SAP fork's recorder does (sidSelectorGenerator, Apache-2.0).
-// The only runtime import is ./ui5control: record.mjs bundles this file for plain Node.
+// The only runtime imports are ./ui5control and zod (for what the page reports): record.mjs
+// bundles this file for plain Node and leaves packages to the install.
 import type { BrowserContext, Frame, Locator, Page } from '@playwright/test';
 import { ui5ChartPointSelector, ui5ControlSelector } from './ui5control';
+import { z } from 'zod';
 import type { UI5ChartPoint, UI5ControlSelector } from './ui5control';
 
 export type RecordedStep = {
@@ -897,8 +899,6 @@ function recorderScript(binding: string) {
  * What a frame reports when the Check button turns the check mode on or off, and what a new
  * document asks to learn the mode of its page.
  */
-type CheckingMode = { action: 'checking'; checked: boolean } | { action: 'mode' };
-
 const isSelector = (value: unknown): value is UI5ControlSelector =>
 	typeof value === 'object' && value !== null && Object.keys(value).length > 0;
 
@@ -910,6 +910,55 @@ const isShown = (value: unknown): value is Shown =>
 	typeof value.name === 'string' &&
 	(!('kind' in value) || typeof value.kind === 'string') &&
 	(!('of' in value) || isShown(value.of));
+
+// Text for a comment in the spec: on one line, whatever the page sent.
+const flat = (value: string) => value.replace(/\s+/g, ' ').trim();
+// A field of a reported step: left out when it is missing, empty or of another type.
+const field = <T extends z.ZodType>(schema: T) => schema.optional().catch(undefined);
+const someText = z.string().min(1);
+
+/**
+ * A step as the binding takes it. Every script in the recorded page, a third-party frame
+ * included, can call the binding with whatever it likes, and what it keeps is written into a test
+ * file. So only the known fields stay (zod drops the others), each only with the type the
+ * spec writer expects.
+ */
+const ReportedStepSchema = z
+	.object({
+		seq: z.number(),
+		at: field(z.number()),
+		action: z.enum(['click', 'fill', 'press', 'expect']),
+		check: field(z.enum(['value', 'text', 'checked', 'visible'])),
+		checked: field(z.boolean()),
+		selector: field(z.custom<UI5ControlSelector>(isSelector)),
+		sid: field(someText),
+		innerText: field(someText),
+		chartPoint: field(
+			z.record(z.string(), z.string()).refine((point) => Object.keys(point).length > 0)
+		),
+		alert: field(someText),
+		value: field(z.string()),
+		secret: field(z.literal(true)),
+		key: field(z.string()),
+		force: field(z.boolean()),
+		picker: field(someText),
+		problem: field(z.string().transform(flat).pipe(someText)),
+		hint: field(z.string().transform(flat).pipe(someText)),
+		shown: field(z.custom<Shown>(isShown))
+	})
+	// A password never comes with what was typed; if a page sends it all the same, it is dropped.
+	.transform((step) => (step.secret ? { ...step, value: undefined } : step));
+
+/** The step a page reported, or undefined when what it sent is no step. */
+export function reportedStep(raw: unknown): RecordedStep | undefined {
+	return ReportedStepSchema.safeParse(raw).data;
+}
+
+/** The Check button's state, asked for (`mode`) or set (`checking`) through the same binding. */
+const CheckingModeSchema = z.union([
+	z.object({ action: z.literal('mode') }),
+	z.object({ action: z.literal('checking'), checked: z.boolean().catch(false) })
+]);
 
 // A CSS selector for the iframe element of each frame around `frame`, outermost first.
 async function framePath(frame: Frame): Promise<string[]> {
@@ -937,24 +986,22 @@ export async function installRecorder(
 	const steps: RecordedStep[] = [];
 	const arriving: Promise<unknown>[] = [];
 	const checking = new WeakMap<Page, boolean>();
-	await context.exposeBinding(BINDING, ({ frame }, raw: RecordedStep | CheckingMode) => {
-		if (raw.action === 'mode') return checking.get(frame.page()) ?? false;
-		if (raw.action === 'checking') {
+	await context.exposeBinding(BINDING, ({ frame }, raw: unknown) => {
+		const mode = CheckingModeSchema.safeParse(raw).data;
+		if (mode?.action === 'mode') return checking.get(frame.page()) ?? false;
+		if (mode?.action === 'checking') {
 			// The Check button was pressed, or a check was recorded: the same mode in every frame.
-			checking.set(frame.page(), raw.checked);
+			const { checked } = mode;
+			checking.set(frame.page(), checked);
 			for (const other of frame.page().frames())
 				if (other !== frame)
 					void other
-						.evaluate((on) => window.sapRecorderState?.setChecking?.(on), raw.checked)
+						.evaluate((on) => window.sapRecorderState?.setChecking?.(on), checked)
 						.catch(() => undefined);
-			return raw.checked;
+			return checked;
 		}
-		const step = {
-			...raw,
-			selector: isSelector(raw.selector) ? raw.selector : undefined,
-			alert: typeof raw.alert === 'string' && raw.alert ? raw.alert : undefined,
-			shown: isShown(raw.shown) ? raw.shown : undefined
-		};
+		const step = reportedStep(raw);
+		if (!step) return false;
 		arriving.push(
 			framePath(frame)
 				.catch(() => [])
@@ -1036,6 +1083,10 @@ const ESCAPES: Record<string, string> = {
 const quote = (text: string) =>
 	`'${text.replace(/[\\'\n\r\u2028\u2029]/g, (character) => ESCAPES[character] ?? character)}'`;
 
+// Text for a comment: on one line, so that nothing after a line break in it becomes code.
+const oneLine = (text: unknown) =>
+	typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() || undefined : undefined;
+
 /** The variable a recorded password is read from; whoever cleans up the spec gives it its name. */
 const PASSWORD_VARIABLE = 'process.env.RECORDED_PASSWORD';
 
@@ -1099,11 +1150,12 @@ const target = (step: RecordedStep) =>
 function stepLines(step: RecordedStep, alreadyNamed = false): { lines: string[]; named: boolean } {
 	const lines: string[] = [];
 	// One line: a hint is text from the page and may hold line breaks.
-	const hint = step.hint?.replace(/\s+/g, ' ').trim();
-	if (step.problem) lines.push(`// FIXME: ${step.problem}${hint ? ` (${hint})` : ''}`);
+	const hint = oneLine(step.hint);
+	const problem = oneLine(step.problem);
+	if (problem) lines.push(`// FIXME: ${problem}${hint ? ` (${hint})` : ''}`);
 	const locator = locatorCode(step);
 	if (!locator) {
-		lines.push(`// ${step.action} was not recorded`);
+		lines.push(`// ${oneLine(step.action) ?? 'a step'} was not recorded`);
 		return { lines, named: false };
 	}
 	const said = stepCode(step, locator);

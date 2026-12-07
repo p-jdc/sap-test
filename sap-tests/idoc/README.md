@@ -55,7 +55,7 @@ Reading refuses anything that isn't IDoc-XML and says why. It refuses a `DOCTYPE
 
 ### Connecting SAP
 
-1. **SM59:** a type G destination to the receiver's host and port, path prefix `/idoc/<partner>`, for example `/idoc/PWMOCK`. With SSL active and the receiver's CA in STRUST. Either a user and password (`IDOC_USER`, `IDOC_PASSWORD`), or SAP's client certificate: `IDOC_TLS_CA` for the CA that signed it, and `IDOC_TLS_CLIENT_FINGERPRINT` for the certificate itself. The fingerprint matters: without it, every certificate that CA signed would get in.
+1. **SM59:** a type G destination to the receiver's host and port, path prefix `/idoc/<partner>`, for example `/idoc/PWMOCK`. With SSL active and the receiver's CA in STRUST. Either a user and password (`IDOC_USER`, `IDOC_PASSWORD`), or SAP's client certificate: `IDOC_TLS_CA` for the CA that signed it, and `IDOC_TLS_CLIENT_FINGERPRINT` for the certificate itself. The fingerprint matters: without it, every certificate that CA signed would get in. The fingerprint needs the receiver to run on Node (`node idoc/server.mts`): Bun checks the certificate against the CA but cannot read it, so a receiver run by Bun (also the one the app starts) refuses to start with a fingerprint set.
 2. **WE21:** an XML HTTP port using that destination, with or without "SOAP Protocol".
 3. **WE20:** the partner profile with outbound parameters for the message types, using that port.
 

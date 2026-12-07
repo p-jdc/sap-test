@@ -1,7 +1,7 @@
 import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
-import { recordActivity } from '#lib/server/auth/access.js';
+import { currentUser, recordActivity, requireAdmin } from '#lib/server/auth/access.js';
 import { readTestEnv } from '#lib/server/env-file.js';
 import { PILOT_STREAK } from '#lib/server/runs-store.js';
 import { importFolders, importTests, scan } from '#lib/server/uft-import.js';
@@ -10,6 +10,7 @@ import {
 	checkoutFiles,
 	fetchRepository,
 	gitUrlProblem,
+	LOCAL_OWNER,
 	startUpload,
 	uploadFiles,
 	UftSourceError,
@@ -67,8 +68,12 @@ const source = z.discriminatedUnion('kind', [
 ]);
 type Source = z.infer<typeof source>;
 
+/** Whose uploads the request works on: the signed-in person's own, never another person's. */
+const uploadOwner = () => currentUser()?.id ?? LOCAL_OWNER;
+
 async function filesOf(from: Source): Promise<{ files: UftFile[]; origin: string } | undefined> {
-	if (from.kind === 'upload') return { files: uploadFiles(from.id), origin: 'uploaded' };
+	if (from.kind === 'upload')
+		return { files: uploadFiles(from.id, uploadOwner()), origin: 'uploaded' };
 	const checkout = await checkoutFiles();
 	if (!checkout) return undefined;
 	const { config } = await gitConfig();
@@ -77,7 +82,9 @@ async function filesOf(from: Source): Promise<{ files: UftFile[]; origin: string
 }
 
 /** Starts an upload of a folder; the page then sends its files in parts. */
-export const startUftUpload = command(() => act(() => ({ id: startUpload() })));
+export const startUftUpload = command(() =>
+	act(() => ({ id: startUpload(Date.now(), uploadOwner()) }))
+);
 
 /** One part of an upload. Under the server's limit for one request (BODY_SIZE_LIMIT, 512 kB). */
 export const addUftUpload = command(
@@ -90,7 +97,7 @@ export const addUftUpload = command(
 	}),
 	({ id, parts }) =>
 		act(() => {
-			addToUpload(id, parts);
+			addToUpload(id, parts, uploadOwner());
 			return { added: parts.length };
 		})
 );
@@ -132,6 +139,9 @@ export const importUft = command(
 	}),
 	(input) =>
 		act(async () => {
+			// A plan is what an admin reads before the generator works from it: only an admin puts
+			// another text in its place. Importing tests that are new is open to every member.
+			if (input.replacePlans) requireAdmin();
 			const found = await filesOf(input.source);
 			if (!found) throw new UftSourceError('Read the tests from Git first.');
 			const folders: { webgui?: string; fiori?: string } = {};
@@ -143,6 +153,9 @@ export const importUft = command(
 				found.origin
 			);
 			await recordActivity('Imported tests from UFT', results.map((r) => r.name).join(', '));
+			const replaced = results.filter((r) => r.plan.outcome === 'replaced').map((r) => r.plan.file);
+			if (replaced.length > 0)
+				await recordActivity('Replaced plans by a UFT import', replaced.join(', '));
 			await getSpecs().refresh();
 			await scanUft(input.source).refresh();
 			return results;

@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { isIP } from '#lib/client/address.js';
 	import { authClient } from '#lib/client/auth.js';
+	import { safeRedirect, signInTokens, tokensInFragment } from '#lib/shared/redirect.js';
+	import { replaceState } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 
 	type State =
@@ -14,14 +17,18 @@
 				invite: string | null;
 		  };
 
-	const setup = page.url.searchParams.get('setup');
-	const invite = page.url.searchParams.get('invite');
-	const recover = page.url.searchParams.get('recover');
+	// The one-time tokens of a link live in its fragment, which is never sent to a server.
+	const { setup, invite, recover } = signInTokens(page.url);
+	const inQuery = ['setup', 'invite', 'recover'].some((name) => page.url.searchParams.has(name));
 	// Only a path on this app (the server checks the same before redirecting here).
-	const back = (() => {
-		const r = page.url.searchParams.get('redirect') ?? '/';
-		return r.startsWith('/') && !r.startsWith('//') && !r.startsWith('/\\') ? r : '/';
-	})();
+	const back = safeRedirect(page.url.searchParams.get('redirect'), page.url.origin);
+
+	// A link opened in the tab that already shows this page changes only the fragment, which loads
+	// nothing: load the page again for the new tokens.
+	function fragmentChanged() {
+		const now = signInTokens(new URL(location.href));
+		if (now.setup !== setup || now.invite !== invite || now.recover !== recover) location.reload();
+	}
 
 	let info = $state<State | null>(null);
 	let name = $state('');
@@ -30,18 +37,25 @@
 
 	// A passkey belongs to a host name, so the app must be opened by name, not by address.
 	const byAddress = isIP(page.url.hostname);
-	const byName = `${page.url.protocol}//localhost${page.url.port ? ':' + page.url.port : ''}${page.url.pathname}${page.url.search}`;
+	const byName = `${page.url.protocol}//localhost${page.url.port ? ':' + page.url.port : ''}${page.url.pathname}${tokensInFragment(page.url)}`;
 
 	async function load() {
-		const params = [
-			invite ? `invite=${encodeURIComponent(invite)}` : '',
-			setup ? `setup=${encodeURIComponent(setup)}` : '',
-			recover ? `recover=${encodeURIComponent(recover)}` : ''
-		].filter(Boolean);
-		const response = await fetch(
-			`/api/signin-state${params.length > 0 ? `?${params.join('&')}` : ''}`
-		);
+		// Posted, not put in the address: a query string ends up in access logs.
+		const response = await fetch('/api/signin-state', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ setup, invite, recover })
+		});
 		const loaded = (await response.json()) as State;
+		// A link that still has its tokens in the query string loses them there, so they stay out
+		// of the history. Done here, once the router is up.
+		if (inQuery) {
+			const rest = tokensInFragment(page.url);
+			const here = rest.startsWith('?')
+				? resolve(`/signin?${rest.slice(1)}`)
+				: resolve(`/signin#${rest.slice(1)}`);
+			replaceState(here, page.state);
+		}
 		info = loaded;
 		if (!loaded.on || loaded.signedIn) location.replace(back);
 	}
@@ -69,6 +83,8 @@
 
 	const signInWithPasskey = () => attempt(() => authClient.signIn.passkey());
 
+	// The passkey client sends `context`, and with it the token, in the query string of
+	// /api/auth/passkey/generate-register-options: an access log in front of the app keeps it.
 	const register = (context: object) =>
 		attempt(() =>
 			authClient.passkey.addPasskey({
@@ -78,6 +94,8 @@
 			})
 		);
 </script>
+
+<svelte:window onhashchange={fragmentChanged} />
 
 <div class="signin">
 	<ui5-card>
@@ -140,7 +158,7 @@
 					{:else if recover}
 						<ui5-message-strip design="Critical" hide-close-button>
 							This recovery link is not valid any more. Restart the app with TEST_APP_RECOVERY=on
-							for a new one.
+							for a new one, or with TEST_APP_RECOVERY=force while an admin still exists.
 						</ui5-message-strip>
 					{/if}
 					{#if info.needsSetup}

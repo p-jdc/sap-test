@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { PLAYWRIGHT_PACKAGE, playwrightNode, RECORDER_PACKAGE } from './node-cli.js';
 import { sameOrigin } from './origin.js';
+import type { Login } from './redact.js';
 import { TESTS_ROOT } from './paths.js';
 import { keychain, type SecretStore } from './secret-store.js';
 import {
@@ -13,11 +14,13 @@ import {
 	readSystems,
 	secretSettings,
 	settingNames,
+	SIGNAVIO_SYSTEM,
 	signInSystems,
 	UFT_GIT_SYSTEM
 } from './systems.js';
 import { IDOC_SAP_SETTINGS } from '#lib/shared/idoc.js';
 import { OCTANE_SETTINGS } from '#lib/shared/octane.js';
+import { SIGNAVIO_SETTINGS } from '#lib/shared/signavio.js';
 import { UFT_SETTINGS } from '#lib/shared/uft.js';
 import type { EnvStatus, SettingName, SettingSource } from '#lib/shared/types.js';
 
@@ -40,14 +43,15 @@ type Resolved = {
 	withheld: Map<SettingName, SettingSource>;
 };
 
-/** The URL setting of each system (systems.json, the OData system, the IDoc targets, Octane and the UFT repository) and the credentials that belong to it. */
+/** The URL setting of each system (systems.json, the OData system, the IDoc targets, Octane, the UFT repository and Signavio) and the credentials that belong to it. */
 function credentialGroups(): { url: SettingName; credentials: SettingName[] }[] {
 	return [
 		...signInSystems().map((s) => s.env),
 		API_SYSTEM,
 		...IDOC_SYSTEMS,
 		OCTANE_SYSTEM,
-		UFT_GIT_SYSTEM
+		UFT_GIT_SYSTEM,
+		SIGNAVIO_SYSTEM
 	].map(({ url, user, password }) => ({
 		url,
 		credentials: [user, password]
@@ -183,6 +187,8 @@ function childVars({ values, withheld }: Resolved): Record<string, string> {
 	for (const name of OCTANE_SETTINGS) delete vars[name];
 	// The repository the UFT tests are read from, and its token: only the app uses them.
 	for (const name of UFT_SETTINGS) delete vars[name];
+	// The Signavio workspace process models are read from, and its technical user: only the app uses them.
+	for (const name of SIGNAVIO_SETTINGS) delete vars[name];
 	return vars;
 }
 
@@ -193,16 +199,25 @@ function childVars({ values, withheld }: Resolved): Record<string, string> {
  */
 export async function runSettings(
 	store: SecretStore = keychain()
-): Promise<{ env: Record<string, string>; secrets: string[] }> {
+): Promise<{ env: Record<string, string>; secrets: string[]; logins: Login[] }> {
 	const resolved = await resolveSettings(store);
 	// Every value a password setting has anywhere, not only the one in effect: masking one too
 	// many costs nothing, and a password that is set but shadowed must not show up either.
-	const secrets = secretSettings().flatMap((name) =>
-		[resolved.values.get(name)?.value, process.env[name], resolved.fromFile[name]].filter(
-			(value): value is string => Boolean(value)
+	const everywhere = (name: SettingName) => [
+		...new Set(
+			[resolved.values.get(name)?.value, process.env[name], resolved.fromFile[name]].filter(
+				(value): value is string => Boolean(value)
+			)
 		)
+	];
+	const secrets = secretSettings().flatMap((name) => everywhere(name));
+	// Each system's user with its password, to mask what HTTP Basic makes of the two.
+	const logins = credentialGroups().flatMap(({ credentials: [user, password] }) =>
+		user && password
+			? everywhere(user).flatMap((u) => everywhere(password).map((p) => ({ user: u, password: p })))
+			: []
 	);
-	return { env: childVars(resolved), secrets: [...new Set(secrets)] };
+	return { env: childVars(resolved), secrets: [...new Set(secrets)], logins };
 }
 
 /**

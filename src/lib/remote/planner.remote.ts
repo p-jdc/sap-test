@@ -1,7 +1,7 @@
 import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
-import { recordActivity, requireAdmin } from '#lib/server/auth/access.js';
+import { isAdmin, recordActivity, requireAdmin } from '#lib/server/auth/access.js';
 import { runBlocker } from '#lib/server/healer.js';
 import { GENERATED } from '#lib/server/healer-review.js';
 import {
@@ -14,6 +14,7 @@ import {
 	listPlannings,
 	listPlans,
 	planText,
+	planToRead,
 	plannerOn,
 	plannerProblem,
 	planningState,
@@ -28,22 +29,39 @@ import { getRuns } from './runs.remote.js';
 
 const sessionId = z.string().regex(/^[0-9]{8}-[0-9]{6}-[a-z0-9]{4}$/);
 
-/** Whether the planner can be started here, the session it is working on, and the earlier ones. */
-export const getPlanner = query(() => ({
-	on: plannerOn(),
-	problem: plannerProblem() ?? null,
-	active: activePlanning()?.id ?? null,
-	sessions: listPlannings(),
-	/** The generator, which writes tests from one of the plans. */
-	generator: { on: generatorOn(), problem: generatorProblem() ?? null },
-	plans: listPlans()
-}));
+/** What a member is told instead of the sessions: they show the application's screens. */
+const ADMINS_ONLY =
+	"Only an admin can use the AI assistants and see their sessions: they show what the application's screens hold.";
 
-/** What the planner did or is doing in one session, with the plan it saved. */
+/**
+ * Whether the planner can be started here, the session it is working on, and the earlier ones.
+ * The sessions, their reports and the plans quote the application's screens: with sign-in on they
+ * are an admin's to see, like starting one. A member gets the reason, and no error.
+ */
+export const getPlanner = query(() => {
+	const admin = isAdmin();
+	return {
+		on: plannerOn(),
+		problem: admin ? (plannerProblem() ?? null) : ADMINS_ONLY,
+		active: admin ? (activePlanning()?.id ?? null) : null,
+		sessions: admin ? listPlannings() : [],
+		/** The generator, which writes tests from one of the plans. */
+		generator: { on: generatorOn(), problem: admin ? (generatorProblem() ?? null) : ADMINS_ONLY },
+		plans: admin ? listPlans() : []
+	};
+});
+
+/** What the planner did or is doing in one session, with the plan it saved. Admins only. */
 export const getPlanning = query(sessionId, (id) => {
+	if (!isAdmin()) return null;
 	const state = planningState(id);
 	return state && { state, plan: planText(id), tests: generatedTests(id) };
 });
+
+/** A plan of sap-tests/specs to read before tests are written from it, with the hash of its text. */
+export const getPlan = query(z.string().regex(/^[a-z0-9][a-z0-9._-]{0,80}\.plan\.md$/), (name) =>
+	isAdmin() ? planToRead(name) : null
+);
 
 /**
  * Admins only, with sign-in on: the planner clicks through the application with a test user's
@@ -53,11 +71,24 @@ export const startPlanner = command(
 	z.object({
 		system: z.string().max(100).optional(),
 		address: z.string().max(2000).optional(),
-		flow: z.string().min(1).max(4000)
+		flow: z.string().max(4000),
+		/**
+		 * A plan to start from, which the planner completes and replaces: the person says they
+		 * have read it, with the hash of the text the page showed them.
+		 */
+		from: z
+			.object({
+				plan: z.string().max(200),
+				read: z.literal(true),
+				hash: z.string().regex(/^[0-9a-f]{64}$/)
+			})
+			.optional()
 	}),
-	async (input) => {
+	async ({ from, ...input }) => {
 		requireAdmin();
-		const result = await startPlanning(input);
+		const result = await startPlanning(
+			from ? { ...input, plan: from.plan, hash: from.hash } : input
+		);
 		if (!result.ok) error(409, result.error);
 		// The description with passwords masked, as the session keeps it.
 		await recordActivity('Started the planner', result.flow.slice(0, 300));
@@ -85,8 +116,9 @@ export const startGenerator = command(
 		system: z.string().max(100).optional(),
 		address: z.string().max(2000).optional(),
 		scenarios: z.string().max(2000).optional(),
-		/** The person says they have read the plan. */
-		read: z.literal(true)
+		/** The person says they have read the plan: the hash of the text the page showed them. */
+		read: z.literal(true),
+		hash: z.string().regex(/^[0-9a-f]{64}$/)
 	}),
 	async (input) => {
 		requireAdmin();

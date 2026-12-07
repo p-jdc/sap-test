@@ -41,6 +41,16 @@ export function settingProblem(setting: SettingName, value: string): string | un
 	) {
 		return `${setting} must be a number: in a link to Octane, ?p=<shared space>/<workspace>.`;
 	}
+	if (setting === 'SIGNAVIO_URL') {
+		// The client appends /p/… itself. A link copied from the browser has /p/explorer or /p/hub.
+		const url = new URL(value);
+		if (url.pathname !== '/' || url.search || url.hash) {
+			return `SIGNAVIO_URL must be the workspace's host only, without a path: ${url.origin}`;
+		}
+	}
+	if (setting === 'SIGNAVIO_TENANT' && !/^[A-Za-z0-9]{1,64}$/.test(value)) {
+		return 'SIGNAVIO_TENANT must be the workspace ID, letters and digits only: in Signavio, Help > Workspace information.';
+	}
 	if (setting === 'UFT_GIT_URL') return gitUrlProblem(value);
 	if (setting === SELF_SIGNED_SETTING) return selfSignedHostProblem(value);
 	return undefined;

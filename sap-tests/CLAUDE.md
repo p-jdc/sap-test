@@ -7,7 +7,9 @@ Neue Tests folgen dem Aufbau von tests/_reference/gold-standard.spec.ts.
 ## Locators in dieser Reihenfolge
 
 1. Fiori/UI5: page.getByRoleUI5(controlType, { eigenschaft: wert }). Mehrere Eigenschaften in einem Aufruf müssen alle zutreffen; so wenige wie nötig angeben, damit das Control eindeutig ist.
-   Bestimmen auch mehrere Eigenschaften das Control nicht eindeutig (Zeile einer Liste, gleichlautende Links): page.locateUI5Control({ ... }) mit `bindingPath` oder `ancestor`, so wie der Recorder es schreibt. Aufgezeichnete locateUI5Control-Schritte bleiben, wie sie sind.
+   Bestimmen auch mehrere Eigenschaften das Control nicht eindeutig (Zeile einer Liste, gleichlautende Links): page.locateUI5Control({ ... }) mit `bindingPath` oder `ancestor`, so wie der Recorder es schreibt. Aufgezeichnete locateUI5Control-Schritte bleiben, wie sie sind. Ein Selektor mit `bindingPath` braucht immer auch `controlType` (z. B. 'sap.m.ColumnListItem'); ohne scheitert UI5 daran.
+   Ein UI5-Locator steht für das Control selbst: eine Zeile (ColumnListItem, StandardListItem) ist die ganze Zeile mit ihrem Text, also funktionieren `.filter({ hasText })` und `toContainText` darauf. Ein Feld (Input, SearchField, SmartField, Filterfeld einer Filterleiste) bleibt das Element, in das getippt wird. Grenze: Spalten, die eine schmale sap.m.Table unter die Zeile umbricht (Pop-in), liegen nicht im Element der Zeile; ihr Text und Controls darin werden über die Zeile nicht gefunden.
+   Die UI5-Locators gibt es auch auf einem Locator; sie suchen dann nur darin: `zeile.getByRoleUI5('ObjectNumber')`, ebenso `locateUI5` und `locateUI5Control`. Das ist der Weg zu einem Control in einer bestimmten Zeile oder einem bestimmten Dialog.
 2. WebGUI: page.getByRoleSID(role, { name, pos, sub, wnd }). Für Tabellenzellen und eigene Controls: page.locateSID('<vollständiger SID-Pfad>').
 3. Ariba und Nicht-SAP-Seiten: getByRole, getByLabel, getByText.
 
@@ -106,6 +108,8 @@ Die beiden Passwortregeln erkennen Passwörter am Namen (Beschriftung des Felds,
 - Die Rolle Healer führt eigene Korrekturen nicht zusammen. Jeder von der KI geschriebene oder reparierte Test wird von einer Person geprüft; dabei kontrollieren, dass keine Prüfung entfernt oder gelockert wurde.
 
 ## Kennzeichnung
+
+- Deckt ein Test einen Schritt eines aus Signavio importierten Prozesses ab, nennt er ihn in seinen Details: `test('…', { annotation: { type: 'signavio', description: '<Modell-ID>#<BPMN-ID des Schritts>' } }, async …)`. Die Zeile liefert „Copy link“ am Schritt auf der Seite „Processes from Signavio“. Die Beschreibung steht als Text in der Datei (keine Funktion, keine importierte Konstante), sonst kann die Test-App sie nicht lesen. IDs nie raten: fehlt die Angabe, den Test ohne Verknüpfung lassen.
 
 - Neue Tests erhalten den Kommentar "// KI-generiert, geprüft von: <Name>".
 - Aus UFT übersetzte Tests (Seite „Move from UFT“) tragen stattdessen "// Aus UFT übersetzt, geprüft von: <Name>". Schreibt eine KI darin Schritte (Zeilen `// TODO UFT`), kommt der Kommentar "// KI-generiert, geprüft von: <Name>" dazu.

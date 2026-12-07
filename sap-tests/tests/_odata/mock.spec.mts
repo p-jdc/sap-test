@@ -3,10 +3,15 @@
 // endpoint the way a client would and checks what the control API reports. No browser, no SAP system. These test
 // the mock itself, so they build their requests by hand; API tests of SAP services use the typed clients.
 import { test, expect } from '../../sap-plugin';
+import { spawnSync } from 'node:child_process';
+import { request as httpRequest } from 'node:http';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import {
 	loggedHeaders,
 	LoggedRequestSchema,
+	namesThisComputer,
 	RequestSummarySchema,
 	startOdataMock,
 	type OdataMockOptions,
@@ -404,6 +409,68 @@ test('listens only on this computer: it has no login', async () => {
 	);
 });
 
+/** A GET with the Host header a browser would send for a page's own name pointed at this computer. */
+function getAs(m: RunningOdataMock, host: string, path: string): Promise<number> {
+	const { hostname, port } = new URL(m.odataUrl);
+	return new Promise((done, failed) => {
+		httpRequest({ hostname, port, path, headers: { host } }, (response) => {
+			response.resume();
+			done(response.statusCode ?? 0);
+		})
+			.on('error', failed)
+			.end();
+	});
+}
+
+test('answers only to a name of this computer, so a web page cannot reach it under a name of its own', async () => {
+	const m = await mock();
+	const { port } = new URL(m.odataUrl);
+	const path = `${BASE}/ProductSet?$top=1&$format=json`;
+	for (const host of [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`, 'app.localhost'])
+		expect(await getAs(m, host, path), host).toBe(200);
+	const before = (await logged(m)).requests.length;
+	for (const host of [
+		`evil.example:${port}`,
+		`127.0.0.1.evil.example:${port}`,
+		`localhost.evil.example:${port}`,
+		'192.168.1.5'
+	])
+		expect(await getAs(m, host, path), host).toBe(403);
+	// What it refused is no request of a test or an app.
+	expect((await logged(m)).requests.length).toBe(before);
+
+	expect(namesThisComputer(undefined)).toBe(false);
+	expect(namesThisComputer('')).toBe(false);
+	expect(namesThisComputer('a b')).toBe(false);
+	expect(namesThisComputer('LOCALHOST.')).toBe(true);
+});
+
+const FETCH_METADATA = fileURLToPath(new URL('../../odata/fetch-metadata.mjs', import.meta.url));
+
+const fetchMetadata = (url: string) =>
+	spawnSync(process.execPath, [FETCH_METADATA], {
+		cwd: dirname(dirname(FETCH_METADATA)),
+		encoding: 'utf8',
+		// Given here, so nothing is read from the settings file. Port 9 answers nobody.
+		env: {
+			...process.env,
+			SAP_API_URL: url,
+			SAP_API_USERNAME: 'someone',
+			SAP_API_PASSWORD: 'not-sent',
+			SAP_CLIENT: ''
+		}
+	});
+
+test('the metadata download sends the API password only over https, or to this computer', () => {
+	const refused = fetchMetadata('http://sap.example.com:9');
+	expect(refused.status).toBe(1);
+	expect(refused.stderr).toContain('SAP_API_URL must start with https://');
+	expect(refused.stderr + refused.stdout).not.toContain('not-sent');
+	// Not refused for http to this computer: it goes on to the request, which nothing answers.
+	const local = fetchMetadata('http://127.0.0.1:9');
+	expect(local.stderr).not.toContain('must start with https://');
+});
+
 test('sales orders: a new one gets a number, its deep-inserted parts land in their own sets and go with it', async () => {
 	const m = await mock();
 	const salesOrder = (path: string, init?: RequestInit) =>
@@ -584,4 +651,32 @@ test('a write without a body is answered, not crashed, and logged as it was sent
 	const [entry] = (await logged(m)).requests;
 	expect(entry).toMatchObject({ method: 'POST', status: response.status });
 	expect(entry).not.toHaveProperty('requestType');
+});
+
+// The mock server's body parser is pinned higher than the mock asks for (overrides in package.json).
+// It leaves a request without a body undefined where the older one gave {}: these are the shapes
+// that reach it that way.
+test('an action posted without a body and a JSON create are answered as before', async () => {
+	const m = await mock();
+	const json = { accept: 'application/json', 'content-type': 'application/json' };
+	const shapes: Record<string, string>[] = [{}, json, { 'content-length': '0' }];
+	for (const headers of shapes) {
+		const action = await odata(m, '/RegenerateAllData?NoOfSalesOrders=1', {
+			method: 'POST',
+			headers
+		});
+		expect(action.status).toBe(501);
+		expect(await action.text()).toContain('not mocked');
+	}
+	const created = await odata(m, '/SalesOrderSet', {
+		method: 'POST',
+		headers: json,
+		body: JSON.stringify({ SalesOrderID: 'X1', Note: 'from a test' })
+	});
+	expect(created.status).toBe(201);
+	expect(
+		z
+			.object({ d: z.object({ SalesOrderID: z.string(), Note: z.string() }) })
+			.parse(await created.json()).d
+	).toEqual({ SalesOrderID: 'X1', Note: 'from a test' });
 });

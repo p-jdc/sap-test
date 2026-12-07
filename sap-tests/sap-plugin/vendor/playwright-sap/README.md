@@ -11,4 +11,6 @@ Paths map to the fork's repo as follows:
 - `sap/` → `packages/sap/`
 - `isomorphic/` → `packages/playwright-core/src/utils/isomorphic/`
 
-Do not edit these files; `../engines.ts` bundles them as they are.
+Do not edit these files; `../engines.ts` bundles them as they are. Where the plugin behaves
+differently from the fork (which element stands for a UI5 control, the scope of a chained locator),
+the difference is in `../entries/`, in our own code that calls these files.

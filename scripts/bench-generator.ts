@@ -5,6 +5,9 @@
 //
 //   TEST_APP_GENERATOR=on bun run bench:generator --label baseline
 //   ... --only worklist          only scenarios whose id contains one of these (comma-separated)
+//   ... --repeats 3              every scenario that often; each attempt is a session of its own
+//   ... compare baseline,baseline-2 try,try-2
+//                                two sides from saved results, each one label or several added up
 //   ... plan <address> <flow>    let the planner write a new plan into bench/generator/plans
 //
 // Every session calls the model and costs money. The results go to .data/bench/<label>/; the
@@ -35,6 +38,8 @@ const PREFIX = 'bench-';
 const SESSION_LIMIT_MS = 25 * 60_000;
 const RUN_LIMIT_MS = 10 * 60_000;
 
+/** Where the command was started: a folder given to `compare` is read from there. */
+const start = process.cwd();
 process.chdir(root);
 // A data directory of its own: the record of unread code and the sessions of the benchmark are
 // not the app's. Set before the app's modules load, which read it once.
@@ -201,21 +206,29 @@ async function scenario(
 	planName: string,
 	address: string,
 	wanted: ReturnType<typeof bench.planScenarios>[number],
-	out: string
+	out: string,
+	attempt: number | undefined
 ): Promise<ScenarioResult> {
 	const result: ScenarioResult = {
 		id: `${planName.replace(/\.plan\.md$/, '')}#${wanted.number}`,
 		title: wanted.title,
+		...(attempt === undefined ? {} : { attempt }),
 		written: false,
 		plan: { steps: wanted.steps, expectations: wanted.expectations }
 	};
 	mkdirSync(out, { recursive: true });
+	// The benchmark takes the place of the person who read the plan: the text as it is now.
+	const plan = planner.planToRead(PREFIX + planName);
+	if (!plan) return { ...result, error: `The plan ${PREFIX + planName} cannot be read.` };
 	const started = await planner.startGenerating({
 		plan: PREFIX + planName,
+		hash: plan.hash,
 		address,
 		scenarios: `${wanted.number}. ${wanted.title}`
 	});
-	if (!started.ok) return { ...result, error: started.error };
+	// A session that did not start (generator switched off, another session going) says nothing
+	// about the generator: no result for it, and no further attempts that would end the same way.
+	if (!started.ok) throw new Error(`The session for ${result.id} did not start: ${started.error}`);
 	running = started.id;
 	try {
 		return await score(started.id, result, out);
@@ -279,6 +292,12 @@ async function score(id: string, result: ScenarioResult, out: string): Promise<S
 async function generate() {
 	const label = option('label') ?? new Date().toISOString().slice(0, 16).replaceAll(/[:T]/g, '-');
 	const only = option('only')?.split(',');
+	const repeats = z.coerce
+		.number()
+		.int()
+		.min(1)
+		.max(10)
+		.parse(option('repeats') ?? 1);
 	const out = join(root, '.data/bench', label);
 	mkdirSync(out, { recursive: true });
 	const results: ScenarioResult[] = [];
@@ -292,15 +311,19 @@ async function generate() {
 			for (const wanted of bench.planScenarios(text)) {
 				const id = `${name.replace(/\.plan\.md$/, '')}#${wanted.number}`;
 				if (only && !only.some((part) => id.includes(part))) continue;
-				console.log(`${id} ${wanted.title} ...`);
-				// oxlint-disable-next-line no-await-in-loop -- one AI session at a time
-				const result = await scenario(name, address, wanted, join(out, id.replace('#', '-')));
-				results.push(result);
-				console.log(
-					`  written ${result.written}, clean ${result.clean}, passed ${result.passed}, can fail ${result.canFail}, $${(result.costUsd ?? 0).toFixed(2)}${result.error ? `, ${result.error}` : ''}`
-				);
-				writeFileSync(join(out, 'results.json'), JSON.stringify(results, null, '\t'));
-				writeFileSync(join(out, 'report.md'), bench.report(label, results));
+				for (let attempt = 1; attempt <= repeats; attempt++) {
+					const nth = repeats === 1 ? undefined : attempt;
+					console.log(`${id} ${wanted.title}${nth ? ` (${nth} of ${repeats})` : ''} ...`);
+					const folder = join(out, id.replace('#', '-') + (nth ? `-${nth}` : ''));
+					// oxlint-disable-next-line no-await-in-loop -- one AI session at a time
+					const result = await scenario(name, address, wanted, folder, nth);
+					results.push(result);
+					console.log(
+						`  written ${result.written}, clean ${result.clean}, passed ${result.passed}, can fail ${result.canFail}, $${(result.costUsd ?? 0).toFixed(2)}${result.error ? `, ${result.error}` : ''}`
+					);
+					writeFileSync(join(out, 'results.json'), JSON.stringify(results, null, '\t'));
+					writeFileSync(join(out, 'report.md'), bench.report(label, results));
+				}
 			}
 		} finally {
 			rmSync(inSpecs, { force: true });
@@ -330,10 +353,59 @@ async function newPlan(address: string, flow: string) {
 	);
 }
 
-if (process.argv[2] === 'plan') {
+const SAVED = z.array(
+	z.looseObject({
+		id: z.string(),
+		title: z.string(),
+		written: z.boolean(),
+		clean: z.boolean().optional(),
+		passed: z.boolean().optional(),
+		costUsd: z.number().optional()
+	})
+);
+
+// A label, or the folder of a run kept elsewhere (another checkout).
+const folder = (name: string) =>
+	name.includes('/') ? resolve(start, name) : join(root, '.data/bench', name);
+
+/** One side of a comparison: the saved results of one label, or of several added up. */
+function side(labels: string) {
+	const names = labels.split(',');
+	return {
+		label: names.map((name) => basename(name)).join(' + '),
+		results: names.flatMap((name) =>
+			SAVED.parse(JSON.parse(readFileSync(join(folder(name), 'results.json'), 'utf8')))
+		)
+	};
+}
+
+/**
+ * The benchmark runs tests the model wrote without a person having read them, and their browser
+ * may reach any host: with a test user's password in reach, a page that tells the model what to
+ * write could have it sent anywhere. So it does not start while any password setting holds a value
+ * (the credential store, the environment, the settings file of sap-tests).
+ */
+async function refuseWithPasswords() {
+	const { runSettings } = await import('../src/lib/server/env-file.ts');
+	const { secrets } = await runSettings();
+	if (secrets.length === 0) return;
+	console.error(
+		`The benchmark does not start: ${secrets.length === 1 ? 'a password setting holds' : `${secrets.length} password settings hold`} a value on this computer (Settings page, the environment or the settings file of sap-tests). It runs tests nobody has read, on demo apps only: use a checkout and a user account without the passwords of test users (bench/generator/README.md).`
+	);
+	process.exit(1);
+}
+if (process.argv[2] === 'compare') {
+	const [before, after] = process.argv.slice(3);
+	if (!before || !after)
+		throw new Error('Usage: bench-generator.ts compare <label[,label…]> <label[,label…]>');
+	console.log(bench.compare(side(before), side(after)));
+} else if (process.argv[2] === 'plan') {
 	const [address, flow] = process.argv.slice(3);
 	if (!address || !flow) throw new Error('Usage: bench-generator.ts plan <address> <flow>');
 	await newPlan(address, flow);
-} else await generate();
+} else {
+	await refuseWithPasswords();
+	await generate();
+}
 // The app's modules keep timers and servers that would hold the process open.
 process.exit(0);

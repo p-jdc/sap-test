@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { configuredHosts, hostAllowed } from './host-check.js';
+import { configuredHosts, hostAllowed, namedHost } from './host-check.js';
 
 test.each([
 	'localhost',
@@ -33,4 +33,12 @@ test('answers to the names configured for a shared installation', () => {
 	expect(hostAllowed('SAP-LAB', allowed)).toBe(true);
 	expect(hostAllowed('other.example.com', allowed)).toBe(false);
 	expect(configuredHosts('')).toEqual([]);
+});
+
+test('only a name of its own counts as named: not localhost, not an address', () => {
+	expect(namedHost('lab.example.com')).toBe(true);
+	expect(namedHost('sap-lab')).toBe(true);
+	expect(namedHost('localhost.evil.example')).toBe(true);
+	for (const host of ['localhost', 'LOCALHOST.', 'app.localhost', '127.0.0.1', '10.1.2.3', '[::1]'])
+		expect(namedHost(host)).toBe(false);
 });

@@ -2,10 +2,12 @@ import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
 import { recordActivity } from '#lib/server/auth/access.js';
+import { authMode } from '#lib/server/auth/policy.js';
 import { runBlocker } from '#lib/server/healer.js';
 import {
 	activeRunId,
 	getLiveState,
+	showsBrowser,
 	startRun,
 	stopRun,
 	testSteps,
@@ -57,7 +59,8 @@ export const startTestRun = command(
 		// The healer runs the test it repairs itself; a run beside it would share the browser's
 		// session and the test results folder; so does the planner with its seed test. And code the
 		// healer wrote runs only after a person has read it.
-		const result = await startRun(input, () => runBlocker());
+		const headed = showsBrowser(input.headed, authMode() !== 'off');
+		const result = await startRun({ ...input, headed }, () => runBlocker());
 		if (!result.ok) error(409, result.error);
 		await recordActivity(
 			'Started a run',
@@ -68,4 +71,8 @@ export const startTestRun = command(
 	}
 );
 
-export const stopTestRun = command(runId, (id) => ({ stopped: stopRun(id) }));
+export const stopTestRun = command(runId, async (id) => {
+	const stopped = stopRun(id);
+	if (stopped) await recordActivity('Stopped a run', id);
+	return { stopped };
+});

@@ -1,6 +1,7 @@
 // Mock scenarios: a named script on top of a warehouse setup. Steps play what happens physically (an HU arrives,
 // a device fails, a connection drops) and wait for the warehouse to react; expectations are checked at the end.
 // The Mock PLC runs them itself, so the same file serves the app, tests and demos. Files: scenarios/<name>.json.
+import { randomUUID } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import { z } from 'zod';
 import {
@@ -25,7 +26,7 @@ const Alias = z
 /** `1.5s`, `800ms`. Scaled by the Mock PLC's speed where it stands for warehouse time (pauses). */
 const Duration = z.string().regex(/^\d+(\.\d+)?(ms|s)$/, 'a duration like 2s or 500ms');
 /** A point or bin id, `bin` for any rack bin, or a pattern with `*` (e.g. `A1-*`). */
-const Location = z.string().min(1);
+const Location = z.string().min(1).max(100);
 
 const HuCondition = z.strictObject({
 	hu: Alias,
@@ -346,14 +347,37 @@ function locationMatches(
 		return setup.devices.some(
 			(device) => device.type === 'stacker-crane' && isBinOf(device, location)
 		);
-	const regex = new RegExp(
-		`^${pattern
-			.split('*')
-			.map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
-			.join('.*')}$`
-	);
-	return regex.test(location);
+	return globMatches(location, pattern);
 }
+
+/**
+ * Whether `text` fits `pattern`, in which `*` stands for any text. Compared character by character: a regular
+ * expression built from many `*` takes exponentially long on text that does not fit.
+ */
+export function globMatches(text: string, pattern: string): boolean {
+	let at = 0;
+	let inPattern = 0;
+	// Where the last `*` was, and how much text it has taken so far.
+	let star = -1;
+	let taken = 0;
+	while (at < text.length) {
+		if (pattern[inPattern] === '*') {
+			star = inPattern++;
+			taken = at;
+		} else if (inPattern < pattern.length && pattern[inPattern] === text[at]) {
+			inPattern++;
+			at++;
+		} else if (star !== -1) {
+			inPattern = star + 1;
+			at = ++taken;
+		} else return false;
+	}
+	while (pattern[inPattern] === '*') inPattern++;
+	return inPattern === pattern.length;
+}
+
+/** How many runs stay readable by their token after they ended. */
+const KEPT_RUNS = 20;
 
 export class ScenarioRunner {
 	#emulator: Emulator;
@@ -364,6 +388,13 @@ export class ScenarioRunner {
 	#waitTimeoutMs: number;
 	#settleMs: number;
 	#run: ScenarioRun | undefined;
+	/** The run token of the newest run: made up at its start, known only to whoever started it. */
+	#token: string | undefined;
+	/**
+	 * The last runs by their token. `#run` is replaced by the next start, which on a shared Mock PLC can come the
+	 * moment a run ends: whoever started a run must still be able to read how it ended.
+	 */
+	#runs = new Map<string, ScenarioRun>();
 	#paused = false;
 	#stopped = false;
 	/** Where the run's telegrams and events start, and where those of the current and the previous step start. */
@@ -417,13 +448,47 @@ export class ScenarioRunner {
 		return this.#run && structuredClone(this.#run);
 	}
 
+	/** A scenario is running or paused: the Mock PLC is taken until it ends. */
+	get active(): boolean {
+		return this.#run?.status === 'running' || this.#run?.status === 'paused';
+	}
+
+	/** The run started with this token, also after a newer one has started. */
+	own(token: string | undefined): ScenarioRun | undefined {
+		const run = token === undefined ? undefined : this.#runs.get(token);
+		return run && structuredClone(run);
+	}
+
+	/** Whether the current or last run was started with this token. */
+	owns(token: string | undefined): boolean {
+		return token !== undefined && token === this.#token;
+	}
+
+	/** The run token of the scenario that is going on, for the answer to whoever started it. */
+	get token(): string | undefined {
+		return this.active ? this.#token : undefined;
+	}
+
+	/**
+	 * Refuses (423) what would disturb a scenario that someone else started: while one is going on, only its
+	 * run token may change anything on the Mock PLC. Free again as soon as the run has ended.
+	 */
+	claim(token: string | undefined): void {
+		if (!this.active || token === this.#token) return;
+		throw new UserError(
+			`scenario "${this.#run?.title}" is running and belongs to whoever started it: wait until it has ended, or send its run token`,
+			423
+		);
+	}
+
 	/**
 	 * Starts a scenario (by file name, or given) and returns at once; the run goes on in the background. Returns
 	 * the run's first state. `hus` gives HUs their numbers (see HuNumbersSchema).
 	 */
 	start(nameOrScenario: string | Scenario, hus: HuNumbers = {}): ScenarioRun {
-		if (this.#run && (this.#run.status === 'running' || this.#run.status === 'paused'))
-			throw new UserError(`scenario "${this.#run.title}" is still running; stop it first`, 409);
+		// 423, not 409: the Mock PLC is taken for now, and a caller can wait for it (the mfs fixture does).
+		if (this.#run && this.active)
+			throw new UserError(`scenario "${this.#run.title}" is still running; stop it first`, 423);
 		const scenario =
 			typeof nameOrScenario === 'string' ? loadScenario(nameOrScenario) : nameOrScenario;
 		const name = scenario.name;
@@ -450,6 +515,10 @@ export class ScenarioRunner {
 			startedAt: new Date(this.#clock.now()).toISOString()
 		};
 		this.#run = run;
+		this.#token = randomUUID();
+		this.#runs.set(this.#token, run);
+		// Enough for everyone still following a run; a Mock PLC stays up for weeks.
+		for (const old of [...this.#runs.keys()].slice(0, -KEPT_RUNS)) this.#runs.delete(old);
 		void this.#execute(scenario, run);
 		return structuredClone(run);
 	}

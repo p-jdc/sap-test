@@ -1,18 +1,29 @@
 import { error } from '@sveltejs/kit';
-import { existsSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { realpathSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
+import { isAdmin } from '#lib/server/auth/access.js';
 import { fileResponse } from '#lib/server/file-response.js';
-import { RUNS_DIR, within } from '#lib/server/paths.js';
+import { RUNS_DIR } from '#lib/server/paths.js';
+import { healerFileRefused, runFile } from '#lib/server/run-file.js';
 import type { RequestHandler } from './$types';
 
-/** Serves a run's HTML report (incl. trace viewer) and its screenshots, videos and traces. */
+const refuse = () => error(403, 'Only an admin can see the files of the healer.');
+
+/**
+ * Serves a run's HTML report (incl. trace viewer) and its screenshots, videos and traces. Only the
+ * report's own pages may run scripts; what a test wrote is sent as inert content (run-file.ts).
+ */
 export const GET: RequestHandler = ({ params, request }) => {
-	const dir = within(RUNS_DIR, params.id);
-	const path = params.path || 'report/index.html';
-	let file = dir && within(dir, path);
-	// A folder is answered with its index.html.
-	if (dir && file && existsSync(file) && statSync(file).isDirectory())
-		file = within(dir, join(path, 'index.html'));
-	if (!file || !existsSync(file)) error(404, 'Not found');
-	return fileResponse(file, request.headers.get('range'));
+	// The healer's folder holds its sessions (activity, report, diff, what its browser saw), which
+	// only an admin sees (healer.remote.ts). Refused by the path first, so the answer does not tell
+	// whether a session exists; then by where the path really ends, for a link into the folder.
+	const admin = isAdmin();
+	if (healerFileRefused(params.path, admin)) refuse();
+	const found = runFile(RUNS_DIR, params.id, params.path);
+	if (!found) error(404, 'Not found');
+	const folder = relative(realpathSync(join(RUNS_DIR, params.id)), found.file)
+		.split(sep)[0]
+		?.toLowerCase();
+	if (!admin && folder === 'healer') refuse();
+	return fileResponse(found.file, request.headers.get('range'), { inert: !found.own });
 };

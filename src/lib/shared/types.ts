@@ -57,6 +57,16 @@ export interface FlowStep {
 	issues: Issue[];
 }
 
+/**
+ * A link from a test to a process imported from Signavio: the model, and the step of it the test
+ * covers. Without a step the test covers the process as a whole. Written in the spec as a
+ * Playwright annotation of type `signavio` with the description `<model ID>#<BPMN ID of the step>`.
+ */
+export interface ProcessLink {
+	model: string;
+	step?: string;
+}
+
 export interface SpecTest {
 	/** Stable key across runs: `<file>::<title path>` */
 	key: string;
@@ -72,6 +82,8 @@ export interface SpecTest {
 	 * `key` does not match a run's key; such a test is matched to runs by file and line.
 	 */
 	dynamic?: boolean;
+	/** The steps of imported processes this test covers, its own and those of its describe blocks. */
+	covers?: ProcessLink[];
 }
 
 export interface SpecFile {
@@ -368,6 +380,10 @@ export interface PlannerState {
 	 * session: the plan it writes tests from.
 	 */
 	plan?: string;
+	/** Planner: the plan it started from, which it completes and saves in its place. */
+	from?: string;
+	/** With `from`: whether it saved. Until then the plan is as the person read it. */
+	saved?: boolean;
 	/** 'write' for a session of the generator, which writes tests from a plan; else the planner. */
 	kind?: 'plan' | 'write';
 	/** Generator: the test files it wrote, from the repository root. */
