@@ -127,3 +127,19 @@ test("a run of a process takes each linked test once, a run of a step only that 
 		[]
 	);
 });
+
+test('a file whose tests are all linked is run as the file', () => {
+	const all = parseSpec(
+		'fiori/delivery.spec.ts',
+		`test.describe('Delivery', { annotation: { type: 'signavio', description: '${ORDER}' } }, () => {
+	test('picks', async () => {});
+	test('posts goods issue', async () => {});
+});`
+	);
+	const process = { model: { id: ORDER, name: 'Order to cash' }, outline };
+	expect(linkedSelection(process, [spec, all]).files).toEqual([
+		'fiori/order.spec.ts:2',
+		'fiori/order.spec.ts:3',
+		'fiori/delivery.spec.ts'
+	]);
+});

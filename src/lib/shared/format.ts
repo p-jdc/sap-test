@@ -56,11 +56,24 @@ export function specName(file: string): string {
 /** What a run covered, in words. Its files are spec paths, optionally `:line` for one test, or folders. */
 export function scopeLabel(files: string[]): string {
 	if (files.length === 0) return 'All tests';
-	return files
-		.map((f) => {
-			const [, path = f, line] = /^(.*?)(?::(\d+))?$/.exec(f) ?? [];
+	// Single tests of one file are named together: "3 tests in Order", not three times "One test".
+	const single = new Map<string, number>();
+	const parts: { path: string; whole: boolean }[] = [];
+	for (const f of files) {
+		const [, path = f, line] = /^(.*?)(?::(\d+))?$/.exec(f) ?? [];
+		const whole = line === undefined || !/\.[cm]?[jt]s$/.test(path);
+		if (whole) parts.push({ path, whole });
+		else {
+			if (!single.has(path)) parts.push({ path, whole });
+			single.set(path, (single.get(path) ?? 0) + 1);
+		}
+	}
+	return parts
+		.map(({ path, whole }) => {
 			if (!/\.[cm]?[jt]s$/.test(path)) return `${specName(path)} tests`;
-			return line ? `One test in ${specName(path)}` : specName(path);
+			if (whole) return specName(path);
+			const count = single.get(path) ?? 1;
+			return `${count === 1 ? 'One test' : `${count} tests`} in ${specName(path)}`;
 		})
 		.join(', ');
 }

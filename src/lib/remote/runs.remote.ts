@@ -52,6 +52,9 @@ export const getRunTestSteps = query(
 
 export const getStability = query(() => ({ rows: stability(), target: PILOT_STREAK }));
 
+/** The most files or single tests one run is given by name. */
+const MAX_FILES = 200;
+
 /**
  * The tests linked to an imported process or to one of its steps. A process or step without a
  * test starts no run: without files Playwright would run every test.
@@ -61,12 +64,18 @@ function testsOfLinks(model: string, step?: string): { files: string[]; about: s
 	if (!found) error(404, 'This process is not imported.');
 	const chosen = linkedSelection(found, listSpecs(), step);
 	if (chosen.files.length === 0) error(409, `No test is linked to ${chosen.about}.`);
+	// The same limit as for files a page names: the run can then be started again from its page.
+	if (chosen.files.length > MAX_FILES)
+		error(
+			409,
+			`More than ${MAX_FILES} tests in files that are only partly linked to ${chosen.about}: run a step of it, or the files on the Tests page.`
+		);
 	return chosen;
 }
 
 export const startTestRun = command(
 	z.object({
-		files: z.array(z.string().max(500)).max(200).optional(),
+		files: z.array(z.string().max(500)).max(MAX_FILES).optional(),
 		grep: z.string().max(200).optional(),
 		headed: z.boolean().optional(),
 		/**
