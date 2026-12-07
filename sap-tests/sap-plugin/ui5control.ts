@@ -35,6 +35,10 @@ type ControlFinder = { _findElements(selector: unknown): Element[] };
 type AutoWaiter = { hasToWait(): boolean };
 type Ui5Control = { getDomRef(): Element | null; getMetadata(): { getName(): string } };
 type Ui5Element = { closestTo?(element: Element): Ui5Control | undefined };
+/** What the page's `sap` global holds that the engine uses. */
+type Ui5Globals = {
+	ui?: { require?: Ui5Require; getCore?: () => { byId(id: string): Ui5Control | undefined } };
+};
 type Ui5Require = {
 	(module: 'sap/ui/core/Element'): Ui5Element | undefined;
 	(module: 'sap/ui/test/_ControlFinder'): ControlFinder | undefined;
@@ -56,19 +60,30 @@ export function ui5ControlEngine() {
 	/**
 	 * The root of the control around the scope when that control holds controls of its own kind
 	 * (a side navigation entry with sub-entries); any other scope as it is. Inside the engine,
-	 * because Playwright runs the engine from its source, without imports.
+	 * because Playwright runs the engine from its source, without imports. Finds controls as
+	 * entries/element.ts does: with closestTo, or before UI5 1.106 by walking up to a control's root.
 	 */
 	// oxlint-disable-next-line unicorn/consistent-function-scoping -- the engine runs from its own source in the page: an outer function does not exist there
-	function searchArea(scope: Node, ui5Element: Ui5Element | undefined): Node {
-		if (scope.nodeType !== 1 /* an element */ || !ui5Element?.closestTo) return scope;
+	function searchArea(scope: Node, ui5: Ui5Globals): Node {
+		if (scope.nodeType !== 1 /* an element */) return scope;
+		const ui5Element = ui5.ui?.require?.('sap/ui/core/Element');
+		const core = ui5.ui?.getCore?.();
+		const controlAt = (element: Element): Ui5Control | undefined => {
+			if (ui5Element?.closestTo) return ui5Element.closestTo(element);
+			for (let node: Element | null = element; node; node = node.parentElement) {
+				const control = node.id ? core?.byId(node.id) : undefined;
+				if (control) return control;
+			}
+			return undefined;
+		};
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- checked above: an element
 		const element = scope as Element;
-		const control = ui5Element.closestTo(element);
+		const control = controlAt(element);
 		const controlRoot = control?.getDomRef();
 		if (!control || !controlRoot || controlRoot === element) return scope;
 		const type = control.getMetadata().getName();
 		const holdsOwnKind = [...controlRoot.querySelectorAll('[data-sap-ui]')].some((inner) => {
-			const other = ui5Element.closestTo?.(inner);
+			const other = controlAt(inner);
 			return other !== undefined && other !== control && other.getMetadata().getName() === type;
 		});
 		return holdsOwnKind ? controlRoot : scope;
@@ -108,7 +123,8 @@ export function ui5ControlEngine() {
 			}
 			// Chained on an entry with sub-entries, the scope is the entry's link (what getByRoleUI5
 			// resolves it to), and the sub-entries lie beside it: search the whole entry.
-			const area = searchArea(root, require('sap/ui/core/Element'));
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion, anti-slop/no-chained-type-assertions -- UI5's globals of the page
+			const area = searchArea(root, (window as unknown as { sap?: Ui5Globals }).sap ?? {});
 			return found.filter((element) => area === element || area.contains(element));
 		}
 	};
