@@ -99,3 +99,28 @@ ui5-message-strip {
 		padding: 0.75rem 0.75rem 1.5rem;
 	}
 }
+
+/* On paper (or saved as PDF) only the page itself: no top bar, no navigation, no buttons. */
+@media print {
+	html,
+	body {
+		height: auto;
+		background: #fff;
+	}
+	.shell {
+		display: block;
+		height: auto;
+	}
+	.shell > ui5-shellbar,
+	.body > ui5-side-navigation,
+	.no-print {
+		display: none !important;
+	}
+	.body {
+		display: block;
+	}
+	main {
+		overflow: visible;
+		padding: 0;
+	}
+}

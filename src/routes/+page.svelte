@@ -5,7 +5,8 @@
 	import { flowHref, recorderHref, runHref, testsHref } from '#lib/client/links.js';
 	import { runAndOpen } from '#lib/client/run-actions.js';
 	import { view } from '#lib/client/view.svelte.js';
-	import { duration, kindLabel, when } from '#lib/shared/format.js';
+	import { kindLabel, when } from '#lib/shared/format.js';
+	import { plainDuration } from '#lib/shared/handover.js';
 	import { businessScope, isInternal } from '#lib/shared/internal.js';
 	import { getEnvStatus, getSpecs } from '#lib/remote/specs.remote.js';
 	import { getRuns, getStability } from '#lib/remote/runs.remote.js';
@@ -300,7 +301,7 @@
 				</div>
 				<span class="muted">
 					{lastRun.finishedAt
-						? `Took ${duration(Date.parse(lastRun.finishedAt) - Date.parse(lastRun.startedAt))}`
+						? `Took ${plainDuration(Date.parse(lastRun.finishedAt) - Date.parse(lastRun.startedAt), view.technical, 'under a second')}`
 						: 'Still running…'}
 				</span>
 				{#if lastRun.stats.skipped && !sapReady}

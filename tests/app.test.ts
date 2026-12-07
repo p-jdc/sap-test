@@ -275,6 +275,67 @@ test('a failed test says what was expected and what the screen showed instead', 
 	await expect(strip).toContainText(
 		'It stopped at this step: Check that the status says “Sales order 4711 created”'
 	);
+
+	// Handing the result over. The links speak plainly, and a step under a second shows no time.
+	await expect(page.getByRole('link', { name: 'Replay the test' })).toBeVisible();
+	await expect(page.locator('ui5-button', { hasText: 'Full report' })).toBeVisible();
+	await expect(page.locator('ui5-button', { hasText: 'Playwright report' })).toHaveCount(0);
+	await expect(page.getByRole('link', { name: /Playwright|trace viewer/ })).toHaveCount(0);
+
+	// "Report a problem" gives a text a developer can act on.
+	await page.locator('ui5-button', { hasText: 'Report a problem' }).click();
+	const report = page.locator('pre.report');
+	await expect(report).toContainText(
+		'Problem in the test "demo: intentional failure (shows trace)"'
+	);
+	await expect(report).toContainText(`What happened: ${expected}`);
+	await expect(report).toContainText('System: Demo');
+	await expect(report).toContainText(
+		/Result page: http:\/\/localhost:4180\/runs\/\d{8}-\d{6}-\w{4}/
+	);
+	await expect(report).toContainText('Test: _demo/order-form.spec.ts:');
+	await expect(report).toContainText('Expected: "Sales order 4711 created"');
+
+	// A name and a note, which Results and the run picker of the steps view show.
+	await page.locator('ui5-button', { hasText: 'Name this run' }).click();
+	await page.locator('#run-name input').fill('Sign-off for the December transport');
+	await page.locator('#run-note textarea').fill('The order message is wrong.');
+	await page.locator('ui5-button', { hasText: 'Save' }).click();
+	await expect(
+		page.getByRole('heading', { name: 'Sign-off for the December transport' })
+	).toBeVisible();
+	await expect(page.getByText('The order message is wrong.')).toBeVisible();
+	const runUrl = page.url();
+	await page.goto('/runs');
+	await expect(
+		page.getByRole('link', { name: 'Sign-off for the December transport' })
+	).toBeVisible();
+	await page.goto(
+		'/flow?key=' +
+			encodeURIComponent('_demo/order-form.spec.ts::demo: intentional failure (shows trace)')
+	);
+	await expect(page.locator('#run-picker ui5-option[selected]')).toContainText(
+		'Sign-off for the December transport'
+	);
+
+	// The summary to print: the name, the note, the test with its sentence and the screen, and
+	// nothing a person outside the project cannot read.
+	await page.goto(`${runUrl}/summary`);
+	const summary = page.locator('article.summary');
+	await expect(
+		summary.getByRole('heading', { name: 'Sign-off for the December transport' })
+	).toBeVisible();
+	await expect(summary).toContainText('The order message is wrong.');
+	await expect(summary).toContainText('Tested on');
+	await expect(summary).toContainText(expected);
+	await expect(summary.locator('img')).toBeVisible();
+	const text = await summary.innerText();
+	expect(text).not.toMatch(/\.spec\.ts|getBy|expect\(|locator|Playwright|\d ms/);
+	// On paper the app's own frame is gone.
+	await page.emulateMedia({ media: 'print' });
+	await expect(page.locator('ui5-side-navigation')).toBeHidden();
+	await expect(page.locator('ui5-button', { hasText: 'Print or save as PDF' })).toBeHidden();
+	await expect(summary).toBeVisible();
 });
 
 test('settings page lists the settings without showing values', async ({ page }) => {

@@ -2,6 +2,7 @@
 	import { Handle, Position, type NodeProps } from '@xyflow/svelte';
 	import { view } from '#lib/client/view.svelte.js';
 	import { duration, LOCATOR_LABEL, locatorColor } from '#lib/shared/format.js';
+	import { plainDuration } from '#lib/shared/handover.js';
 	import { describeStep } from '#lib/shared/step-text.js';
 	import type { StepNodeData } from './types';
 
@@ -73,7 +74,9 @@
 					? 'running…'
 					: view.technical
 						? duration(data.overlay.duration)
-						: `${status === 'failed' ? 'Failed' : 'Done'} · ${duration(data.overlay.duration)}`}
+						: [status === 'failed' ? 'Failed' : 'Done', plainDuration(data.overlay.duration, false)]
+								.filter(Boolean)
+								.join(' · ')}
 			</span>
 		{:else if data.overlay?.status === 'skipped'}
 			<span>not reached</span>

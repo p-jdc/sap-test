@@ -6,7 +6,9 @@
 		flowHref,
 		reportHref,
 		runFileHref,
+		runHref,
 		runsHref,
+		runSummaryHref,
 		settingsHref,
 		traceHref
 	} from '#lib/client/links.js';
@@ -14,17 +16,19 @@
 	import { view } from '#lib/client/view.svelte.js';
 	import { failureOf } from '#lib/shared/failure-text.js';
 	import { matchFlow } from '#lib/shared/flow-match.js';
-	import { duration, isSignOut, scopeLabel, when } from '#lib/shared/format.js';
+	import { duration, isSignOut, kindLabel, scopeLabel, when } from '#lib/shared/format.js';
+	import { plainDuration, problemReport, runTitle } from '#lib/shared/handover.js';
 	import {
 		getRun,
 		getRuns,
 		getRunTestSteps,
 		getStability,
+		nameRun,
 		stopTestRun,
 		watchRunLive
 	} from '#lib/remote/runs.remote.js';
 	import { getSpecs } from '#lib/remote/specs.remote.js';
-	import type { RunStep, RunTest } from '#lib/shared/types.js';
+	import { RUN_NAME_MAX, RUN_NOTE_MAX, type RunStep, type RunTest } from '#lib/shared/types.js';
 
 	const id = $derived(page.params.id ?? '');
 	const runs = getRuns();
@@ -122,6 +126,52 @@
 	async function rerun(files: string[]) {
 		error = await runAndOpen({ files });
 	}
+
+	// A running run's snapshots do not carry the name; the list of runs does.
+	const label = $derived(
+		run?.status === 'running' ? (runs.current?.runs.find((r) => r.id === id) ?? run) : run
+	);
+	/** The name and note being typed; null while they are only shown. Another run starts shown. */
+	let draft = $derived.by<{ name: string; note: string } | null>(() => {
+		void id;
+		return null;
+	});
+	async function saveName() {
+		if (!draft) return;
+		try {
+			await nameRun({ id, ...draft });
+			draft = null;
+		} catch (e) {
+			error = errorMessage(e);
+		}
+	}
+
+	/** The text of "Report a problem" for one test, and whether it reached the clipboard. */
+	let report = $derived.by<{ testId: string; text: string; copied: boolean } | null>(() => {
+		void id;
+		return null;
+	});
+	async function reportProblem(t: RunTest) {
+		if (!run) return;
+		const spec = specs.current?.find((f) => f.file === t.file);
+		const { why, step } = failure(t);
+		const text = problemReport({
+			run: label ?? run,
+			test: t,
+			why,
+			step,
+			system: spec ? kindLabel(spec.surface, spec.systemTitle) : undefined,
+			link: `${location.origin}${runHref(id)}`
+		});
+		let copied = true;
+		try {
+			await navigator.clipboard.writeText(text);
+		} catch {
+			// No clipboard without HTTPS, or without permission: the text is shown to copy by hand.
+			copied = false;
+		}
+		report = { testId: t.testId, text, copied };
+	}
 </script>
 
 {#if query.error}
@@ -131,7 +181,8 @@
 {:else if run}
 	<div class="page-head">
 		<div>
-			<ui5-title level="H3">Run from {when(run.startedAt)}</ui5-title>
+			<ui5-title level="H3">{runTitle(label ?? run)}</ui5-title>
+			{#if label?.name}<div class="muted">Run from {when(run.startedAt)}</div>{/if}
 			{#if view.technical}
 				<div class="muted mono">{run.files.length ? run.files.join(', ') : 'all tests'}</div>
 			{:else}
@@ -139,6 +190,15 @@
 			{/if}
 		</div>
 		<StatusTag status={run.status} />
+		{#if !draft}
+			<ui5-button
+				icon="edit"
+				design="Transparent"
+				onclick={() => (draft = { name: label?.name ?? '', note: label?.note ?? '' })}
+			>
+				{label?.name ? 'Change the name' : 'Name this run'}
+			</ui5-button>
+		{/if}
 		<span class="spacer"></span>
 		{#if run.status === 'running'}
 			<ui5-button icon="stop" design="Negative" onclick={stop}>Stop</ui5-button>
@@ -150,13 +210,50 @@
 			>
 				Run again
 			</ui5-button>
+			<ui5-button icon="print" onclick={() => window.open(runSummaryHref(id), '_blank')}>
+				Summary to print
+			</ui5-button>
 			{#if run.hasReport}
 				<ui5-button icon="document" onclick={() => window.open(reportHref(id), '_blank')}>
-					Playwright report
+					{view.technical ? 'Playwright report' : 'Full report'}
 				</ui5-button>
 			{/if}
 		{/if}
 	</div>
+
+	{#if draft}
+		<ui5-card class="name-card">
+			<div class="card-body pad">
+				<ui5-label for="run-name" show-colon>Name</ui5-label>
+				<ui5-input
+					id="run-name"
+					value={draft.name}
+					maxlength={RUN_NAME_MAX}
+					placeholder="For example: Regression before the December transport"
+					oninput={(e: Event) => {
+						if (draft) draft.name = (e.target as HTMLInputElement).value;
+					}}
+				></ui5-input>
+				<ui5-label for="run-note" show-colon>Note</ui5-label>
+				<ui5-textarea
+					id="run-note"
+					value={draft.note}
+					maxlength={RUN_NOTE_MAX}
+					rows={2}
+					placeholder="What the person you hand this to should know"
+					oninput={(e: Event) => {
+						if (draft) draft.note = (e.target as HTMLTextAreaElement).value;
+					}}
+				></ui5-textarea>
+				<div class="row">
+					<ui5-button design="Emphasized" onclick={saveName}>Save</ui5-button>
+					<ui5-button design="Transparent" onclick={() => (draft = null)}>Cancel</ui5-button>
+				</div>
+			</div>
+		</ui5-card>
+	{:else if label?.note}
+		<p class="note">{label.note}</p>
+	{/if}
 
 	{#if error}
 		<ui5-message-strip design="Negative" onclose={() => (error = null)}>{error}</ui5-message-strip>
@@ -201,7 +298,9 @@
 			<div class="card-body pad">
 				<span class="muted">Duration</span>
 				<span>
-					{duration(elapsed)}{view.technical && run.exitCode !== undefined && run.exitCode !== null
+					{plainDuration(elapsed, view.technical, 'Under a second')}{view.technical &&
+					run.exitCode !== undefined &&
+					run.exitCode !== null
 						? ` · exit ${run.exitCode}`
 						: ''}
 				</span>
@@ -226,7 +325,7 @@
 				{/if}
 				{#if view.technical}<span class="muted mono where">{t.file}:{t.line}</span>{/if}
 				<span class="spacer"></span>
-				<span class="muted dur">{duration(t.duration)}</span>
+				<span class="muted dur">{plainDuration(t.duration, view.technical)}</span>
 			</div>
 			<div class="test-body">
 				{#if isSignOut(t)}
@@ -247,14 +346,19 @@
 							href={reportHref(id, t.testId)}
 							target="_blank"
 							rel="noreferrer"
-							title="This test case in Playwright's HTML report"
+							title={view.technical ? "This test case in Playwright's HTML report" : undefined}
 						>
-							Playwright result
+							{view.technical ? 'Playwright result' : 'This test in the full report'}
 						</a>
 					{/if}
 					{#if tr}
-						<a href={tr} target="_blank" rel="noreferrer" title="Opens the Playwright trace viewer">
-							Replay step by step
+						<a
+							href={tr}
+							target="_blank"
+							rel="noreferrer"
+							title={view.technical ? 'Opens the Playwright trace viewer' : undefined}
+						>
+							{view.technical ? 'Replay step by step (trace viewer)' : 'Replay the test'}
 						</a>
 					{/if}
 					{#if !t.setup && !t.running && t.status && t.status !== 'passed' && t.status !== 'skipped'}
@@ -265,8 +369,22 @@
 						>
 							Run this test again
 						</ui5-button>
+						<ui5-button design="Transparent" icon="quality-issue" onclick={() => reportProblem(t)}>
+							Report a problem
+						</ui5-button>
 					{/if}
 				</div>
+				{#if report?.testId === t.testId}
+					<ui5-message-strip
+						design={report.copied ? 'Positive' : 'Information'}
+						onclose={() => (report = null)}
+					>
+						{report.copied
+							? 'The text below is copied. Paste it into a ticket or a message to the developer.'
+							: 'Copy the text below into a ticket or a message to the developer.'}
+					</ui5-message-strip>
+					<pre class="report">{report.text}</pre>
+				{/if}
 				{#if t.status === 'skipped' && signInFailed && !t.setup}
 					<span class="muted">This test did not run because signing in failed.</span>
 				{:else if t.status === 'skipped' && !view.technical}
@@ -373,6 +491,27 @@
 	}
 	.test-panel {
 		margin-bottom: 0.5rem;
+	}
+	.name-card {
+		margin-bottom: 1rem;
+	}
+	.name-card ui5-input,
+	.name-card ui5-textarea {
+		width: min(40rem, 100%);
+	}
+	.note {
+		margin: 0 0 1rem;
+		white-space: pre-wrap;
+	}
+	.report {
+		margin: 0;
+		padding: 0.75rem;
+		border: 1px solid var(--sapGroup_ContentBorderColor);
+		border-radius: 0.5rem;
+		background: var(--sapGroup_ContentBackground);
+		white-space: pre-wrap;
+		font-family: inherit;
+		user-select: all;
 	}
 	.test-head {
 		display: flex;

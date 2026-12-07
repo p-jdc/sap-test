@@ -19,6 +19,9 @@ export const run = sqliteTable(
 		failed: integer('failed').notNull(),
 		skipped: integer('skipped').notNull(),
 		exitCode: integer('exit_code'),
+		/** What a person called the run, and their note on it, to hand its result over. */
+		name: text('name'),
+		note: text('note'),
 		/** When the retention rules deleted the report, screenshots, videos and traces. */
 		artifactsRemovedAt: integer('artifacts_removed_at', { mode: 'timestamp_ms' }),
 		/** When the retention rules left nothing more to delete: no steps, error messages or log. */

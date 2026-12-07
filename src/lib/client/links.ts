@@ -32,6 +32,8 @@ export const idocSamplesHref = (sample?: string) =>
 	resolve(sample ? `/idoc/samples?sample=${encodeURIComponent(sample)}` : '/idoc/samples');
 
 export const runHref = (id: string) => resolve('/runs/[id]', { id });
+/** A run's result for people outside the app, to print or save as PDF. */
+export const runSummaryHref = (id: string) => resolve('/runs/[id]/summary', { id });
 
 export const flowHref = (key: string, run?: string | null) =>
 	resolve(`/flow?key=${encodeURIComponent(key)}${run ? `&run=${encodeURIComponent(run)}` : ''}`);
