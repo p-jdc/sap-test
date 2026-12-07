@@ -1068,12 +1068,25 @@ same place. It walks through each scenario in the application and writes one tes
   only the packages and the test project are read, without its settings file and its saved
   sign-in sessions; and no password is in the environment. It writes to the session's own folder
   only, so the generator's test files are written by the app's mask outside
-  (`src/lib/server/test-writer.ts`). This is what a test nobody has read would be held by; the
-  generator still runs none. Limits: a session that signs in to a system has no boundary (it
+  (`src/lib/server/test-writer.ts`). This is what holds a test nobody has read when the
+  generator runs it (next point). Limits: a session that signs in to a system has no boundary (it
   needs the system's hosts and the saved session), other operating systems have none (on a
   server the pod and its network policy have to be it), system folders stay readable, and
   `sandbox-exec` is deprecated by Apple. `TEST_APP_RUN_BOUNDARY=off` turns it off.
-- **The review step.** The generator runs none of its tests. Each file goes on the app's record
+- **The generator's own runs.** Inside the run boundary the generator runs each test it wrote
+  and corrects it, so that what a person reads has already run once. The limits
+  (`src/lib/server/generator-rules.ts`): only a test of this session, one file at a time, named
+  exactly by its file, in the session's project; at most three runs per test; and a test that has
+  run is not written again with fewer assertions (comments do not count). A test is not run if it
+  imports from anywhere but the SAP plugin, `sap-tests/helpers` and `sap-tests/test-data`, uses
+  `process`, `require` or a dynamic import, changes its time limit, or uses `test.fail`,
+  `test.skip`, `test.fixme` or `.only`; that is a filter on the text, the boundary is what holds.
+  The session's page shows beside each file how its latest run ended and how many there were, or
+  that the generator wrote the file again after its last run, so that this code has not run.
+  Without the boundary (a session with sign-in, another operating system,
+  `TEST_APP_RUN_BOUNDARY=off`) the generator runs nothing, as before. A passed run says the test
+  passes, not that it tests the right thing.
+- **The review step.** Whether the generator ran a test or not, each file goes on the app's record
   of unread code (`src/lib/server/healer-review.ts`, the one the healer's repairs use) before it
   is written, and until a person has read the tests the app runs no test: no run, no healer, no
   planner, no further generator session. The session's page shows the code of each file with
@@ -1098,11 +1111,13 @@ same place. It walks through each scenario in the application and writes one tes
     system's folders (`tests` in `sap-tests/systems.json`), one without sign-in into a folder
     the systems leave out (`exclude`, such as `fiori/demokit`). Otherwise it would later run
     with another sign-in than it was written with.
-- **What that means for the tests:** without `test_run` the generator cannot run what it wrote.
-  It reads each control's type and properties in the page and checks every `getByRoleUI5` locator
+- **What that means for the tests:** outside the run boundary the generator cannot run what it
+  wrote; inside it runs each test up to three times (see "The generator's own runs"). Either way it
+  reads each control's type and properties in the page and checks every `getByRoleUI5` locator
   with `sap_locator_check` (as the planner does, see above) before it writes it; the session's
   activity lists each check with its count. A check proves a locator on the page as it stood,
-  not the order and the timing of the steps. Expect the first run to fail here and there: read
+  not the order and the timing of the steps. Where the generator ran nothing, expect the first run
+  to fail here and there: read
   the test, run it, and correct it (or let the healer propose a repair, which you read again).
   `bun run bench:generator` measures how often (`bench/generator/README.md`).
 - **What the app cannot prevent:** as for the planner, the generator acts in the application as

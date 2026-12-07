@@ -249,6 +249,35 @@ describe('the tests a generator session wrote', () => {
 		expect(review.reviewBlock()).toBeUndefined();
 	});
 
+	test("carry what the generator's own runs of them showed", () => {
+		generated(A, B);
+		saved({
+			tests: [A, B],
+			runs: {
+				[A]: { runs: 2, last: 'passed' },
+				[B]: { runs: 3, last: 'passed', changed: true },
+				'sap-tests/x.ts': { runs: 1 }
+			}
+		});
+		expect(planner.generatedTests(ID)).toEqual([
+			{
+				file: A,
+				code: `// ${A}`,
+				hash: sha(`// ${A}`),
+				unread: true,
+				ran: { runs: 2, last: 'passed' }
+			},
+			{
+				file: B,
+				code: `// ${B}`,
+				hash: sha(`// ${B}`),
+				unread: true,
+				// Written again since: the page says that this code has not run.
+				ran: { runs: 3, last: 'passed', changed: true }
+			}
+		]);
+	});
+
 	test('are shown only where a generator may write, whatever the session file says', () => {
 		writeFileSync(join(root, 'sap-tests/secret.txt'), 'x');
 		saved({ tests: ['sap-tests/secret.txt', '../outside.spec.ts', A] });
