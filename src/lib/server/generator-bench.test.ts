@@ -147,6 +147,25 @@ describe('breakLastAssertion', () => {
 		expect(breakLastAssertion(type)).toBeNull();
 	});
 
+	test('leaves a message given as an option and a text that must be absent', () => {
+		const option = `await expect(page.getByRoleUI5('MessageStrip', { text: 'Saved' }), { message: 'strip shown' }).toBeVisible();`;
+		expect(breakLastAssertion(option)?.code).toContain(
+			`text: 'Saved${BROKEN}' }), { message: 'strip shown' })`
+		);
+		const absent = `await expect(page.getByRoleUI5('ColumnListItem').filter({ hasText: 'Object 10' }).filter({ hasNotText: 'Draft' })).toBeVisible();`;
+		expect(breakLastAssertion(absent)?.code).toContain(
+			`hasText: 'Object 10${BROKEN}' }).filter({ hasNotText: 'Draft' })`
+		);
+	});
+
+	test('takes the assertion before one of two alternatives or a polled value', () => {
+		const first = `await expect(page.getByText('Total: 1')).toBeVisible();`;
+		const or = `${first}\nawait expect(page.getByText('Saved').or(page.getByText('Done'))).toBeVisible();`;
+		expect(breakLastAssertion(or)).toMatchObject({ line: 1 });
+		const poll = `${first}\nawait expect.poll(() => state(), { message: 'state' }).toBe('done');`;
+		expect(breakLastAssertion(poll)).toMatchObject({ line: 1 });
+	});
+
 	test('is null when no assertion holds a text', () => {
 		expect(
 			breakLastAssertion(`await expect(page.getByRoleUI5('Button')).toHaveCount(0);`)

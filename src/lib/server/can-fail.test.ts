@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -179,6 +179,41 @@ describe.skipIf(!boundaryOn())('canFail inside the boundary', () => {
 			line: 8
 		});
 	}, 240_000);
+
+	it('leaves a file that has the name of the copy alone', async () => {
+		const copy = resolve(APP_ROOT, checkCopy(tests.strict));
+		writeFileSync(copy, '// of a person');
+		try {
+			const found = await canFail({ ...run(tests.strict), record: nothing });
+			expect(found.outcome).toBe('unknown');
+			expect(readFileSync(copy, 'utf8')).toBe('// of a person');
+		} finally {
+			rmSync(copy, { force: true });
+		}
+	});
+
+	it('removes the copy and closes its entry when the session is stopped or the time is up', async () => {
+		const copy = resolve(APP_ROOT, checkCopy(tests.strict));
+		const stopped = new AbortController();
+		stopped.abort();
+		const record: string[] = [];
+		const kept = {
+			before: () => {
+				record.push('before');
+			},
+			after: (abs: string) => {
+				record.push(`after ${existsSync(abs)}`);
+			}
+		};
+		const found = await canFail({ ...run(tests.strict), signal: stopped.signal, record: kept });
+		expect(found).toEqual({ outcome: 'unknown', why: 'the session was stopped' });
+		expect(await canFail({ ...run(tests.strict), limit: 1, record: kept })).toEqual({
+			outcome: 'unknown',
+			why: 'the changed copy did not run'
+		});
+		expect(record).toEqual(['before', 'after false', 'before', 'after false']);
+		expect(existsSync(copy)).toBe(false);
+	});
 
 	it('says nothing about a test it would not run, and leaves no copy', async () => {
 		writeFileSync(resolve(APP_ROOT, tests.weak), `import fs from 'node:fs';\n${WEAK}`);

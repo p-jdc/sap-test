@@ -138,7 +138,14 @@ export function breakLastAssertion(
 	}
 	for (const assertion of assertions.toReversed()) {
 		// That something is absent stays true for a changed value: take the assertion before it.
-		if (/\.not\.|\.toHaveCount\(0\)|\.toBeHidden\(/.test(assertion.getText())) continue;
+		// So does one of two alternatives (`.or(`), and what a polled function returns is no text
+		// of the assertion.
+		if (
+			/\.not\.|\.toHaveCount\(0\)|\.toBeHidden\(|\.or\(|\bexpect\s*\.\s*poll\(/.test(
+				assertion.getText()
+			)
+		)
+			continue;
 		const values: (ts.StringLiteralLike | ts.Identifier)[] = [];
 		walk(assertion, (node) => {
 			const parent = node.parent;
@@ -169,10 +176,11 @@ export function breakLastAssertion(
 				return;
 			}
 			if (!ts.isStringLiteralLike(node) || node.text === '') return;
-			// A key such as `controlType` holds no expected value either.
+			// A key such as `controlType` holds no expected value either, nor does the message of
+			// the assertion or a text that must be absent.
 			if (
 				ts.isPropertyAssignment(parent) &&
-				/^(controlType|interaction)$/.test(parent.name.getText())
+				/^(controlType|interaction|message|hasNotText)$/.test(parent.name.getText())
 			)
 				return;
 			values.push(node);
