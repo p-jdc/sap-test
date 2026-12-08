@@ -7,6 +7,7 @@
 	import { errorMessage } from '#lib/client/run-actions.js';
 	import { view } from '#lib/client/view.svelte.js';
 	import { RECORDER_LABEL, specName } from '#lib/shared/format.js';
+	import { HOW_TO_CHECK, nextName } from '#lib/shared/recording.js';
 	import { getEnvStatus, getSpecs } from '#lib/remote/specs.remote.js';
 	import { getRecorder, startRecorder, stopRecorder } from '#lib/remote/recorder.remote.js';
 
@@ -86,6 +87,23 @@
 				: has(current.system.env.url) || !!url.trim())
 	);
 
+	/** The name of the last recording: what was typed, else the saved file's. */
+	const lastName = $derived(name.trim() || (saved ? specName(saved) : ''));
+	/** Records once more under the next free name; a saved test is never overwritten. */
+	async function again() {
+		name = nextName(lastName);
+		// The folder of the recording that was saved, if the list still has it.
+		const folder = saved?.slice(0, saved.lastIndexOf('/'));
+		const same = targets.find(
+			(t) => t.target.folder === folder || t.target.noLoginFolder === folder
+		);
+		if (same) {
+			chosen = same.target.folder;
+			noLogin = same.target.noLoginFolder === folder;
+		}
+		await start();
+	}
+
 	async function start() {
 		if (!current) return;
 		error = null;
@@ -161,14 +179,20 @@
 					Do the task as you normally would. Every click and entry is written down; for Fiori a red
 					“Recording” mark at the top of the page counts them.
 				</li>
-				<li>
-					To have the test check something (a value, a text, a ticked box), press “Check” on that
-					mark, then click it. That click is written down as a check and does nothing in the app.
-				</li>
+				<li>Have the test check at least one result; the note below says how.</li>
 				<li>Close the browser window when you are done. The test is saved.</li>
 			</ol>
 		{/if}
 	</ui5-message-strip>
+	{#if !recording}
+		<ui5-message-strip design="Critical" hide-close-button class="check-first">
+			<strong>Record at least one check.</strong>
+			A test without a check only shows that the clicks went through. It proves nothing about the result,
+			such as the order number or the message SAP showed. {HOW_TO_CHECK[
+				current?.target.recorder ?? 'ui5'
+			]}
+		</ui5-message-strip>
+	{/if}
 
 	<ui5-card class="form-card">
 		<div class="form">
@@ -261,7 +285,9 @@
 		{#if status === 'recording'}
 			<ui5-message-strip design="Information" hide-close-button>
 				Recording. Do your task in the browser window that opened, then close that window to save
-				the test.
+				the test. Before you close it, check at least one result. {HOW_TO_CHECK[
+					rec.current.recorder ?? 'ui5'
+				]}
 			</ui5-message-strip>
 		{:else if status === 'saved'}
 			<ui5-message-strip design="Positive" hide-close-button>
@@ -274,6 +300,29 @@
 				{/if}
 				{#if view.technical}Clean it up with the AI assistant first (guide §4.7).{/if}
 			</ui5-message-strip>
+			{#if rec.current.checks === 0}
+				<ui5-message-strip design="Critical" hide-close-button class="no-check">
+					<strong>This recording has no check.</strong>
+					The test repeats your clicks and entries, but it does not look at any result, so it passes even
+					when SAP answers with something else. Record it again and check at least one result.
+					{HOW_TO_CHECK[rec.current.recorder ?? 'ui5']}
+					<div class="row again">
+						<ui5-button icon="record" design="Emphasized" onclick={again}>
+							Record it again
+						</ui5-button>
+						<span class="muted">
+							The new recording is saved as “{nextName(lastName)}”; the one without a check stays
+							under Tests.
+						</span>
+					</div>
+				</ui5-message-strip>
+			{:else if rec.current.checks !== undefined}
+				<span class="muted checks">
+					{rec.current.checks === 1
+						? 'One check was recorded.'
+						: `${rec.current.checks} checks were recorded.`}
+				</span>
+			{/if}
 		{:else}
 			<ui5-message-strip design="Negative" hide-close-button>
 				The recording was not saved. This happens when the browser is closed before anything was
@@ -311,6 +360,9 @@
 	.how {
 		margin: 0.25rem 0 0;
 		padding-left: 1.25rem;
+	}
+	.again {
+		margin-top: 0.5rem;
 	}
 	.form ui5-select {
 		justify-self: start;

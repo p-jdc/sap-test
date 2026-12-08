@@ -101,6 +101,7 @@ const ReporterEventSchema = z.discriminatedUnion('type', [
 		duration: z.number(),
 		retry: z.number(),
 		error: ReporterError.optional(),
+		skip: z.object({ kind: z.enum(['skip', 'fixme']), reason: text(2000).optional() }).optional(),
 		attachments: z
 			.array(
 				z.object({ name: text(500), contentType: z.string().max(200), path: z.string().max(4000) })
@@ -219,6 +220,8 @@ export function applyEvent(state: RunState, dir: string, ev: ReporterEvent) {
 			} else {
 				t.status = ev.status;
 			}
+			// Only a test that ended skipped keeps a reason; a retry that ran has none.
+			t.skip = t.status === 'skipped' ? ev.skip : undefined;
 			t.attachments = ev.attachments.flatMap((a): Attachment[] => {
 				const rel = relative(dir, a.path);
 				return rel.startsWith('..') ? [] : [{ ...a, path: toPosix(rel) }];

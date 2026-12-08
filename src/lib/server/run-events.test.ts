@@ -97,6 +97,14 @@ describe('applyEvent', () => {
 		]);
 	});
 
+	test('a skipped test keeps the reason it gave; a test that ran has none', () => {
+		const state = started(['a', 'b']);
+		const skip = { kind: 'skip' as const, reason: 'missing env: SAP_URL' };
+		applyEvent(state, DIR, end('a', 'skipped', { skip }));
+		applyEvent(state, DIR, end('b', 'passed', { skip }));
+		expect(state.tests.map((t) => t.skip)).toEqual([skip, undefined]);
+	});
+
 	test('counts passed, failed and skipped; an interrupted test is none of them', () => {
 		const state = started(['a', 'b', 'c', 'd', 'e']);
 		applyEvent(state, DIR, end('a', 'passed'));

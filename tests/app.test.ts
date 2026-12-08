@@ -240,6 +240,33 @@ test('the rule check flags the example spec', async ({ page }) => {
 		'/flow?key=' + encodeURIComponent('fiori/rule-findings.example.spec.ts::example: rule findings')
 	);
 	await expect(page.locator('.svelte-flow__node .issue.error')).toHaveCount(3);
+	// The findings are counted by level, with what the most serious one asks of the person.
+	await expect(
+		page.getByText(/Quality check: 3 problems.*Pass it on to whoever maintains/)
+	).toBeVisible();
+});
+
+test('the quality check is explained where it is shown', async ({ page }) => {
+	await page.goto('/tests?q=rule+findings');
+	const help = page.locator('ui5-button[accessible-name="What the quality check means"]');
+	await help.first().click();
+	const popover = page.locator('ui5-popover[open]');
+	await expect(popover.getByText('It says nothing about SAP')).toBeVisible();
+	await expect(popover.getByText('A suggestion that would make the test sturdier')).toBeVisible();
+	await expect(popover.getByText('You can run it; mention it to whoever maintains')).toBeVisible();
+	// Each tag says the same for its own level to whoever points at it.
+	await expect(page.locator('ui5-table-row ui5-tag[design="Negative"]').first()).toHaveAttribute(
+		'title',
+		/Pass it on to whoever maintains the test/
+	);
+});
+
+test('the recorder says before a recording that a test needs a check', async ({ page }) => {
+	await page.goto('/recorder');
+	await expect(page.getByText('Record at least one check.')).toBeVisible();
+	await expect(
+		page.getByText(/A test without a check only shows that the clicks went through/)
+	).toBeVisible();
 });
 
 test('running a demo test streams to a finished, passed run', async ({ page }) => {

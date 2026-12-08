@@ -17,6 +17,7 @@ import '@ui5/webcomponents/dist/Link.js';
 import '@ui5/webcomponents/dist/MessageStrip.js';
 import '@ui5/webcomponents/dist/Option.js';
 import '@ui5/webcomponents/dist/Panel.js';
+import '@ui5/webcomponents/dist/Popover.js';
 import '@ui5/webcomponents/dist/ProgressIndicator.js';
 import '@ui5/webcomponents/dist/SegmentedButton.js';
 import '@ui5/webcomponents/dist/SegmentedButtonItem.js';

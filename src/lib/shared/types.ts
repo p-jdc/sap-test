@@ -121,6 +121,11 @@ export interface RunStep {
 	error?: string;
 }
 
+export interface SkipNote {
+	kind: 'skip' | 'fixme';
+	reason?: string;
+}
+
 export interface RunTest {
 	testId: string;
 	key: string;
@@ -139,6 +144,12 @@ export interface RunTest {
 	 */
 	setup?: boolean;
 	error?: { message: string; line?: number; file?: string };
+	/**
+	 * Why a skipped test did not run, as the test itself says: `fixme` marks a test as not ready,
+	 * `skip` comes with the reason given in the code ("missing env: SAP_URL"). Not set for a test
+	 * Playwright never started, such as one whose sign-in failed.
+	 */
+	skip?: SkipNote;
 	steps: RunStep[];
 	/**
 	 * Set in a live snapshot for a test whose steps were left out to keep the snapshot small

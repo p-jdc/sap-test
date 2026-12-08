@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import HealerPanel from '#lib/components/HealerPanel.svelte';
+	import SettingsLink from '#lib/components/SettingsLink.svelte';
 	import StatusTag from '#lib/components/StatusTag.svelte';
 	import {
 		flowHref,
@@ -27,7 +28,8 @@
 		stopTestRun,
 		watchRunLive
 	} from '#lib/remote/runs.remote.js';
-	import { getSpecs } from '#lib/remote/specs.remote.js';
+	import { getEnvStatus, getSpecs } from '#lib/remote/specs.remote.js';
+	import { needsSettings, skipContext, skipText, skipWhy } from '#lib/shared/skip-reason.js';
 	import { RUN_NAME_MAX, RUN_NOTE_MAX, type RunStep, type RunTest } from '#lib/shared/types.js';
 
 	const id = $derived(page.params.id ?? '');
@@ -44,10 +46,10 @@
 		const withSteps = t.stepsOmitted ? { ...t, steps: stepsOf(t) } : t;
 		return failureOf(matchFlow(specTests, run?.tests ?? [], t.key).test, withSteps);
 	}
-	/** The tests of a sign-in that failed did not run (Playwright skips them). */
-	const signInFailed = $derived(
-		run?.tests.some((t) => t.setup && !isSignOut(t) && t.status === 'failed') ?? false
-	);
+	// Why a skipped test did not run: what the test said, a failed sign-in, or its system's settings.
+	const env = getEnvStatus();
+	const skipped = (t: RunTest) =>
+		skipWhy(t, skipContext(t.file, { specs: specs.current, env: env.current, tests: run?.tests }));
 	/** The last action's error; cleared when the page moves to another run. */
 	let error = $derived.by<string | null>(() => {
 		void id;
@@ -312,7 +314,7 @@
 		{@const b = view.technical ? bars(t) : []}
 		{@const tr = traceUrl(t)}
 		<ui5-panel
-			collapsed={t.status === 'passed' || t.status === 'skipped' || undefined}
+			collapsed={t.status === 'passed' || (t.status === 'skipped' && isSignOut(t)) || undefined}
 			class="test-panel"
 		>
 			<div slot="header" class="test-head">
@@ -385,12 +387,21 @@
 					</ui5-message-strip>
 					<pre class="report">{report.text}</pre>
 				{/if}
-				{#if t.status === 'skipped' && signInFailed && !t.setup}
-					<span class="muted">This test did not run because signing in failed.</span>
-				{:else if t.status === 'skipped' && !view.technical}
-					<span class="muted">
-						This test was skipped. Most often the SAP connection is not set up yet; check
-						<a href={settingsHref()}>Settings</a>.
+				{#if t.status === 'skipped' && !isSignOut(t)}
+					{@const why = skipped(t)}
+					<span class="muted skip">
+						{t.setup && why.why === 'system'
+							? `Signing in was left out because the connection to ${why.system} is not set up; the tests that need it were skipped too.`
+							: skipText(why)}
+						{#if needsSettings(why)}
+							<SettingsLink
+								label="Set it up in Settings"
+								ask="An admin of this app can set it up in Settings."
+							/>
+						{/if}
+						{#if view.technical && t.skip?.reason && why.why !== 'other'}
+							<span class="mono">({t.skip.reason})</span>
+						{/if}
 					</span>
 				{/if}
 				{#if t.error && view.technical}
