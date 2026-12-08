@@ -177,22 +177,32 @@ export function stepState(step: Pick<ProcessStep, 'kind'>, tests: LinkedTest[]):
 }
 
 /**
- * How the tests of a process stand, each counted once: those linked to its steps, to the process
- * as a whole, and to steps it no longer has. `open` are the tests that have not run yet.
+ * The tests of a process, each once: those linked to its steps, to the process as a whole, and to
+ * steps it no longer has. With `step`, the tests linked to that step alone.
+ */
+export function testsOfProcess(coverage?: ProcessCoverage, step?: string): LinkedTest[] {
+	const all = coverage
+		? step === undefined
+			? [
+					...coverage.steps.flatMap((s) => s.tests),
+					...coverage.whole,
+					...coverage.lost.flatMap((l) => l.tests)
+				]
+			: [...coverage.steps, ...coverage.lost].filter((s) => s.step === step).flatMap((s) => s.tests)
+		: [];
+	return [...new Map(all.map((t) => [`${t.key}:${t.line}`, t])).values()];
+}
+
+/**
+ * How the tests of a process stand, each counted once (testsOfProcess). `open` are the tests that
+ * have not run yet.
  */
 export function coverageTally(coverage?: ProcessCoverage): {
 	tests: number;
 	failed: number;
 	open: number;
 } {
-	const all = coverage
-		? [
-				...coverage.steps.flatMap((s) => s.tests),
-				...coverage.whole,
-				...coverage.lost.flatMap((l) => l.tests)
-			]
-		: [];
-	const tests = [...new Map(all.map((t) => [`${t.key}:${t.line}`, t])).values()];
+	const tests = testsOfProcess(coverage);
 	return {
 		tests: tests.length,
 		failed: tests.filter((t) => didNotPass(t)).length,

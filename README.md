@@ -853,6 +853,12 @@ drawing says per process how many tasks have a test, and the tests that name no 
 below, so none disappears. An event attached to a step (a timer on a task) has no connection
 leading to it and is drawn at the start of its lane.
 
+**Run its tests** starts a run of every test linked to the process on show: to one of its steps, to
+the process as a whole, or to a step it no longer has, each test once. With a step selected, **Run
+these tests** runs the tests of that step alone. The app reads the links from the specs again when
+the run starts, so the run holds what the specs say then, not what the page showed. A process or
+step without a linked test starts no run.
+
 **Write plan** on that page writes a plan to start from into `sap-tests/specs/`, named
 `signavio-<model ID>-<name>.plan.md`. It has one scenario per path through the diagram: the main
 path, which takes the first branch at every decision, and one more for each branch not taken so

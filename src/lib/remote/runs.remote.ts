@@ -21,6 +21,9 @@ import {
 	runsPage,
 	stability
 } from '#lib/server/runs-store.js';
+import { linkedSelection } from '#lib/server/signavio-coverage.js';
+import { importedProcess } from '#lib/server/signavio-store.js';
+import { listSpecs } from '#lib/server/specs.js';
 import { RUN_NAME_MAX, RUN_NOTE_MAX } from '#lib/shared/types.js';
 
 const runId = z.string().regex(/^[0-9]{8}-[0-9]{6}-[a-z0-9]{4}$/);
@@ -75,13 +78,49 @@ export const getRunTestSteps = query(
 
 export const getStability = query(() => ({ rows: stability(), target: PILOT_STREAK }));
 
+/** The most files or single tests one run is given by name. */
+const MAX_FILES = 200;
+
+/**
+ * The tests linked to an imported process or to one of its steps. A process or step without a
+ * test starts no run: without files Playwright would run every test.
+ */
+function testsOfLinks(model: string, step?: string): { files: string[]; about: string } {
+	const found = importedProcess(model);
+	if (!found) error(404, 'This process is not imported.');
+	const chosen = linkedSelection(found, listSpecs(), step);
+	if (chosen.files.length === 0) error(409, `No test is linked to ${chosen.about}.`);
+	// The same limit as for files a page names: the run can then be started again from its page.
+	if (chosen.files.length > MAX_FILES)
+		error(
+			409,
+			`More than ${MAX_FILES} tests in files that are only partly linked to ${chosen.about}: run a step of it, or the files on the Tests page.`
+		);
+	return chosen;
+}
+
 export const startTestRun = command(
 	z.object({
-		files: z.array(z.string().max(500)).max(200).optional(),
+		files: z.array(z.string().max(500)).max(MAX_FILES).optional(),
 		grep: z.string().max(200).optional(),
-		headed: z.boolean().optional()
+		headed: z.boolean().optional(),
+		/**
+		 * The tests linked to an imported process, or to one step of it, in place of `files`. The
+		 * links are read from the specs as they are on disk now.
+		 */
+		process: z
+			.object({
+				model: z.string().regex(/^[A-Za-z0-9]{1,64}$/),
+				step: z
+					.string()
+					.regex(/^[\w.-]{1,200}$/)
+					.optional()
+			})
+			.optional()
 	}),
-	async (input) => {
+	async ({ process, ...asked }) => {
+		const chosen = process && testsOfLinks(process.model, process.step);
+		const input = chosen ? { ...asked, files: chosen.files } : asked;
 		// The healer runs the test it repairs itself; a run beside it would share the browser's
 		// session and the test results folder; so does the planner with its seed test. And code the
 		// healer wrote runs only after a person has read it.
@@ -90,7 +129,11 @@ export const startTestRun = command(
 		if (!result.ok) error(409, result.error);
 		await recordActivity(
 			'Started a run',
-			input.files?.length ? input.files.join(', ').slice(0, 300) : 'all tests'
+			chosen
+				? `${chosen.about}: ${chosen.files.length} tests`
+				: input.files?.length
+					? input.files.join(', ').slice(0, 300)
+					: 'all tests'
 		);
 		await getRuns().refresh();
 		return { id: result.id };
