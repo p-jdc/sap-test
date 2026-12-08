@@ -161,7 +161,7 @@ function messageLines(outline: ProcessOutline): string[] {
 	const byId = new Map(outline.steps.map((s) => [s.id, s]));
 	const end = ({ step, pool }: MessageEnd) => {
 		const found = step === undefined ? undefined : byId.get(step);
-		if (!found) return `pool "${plain(pool ?? '')}"`;
+		if (!found) return pool ? `pool "${plain(pool)}"` : 'a pool without a name';
 		return `"${plain(stepTitle(found))}"${found.pool ? ` (${plain(found.pool)})` : ''}`;
 	};
 	return (outline.messages ?? []).map(

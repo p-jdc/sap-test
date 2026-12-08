@@ -111,6 +111,35 @@ describe('processOutline', () => {
 		expect(read.messages).toBeUndefined();
 	});
 
+	test('keeps an attribute with a colour in its ID, a message to a pool without a name, and text that spells out a reference', () => {
+		const read = processOutline(
+			`<definitions xmlns:signavio="http://www.signavio.com">
+				<collaboration>
+					<participant id="p1" name="Sales" processRef="p"/>
+					<participant id="p2" name=""/>
+					<messageFlow sourceRef="a" targetRef="p2"/>
+				</collaboration>
+				<process id="p">
+					<task id="a" name="Paint &amp; ship&#10;now">
+						<documentation>Write &amp;#60;p&amp;#62; and &amp;#10; as they are, R&amp;D &#38; more.</documentation>
+						<extensionElements>
+							<signavio:signavioMetaData metaKey="bgcolor" metaValue="#fff"/>
+							<signavio:signavioMetaData metaKey="meta-colorcode" metaValue="RAL 9010"/>
+						</extensionElements>
+					</task>
+				</process>
+			</definitions>`
+		);
+		expect(read.steps[0]).toMatchObject({
+			name: 'Paint & ship now',
+			details: {
+				documentation: 'Write &#60;p&#62; and &#10; as they are, R&D & more.',
+				attributes: [{ key: 'meta-colorcode', value: 'RAL 9010' }]
+			}
+		});
+		expect(read.messages).toEqual([{ from: { step: 'a' }, to: { pool: '' } }]);
+	});
+
 	test('reads a diagram with a prefix, without pools or lanes, and one that runs in a circle', () => {
 		const circle = processOutline(
 			wrap(`<bpmn:process id="p">

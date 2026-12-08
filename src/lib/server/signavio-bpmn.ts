@@ -54,6 +54,8 @@ const parser = new XMLParser({
 	isArray: (_name, _path, _leaf, isAttribute) => !isAttribute,
 	parseTagValue: false,
 	parseAttributeValue: false,
+	// References are decoded here, once (see `decoded`).
+	processEntities: false,
 	ignoreDeclaration: true,
 	ignorePiTags: true
 });
@@ -77,20 +79,28 @@ const texts = (node: XmlNode, name: string): string[] => {
 	return value
 		.map((v: unknown) => (isNode(v) ? v['#text'] : v))
 		.filter((v) => typeof v === 'string')
-		.map((v) => v.trim());
+		.map((v) => decoded(v).trim());
 };
 
-/** Numeric references decoded (Signavio writes a line break in a label as `&#10;`). */
+const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+
+/**
+ * The references of XML decoded, each once: the parser leaves them as they are written
+ * (`processEntities` is off), so that `&amp;#10;`, which spells out a reference, stays the text
+ * `&#10;`, while `&#10;` is the line break Signavio writes into a label.
+ */
 const decoded = (value: string): string =>
-	value.replaceAll(/&#(x[0-9a-f]+|\d+);/gi, (ref, code: string) => {
+	value.replaceAll(/&(amp|lt|gt|quot|apos|#x[0-9a-f]+|#\d+);/gi, (ref, code: string) => {
+		const named = NAMED[code.toLowerCase()];
+		if (named !== undefined) return named;
 		const point =
-			code.startsWith('x') || code.startsWith('X')
-				? Number.parseInt(code.slice(1), 16)
-				: Number(code);
+			code[1] === 'x' || code[1] === 'X'
+				? Number.parseInt(code.slice(2), 16)
+				: Number(code.slice(1));
 		return point > 0 && point <= 0x10_ffff ? String.fromCodePoint(point) : ref;
 	});
 
-/** An attribute, with numeric references decoded. */
+/** An attribute's value. */
 const attribute = (node: XmlNode, name: string): string => {
 	const value = node[`@${name}`];
 	return typeof value === 'string' ? decoded(value) : '';
@@ -120,7 +130,7 @@ const ENTITIES: Record<string, string> = {
 
 /** Text a person wrote, without the editor's formatting: paragraphs as lines. */
 function plainText(raw: string, length = TEXT_LENGTH): string {
-	let text = decoded(raw);
+	let text = raw;
 	if (MARKUP.test(text)) {
 		text = text
 			.replaceAll(/<br\b[^>]{0,300}>|<\/(?:p|div|li|h[1-6])>/gi, '\n')
@@ -149,8 +159,12 @@ const documentation = (node: XmlNode): string =>
 const extensions = (node: XmlNode, name: string): XmlNode[] =>
 	children(node, 'extensionElements').flatMap((e) => children(e, name));
 
-/** How the drawing looks, which says nothing about the process. */
-const LOOKS = /colou?r|^font|^(?:x|y|width|height|bounds)$/i;
+/**
+ * How the drawing looks, which says nothing about the process: the keys Signavio uses for it, as a
+ * whole. An attribute of the workspace that only has such a word in its ID is kept.
+ */
+const LOOKS =
+	/^(?:(?:bg|border|font|text|background)?-?colou?r|font(?:-?(?:size|family|style|weight))?|x|y|width|height|bounds)$/i;
 
 /** A value as text: a list as its entries; nothing for what is empty. */
 function metaValue(raw: string): string {
@@ -437,7 +451,7 @@ export function processOutline(xml: string): ProcessOutline {
 	const end = (ref: string): MessageEnd | undefined => {
 		if (stepIds.has(ref)) return { step: ref };
 		const pool = participants.get(ref);
-		return pool ? { pool } : undefined;
+		return pool === undefined ? undefined : { pool };
 	};
 	const messages: ProcessMessage[] = [];
 	for (const collaboration of children(definitions, 'collaboration'))
