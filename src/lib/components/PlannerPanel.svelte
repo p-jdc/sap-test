@@ -16,6 +16,7 @@
 		stopPlanner
 	} from '#lib/remote/planner.remote.js';
 	import { getEnvStatus } from '#lib/remote/specs.remote.js';
+	import type { GeneratorRuns } from '#lib/shared/types.js';
 
 	/**
 	 * `plan`, the planner: describe a business process, and the AI explores the application in a
@@ -177,6 +178,13 @@
 			reviewing = false;
 		}
 	}
+	/** What the generator's own runs of a test showed, beside its file name. */
+	function ranText(ran: GeneratorRuns | undefined) {
+		if (ran === undefined) return '';
+		if (ran.changed) return ' · written again after the generator ran it: this code has not run';
+		const runs = ran.runs > 1 ? ` (${ran.runs} runs)` : '';
+		return ` · ${ran.last ?? 'not finished'} in the generator's own run${runs}`;
+	}
 	const reviewText = {
 		run: 'You read these tests and ran them.',
 		kept: 'You read these tests and kept them.',
@@ -226,8 +234,10 @@
 <ui5-message-strip design="Information" hide-close-button>
 	{#if writing}
 		Choose a plan you have read and corrected, and the AI generator walks through its scenarios in
-		the application, in a browser of its own, and writes one test for each. It runs none of them:
-		you read the tests first, and until then no test runs in this app.
+		the application, in a browser of its own, and writes one test for each. Where the app can keep a
+		test inside a boundary of the operating system (on macOS, for an application without sign-in),
+		the generator runs each test there and corrects it; elsewhere it runs none. Either way you read
+		the tests first, and until then no test runs in this app.
 		{#if view.technical}
 			The generator is the agent of
 			<span class="mono">.claude/agents/playwright-test-generator.md</span>; its tests go to
@@ -422,9 +432,11 @@ either way, and the e2e test waits for this before it checks that no "off" messa
 				{#if unread.length > 0}
 					<ui5-message-strip design="Critical" hide-close-button>
 						The generator wrote {unread.length === 1 ? 'a test' : `${unread.length} tests`} that nobody
-						has read. {unread.length === 1 ? 'It has' : 'They have'} not been run, and until you have
-						read {unread.length === 1 ? 'it' : 'them'} no test runs in this app. Read the code below,
-						then run, keep or discard {unread.length === 1 ? 'it' : 'them'}.
+						has read. Whether the generator ran {unread.length === 1 ? 'it' : 'them'} itself is shown
+						beside the file; until you have read {unread.length === 1 ? 'it' : 'them'} no test runs in
+						this app. Read the code below, then run, keep or discard {unread.length === 1
+							? 'it'
+							: 'them'}.
 					</ui5-message-strip>
 					<div class="row">
 						<ui5-button
@@ -453,7 +465,11 @@ either way, and the e2e test waits for this before it checks that no "off" messa
 				{#each tests as test (test.file)}
 					<details open={test.unread || undefined} data-test={test.file}>
 						<summary class="mono">
-							{test.file}{test.code === null ? ' (removed)' : test.unread ? ' (not read yet)' : ''}
+							{test.file}{test.code === null
+								? ' (removed)'
+								: test.unread
+									? ' (not read yet)'
+									: ''}{ranText(test.ran)}
 						</summary>
 						{#if test.code !== null}<pre class="plan">{test.code}</pre>{/if}
 					</details>

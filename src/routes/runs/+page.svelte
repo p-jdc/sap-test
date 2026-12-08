@@ -3,7 +3,8 @@
 	import StatusTag from '#lib/components/StatusTag.svelte';
 	import { homeHref, runHref, testsHref } from '#lib/client/links.js';
 	import { view } from '#lib/client/view.svelte.js';
-	import { duration, scopeLabel, when } from '#lib/shared/format.js';
+	import { scopeLabel, when } from '#lib/shared/format.js';
+	import { plainDuration } from '#lib/shared/handover.js';
 	import { getOlderRuns, getRuns } from '#lib/remote/runs.remote.js';
 	import type { RunMeta } from '#lib/shared/types.js';
 
@@ -30,13 +31,24 @@
 
 {#snippet row(r: RunMeta)}
 	<ui5-table-row interactive onclick={() => goto(runHref(r.id))} style="cursor: pointer">
-		<ui5-table-cell><a href={runHref(r.id)}>{when(r.startedAt)}</a></ui5-table-cell>
+		<ui5-table-cell>
+			<div>
+				<a href={runHref(r.id)}>{r.name ?? when(r.startedAt)}</a>
+				{#if r.name}<div class="muted">{when(r.startedAt)}</div>{/if}
+			</div>
+		</ui5-table-cell>
 		<ui5-table-cell><StatusTag status={r.status} /></ui5-table-cell>
 		<ui5-table-cell>
 			{r.stats.passed} passed · {r.stats.failed} failed · {r.stats.skipped} skipped
 		</ui5-table-cell>
 		<ui5-table-cell>
-			{r.finishedAt ? duration(Date.parse(r.finishedAt) - Date.parse(r.startedAt)) : '…'}
+			{r.finishedAt
+				? plainDuration(
+						Date.parse(r.finishedAt) - Date.parse(r.startedAt),
+						view.technical,
+						'under a second'
+					)
+				: '…'}
 		</ui5-table-cell>
 		{#if view.technical}
 			<ui5-table-cell class="mono">
@@ -66,7 +78,7 @@
 {:else}
 	<ui5-table>
 		<ui5-table-header-row slot="headerRow">
-			<ui5-table-header-cell width="12rem">Started</ui5-table-header-cell>
+			<ui5-table-header-cell width="16rem">Run</ui5-table-header-cell>
 			<ui5-table-header-cell width="8rem">Result</ui5-table-header-cell>
 			<ui5-table-header-cell width="16rem">Tests</ui5-table-header-cell>
 			<ui5-table-header-cell width="7rem">Duration</ui5-table-header-cell>

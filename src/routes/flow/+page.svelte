@@ -20,6 +20,7 @@
 	import { matchFlow } from '#lib/shared/flow-match.js';
 	import { overlaySteps } from '#lib/shared/flow-overlay.js';
 	import { duration, kindLabel, LOCATOR_LABEL, statusLabel, when } from '#lib/shared/format.js';
+	import { plainDuration } from '#lib/shared/handover.js';
 	import { describeStep } from '#lib/shared/step-text.js';
 	import { getSpecSource, getSpecs } from '#lib/remote/specs.remote.js';
 	import { getRun, getRuns, startTestRun, watchRunLive } from '#lib/remote/runs.remote.js';
@@ -102,7 +103,10 @@
 				position: { x: 0, y: y(steps.length) },
 				data: {
 					label: end ? `Test ${statusLabel(end).toLowerCase()}` : 'End',
-					sub: runTest?.duration === undefined ? undefined : duration(runTest.duration),
+					sub:
+						runTest?.duration === undefined
+							? undefined
+							: plainDuration(runTest.duration, view.technical) || undefined,
 					status: end
 				},
 				draggable: false
@@ -192,13 +196,15 @@
 		<ui5-select id="run-picker" onchange={pickRun} style="min-width: 260px">
 			{#each runs.current?.runs ?? [] as r (r.id)}
 				<ui5-option data-id={r.id} selected={r.id === runId || undefined}>
-					{r.id === active ? '● live · ' : ''}{when(r.startedAt)} · {statusLabel(r.status)}
+					{r.id === active ? '● live · ' : ''}{r.name ? `${r.name} · ` : ''}{when(r.startedAt)} · {statusLabel(
+						r.status
+					)}
 				</ui5-option>
 			{/each}
 			<!-- The list holds the newest runs only; a run opened from further back still shows. -->
 			{#if run && !runs.current?.runs.some((r) => r.id === run.id)}
 				<ui5-option data-id={run.id} selected>
-					{when(run.startedAt)} · {statusLabel(run.status)}
+					{run.name ? `${run.name} · ` : ''}{when(run.startedAt)} · {statusLabel(run.status)}
 				</ui5-option>
 			{/if}
 		</ui5-select>
@@ -249,7 +255,9 @@
 					<div class="row">
 						<StatusTag status={runTest.running ? 'running' : runTest.status} />
 						<span class="muted">
-							{duration(runTest.duration)}{runTest.retry ? ` · retry ${runTest.retry}` : ''}
+							{plainDuration(runTest.duration, view.technical)}{runTest.retry
+								? ` · retry ${runTest.retry}`
+								: ''}
 						</span>
 						{#if run}<a href={runHref(run.id)}>Open the whole run</a>{/if}
 					</div>
@@ -320,8 +328,10 @@
 									status={selectedOverlay.status}
 									label={selectedOverlay.status === 'skipped' ? 'Not reached' : undefined}
 								/>
-								{#if selectedOverlay.duration !== undefined}
-									<span class="muted">took {duration(selectedOverlay.duration)}</span>
+								{#if selectedOverlay.duration !== undefined && plainDuration(selectedOverlay.duration, view.technical)}
+									<span class="muted">
+										took {plainDuration(selectedOverlay.duration, view.technical)}
+									</span>
 								{/if}
 							</div>
 						{:else}

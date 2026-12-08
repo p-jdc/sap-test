@@ -13,8 +13,9 @@ const INTERACTABLE = 'button,select,input,[role=button],[role=checkbox],[role=ra
 const TYPING = new Set(['INPUT', 'SELECT']);
 
 interface Ui5Control {
-	getMetadata(): { hasProperty(name: string): boolean };
+	getMetadata(): { hasProperty(name: string): boolean; getName(): string };
 	isA?(type: string): boolean;
+	getDomRef?(): Element | null;
 }
 interface Ui5Window {
 	sap?: {
@@ -59,11 +60,30 @@ function isField(control: Ui5Control): boolean {
 }
 
 /**
+ * Whether one of the elements belongs to another control of the same type: the control holds
+ * controls of its own kind, as a side navigation entry holds its sub-entries.
+ */
+function holdsItsOwnKind(control: Ui5Control, inner: Element[], win: Window): boolean {
+	try {
+		const type = control.getMetadata().getName();
+		return inner.some((element) => {
+			const other = controlAt(element, win);
+			return other !== undefined && other !== control && other.getMetadata().getName() === type;
+		});
+	} catch {
+		return false;
+	}
+}
+
+/**
  * The element for a matched control, given the control's root element:
  * - for a field, the element that takes the typing or the click: the one the control renders
  *   itself (the <input> of an Input), else the one of the control it wraps (SmartField, the
  *   filter field of a filter bar), as the fork does: `fill` needs that element;
  * - an <input> or <select> the control renders itself, whatever the control is;
+ * - for a control that holds controls of its own kind (a side navigation entry with sub-entries),
+ *   the part it renders itself (the entry's link): the middle of its root lies on a sub-entry,
+ *   so a click on the root would open that one;
  * - otherwise the control's root. A row, a list, a table, a dialog or a page is not one of the
  *   buttons or check boxes in it, also not one it renders itself (the select-all cell of a grid
  *   table): its root has the control's text and its place on the screen.
@@ -78,7 +98,21 @@ export function elementOf(root: Element, win: Window): Element {
 	if (!control) return candidates[0];
 	const own = candidates.find((inner) => controlAt(inner, win) === control);
 	if (isField(control)) return own ?? candidates[0];
-	return own && TYPING.has(own.tagName) ? own : root;
+	if (own && TYPING.has(own.tagName)) return own;
+	return own && holdsItsOwnKind(control, candidates, win) ? own : root;
+}
+
+/**
+ * Where a chained search looks: inside the whole control when the scope is the element a UI5
+ * locator resolved it to. An entry with sub-entries resolves to its link, and its sub-entries lie
+ * beside that link, inside the entry's root. Any other scope stays as it is.
+ */
+function searchArea(scope: Node, win: Window): Node {
+	if (scope.nodeType !== 1 /* an element */) return scope;
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- checked above: an element
+	const element = scope as Element;
+	const root = controlAt(element, win)?.getDomRef?.();
+	return root && root !== element && elementOf(root, win) === element ? root : scope;
 }
 
 /**
@@ -87,8 +121,9 @@ export function elementOf(root: Element, win: Window): Element {
  * the whole page for any scope.
  */
 export function elementsOf(roots: Element[], scope: Node, win: Window): Element[] {
+	const area = searchArea(scope, win);
 	const inScope = (element: Element) =>
-		scope.nodeType === 9 /* a document */ || scope === element || scope.contains(element);
+		area.nodeType === 9 /* a document */ || area === element || area.contains(element);
 	const found = new Set<Element>();
 	for (const root of roots) if (inScope(root)) found.add(elementOf(root, win));
 	return [...found];

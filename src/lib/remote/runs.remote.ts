@@ -13,10 +13,18 @@ import {
 	testSteps,
 	watchRun
 } from '#lib/server/runner.js';
-import { PILOT_STREAK, readRunState, runsPage, stability } from '#lib/server/runs-store.js';
+import {
+	labelRun,
+	PILOT_STREAK,
+	readRunState,
+	runLabel,
+	runsPage,
+	stability
+} from '#lib/server/runs-store.js';
 import { linkedSelection } from '#lib/server/signavio-coverage.js';
 import { importedProcess } from '#lib/server/signavio-store.js';
 import { listSpecs } from '#lib/server/specs.js';
+import { RUN_NAME_MAX, RUN_NOTE_MAX } from '#lib/shared/types.js';
 
 const runId = z.string().regex(/^[0-9]{8}-[0-9]{6}-[a-z0-9]{4}$/);
 
@@ -26,7 +34,25 @@ export const getRuns = query(() => ({ ...runsPage(), active: activeRunId() }));
 /** The page of runs after the run `before`, for "show older results". */
 export const getOlderRuns = query(runId, (before) => runsPage(before).runs);
 
-export const getRun = query(runId, (id) => getLiveState(id) ?? readRunState(id));
+export const getRun = query(runId, (id) => {
+	const live = getLiveState(id);
+	return live ? { ...live, ...runLabel(id) } : readRunState(id);
+});
+
+/** Gives a run a name and a note, so its result can be handed over; empty texts take them away. */
+export const nameRun = command(
+	z.object({
+		id: runId,
+		name: z.string().max(RUN_NAME_MAX),
+		note: z.string().max(RUN_NOTE_MAX)
+	}),
+	async ({ id, ...label }) => {
+		if (!labelRun(id, label)) error(404, 'This result no longer exists.');
+		await recordActivity('Named a run', id);
+		await getRuns().refresh();
+		await getRun(id).refresh();
+	}
+);
 
 /**
  * A running run as a stream of snapshots, each reduced to what the asking page shows: see LiveView.

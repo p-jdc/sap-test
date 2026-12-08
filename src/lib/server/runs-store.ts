@@ -63,7 +63,9 @@ function toMeta(row: RunRow): RunMeta {
 		status: row.status,
 		files: row.files,
 		...(row.grep === null ? {} : { grep: row.grep }),
-		stats: { total: row.total, passed: row.passed, failed: row.failed, skipped: row.skipped }
+		stats: { total: row.total, passed: row.passed, failed: row.failed, skipped: row.skipped },
+		...(row.name ? { name: row.name } : {}),
+		...(row.note ? { note: row.note } : {})
 	});
 }
 
@@ -290,6 +292,29 @@ export function readRunState(id: string): RunState | null {
 		hasReport: existsSync(join(dir, 'report/index.html')),
 		...(row.artifactsRemovedAt ? { artifactsRemoved: true } : {})
 	};
+}
+
+/** The name and note a person gave a run; a running run's state in memory does not carry them. */
+export function runLabel(id: string): { name?: string; note?: string } {
+	const row = history()
+		.select({ name: run.name, note: run.note })
+		.from(run)
+		.where(eq(run.id, id))
+		.get();
+	return { ...(row?.name ? { name: row.name } : {}), ...(row?.note ? { note: row.note } : {}) };
+}
+
+/** Names a run and notes something on it; empty texts take them away. False for an unknown run. */
+export function labelRun(id: string, label: { name: string; note: string }): boolean {
+	const name = label.name.trim() || null;
+	const note = label.note.trim() || null;
+	const named = history()
+		.update(run)
+		.set({ name, note })
+		.where(eq(run.id, id))
+		.returning({ id: run.id })
+		.all();
+	return named.length > 0;
 }
 
 /** The steps of one test of a stored run, without reading the run's log. */

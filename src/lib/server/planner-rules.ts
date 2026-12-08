@@ -377,7 +377,7 @@ export function describePlannerTool(tool: string, input: ToolInput): string {
 		case 'sap_locator_check':
 			return `Checks a locator${quoted(input.controlType)}`;
 		case 'test_run':
-			return 'Wants to run a test';
+			return `Runs the test${quoted(Array.isArray(input.locations) ? input.locations[0] : undefined)}`;
 		case 'planner_save_plan':
 			return `Saves the plan${quoted(input.fileName)}`;
 		case 'browser_navigate':
