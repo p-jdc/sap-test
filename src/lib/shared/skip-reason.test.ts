@@ -91,10 +91,15 @@ describe('skipWhy', () => {
 			why: 'signIn',
 			system: 'S/4HANA'
 		});
-		// The sign-in of another system failed: that is not why this one was skipped.
+		// The system is not the one whose sign-in failed by today's lists, which may have changed
+		// since the run: the failed sign-in is still the reason, without a name.
 		expect(skipWhy({}, ctx({ tests, system: { id: 'ewm', title: 'EWM' } }))).toEqual({
-			why: 'unknown'
+			why: 'signIn'
 		});
+		// A test whose file is gone or renamed since has no system at all.
+		expect(skipWhy({}, ctx({ tests }))).toEqual({ why: 'signIn' });
+		// What the test said itself still comes first.
+		expect(skipWhy({ skip: { kind: 'fixme' } }, ctx({ tests }))).toEqual({ why: 'notReady' });
 		// A sign-out that failed says nothing about the tests.
 		const out = [{ setup: true, status: 'failed' as const, title: 'sign out of S/4HANA' }];
 		expect(skipWhy({}, ctx({ tests: out, system: { id: 'sap', title: 'S/4HANA' } }))).toEqual({

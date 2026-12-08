@@ -54,16 +54,14 @@ export function mayStopRecording(user?: Pick<Person, 'id' | 'role'>): boolean {
 }
 
 /**
- * How many checks a recorded test makes: its `expect(…)` calls, also `expect.soft` and
- * `expect.poll`, outside of comments. The recorders write one per check the person asked for.
+ * How many checks a recorded test makes: its statements that start with `expect(…)`, also
+ * `expect.soft` and `expect.poll`. The recorders write one such line per check the person asked
+ * for. Counted by line and not by removing comments first: a `/*` inside a string (an address,
+ * a glob) would otherwise take the checks after it with it.
  */
 export function countChecks(source: string): number {
-	const code = source
-		.replaceAll(/\/\*[\s\S]*?\*\//g, '')
-		.split('\n')
-		.filter((line) => !line.trimStart().startsWith('//'))
-		.join('\n');
-	return code.match(/\bexpect(?:\.soft|\.poll)?\s*\(/g)?.length ?? 0;
+	const check = /^(?:await\s+)?expect(?:\.soft|\.poll)?\s*\(/;
+	return source.split('\n').filter((line) => check.test(line.trimStart())).length;
 }
 
 export function recorderState(): RecorderState {

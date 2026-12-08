@@ -767,9 +767,13 @@ describe('countChecks', () => {
 			"\tawait expect(page.getByText('Order 4711 saved')).toBeVisible();",
 			"\tawait expect.soft(page.getByLabel('Status')).toHaveValue('Open');",
 			'\t/* expect(1).toBe(1) */',
+			// A glob in a string is no comment: the check after it counts.
+			"\tawait page.waitForURL('**/*');",
+			"\tawait expect(page).toHaveTitle('Orders');",
+			"\tawait page.goto('https://sap.example.com/*/');",
 			'});'
 		].join('\n');
-		expect(recorder.countChecks(spec)).toBe(2);
+		expect(recorder.countChecks(spec)).toBe(3);
 		expect(recorder.countChecks("import { test, expect } from '../../sap-plugin';\n")).toBe(0);
 	});
 });

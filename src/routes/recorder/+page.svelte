@@ -89,11 +89,18 @@
 
 	/** The name of the last recording: what was typed, else the saved file's. */
 	const lastName = $derived(name.trim() || (saved ? specName(saved) : ''));
+	// The folder of the recording that was saved, and the next name no test file in it has.
+	const savedFolder = $derived(saved?.slice(0, saved.lastIndexOf('/')));
+	const againName = $derived(
+		nextName(
+			lastName,
+			(slug) => specs.current?.some((f) => f.file === `${savedFolder}/${slug}.spec.ts`) ?? false
+		)
+	);
 	/** Records once more under the next free name; a saved test is never overwritten. */
 	async function again() {
-		name = nextName(lastName);
-		// The folder of the recording that was saved, if the list still has it.
-		const folder = saved?.slice(0, saved.lastIndexOf('/'));
+		const folder = savedFolder;
+		name = againName;
 		const same = targets.find(
 			(t) => t.target.folder === folder || t.target.noLoginFolder === folder
 		);
@@ -311,8 +318,8 @@
 							Record it again
 						</ui5-button>
 						<span class="muted">
-							The new recording is saved as “{nextName(lastName)}”; the one without a check stays
-							under Tests.
+							The new recording is saved as “{againName}”; the one without a check stays under
+							Tests.
 						</span>
 					</div>
 				</ui5-message-strip>

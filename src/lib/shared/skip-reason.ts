@@ -109,8 +109,10 @@ export function skipWhy(test: Pick<RunTest, 'skip'>, ctx: SkipContext): SkipWhy 
 	const signIns = failedSignIns(ctx);
 	if (ctx.system && signIns.titles.includes(ctx.system.title))
 		return { why: 'signIn', system: ctx.system.title };
-	// A failed sign-in the app cannot match to a system: it may be this test's.
-	if (signIns.any && signIns.titles.length === 0) return { why: 'signIn' };
+	// A run whose sign-in failed leaves the tests it did not start skipped without a reason
+	// (runner.ts). Which system this test needed may no longer be known (its file was renamed, the
+	// system was), so the failed sign-in stands as the reason, without a name.
+	if (signIns.any) return { why: 'signIn' };
 	// A run from before reasons were recorded: say what is known now, as a guess.
 	const system = ctx.systems.find((s) => s.id === ctx.system?.id);
 	const isSet = ctx.isSet;
