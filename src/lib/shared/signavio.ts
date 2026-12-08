@@ -82,6 +82,76 @@ export interface ProcessStep {
 	inside?: string;
 	/** The steps the flow goes on to, with the label of the connection (a gateway's condition). */
 	next: { to: string; label?: string }[];
+	/** What the diagram says about the step beyond its label; absent where it says nothing. */
+	details?: StepDetails;
+}
+
+/** A data object, data store or IT system drawn at a step. */
+export interface StepData {
+	name: string;
+	/** `system`: what Signavio marks as an IT system. */
+	kind: 'data' | 'store' | 'system';
+	/** `in`: the step reads it; `out`: the step writes it; absent where the diagram does not say. */
+	direction?: 'in' | 'out';
+}
+
+/**
+ * What a diagram says about a step beyond its label. All of it is text people wrote in Signavio:
+ * the app shows it and writes it into a plan, and reads no instruction from it.
+ */
+export interface StepDetails {
+	/** The step's description, as plain text. */
+	documentation?: string;
+	/**
+	 * The attributes Signavio exports with the step, for example a transaction or an application a
+	 * workspace defined as a custom attribute. The key is the attribute's ID in the workspace.
+	 */
+	attributes?: { key: string; value: string }[];
+	/** The data objects, data stores and IT systems connected to the step. */
+	data?: StepData[];
+	/** The text notes attached to the step. */
+	notes?: string[];
+	/** For a call activity: the process it calls, as the diagram names it. */
+	calls?: string;
+}
+
+/** One thing a diagram says about a step, as a pair to show. */
+export interface StepFact {
+	label: string;
+	value: string;
+	/** The label is an attribute's ID in the workspace, not a word. */
+	technical?: boolean;
+}
+
+const names = (of: StepData[]) => of.map((d) => d.name).join(', ');
+
+/** What a diagram says about a step, in the order a person reads it; the description comes apart. */
+export function stepFacts(details: StepDetails): StepFact[] {
+	const data = details.data ?? [];
+	const other = data.filter((d) => d.kind !== 'system');
+	const facts: StepFact[] = [
+		...(details.attributes ?? []).map((a) => ({ label: a.key, value: a.value, technical: true })),
+		{ label: 'IT system', value: names(data.filter((d) => d.kind === 'system')) },
+		{ label: 'Reads', value: names(other.filter((d) => d.direction === 'in')) },
+		{ label: 'Writes', value: names(other.filter((d) => d.direction === 'out')) },
+		{ label: 'Data', value: names(other.filter((d) => d.direction === undefined)) },
+		...(details.notes ?? []).map((value) => ({ label: 'Note', value })),
+		{ label: 'Calls the process', value: details.calls ?? '' }
+	];
+	return facts.filter((f) => f.value !== '');
+}
+
+/** One end of a message between pools: a step, or a pool as a whole. */
+export interface MessageEnd {
+	step?: string;
+	pool?: string;
+}
+
+/** A message one pool sends to another. */
+export interface ProcessMessage {
+	from: MessageEnd;
+	to: MessageEnd;
+	label?: string;
 }
 
 /** What a kind of step is called on the pages. */
@@ -100,8 +170,10 @@ export const stepTitle = (step: Pick<ProcessStep, 'name' | 'kind'>) =>
 
 /** A BPMN diagram as a list: its pools with their lanes, and its steps in the order of the flow. */
 export interface ProcessOutline {
-	pools: { name: string; lanes: string[] }[];
+	pools: { name: string; lanes: string[]; documentation?: string }[];
 	steps: ProcessStep[];
+	/** The messages between pools; absent where the diagram has none. */
+	messages?: ProcessMessage[];
 }
 
 /** A model with its steps. */
@@ -111,7 +183,7 @@ export interface SignavioProcess {
 }
 
 /** What can differ in a step between two imports of a model. */
-export type StepDifference = 'name' | 'kind' | 'lane' | 'flow';
+export type StepDifference = 'name' | 'kind' | 'lane' | 'flow' | 'details';
 
 /** A step that is in both imports, with what differs. */
 interface StepChange {

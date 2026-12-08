@@ -62,3 +62,19 @@ test('says what differs in a step that stayed: name, kind, lane, flow', () => {
 		now: { name: 'Create sales order' }
 	});
 });
+
+test('what the diagram says about a step counts as a change of its own', () => {
+	const described = step('a', 'Create order', {
+		details: {
+			documentation: 'With VA01.',
+			attributes: [{ key: 'meta-transaction', value: 'VA01' }]
+		}
+	});
+	const changes = compareOutlines(outline(step('a', 'Create order')), outline(described));
+	expect(changes.changed).toMatchObject([{ id: 'a', differs: ['details'] }]);
+	expect(compareOutlines(outline(described), outline({ ...described }))).toEqual({
+		added: [],
+		removed: [],
+		changed: []
+	});
+});

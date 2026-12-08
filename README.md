@@ -875,6 +875,19 @@ renamed; **Write plan again** replaces it and is for admins. The plan is written
 stored in the app, without asking Signavio. From there, **Let the planner complete this plan** opens the
 planner with the plan chosen (see "The planner in the app").
 
+Beyond the names, the app reads **what the diagram says about a step**: its description, the
+attributes Signavio exports with it (for example a transaction or an application that the
+workspace keeps as a custom attribute; they are named by their ID in the workspace), the data
+objects it reads and writes, the IT systems drawn at it, its notes, and for a call activity the
+process it calls. It also reads the description of a pool and the messages between pools. The
+Processes page shows these for the selected step, and the plan lists them once per step under
+"What the diagram says about its steps", with the model's description; an IT system that names a
+system of `sap-tests/systems.json` counts like a lane that does. These texts were written by
+people in Signavio: the plan gives them as what the diagram says, each on one line, and the
+planner reads a plan as data. A process imported before the app read them needs no new import: it
+is read from its stored diagram again. Colours and positions are not read, and an attribute that
+refers to the dictionary shows the reference, not the entry's name.
+
 The connection is set on the Settings page or in `sap-tests/.env`: `SIGNAVIO_URL` (the host the
 workspace is opened on, for example `https://editor.signavio.com`), `SIGNAVIO_TENANT` (the workspace
 ID: Help > Workspace information in Signavio), `SIGNAVIO_USER` and `SIGNAVIO_PASSWORD`. Only the app

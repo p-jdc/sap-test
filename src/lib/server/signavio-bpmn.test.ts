@@ -14,7 +14,7 @@ describe('processOutline', () => {
 	const outline = processOutline(ORDER_TO_CASH);
 
 	test('names the pool and its lanes, with labels on one line', () => {
-		expect(outline.pools).toEqual([
+		expect(outline.pools).toMatchObject([
 			{ name: 'Order to cash', lanes: ['Sales & Service (S/4HANA)', 'Warehouse (EWM)'] }
 		]);
 	});
@@ -65,6 +65,50 @@ describe('processOutline', () => {
 		expect(step('sid-blocked')?.kind).toBe('end');
 		// Data objects and the other pool, which has no process, are not steps.
 		expect(outline.steps.some((s) => s.name === 'Sales order')).toBe(false);
+	});
+
+	test('reads what the diagram says about a step: description, attributes, data, systems, notes', () => {
+		expect(outline.steps.find((s) => s.id === 'sid-order')?.details).toEqual({
+			// The editor's formatting is gone, its paragraphs are lines; other angle brackets stay.
+			documentation: 'Enter the order with VA01.\nQuantity < 100 needs no approval.',
+			// Without the drawing's colour and the attributes that hold nothing; a list as its entries.
+			attributes: [
+				{ key: 'meta-transaction', value: 'VA01' },
+				{ key: 'meta-apps', value: 'F1873, F3893' }
+			],
+			data: [
+				{ name: 'Customer order', kind: 'data', direction: 'in' },
+				// A reference without a label is called what it refers to.
+				{ name: 'Sales order', kind: 'data', direction: 'out' },
+				{ name: 'S/4HANA Sales', kind: 'system' }
+			],
+			notes: ['Only for domestic customers']
+		});
+		expect(outline.steps.find((s) => s.id === 'sid-timeout')?.details).toEqual({
+			attributes: [{ key: 'trigger', value: 'timer' }]
+		});
+		expect(outline.steps.find((s) => s.id === 'sid-pick')?.details).toBeUndefined();
+	});
+
+	test('reads the description of a pool and the messages between pools', () => {
+		expect(outline.pools[0]?.documentation).toBe("From the customer's order to the invoice.");
+		expect(outline.messages).toEqual([
+			{ from: { pool: 'Customer' }, to: { step: 'sid-start' }, label: 'Order' },
+			{ from: { step: 'sid-bill' }, to: { pool: 'Customer' } }
+		]);
+	});
+
+	test('a call activity names the process it calls; a description is cut at its limit', () => {
+		const read = processOutline(
+			wrap(`<bpmn:process id="p">
+				<bpmn:callActivity id="a" name="Bill" calledElement="Billing">
+					<bpmn:documentation>${'x'.repeat(5000)}</bpmn:documentation>
+				</bpmn:callActivity>
+			</bpmn:process>`)
+		);
+		expect(read.steps[0]?.details?.calls).toBe('Billing');
+		expect(read.steps[0]?.details?.documentation).toHaveLength(4000);
+		expect(read.messages).toBeUndefined();
 	});
 
 	test('reads a diagram with a prefix, without pools or lanes, and one that runs in a circle', () => {
