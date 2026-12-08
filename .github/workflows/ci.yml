@@ -20,7 +20,8 @@ jobs:
   sap-tests:
     name: sap-tests (types, spec discovery, plugin, Mock PLC, IDoc and API tests on mocks)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # A run takes about 10 minutes; installing Chromium alone has taken 10 on a slow day.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Node runs Playwright (the CLI's shebang); Bun only installs and runs scripts.
