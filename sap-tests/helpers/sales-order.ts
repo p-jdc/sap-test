@@ -1,5 +1,6 @@
 // Shared steps for tests of the S/4HANA sales chain: the API tests (tests/api/sales-order*.spec.ts)
 // and the UI tests that prepare or check their data over the API (tests/fiori, tests/webgui).
+import { randomBytes } from 'node:crypto';
 import type { HttpDestination } from '@sap-cloud-sdk/connectivity';
 import { desc } from '@sap-cloud-sdk/odata-v2';
 import { BigNumber } from 'bignumber.js';
@@ -26,8 +27,13 @@ const ORDER_TYPE = 'OR';
 const isMainItem = (higherLevelItem: string | null | undefined) =>
 	/^0*$/.test(higherLevelItem ?? '');
 
-/** A customer reference nobody else uses, to find the test's own documents. */
-export const newReference = () => `PW-${Date.now().toString(36).toUpperCase()}`;
+/**
+ * A customer reference nobody else uses, to find the test's own documents. The random part keeps
+ * tests apart that start in the same millisecond, in other workers or on other machines; the time
+ * shows when it was made. 22 characters of the 35 PurchaseOrderByCustomer allows.
+ */
+export const newReference = () =>
+	`PW-${Date.now().toString(36)}-${randomBytes(5).toString('hex')}`.toUpperCase();
 
 /** Codes a new standard order can use, copied from an existing one (see `findOrderTemplate`). */
 export interface OrderTemplate {
@@ -40,20 +46,32 @@ export interface OrderTemplate {
 	unit: string;
 }
 
+/** How many of the newest candidates `findOrderTemplate` reads to find one no test made. */
+const TEMPLATE_CANDIDATES = 50;
+
+/** Whether an order was made by a test: its customer reference comes from `newReference`. */
+const madeByTest = (purchaseOrderByCustomer: string | null | undefined) =>
+	(purchaseOrderByCustomer ?? '').startsWith('PW-');
+
 /**
  * Organization, customer and material from the newest standard order without delivery or billing
  * block that is not rejected, and its first main item with a material, so the test does not depend
  * on how the system's customizing and master data are named.
+ *
+ * Orders made by tests are skipped: with tests running side by side, the newest order may be one
+ * another test is still working with, such as one with a credit block or without stock. They are
+ * skipped here rather than in $filter, which needs only the filters every S/4HANA serves.
  */
 export async function findOrderTemplate(
 	client: SalesOrderClient,
 	sapApi: HttpDestination
 ): Promise<OrderTemplate> {
 	const { salesOrderApi: orders, salesOrderItemApi: items } = client;
-	const [template] = await orders
+	const candidates = await orders
 		.requestBuilder()
 		.getAll()
 		.select(
+			orders.schema.PURCHASE_ORDER_BY_CUSTOMER,
 			orders.schema.SALES_ORDER_TYPE,
 			orders.schema.SALES_ORGANIZATION,
 			orders.schema.DISTRIBUTION_CHANNEL,
@@ -73,12 +91,15 @@ export async function findOrderTemplate(
 		)
 		// The newest: old, migrated orders are the likeliest to use blocked material or types.
 		.orderBy(desc(orders.schema.SALES_ORDER))
-		.top(1)
+		.top(TEMPLATE_CANDIDATES)
 		.execute(sapApi);
-	expect(
-		template,
-		'the service returned no unblocked sales order to copy codes from'
-	).toBeDefined();
+	const template = candidates.find((order) => !madeByTest(order.purchaseOrderByCustomer));
+	if (!template)
+		throw new Error(
+			candidates.length > 0
+				? `the ${candidates.length} newest unblocked sales orders were all made by tests (reference PW-…): no order to copy codes from`
+				: 'the service returned no unblocked sales order to copy codes from'
+		);
 	const templateItem = template.toItem.find(
 		(item) => isMainItem(item.higherLevelItem) && item.material
 	);

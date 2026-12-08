@@ -1,5 +1,6 @@
-// Guide §4.3. Trace, screenshot and video are kept for every failed test;
-// workers: 1 until it is clear which tests can safely share data.
+// Guide §4.3. Trace, screenshot and video are kept for every failed test.
+// One test at a time against the systems under test, unless SAP_TEST_WORKERS says otherwise
+// (sap-plugin/workers.ts); the mock suites set their own number in package.json.
 import 'dotenv/config';
 import { defineConfig, devices } from '@playwright/test';
 import type { SapOptions } from './sap-plugin';
@@ -13,6 +14,7 @@ import {
 	signOutTag,
 	testFiles
 } from './sap-plugin/systems';
+import { testWorkers, WORKERS_SETTING } from './sap-plugin/workers';
 
 // Optional escape hatch for machines where `npx playwright install` cannot download
 // the browser build (CI sandboxes, locked-down laptops).
@@ -179,7 +181,7 @@ export default defineConfig<SapOptions>({
 	...(process.env.SAP_TESTS_OUTPUT_DIR ? { outputDir: process.env.SAP_TESTS_OUTPUT_DIR } : {}),
 	timeout: 120_000,
 	expect: { timeout: 15_000 },
-	workers: 1,
+	workers: testWorkers(process.env[WORKERS_SETTING]),
 	retries: process.env.CI ? 1 : 0,
 	reporter: [['html'], ['list']],
 	use: {
