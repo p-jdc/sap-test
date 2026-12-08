@@ -69,6 +69,9 @@ the session (`session.json`), the output of the static checks and Playwright's r
   against reading chance as progress, not a measurement of how much better a change is.
 - "Passed" on a demo app with mock data says the locators and the order of steps are right. It
   says nothing about sign-in, test data or waiting times of a real SAP system.
+- Inside the run boundary the app makes the same "can fail" check after each run of the generator
+  that passed and tells the generator when the changed copy passes too (README, "Whether a passed
+  test can fail"). So there the column measures what is left after that correction.
 - "Can fail" changes one value only, the last. It finds a test whose end result is not checked,
   not one that skips a check in the middle.
 - Not measured yet: whether the healer repairs a failed test.
