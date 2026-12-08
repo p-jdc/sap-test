@@ -29,7 +29,8 @@ function worldOf(emulator: Emulator) {
 
 /**
  * Lets the emulator's time pass until the assertion holds. If it never does, the assertion itself fails the
- * test, with its usual message.
+ * test, with its usual message. An error thrown by a timer's action fails the test as that error, not as the
+ * assertion that could no longer come true because of it.
  */
 async function eventually(emulator: Emulator, assertion: () => void, limitMs = 600_000) {
 	const holds = () => {
@@ -43,8 +44,9 @@ async function eventually(emulator: Emulator, assertion: () => void, limitMs = 6
 	try {
 		await worldOf(emulator).clock.until(holds, limitMs);
 	} catch (error) {
-		assertion();
-		// The assertion holds after all, so time stopped for another reason: a timer's action failed.
+		// Only the clock's own two errors mean "not reached"; anything else was thrown by a timer's action.
+		const notReached = error instanceof Error && error.message.startsWith('virtual clock:');
+		if (notReached) assertion();
 		throw error;
 	}
 }
@@ -76,6 +78,17 @@ const telegramTypes = (emulator: Emulator) =>
 		.log()
 		.filter((entry) => !entry.technical)
 		.map((entry) => `${entry.from}>${entry.to} ${entry.type}`);
+
+test('eventually: an error thrown by a timer fails the test as that error, not as the assertion', async ({
+	emulator
+}) => {
+	emulator.clock.setTimeout(() => {
+		throw new Error('the timer failed');
+	}, 10);
+
+	await expect(eventually(emulator, () => expect(1).toBe(2))).rejects.toThrow('the timer failed');
+	await expect(eventually(emulator, () => expect(1).toBe(2), 1000)).rejects.toThrow('toBe');
+});
 
 test('putaway: an HU from goods receipt is identified and stored via transfer car and crane', async ({
 	emulator,
