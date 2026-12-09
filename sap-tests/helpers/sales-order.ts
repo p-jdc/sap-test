@@ -27,13 +27,26 @@ const ORDER_TYPE = 'OR';
 const isMainItem = (higherLevelItem: string | null | undefined) =>
 	/^0*$/.test(higherLevelItem ?? '');
 
+/** How every customer reference a test makes starts. */
+const REFERENCE_PREFIX = 'PW-';
+
 /**
  * A customer reference nobody else uses, to find the test's own documents. The random part keeps
  * tests apart that start in the same millisecond, in other workers or on other machines; the time
- * shows when it was made. 22 characters of the 35 PurchaseOrderByCustomer allows.
+ * (`time`, now unless given) shows when it was made, also to `bun run test:leftovers`. 22
+ * characters of the 35 PurchaseOrderByCustomer allows.
  */
-export const newReference = () =>
-	`PW-${Date.now().toString(36)}-${randomBytes(5).toString('hex')}`.toUpperCase();
+export const newReference = (time = Date.now()) =>
+	`${REFERENCE_PREFIX}${time.toString(36)}-${randomBytes(5).toString('hex')}`.toUpperCase();
+
+/**
+ * When `newReference` made this reference, in milliseconds since 1970; undefined for any other
+ * value, such as a reference typed by hand that only starts like one.
+ */
+export function referenceTime(reference: string): number | undefined {
+	const time = /^PW-([0-9A-Z]{1,9})-[0-9A-F]{10}$/.exec(reference)?.[1];
+	return time === undefined ? undefined : Number.parseInt(time, 36);
+}
 
 /** Codes a new standard order can use, copied from an existing one (see `findOrderTemplate`). */
 export interface OrderTemplate {
@@ -51,7 +64,7 @@ const TEMPLATE_CANDIDATES = 50;
 
 /** Whether an order was made by a test: its customer reference comes from `newReference`. */
 const madeByTest = (purchaseOrderByCustomer: string | null | undefined) =>
-	(purchaseOrderByCustomer ?? '').startsWith('PW-');
+	(purchaseOrderByCustomer ?? '').startsWith(REFERENCE_PREFIX);
 
 /**
  * Organization, customer and material from the newest standard order without delivery or billing
@@ -115,7 +128,12 @@ export async function findOrderTemplate(
 	};
 }
 
-const deleteOrder = (client: SalesOrderClient, sapApi: HttpDestination, salesOrder: string) =>
+/** Deletes a sales order, with its items. */
+export const deleteOrder = (
+	client: SalesOrderClient,
+	sapApi: HttpDestination,
+	salesOrder: string
+) =>
 	client.salesOrderApi
 		.requestBuilder()
 		.delete(salesOrder)
@@ -227,4 +245,38 @@ export async function findSalesOrderByReference(
 		1
 	);
 	return found[0];
+}
+
+/** A sales order a test made, by its customer reference from `newReference`. */
+export interface TestOrder {
+	salesOrder: string;
+	reference: string;
+}
+
+/**
+ * Every sales order whose customer reference starts like one from `newReference`, at most `max`.
+ * The range `ge 'PW-' and lt 'PW.'` holds exactly those references ('.' follows '-'): it needs only
+ * comparisons, which every S/4HANA serves, not the filter function startswith.
+ */
+export async function findTestOrders(
+	client: SalesOrderClient,
+	sapApi: HttpDestination,
+	max: number
+): Promise<TestOrder[]> {
+	const { salesOrderApi: orders } = client;
+	const found = await orders
+		.requestBuilder()
+		.getAll()
+		.select(orders.schema.SALES_ORDER, orders.schema.PURCHASE_ORDER_BY_CUSTOMER)
+		.filter(
+			orders.schema.PURCHASE_ORDER_BY_CUSTOMER.greaterOrEqual(REFERENCE_PREFIX),
+			orders.schema.PURCHASE_ORDER_BY_CUSTOMER.lessThan('PW.')
+		)
+		.orderBy(orders.schema.SALES_ORDER)
+		.top(max)
+		.execute(sapApi);
+	return found.map(({ salesOrder, purchaseOrderByCustomer }) => ({
+		salesOrder,
+		reference: purchaseOrderByCustomer ?? ''
+	}));
 }

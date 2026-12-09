@@ -4,9 +4,7 @@
 // the API, run the business flow in the UI and check the result over the API again.
 import type { HttpDestination } from '@sap-cloud-sdk/connectivity';
 import { test as base, expect } from './index';
-import { isInsecureHttp } from './secure-url';
-import { signInSystems } from './systems';
-import { apiTarget } from './target';
+import { sapApiDestination } from './sap-api';
 import { apiOutboundDeliverySrv } from '../odata/clients/API_OUTBOUND_DELIVERY_SRV';
 import { apiSalesOrderSrv } from '../odata/clients/API_SALES_ORDER_SRV';
 import { gwsampleBasic } from '../odata/clients/GWSAMPLE_BASIC';
@@ -15,9 +13,6 @@ import { gwsampleBasic } from '../odata/clients/GWSAMPLE_BASIC';
 const createGwsample = () => gwsampleBasic();
 const createSalesOrder = () => apiSalesOrderSrv();
 const createOutboundDelivery = () => apiOutboundDeliverySrv();
-
-/** Registers an undo step for data the test created. */
-export type Cleanup = (label: string, undo: () => Promise<unknown>) => void;
 
 export interface SapApiFixtures {
 	/**
@@ -35,44 +30,6 @@ export interface SapApiFixtures {
 	salesOrder: ReturnType<typeof createSalesOrder>;
 	/** Typed client for the S/4HANA outbound delivery API API_OUTBOUND_DELIVERY_SRV (version 2). */
 	outboundDelivery: ReturnType<typeof createOutboundDelivery>;
-	/**
-	 * Undo steps run after the test, newest first, also when the test failed. A failing undo step
-	 * fails the test: data it leaves behind would break later runs.
-	 */
-	cleanup: Cleanup;
-}
-
-let warned = false;
-
-function sapApiDestination(): { destination?: HttpDestination; missing: string[] } {
-	const { SAP_API_URL: url, SAP_API_USERNAME: username, SAP_API_PASSWORD: password } = process.env;
-	const missing = [
-		!url && 'SAP_API_URL',
-		!username && 'SAP_API_USERNAME',
-		!password && 'SAP_API_PASSWORD'
-	].filter((name): name is string => !!name);
-	if (!url || !username || !password) return { missing };
-	// Basic authentication sends the password with every request.
-	if (isInsecureHttp(url))
-		throw new Error(
-			'SAP_API_URL must start with https://: over http:// the password would cross the network unencrypted.'
-		);
-	const target = apiTarget(signInSystems(), url, process.env.SAP_CLIENT || undefined);
-	if (target.problem) throw new Error(target.problem);
-	if (target.warning && !warned) {
-		warned = true;
-		console.warn(target.warning);
-	}
-	return {
-		missing,
-		destination: {
-			url,
-			username,
-			password,
-			authentication: 'BasicAuthentication',
-			sapClient: target.client
-		}
-	};
 }
 
 export const test = base.extend<SapApiFixtures>({
@@ -93,28 +50,8 @@ export const test = base.extend<SapApiFixtures>({
 	// oxlint-disable-next-line no-empty-pattern -- Playwright requires the destructuring form
 	outboundDelivery: async ({}, use) => {
 		await use(createOutboundDelivery());
-	},
-	// oxlint-disable-next-line no-empty-pattern -- Playwright requires the destructuring form
-	cleanup: async ({}, use) => {
-		const steps: { label: string; undo: () => Promise<unknown> }[] = [];
-		// Newest first, so an order is deleted before the product it uses.
-		await use((label, undo) => {
-			steps.unshift({ label, undo });
-		});
-		const failures: unknown[] = [];
-		for (const { label, undo } of steps) {
-			try {
-				await base.step(`cleanup: ${label}`, async () => {
-					await undo();
-				});
-			} catch (error) {
-				failures.push(error);
-			}
-		}
-		if (failures.length > 0)
-			throw new AggregateError(failures, `${failures.length} cleanup step(s) failed`);
 	}
 });
 
 export { expect };
-export type { Locator, Page } from './index';
+export type { Cleanup, Locator, Page } from './index';

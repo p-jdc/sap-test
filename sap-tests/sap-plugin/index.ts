@@ -225,6 +225,9 @@ export type SapOptions = {
 	allowPasswordInTrace: boolean;
 };
 
+/** Registers an undo step for data the test created. */
+export type Cleanup = (label: string, undo: () => Promise<unknown>) => void;
+
 export type SapFixtures = {
 	/**
 	 * A value of the test data catalog (test-data/catalog.ts) for the SAP system under test, from
@@ -233,10 +236,40 @@ export type SapFixtures = {
 	 * missing or does not match the catalog.
 	 */
 	testData: <K extends TestDataKey>(key: K) => TestDataValue<K>;
+	/**
+	 * Undo steps for data the test created, in every test: they run after it, newest first, also
+	 * when the test failed, timed out or the run was stopped. A failing undo step fails the test:
+	 * data it leaves behind would break later runs. Register a step before the step that creates
+	 * the data where the number is not known yet (a save in the UI), so a failure in between
+	 * still cleans up.
+	 */
+	cleanup: Cleanup;
 };
 
+type CleanupStep = { label: string; undo: () => Promise<unknown> };
+
+/**
+ * Runs and removes the undo steps in their order, each as a step of the report. Every step runs,
+ * also after one failed; then the failures fail the test.
+ */
+async function runCleanup(steps: CleanupStep[]) {
+	const failures: unknown[] = [];
+	for (let step = steps.shift(); step; step = steps.shift()) {
+		const { label, undo } = step;
+		try {
+			await base.step(`cleanup: ${label}`, async () => {
+				await undo();
+			});
+		} catch (error) {
+			failures.push(error);
+		}
+	}
+	if (failures.length > 0)
+		throw new AggregateError(failures, `${failures.length} cleanup step(s) failed`);
+}
+
 export const test = base.extend<
-	SapOptions & SapFixtures & { sapLoginRules: void },
+	SapOptions & SapFixtures & { sapLoginRules: void; sapCleanupSteps: CleanupStep[] },
 	{ sapSelectorEngines: void; sapNoPasswords: void }
 >({
 	system: [undefined, { option: true }],
@@ -273,6 +306,17 @@ export const test = base.extend<
 		};
 		await use(testData);
 	},
+	// oxlint-disable-next-line no-empty-pattern -- Playwright requires the destructuring form
+	sapCleanupSteps: async ({}, use) => {
+		await use([]);
+	},
+	cleanup: async ({ sapCleanupSteps }, use) => {
+		// Newest first, so an order is deleted before the product it uses.
+		await use((label, undo) => {
+			sapCleanupSteps.unshift({ label, undo });
+		});
+		await runCleanup(sapCleanupSteps);
+	},
 	// Read when the test starts, after the setup project has saved the session. Without the file
 	// (the setup was left out, e.g. with --no-deps), the test starts signed out.
 	storageState: async ({ system, storageState }, use) => {
@@ -305,9 +349,13 @@ export const test = base.extend<
 	],
 	// A failed test that ends on a WebGUI screen gets the status bar and open popups attached
 	// (webgui.ts). Only tests that use a page pay for it, and only when they fail.
-	page: async ({ page }, use, testInfo) => {
+	// The undo steps run here, while the page is still open, so a step can undo in the UI (VF11)
+	// however the test lists its fixtures: Playwright closes the page before `cleanup` ends when
+	// the test asks for `cleanup` first.
+	page: async ({ page, sapCleanupSteps }, use, testInfo) => {
 		await use(page);
 		if (testInfo.status !== testInfo.expectedStatus) await attachWebGUIState(page, testInfo);
+		await runCleanup(sapCleanupSteps);
 	},
 	// Every page of every context of this worker's browser gets the methods: the test's own page,
 	// popups, new tabs, and the pages of contexts a test opens itself (browser.newContext()).
