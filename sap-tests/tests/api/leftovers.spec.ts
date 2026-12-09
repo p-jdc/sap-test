@@ -50,8 +50,11 @@ test('lists test orders older than a day and keeps the newer ones', async ({
 	expect(found).toContainEqual({ salesOrder: recent.salesOrder, reference: newOne });
 	// The service applied the range: no order without a test reference.
 	expect(found.filter(({ reference }) => !reference.startsWith('PW-'))).toEqual([]);
-	// Read one at a time, the pages add up to the same orders.
-	expect(await findTestOrders(salesOrder, sapApi, 1)).toEqual(found);
+	// Read one at a time, the pages still reach both. Not the whole list: tests running side by
+	// side add, change and delete test orders between the two reads.
+	const onePerPage = await findTestOrders(salesOrder, sapApi, 1);
+	expect(onePerPage).toContainEqual({ salesOrder: old.salesOrder, reference: oldReference });
+	expect(onePerPage).toContainEqual({ salesOrder: recent.salesOrder, reference: newOne });
 
 	const output = await leftovers();
 	expect(oldPart(output)).toContain(`${old.salesOrder}  ${oldReference}`);

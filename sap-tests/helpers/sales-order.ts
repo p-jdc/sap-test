@@ -255,9 +255,11 @@ export interface TestOrder {
 
 /**
  * Every sales order whose customer reference starts like one from `newReference`, read
- * `pageSize` at a time until a page comes back empty: a service that pages at fewer rows cannot end the list
- * early. The range `ge 'PW-' and lt 'PW.'` holds exactly those references ('.' follows '-'): it
- * needs only comparisons, which every S/4HANA serves, not the filter function startswith.
+ * `pageSize` at a time. Each page starts after the last order number of the one before, not at a
+ * count ($skip): tests that delete orders meanwhile would shift the count past an order. It ends
+ * at an empty page, so a service that pages at fewer rows cannot end the list early. The range
+ * `ge 'PW-' and lt 'PW.'` holds exactly the test references ('.' follows '-'): it needs only
+ * comparisons, which every S/4HANA serves, not the filter function startswith.
  */
 export async function findTestOrders(
 	client: SalesOrderClient,
@@ -265,25 +267,28 @@ export async function findTestOrders(
 	pageSize = 500
 ): Promise<TestOrder[]> {
 	const { salesOrderApi: orders } = client;
-	const found = new Map<string, TestOrder>();
-	for (;;) {
+	const found: TestOrder[] = [];
+	for (let after: string | undefined; ;) {
 		const page = await orders
 			.requestBuilder()
 			.getAll()
 			.select(orders.schema.SALES_ORDER, orders.schema.PURCHASE_ORDER_BY_CUSTOMER)
 			.filter(
 				orders.schema.PURCHASE_ORDER_BY_CUSTOMER.greaterOrEqual(REFERENCE_PREFIX),
-				orders.schema.PURCHASE_ORDER_BY_CUSTOMER.lessThan('PW.')
+				orders.schema.PURCHASE_ORDER_BY_CUSTOMER.lessThan('PW.'),
+				...(after === undefined ? [] : [orders.schema.SALES_ORDER.greaterThan(after)])
 			)
 			.orderBy(orders.schema.SALES_ORDER)
-			.skip(found.size)
 			.top(pageSize)
 			.execute(sapApi);
-		if (page.length === 0) return [...found.values()];
-		const before = found.size;
+		if (page.length === 0) return found;
+		const last = page.at(-1)!.salesOrder;
+		if (last === after)
+			throw new Error(
+				`the sales order service returned order ${last} again: it ignores the filter`
+			);
+		after = last;
 		for (const { salesOrder, purchaseOrderByCustomer } of page)
-			found.set(salesOrder, { salesOrder, reference: purchaseOrderByCustomer ?? '' });
-		if (found.size === before)
-			throw new Error('the sales order service ignores $skip: it returned the same orders again');
+			found.push({ salesOrder, reference: purchaseOrderByCustomer ?? '' });
 	}
 }
