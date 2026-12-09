@@ -18,11 +18,13 @@ import {
 	appIsLocal,
 	browserFiles,
 	healerOptions,
-	moveBrowserFiles
+	moveBrowserFiles,
+	testEnv
 } from './healer.js';
 import { aiSwitch } from './ai/switches.js';
 import { playwrightCommand } from './node-cli.js';
 import { runBoundary, type Boundary } from './run-boundary.js';
+import { canFail, checked, CHECK_LIMIT_MS, checkCopy, type CanFail } from './can-fail.js';
 import { LOCATOR_CHECK_TOOL, locatorCheckCode, locatorCheckOutcome } from './locator-check.js';
 import { masker, sessionCookies } from './healer-mask.js';
 import {
@@ -168,7 +170,9 @@ const stateSchema = z.object({
 			z.object({
 				runs: z.number(),
 				last: z.enum(['passed', 'failed']).optional(),
-				changed: z.boolean().optional()
+				changed: z.boolean().optional(),
+				canFail: z.boolean().optional(),
+				canFailLine: z.number().optional()
 			})
 		)
 		.optional(),
@@ -434,7 +438,7 @@ function generatorTask(
 	const noRun = runs ? '' : ' and `test_run`';
 	const soNoRun = runs ? 'So you' : 'So you cannot run a test you wrote, and you';
 	const afterWriting = runs
-		? `Then run each test you wrote: \`test_run\` with its file as the only location, written exactly as you gave it to \`generator_write_test\`, and projects ["${project}"]. Only a test of this session runs, one at a time, at most ${MAX_RUNS} times each, and only if it imports from nowhere but the SAP plugin, sap-tests/helpers and sap-tests/test-data does not change its time limit, and has no \`test.fail\`, \`test.skip\`, \`test.fixme\` or \`.only\`. If it fails, read the error, correct the test by writing the whole file again, and run it again. Never remove or weaken an assertion to make a test pass: a version with fewer assertions than the one that ran is refused. A test that still fails after its last run stays as it is: a file you write again after its last run is shown to the reader as code that has not run. A run ends the browser session of the seed: set the page up again with \`generator_setup_page\` before you use the browser tools for the next scenario. A person still reads every test before the app runs it: say in your report for each test whether it passed, failed (with the error) or was not run, which locators you could not check or could not get unique, and which steps you were unsure of.`
+		? `Then run each test you wrote: \`test_run\` with its file as the only location, written exactly as you gave it to \`generator_write_test\`, and projects ["${project}"]. Only a test of this session runs, one at a time, at most ${MAX_RUNS} times each, and only if it imports from nowhere but the SAP plugin, sap-tests/helpers and sap-tests/test-data does not change its time limit, and has no \`test.fail\`, \`test.skip\`, \`test.fixme\` or \`.only\`. If it fails, read the error, correct the test by writing the whole file again, and run it again. Never remove or weaken an assertion to make a test pass: a version with fewer assertions than the one that ran is refused. After a run that passed, the app runs a copy of the test with the expected value of its last assertion changed. That copy must fail: if it passes too you are told so, because the assertion then checks nothing, and you correct it. A test that still fails after its last run stays as it is: a file you write again after its last run is shown to the reader as code that has not run. A run ends the browser session of the seed: set the page up again with \`generator_setup_page\` before you use the browser tools for the next scenario. A person still reads every test before the app runs it: say in your report for each test whether it passed, failed (with the error) or was not run, which locators you could not check or could not get unique, and which steps you were unsure of.`
 		: 'In this app a test you wrote runs only after a person has read it: say in your report that the tests have not been run, which locators you could not check or could not get unique, and which steps you were unsure of.';
 	return [
 		// The plan is what a planner, an import from Octane or UFT, or a person wrote: what to test,
@@ -740,13 +744,56 @@ async function startSession(
 	// A run of one of its tests has ended: how, beside the test for the person who reads it.
 	// Which test, from the call itself: two runs may be under way at once.
 	const closeRun = (tool: string, given: unknown, outcome: 'passed' | 'failed') => {
-		if (tool !== RUN_TEST) return;
+		if (tool !== RUN_TEST) return null;
 		const file = runTarget(toolInput(given), APP_ROOT, state.tests ?? []);
 		const ran = file ? state.runs?.[file] : undefined;
 		// A call the gate refused has no run to close.
-		if (!file || !ran) return;
+		if (!file || !ran) return null;
 		state.runs = { ...state.runs, [file]: { runs: ran.runs, last: outcome } };
 		note(`  ${file}: ${outcome}`);
+		return outcome === 'passed' ? file : null;
+	};
+	// A test that passed: does it fail when its last expected value is wrong (can-fail.ts)? What
+	// the generator is told about it, so that it corrects an assertion that checks nothing.
+	const checkCanFail = async (file: string): Promise<string | undefined> => {
+		const ran = state.runs?.[file];
+		if (!boundary || !ran) return undefined;
+		let found: CanFail;
+		try {
+			found = await canFail({
+				root: APP_ROOT,
+				test: file,
+				boundary,
+				env: testEnv(sessionEnv, settings.secrets, true),
+				project: target.limits.seed.project,
+				output: files.output,
+				signal: abort.signal,
+				record: {
+					// While it exists the copy is unread code like the test it was made from.
+					before: (abs) => {
+						beforeChange(
+							{ runId: id, testId: GENERATED, title: assistant.plan ?? flow, by: 'generator' },
+							abs
+						);
+					},
+					after: (abs) => {
+						try {
+							afterChange(abs);
+						} catch {
+							// The copy is gone; its entry is closed with the session's others.
+						}
+					}
+				}
+			});
+		} catch (e) {
+			found = { outcome: 'unknown', why: errorText(e) };
+		}
+		const result = checked(file, ran, found);
+		// Written again or started again meanwhile: the answer is about code that is gone.
+		if (state.runs?.[file] !== ran) return undefined;
+		if (result.ran) state.runs = { ...state.runs, [file]: result.ran };
+		note(`  ${result.note}`);
+		return redact(result.tell);
 	};
 	// What a tool returns (a page, a file) is masked as healer-mask.ts masks the server's answers,
 	// before the model sees it.
@@ -760,10 +807,11 @@ async function startSession(
 		return Promise.resolve({});
 	};
 
-	const afterTool: HookCallback = (hook) => {
-		if (hook.hook_event_name !== 'PostToolUse') return Promise.resolve({});
+	const afterTool: HookCallback = async (hook) => {
+		if (hook.hook_event_name !== 'PostToolUse') return {};
 		closeWrite(hook.tool_name, hook.tool_input);
-		closeRun(hook.tool_name, hook.tool_input, runOutcome(hook.tool_response));
+		const passed = closeRun(hook.tool_name, hook.tool_input, runOutcome(hook.tool_response));
+		const weak = passed ? await checkCanFail(passed) : undefined;
 		// Saved, not only allowed to: until here the plan it started from is the text a person
 		// read, and the gate replaces no other.
 		if (state.from && !state.saved && hook.tool_name === SAVE_PLAN) {
@@ -782,12 +830,25 @@ async function startSession(
 		} catch {
 			// The page shows the activity from memory; the next save may work again.
 		}
-		return Promise.resolve({
+		return {
 			hookSpecificOutput: {
 				hookEventName: 'PostToolUse',
-				updatedToolOutput: mask.deep(hook.tool_response)
+				updatedToolOutput: mask.deep(hook.tool_response),
+				...(weak ? { additionalContext: weak } : {})
 			}
-		});
+		};
+	};
+
+	// The test users' passwords go to the MCP server only, which signs in with them.
+	const sessionEnv = {
+		...settings.env,
+		...idocTestEnv(),
+		SAP_TESTS_OUTPUT_DIR: files.output,
+		// The seed test keeps the browser on these hosts (sap-plugin/agent-hosts.ts), with
+		// those an admin added for what the application loads from elsewhere.
+		SAP_AGENT_HOSTS: [...hosts].join(','),
+		SAP_AGENT_PROXY: proxy.url,
+		FORCE_COLOR: '0'
 	};
 
 	const finish = (status: PlannerState['status'], error?: string) => {
@@ -845,20 +906,13 @@ async function startSession(
 					abort,
 					hooks: {
 						PreToolUse: [{ hooks: [gate], onFailure: 'block' }],
-						PostToolUse: [{ hooks: [afterTool], onFailure: 'block' }],
+						// Long enough for the run of a changed copy (can-fail.ts).
+						PostToolUse: [
+							{ hooks: [afterTool], onFailure: 'block', timeout: CHECK_LIMIT_MS / 1000 + 60 }
+						],
 						PostToolUseFailure: [{ hooks: [afterFailure] }]
 					},
-					// The test users' passwords go to the MCP server only, which signs in with them.
-					serverEnv: {
-						...settings.env,
-						...idocTestEnv(),
-						SAP_TESTS_OUTPUT_DIR: files.output,
-						// The seed test keeps the browser on these hosts (sap-plugin/agent-hosts.ts), with
-						// those an admin added for what the application loads from elsewhere.
-						SAP_AGENT_HOSTS: [...hosts].join(','),
-						SAP_AGENT_PROXY: proxy.url,
-						FORCE_COLOR: '0'
-					},
+					serverEnv: sessionEnv,
 					secrets: settings.secrets
 				}),
 				maxTurns: MAX_TURNS
@@ -945,6 +999,16 @@ export function generatedTests(id: string): GeneratedTest[] {
 	});
 }
 
+/**
+ * The changed copies of a session's tests (can-fail.ts) go when their run ends. One that is left
+ * because the app stopped in that run goes here, before the session's tests count as read: it is
+ * on the record of unread code, but no test of the session, so no person is shown it.
+ */
+function removeCheckCopies(state: PlannerState) {
+	for (const test of state.tests ?? [])
+		if (testFile(APP_ROOT, test)) rmSync(resolve(APP_ROOT, checkCopy(test)), { force: true });
+}
+
 /** A finished generator session whose tests a person is about to run, keep or discard. */
 function reviewable(id: string): { ok: true; state: PlannerState } | { ok: false; error: string } {
 	const state = planningState(id);
@@ -1017,6 +1081,7 @@ export function settleGenerated(
 	// For a run this was checked before it started; kept tests run in every later run.
 	const unseen = review === 'kept' ? notAsRead(id, read) : undefined;
 	if (unseen) return { ok: false, error: unseen };
+	removeCheckCopies(session.state);
 	settleRepair(id, GENERATED);
 	save({ ...session.state, review });
 	return { ok: true };
@@ -1043,6 +1108,7 @@ export function discardGenerated(
 	} catch (e) {
 		return { ok: false, error: `A test could not be removed: ${errorText(e)}` };
 	}
+	removeCheckCopies(session.state);
 	settleRepair(id, GENERATED);
 	save({ ...session.state, review: 'discarded' });
 	return { ok: true, kept };

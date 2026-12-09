@@ -178,12 +178,19 @@
 			reviewing = false;
 		}
 	}
+	/** Whether a test that passed failed with its last expected value changed (can-fail.ts). */
+	function canFailText(ran: GeneratorRuns) {
+		if (ran.canFail === undefined) return '';
+		return ran.canFail
+			? ', and failed when its last expected value was changed'
+			: `, but it passed with the expected value in line ${ran.canFailLine} changed too: that assertion checks nothing`;
+	}
 	/** What the generator's own runs of a test showed, beside its file name. */
 	function ranText(ran: GeneratorRuns | undefined) {
 		if (ran === undefined) return '';
 		if (ran.changed) return ' · written again after the generator ran it: this code has not run';
 		const runs = ran.runs > 1 ? ` (${ran.runs} runs)` : '';
-		return ` · ${ran.last ?? 'not finished'} in the generator's own run${runs}`;
+		return ` · ${ran.last ?? 'not finished'} in the generator's own run${runs}${canFailText(ran)}`;
 	}
 	const reviewText = {
 		run: 'You read these tests and ran them.',
@@ -236,8 +243,9 @@
 		Choose a plan you have read and corrected, and the AI generator walks through its scenarios in
 		the application, in a browser of its own, and writes one test for each. Where the app can keep a
 		test inside a boundary of the operating system (on macOS, for an application without sign-in),
-		the generator runs each test there and corrects it; elsewhere it runs none. Either way you read
-		the tests first, and until then no test runs in this app.
+		the generator runs each test there and corrects it, and the app checks that a test which passed
+		fails when its last expected value is changed; elsewhere nothing runs. Either way you read the
+		tests first, and until then no test runs in this app.
 		{#if view.technical}
 			The generator is the agent of
 			<span class="mono">.claude/agents/playwright-test-generator.md</span>; its tests go to

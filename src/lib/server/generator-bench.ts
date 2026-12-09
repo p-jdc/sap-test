@@ -106,16 +106,19 @@ export function typeErrors(output: string, file: string): string[] {
 }
 
 /** What `breakLastAssertion` appends to an expected value. */
-export const BROKEN = ' (changed by the benchmark)';
+export const BROKEN = ' (changed to see the test fail)';
 
 /**
  * The test with the expected value of its last assertion changed (the last that expects
  * something to be there), so that a test which checks
  * what it claims to must now fail. The value is the last text in that assertion that is no
  * control type: a matcher's argument or a property of the locator. Null when no assertion holds
- * such a text, written out or as a constant of the file; then the benchmark cannot tell.
+ * such a text, written out or as a constant of the file; then nobody can tell. `line` is where
+ * the changed value stands, `first` and `last` the lines of the assertion it belongs to.
  */
-export function breakLastAssertion(code: string): { code: string; line: number } | null {
+export function breakLastAssertion(
+	code: string
+): { code: string; line: number; first: number; last: number } | null {
 	const file = source(code);
 	const assertions: ts.ExpressionStatement[] = [];
 	walk(file, (node) => {
@@ -135,7 +138,14 @@ export function breakLastAssertion(code: string): { code: string; line: number }
 	}
 	for (const assertion of assertions.toReversed()) {
 		// That something is absent stays true for a changed value: take the assertion before it.
-		if (/\.not\.|\.toHaveCount\(0\)|\.toBeHidden\(/.test(assertion.getText())) continue;
+		// So does one of two alternatives (`.or(`), and what a polled function returns is no text
+		// of the assertion.
+		if (
+			/\.not\.|\.toHaveCount\(0\)|\.toBeHidden\(|\.or\(|\bexpect\s*\.\s*poll\(/.test(
+				assertion.getText()
+			)
+		)
+			continue;
 		const values: (ts.StringLiteralLike | ts.Identifier)[] = [];
 		walk(assertion, (node) => {
 			const parent = node.parent;
@@ -166,25 +176,31 @@ export function breakLastAssertion(code: string): { code: string; line: number }
 				return;
 			}
 			if (!ts.isStringLiteralLike(node) || node.text === '') return;
-			// A key such as `controlType` holds no expected value either.
+			// A key such as `controlType` holds no expected value either, nor does the message of
+			// the assertion or a text that must be absent.
 			if (
 				ts.isPropertyAssignment(parent) &&
-				/^(controlType|interaction)$/.test(parent.name.getText())
+				/^(controlType|interaction|message|hasNotText)$/.test(parent.name.getText())
 			)
 				return;
 			values.push(node);
 		});
 		const last = values.at(-1);
 		if (!last) continue;
-		const line = file.getLineAndCharacterOfPosition(last.getStart()).line + 1;
+		const lineOf = (position: number) => file.getLineAndCharacterOfPosition(position).line + 1;
+		const where = {
+			line: lineOf(last.getStart()),
+			first: lineOf(assertion.getStart()),
+			last: lineOf(assertion.getEnd())
+		};
 		if (ts.isIdentifier(last))
 			return {
 				code: `${code.slice(0, last.getStart())}(${last.text} + '${BROKEN}')${code.slice(last.getEnd())}`,
-				line
+				...where
 			};
 		// Inside the quotes, before the closing one; nothing here needs escaping.
 		const at = last.getEnd() - 1;
-		return { code: code.slice(0, at) + BROKEN + code.slice(at), line };
+		return { code: code.slice(0, at) + BROKEN + code.slice(at), ...where };
 	}
 	return null;
 }

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
@@ -236,6 +236,35 @@ describe('the tests a generator session wrote', () => {
 		]);
 		expect(planner.discardGenerated(ID)).toHaveProperty('ok', false);
 		expect(existsSync(join(root, A))).toBe(true);
+	});
+
+	test('a changed copy the app left behind goes when the tests are kept or discarded', () => {
+		// The app stopped while the copy ran (can-fail.ts): on the record, and no test of the session.
+		const copy = A.replace(/\.spec\.ts$/, '.can-fail.spec.ts');
+		const left = () => {
+			generated(A);
+			review.beforeChange(
+				{
+					runId: ID,
+					testId: review.GENERATED,
+					title: 'sap-tests/specs/cart.plan.md',
+					by: 'generator'
+				},
+				join(root, copy)
+			);
+			writeFileSync(join(root, copy), '// changed');
+		};
+		left();
+		expect(planner.generatedTests(ID).map((t) => t.file)).toEqual([A]);
+		expect(planner.settleGenerated(ID, 'kept', read(A))).toEqual({ ok: true });
+		expect(existsSync(join(root, copy))).toBe(false);
+		expect(existsSync(join(root, A))).toBe(true);
+		expect(review.reviewBlock()).toBeUndefined();
+
+		rmSync(join(root, A));
+		left();
+		expect(planner.discardGenerated(ID)).toEqual({ ok: true, kept: [] });
+		expect(existsSync(join(root, copy))).toBe(false);
 	});
 
 	test('include one that is on the record only: its write ended after the session', () => {

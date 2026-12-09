@@ -420,21 +420,7 @@ const CREDENTIAL_NAME = /TOKEN|PASSWORD|PASSWD|SECRET|KEY|CREDENTIAL/i;
  * does.
  */
 function serverEnv(extra: Record<string, string>, secrets: readonly string[], bounded: boolean) {
-	// The names in TEST_APP_CHILD_ENV too: the healer runs the same tests as a run does.
-	const known = new Set<string>([...settingNames(), ...extraChildNames()]);
-	const env: Record<string, string> = {};
-	for (const [key, value] of Object.entries(childEnv(extra)))
-		if (value !== undefined && (SYSTEM_ENV.has(key) || known.has(key) || TEST_ENV.test(key)))
-			env[key] = value;
-	// Inside the run boundary nothing signs in, and a test there can read the environment its
-	// server started with: no password goes in, and nothing whose name says it is a credential
-	// (the tokens of the app's own mocks among them).
-	const secret = new Set(secrets);
-	const allowed = Object.fromEntries(
-		Object.entries({ ...env, ...extra }).filter(
-			([name, value]) => !bounded || !(secret.has(value) || CREDENTIAL_NAME.test(name))
-		)
-	);
+	const allowed = testEnv(extra, secrets, bounded);
 	return {
 		...allowed,
 		// The server inside the boundary cannot write a test: the mask does (test-writer.ts).
@@ -445,6 +431,32 @@ function serverEnv(extra: Record<string, string>, secrets: readonly string[], bo
 		// these names.
 		HEALER_ENV_KEYS: JSON.stringify(Object.keys(allowed))
 	};
+}
+
+/**
+ * The environment test code of an agent's session runs with: what `serverEnv` hands the MCP
+ * server, and what a run the app itself starts inside the run boundary gets (can-fail.ts).
+ */
+export function testEnv(
+	extra: Record<string, string>,
+	secrets: readonly string[],
+	bounded: boolean
+): Record<string, string> {
+	// The names in TEST_APP_CHILD_ENV too: the healer runs the same tests as a run does.
+	const known = new Set<string>([...settingNames(), ...extraChildNames()]);
+	const env: Record<string, string> = {};
+	for (const [key, value] of Object.entries(childEnv(extra)))
+		if (value !== undefined && (SYSTEM_ENV.has(key) || known.has(key) || TEST_ENV.test(key)))
+			env[key] = value;
+	// Inside the run boundary nothing signs in, and a test there can read the environment its
+	// server started with: no password goes in, and nothing whose name says it is a credential
+	// (the tokens of the app's own mocks among them).
+	const secret = new Set(secrets);
+	return Object.fromEntries(
+		Object.entries({ ...env, ...extra }).filter(
+			([name, value]) => !bounded || !(secret.has(value) || CREDENTIAL_NAME.test(name))
+		)
+	);
 }
 
 type SessionOptions = {

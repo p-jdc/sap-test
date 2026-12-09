@@ -1132,6 +1132,16 @@ same place. It walks through each scenario in the application and writes one tes
   Without the boundary (a session with sign-in, another operating system,
   `TEST_APP_RUN_BOUNDARY=off`) the generator runs nothing, as before. A passed run says the test
   passes, not that it tests the right thing.
+- **Whether a passed test can fail.** After a run of the generator that passed, the app itself
+  runs a copy of the test with the expected value of its last assertion changed
+  (`src/lib/server/can-fail.ts`), inside the same boundary. The copy must fail, and at that
+  assertion. If it passes too, the assertion checks nothing (a value the test typed itself, a
+  control that is always there): the generator is told so and corrects the test while it has runs
+  left, and the session's page says it beside the file. If the copy fails somewhere else, or no
+  assertion holds a text to change, nothing is said. The copy lies beside the test for the time of
+  its run (`<name>.can-fail.spec.ts`, a name no generator can write) and is on the record of unread
+  code meanwhile. One value is changed, the last: this finds a test whose end result is not
+  checked, not one that skips a check in the middle.
 - **The review step.** Whether the generator ran a test or not, each file goes on the app's record
   of unread code (`src/lib/server/healer-review.ts`, the one the healer's repairs use) before it
   is written, and until a person has read the tests the app runs no test: no run, no healer, no

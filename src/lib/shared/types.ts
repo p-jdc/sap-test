@@ -386,6 +386,13 @@ export type GeneratorRuns = {
 	last?: 'passed' | 'failed';
 	/** The generator wrote the file again after that run: the code as it is now has not run. */
 	changed?: boolean;
+	/**
+	 * After a run that passed: whether a copy with the expected value of the last assertion changed
+	 * failed (can-fail.ts). False means that assertion checks nothing; absent when nobody can tell.
+	 */
+	canFail?: boolean;
+	/** The line of the value that was changed for it. */
+	canFailLine?: number;
 };
 
 /**
