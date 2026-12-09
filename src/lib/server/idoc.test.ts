@@ -96,11 +96,33 @@ afterAll(() => {
 	}
 });
 
-afterEach(async () => {
-	if (stopReceiver()) await waitFor(stopped);
-});
+// Each test starts the receiver as its own process, and the live view looks once a second. Vitest's 5 s were
+// too short while other checks ran on the same computer. The app gives a start 15 s (START_TIMEOUT_MS in idoc.ts).
+const TEST_TIMEOUT_MS = 60_000;
+/** The wait for the receiver to stop, plus a start still going on. */
+const HOOK_TIMEOUT_MS = 40_000;
 
-describe('IDoc receiver', () => {
+/**
+ * Starts that may still be going on. A test that times out during one leaves it running: without waiting for it,
+ * the next test's start fails with "already starting" and every test after it in turn. Vitest does not stop the
+ * body of a test that timed out, so it can still interfere with the next test; the time limit makes a timeout
+ * rare enough that this is left.
+ */
+const starts: Promise<unknown>[] = [];
+
+/** A start of the receiver that afterEach waits for. */
+function tracked<T>(start: Promise<T>): Promise<T> {
+	starts.push(start);
+	return start;
+}
+
+afterEach(async () => {
+	// Settled either way: a start that failed has nothing to stop.
+	await Promise.allSettled(starts.splice(0));
+	if (stopReceiver()) await waitFor(stopped);
+}, HOOK_TIMEOUT_MS);
+
+describe('IDoc receiver', { timeout: TEST_TIMEOUT_MS }, () => {
 	test('its packages are installed by the setup', () => {
 		expect(missingPackages(PACKAGES_DIR, importedPackages(`${TESTS_ROOT}/idoc`))).toEqual([]);
 	});
@@ -128,7 +150,7 @@ describe('IDoc receiver', () => {
 
 	test('starts, keeps a sample IDoc, answers as set per partner, clears and stops', async () => {
 		expect(idocTestEnv()).toEqual({});
-		await startReceiver();
+		await tracked(startReceiver());
 		expect(idocStatus()).toMatchObject({ running: true, external: false });
 
 		const ready = await waitFor((s) => s.endpoint !== undefined);
@@ -175,7 +197,7 @@ describe('IDoc receiver', () => {
 		const after = await waitFor((s) => s.idocs.length === 1);
 		expect(after.idocs[0]).toMatchObject({ partner: 'OTHER', seq: 5 });
 
-		await expect(startReceiver()).rejects.toThrow(/already running/);
+		await expect(tracked(startReceiver())).rejects.toThrow(/already running/);
 		await expect(sendSample('../secret.xml', 'PWMOCK')).rejects.toThrow(/no sample/);
 		await expect(sendSample('orders05.xml', 'bad name')).rejects.toThrow(/not a partner name/);
 
@@ -198,7 +220,7 @@ describe('IDoc receiver', () => {
 	});
 
 	test('an IDoc field with a line break is kept as sent and leaves the app running', async () => {
-		await startReceiver();
+		await tracked(startReceiver());
 		const ready = await waitFor((s) => s.endpoint !== undefined);
 		const response = await fetch(`${ready.endpoint?.url}/idoc/PWMOCK`, {
 			method: 'POST',
@@ -262,14 +284,16 @@ describe('IDoc receiver', () => {
 	});
 
 	test('a slow answer shows as pending, then as given up when the sender hangs up first', async () => {
-		await startReceiver();
+		await tracked(startReceiver());
 		// One live view through the whole test, as the page keeps one open: a new one would fetch everything
 		// afresh and hide what this test is about.
 		const live = watchIdoc();
 		const until = (check: (snapshot: IdocSnapshot) => boolean) => nextUntil(live, check);
 		try {
 			const ready = await until((s) => s.endpoint !== undefined);
-			await setPartnerReply('PWMOCK', { mode: 'slow', delayMs: 3000 });
+			// The sender hangs up well before the answer, and well after the live view, which looks once a second,
+			// has seen the IDoc pending: with 2.5 s and 3 s the view missed that moment on a busy computer.
+			await setPartnerReply('PWMOCK', { mode: 'slow', delayMs: 30_000 });
 			await until((s) => s.replies.PWMOCK?.mode === 'slow');
 
 			// SAP's timeout, shorter than the delay.
@@ -277,7 +301,7 @@ describe('IDoc receiver', () => {
 				method: 'POST',
 				headers: { 'content-type': 'text/xml' },
 				body: '<ORDERS05><IDOC BEGIN="1"><EDI_DC40 SEGMENT="1"><IDOCTYP>ORDERS05</IDOCTYP></EDI_DC40></IDOC></ORDERS05>',
-				signal: AbortSignal.timeout(2500)
+				signal: AbortSignal.timeout(6000)
 			});
 			const pending = await until((s) => s.idocs.length === 1);
 			expect(pending.idocs[0]).toMatchObject({ answered: false, accepted: true });
@@ -293,7 +317,7 @@ describe('IDoc receiver', () => {
 	});
 
 	test('without an SAP system set, it sends into a stand-in for S/4HANA and one for EWM', async () => {
-		await startReceiver();
+		await tracked(startReceiver());
 		const ready = await waitFor((s) => s.sap.length > 0);
 		expect(ready.sap).toMatchObject([
 			{ system: 's4', title: 'S/4HANA', service: 'soap', login: 'none', standIn: true },
@@ -323,7 +347,7 @@ describe('IDoc receiver', () => {
 	test('with the stand-ins turned off and no SAP system set, sending is refused', async () => {
 		process.env.IDOC_FAKE_SAP = '0';
 		try {
-			await startReceiver();
+			await tracked(startReceiver());
 			const ready = await waitFor((s) => s.endpoint !== undefined);
 			expect(ready.sap).toEqual([]);
 			await expect(sendSampleToSap('orders05-inbound.xml', 's4')).rejects.toThrow(
@@ -339,7 +363,7 @@ describe('IDoc receiver', () => {
 		// recorded as not reached.
 		envFile.values = { IDOC_S4_URL: 'http://127.0.0.1:9', IDOC_S4_CLIENT: '100' };
 		try {
-			await startReceiver();
+			await tracked(startReceiver());
 			const ready = await waitFor((s) => s.sap.length > 0);
 			expect(ready.sap).toMatchObject([
 				{ system: 's4', url: 'http://127.0.0.1:9', client: '100', standIn: false },
@@ -357,7 +381,7 @@ describe('IDoc receiver', () => {
 		process.env.TEST_APP_IDOC_STAND_INS = 'only';
 		process.env.IDOC_FAKE_SAP = '0';
 		try {
-			await startReceiver();
+			await tracked(startReceiver());
 			const ready = await waitFor((s) => s.sap.length > 0);
 			expect(ready.sap.map((t) => [t.system, t.standIn])).toEqual([
 				['s4', true],
@@ -373,7 +397,7 @@ describe('IDoc receiver', () => {
 	test('settings from before S/4HANA and EWM had their own stop the receiver from starting', async () => {
 		envFile.values = { IDOC_SAP_URL: 'https://s4dev.example.com' };
 		try {
-			await expect(startReceiver()).rejects.toThrow(/IDOC_SAP_URL.*IDOC_S4_URL/s);
+			await expect(tracked(startReceiver())).rejects.toThrow(/IDOC_SAP_URL.*IDOC_S4_URL/s);
 			expect(idocStatus()).toMatchObject({ running: false });
 		} finally {
 			envFile.values = {};
@@ -384,7 +408,7 @@ describe('IDoc receiver', () => {
 		// Reachable from the network, but without HTTPS: the receiver refuses to start.
 		process.env.IDOC_HOST = '0.0.0.0';
 		try {
-			await expect(startReceiver()).rejects.toThrow(/TLS certificate/);
+			await expect(tracked(startReceiver())).rejects.toThrow(/TLS certificate/);
 			expect(idocStatus()).toMatchObject({ running: false });
 			expect(idocStatus().error).toMatch(/TLS certificate/);
 		} finally {
@@ -396,7 +420,7 @@ describe('IDoc receiver', () => {
 		process.env.IDOC_USER = 'SAPIDOC';
 		process.env.IDOC_PASSWORD = 'mock-only';
 		try {
-			await startReceiver();
+			await tracked(startReceiver());
 		} finally {
 			// The receiver keeps what it was started with; the page must keep the same.
 			process.env.IDOC_USER = '';
@@ -413,7 +437,7 @@ describe('IDoc receiver', () => {
 		delete process.env.IDOC_USER;
 		delete process.env.IDOC_PASSWORD;
 		try {
-			await startReceiver();
+			await tracked(startReceiver());
 		} finally {
 			process.env.IDOC_USER = '';
 			process.env.IDOC_PASSWORD = '';
@@ -428,7 +452,7 @@ describe('IDoc receiver', () => {
 		// As set in beforeAll: empty in the environment, a login in the file.
 		envFile.values = { IDOC_USER: 'SAPIDOC', IDOC_PASSWORD: 'from-the-file' };
 		try {
-			await startReceiver();
+			await tracked(startReceiver());
 		} finally {
 			envFile.values = {};
 		}
