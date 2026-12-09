@@ -108,13 +108,15 @@ function write(records: ReviewRecord[]) {
 /**
  * The files of a record that still hold what the assistant wrote, as absolute paths. Every entry
  * counts, wherever its path points: the record is the app's own, and one left out would let code
- * run unread.
+ * run unread. So does every write still under way, also while the file is as it was before: the
+ * write may land at any moment, after a run has started.
  */
 function pendingFiles(record: ReviewRecord): string[] {
 	return Object.entries(record.files)
 		.filter(([abs, entry]) => {
+			if (entry.healer === undefined) return true;
 			const now = hash(abs);
-			return now !== entry.before && (entry.healer === undefined || now === entry.healer);
+			return now !== entry.before && now === entry.healer;
 		})
 		.map(([abs]) => abs);
 }
@@ -154,7 +156,7 @@ const CODE_DIRS = ['tests', 'helpers', 'setup', 'sap-plugin'];
 function codeFiles(dir: string): string[] {
 	if (!existsSync(dir)) return [];
 	return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-		if (entry.name === 'node_modules' || entry.name.startsWith('.')) return [];
+		if (entry.name === 'node_modules') return [];
 		const full = join(dir, entry.name);
 		if (entry.isDirectory()) return codeFiles(full);
 		return /\.[cm]?[jt]sx?$/.test(entry.name) ? [full] : [];
@@ -167,14 +169,20 @@ function codeFiles(dir: string): string[] {
  * (`create-order.spec`), which also finds a name that is no import: that holds up runs too.
  */
 function namedElsewhere(unread: string[]): { file: string; names: string } | null {
-	const stems = unread.map((abs) => ({ abs, stem: basename(abs).replace(/\.[^.]+$/, '') }));
+	// Without letter case: on macOS an import that spells it otherwise still loads the file.
+	const stems = unread.map((abs) => ({
+		abs,
+		stem: basename(abs)
+			.replace(/\.[^.]+$/, '')
+			.toLowerCase()
+	}));
 	const skip = new Set(unread);
 	for (const dir of CODE_DIRS)
 		for (const file of codeFiles(join(TESTS_ROOT, dir))) {
 			if (skip.has(file)) continue;
 			let text: string;
 			try {
-				text = readFileSync(file, 'utf8');
+				text = readFileSync(file, 'utf8').toLowerCase();
 			} catch {
 				continue;
 			}
@@ -329,28 +337,29 @@ function sameFile(a: string, b: string): boolean {
 }
 
 /**
- * After a change: what the files hold now is what the assistant wrote. Only one assistant works at
- * a time, so every open entry is its own. The healer's changes come one at a time, so every open
- * entry is closed. The generator's writes can overlap: it names the one file whose write has ended
- * (`only`), and the others stay open, which keeps them unread.
+ * After a change of the assistant that owns `key`: what its files hold now is what it wrote. The
+ * entries of other reviews stay as they are, also their writes under way. The healer's changes come
+ * one at a time, so all its open entries are closed. The generator's writes can overlap: it names
+ * the one file whose write has ended (`only`), and the others stay open, which keeps them unread.
  */
-export function afterChange(only?: string) {
+export function afterChange(key: ReviewKey, only?: string) {
 	const records = read();
-	if (records.length === 0) return;
-	for (const record of records)
-		for (const [abs, entry] of Object.entries(record.files))
-			if (entry.healer === undefined && (only === undefined || sameFile(abs, only)))
-				entry.healer = hash(abs);
+	const record = records.find((r) => isKey(r, key));
+	if (!record) return;
+	for (const [abs, entry] of Object.entries(record.files))
+		if (entry.healer === undefined && (only === undefined || sameFile(abs, only)))
+			entry.healer = hash(abs);
 	write(records);
 }
 
 /**
- * Whether a change the gate allowed has not been closed: the write may still be under way, or it
- * never ended. Throws when the record cannot be read.
+ * Whether a change the gate allowed for the review `key` has not been closed: the write may still
+ * be under way, or it never ended. Throws when the record cannot be read.
  */
-export function openChanges(): boolean {
-	return read().some((record) =>
-		Object.values(record.files).some((entry) => entry.healer === undefined)
+export function openChanges(key: ReviewKey): boolean {
+	return read().some(
+		(record) =>
+			isKey(record, key) && Object.values(record.files).some((entry) => entry.healer === undefined)
 	);
 }
 

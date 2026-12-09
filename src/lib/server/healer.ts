@@ -783,17 +783,24 @@ export async function startHealing(
 	// healer-mask.ts masks the server's answers, before the model sees it; after a change the diff
 	// is saved.
 	const mask = masker(settings.secrets, sessionCookies(resolve(TESTS_ROOT, '.auth')));
+	// A change has ended, well or not: what its file holds now is what the healer left.
+	const closeChange = (tool: string) => {
+		if (!CHANGING_TOOLS.has(tool)) return;
+		try {
+			afterChange(ownKey);
+			state.changes = redact(changesOf(originals));
+			save(state, originals);
+		} catch (e) {
+			note(`The diff could not be saved: ${errorText(e)}`);
+		}
+	};
+	const afterFailure: HookCallback = (input) => {
+		if (input.hook_event_name === 'PostToolUseFailure') closeChange(input.tool_name);
+		return Promise.resolve({});
+	};
 	const afterTool: HookCallback = (input) => {
 		if (input.hook_event_name !== 'PostToolUse') return Promise.resolve({});
-		if (CHANGING_TOOLS.has(input.tool_name)) {
-			try {
-				afterChange();
-				state.changes = redact(changesOf(originals));
-				save(state, originals);
-			} catch (e) {
-				note(`The diff could not be saved: ${errorText(e)}`);
-			}
-		}
+		closeChange(input.tool_name);
 		return Promise.resolve({
 			hookSpecificOutput: {
 				hookEventName: 'PostToolUse',
@@ -835,7 +842,8 @@ export async function startHealing(
 				abort,
 				hooks: {
 					PreToolUse: [{ hooks: [gate], onFailure: 'block' }],
-					PostToolUse: [{ hooks: [afterTool], onFailure: 'block' }]
+					PostToolUse: [{ hooks: [afterTool], onFailure: 'block' }],
+					PostToolUseFailure: [{ hooks: [afterFailure] }]
 				},
 				// The test users' passwords go to the MCP server only, which runs the tests. Its results
 				// go to the healer's folder, which the retention rules remove with the run's log.
@@ -965,12 +973,27 @@ export function repairToRun(
 	return { ok: true, file, title: state.title, files: state.unreviewed ?? [] };
 }
 
-/** After the repair was read and its run started: who read it, and their name in its comment. */
+/**
+ * After the repair was read and its run started: who read it, and their name in its comment. The
+ * signed file is still what the healer wrote, so a later "Discard the repair" puts it back.
+ */
 export function repairReviewed(runId: string, testId: string, files: string[], by?: string) {
 	const state = storedState(runId, testId);
 	if (!by || !state) return;
 	save({ ...state, reviewedBy: by });
-	signReviewed(files, by);
+	const signed = signReviewed(files, by);
+	const paths = healerFiles(runId, testId);
+	const originals = paths && readJson(paths.originals, originalsSchema);
+	if (!paths || !originals || signed.length === 0) return;
+	let changed = false;
+	for (const { abs, before, after } of signed) {
+		const key = Object.keys(originals).find((path) => resolve(path) === abs);
+		const original = key === undefined ? undefined : originals[key];
+		if (!original || original.after !== before) continue;
+		original.after = after;
+		changed = true;
+	}
+	if (changed) writeFileSync(paths.originals, JSON.stringify(originals));
 }
 
 /**

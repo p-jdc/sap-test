@@ -64,7 +64,7 @@ function generated(...files: string[]) {
 			join(root, file)
 		);
 		writeFileSync(join(root, file), `// ${file}`);
-		review.afterChange();
+		review.afterChange({ runId: ID, testId: review.GENERATED });
 	}
 	saved({ tests: files });
 }
@@ -206,7 +206,7 @@ describe('the tests a generator session wrote', () => {
 			join(root, A)
 		);
 		writeFileSync(join(root, A), code);
-		review.afterChange();
+		review.afterChange({ runId: ID, testId: review.GENERATED });
 		saved({ tests: [A] });
 		expect(planner.generatedTests(ID)[0]?.steps).toEqual([
 			{ title: 'adds a product', steps: [expect.stringMatching(/cart/i)] }

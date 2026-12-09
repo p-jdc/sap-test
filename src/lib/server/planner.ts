@@ -781,7 +781,7 @@ async function startSession(
 		const ran = state.runs?.[written];
 		if (ran) state.runs = { ...state.runs, [written]: { ...ran, changed: true } };
 		try {
-			afterChange(abs);
+			afterChange({ runId: id, testId: GENERATED }, abs);
 		} catch {
 			// The file stays on the record as it is, which keeps it unread.
 		}
@@ -823,7 +823,7 @@ async function startSession(
 					},
 					after: (abs) => {
 						try {
-							afterChange(abs);
+							afterChange({ runId: id, testId: GENERATED }, abs);
 						} catch {
 							// The copy is gone; its entry is closed with the session's others.
 						}
@@ -928,7 +928,7 @@ async function startSession(
 			// The server is gone: a write that never ended is closed as the file is now.
 			if (assistant.kind === 'write')
 				try {
-					afterChange();
+					afterChange({ runId: id, testId: GENERATED });
 				} catch {
 					// Closed when a person reviews the session (settled).
 				}
@@ -1064,7 +1064,8 @@ function reviewable(id: string): { ok: true; state: PlannerState } | { ok: false
 	// A write the gate allowed may still land while the session's server closes. After that, one
 	// that never ended is closed as the file is now (the timer in finish, or here after a restart).
 	try {
-		if (openChanges()) {
+		const key = { runId: id, testId: GENERATED };
+		if (openChanges(key)) {
 			const ended = Date.parse(state.finishedAt ?? state.startedAt);
 			if (Date.now() - ended < LATE_RESULTS_MS)
 				return {
@@ -1072,7 +1073,7 @@ function reviewable(id: string): { ok: true; state: PlannerState } | { ok: false
 					error:
 						'The generator has only just stopped and a test may still be written. Try again in a few seconds.'
 				};
-			afterChange();
+			afterChange(key);
 		}
 	} catch (e) {
 		return { ok: false, error: `The record of unread code cannot be read: ${errorText(e)}` };

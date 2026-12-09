@@ -46,7 +46,7 @@ function skipped(): string[] | string {
 function healerWrites(abs: string, content: string) {
 	review.beforeChange(OWNER, abs);
 	writeFileSync(abs, content);
-	review.afterChange();
+	review.afterChange(OWNER);
 }
 
 describe('the record of unread repairs', () => {
@@ -60,7 +60,7 @@ describe('the record of unread repairs', () => {
 			...OWNER,
 			files: [expect.stringMatching(/a\.spec\.ts$/)]
 		});
-		review.afterChange();
+		review.afterChange(OWNER);
 		expect(skipped()).toEqual(['a.spec.ts']);
 		expect(review.reviewBlock()).toBeUndefined();
 		// A run that names it is refused, and says whose code waits.
@@ -80,6 +80,17 @@ describe('the record of unread repairs', () => {
 		review.settleRepair(OWNER.runId, OWNER.testId);
 		expect(skipped()).toEqual([]);
 		expect(existsSync(join(data, 'healer-unreviewed.json'))).toBe(false);
+	});
+
+	test('counts a change while it is under way, and one that changed nothing no longer once it ends', () => {
+		writeFileSync(file('a.spec.ts'), 'before');
+		review.beforeChange(OWNER, file('a.spec.ts'));
+		// The write may land at any moment, also after a run has started.
+		expect(skipped()).toEqual(['a.spec.ts']);
+		expect(review.openChanges(OWNER)).toBe(true);
+		review.afterChange(OWNER);
+		expect(skipped()).toEqual([]);
+		expect(review.openChanges(OWNER)).toBe(false);
 	});
 
 	test('counts a file the healer created', () => {
@@ -157,13 +168,38 @@ describe('what an unread file holds up', () => {
 		healerWrites(file('a.spec.ts'), 'A');
 		review.beforeChange(OTHER, file('b.spec.ts'));
 		writeFileSync(file('b.spec.ts'), 'B');
-		review.afterChange();
+		review.afterChange(OTHER);
 		expect(skipped()).toEqual(['a.spec.ts', 'b.spec.ts']);
 		expect(review.heldByOther(file('b.spec.ts'), OWNER)?.title).toBe('posts an invoice');
 		expect(review.heldByOther(file('a.spec.ts'), OWNER)).toBeNull();
 		expect(review.reviewGate(OTHER)).toMatchObject({ skip: ['a.spec.ts'] });
 		review.settleRepair(OWNER.runId, OWNER.testId);
 		expect(skipped()).toEqual(['b.spec.ts']);
+	});
+
+	test("the end of one review's change leaves the changes of others under way", () => {
+		const OTHER = { runId: '20260101-000002-abcd', testId: 'xyz', title: 'posts an invoice' };
+		review.beforeChange(OWNER, file('a.spec.ts'));
+		review.beforeChange(OTHER, file('b.spec.ts'));
+		writeFileSync(file('b.spec.ts'), 'B');
+		review.afterChange(OTHER);
+		expect(review.openChanges(OWNER)).toBe(true);
+		expect(review.openChanges(OTHER)).toBe(false);
+		// Its write lands later and is still unread.
+		writeFileSync(file('a.spec.ts'), 'A');
+		review.afterChange(OWNER);
+		expect(skipped()).toEqual(['a.spec.ts', 'b.spec.ts']);
+	});
+
+	test('a name in other letter case, or in a folder that starts with a dot, also holds up every run', () => {
+		writeFileSync(file('uses.spec.ts'), "import { steps } from './Shared.spec';");
+		healerWrites(file('shared.spec.ts'), 'export const steps = 1;');
+		expect(review.reviewBlock()).toMatch(/uses\.spec\.ts names .*shared\.spec\.ts/);
+		review.settleRepair(OWNER.runId, OWNER.testId);
+		mkdirSync(join(tests, 'tests', '.hidden'), { recursive: true });
+		writeFileSync(join(tests, 'tests', '.hidden', 'more.spec.ts'), "import './other.spec';");
+		healerWrites(file('other.spec.ts'), 'x');
+		expect(review.reviewBlock()).toMatch(/\.hidden\/more\.spec\.ts names .*other\.spec\.ts/);
 	});
 
 	test('the record of one repair, as it was written before, still counts', () => {
@@ -202,21 +238,22 @@ describe('writes of the generator that overlap', () => {
 		review.beforeChange({ ...GENERATOR, by: 'generator' }, file('b.spec.ts'));
 		// The first write ends while the second is still under way.
 		writeFileSync(file('a.spec.ts'), 'A');
-		review.afterChange(file('a.spec.ts'));
+		review.afterChange(GENERATOR, file('a.spec.ts'));
 		writeFileSync(file('b.spec.ts'), 'B');
 		expect(first()?.files).toEqual([
 			expect.stringMatching(/a\.spec\.ts$/),
 			expect.stringMatching(/b\.spec\.ts$/)
 		]);
-		review.afterChange(file('b.spec.ts'));
+		review.afterChange(GENERATOR, file('b.spec.ts'));
 		expect(first()?.files).toHaveLength(2);
 		expect(unreadError(['b.spec.ts'])).toMatch(/^The tests the generator wrote/);
 	});
 
 	test('stay unread when the session ends before the write does', () => {
 		review.beforeChange({ ...GENERATOR, by: 'generator' }, file('late.spec.ts'));
-		// Nothing closes the entry; the server writes the file after the session.
-		expect(first()).toBeNull();
+		// Nothing closes the entry; the server writes the file after the session. Until then it is
+		// left out of runs already, which may start before it lands.
+		expect(skipped()).toEqual(['late.spec.ts']);
 		writeFileSync(file('late.spec.ts'), 'late');
 		expect(first()?.files).toEqual([expect.stringMatching(/late\.spec\.ts$/)]);
 	});

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { z } from 'zod';
 import type { HealerState, RunState } from '#lib/shared/types.js';
@@ -141,7 +141,7 @@ async function unreadRepair() {
 	writeFileSync(file('a.ts'), 'B0');
 	review.beforeChange({ runId: RUN, testId: TEST, title: 'a test' }, file('a.ts'));
 	writeFileSync(file('a.ts'), 'H1');
-	review.afterChange();
+	review.afterChange({ runId: RUN, testId: TEST });
 	saved({}, { [file('a.ts')]: { before: 'B0', after: 'H1' } });
 	return review;
 }
@@ -175,6 +175,18 @@ describe('a repair nobody has read', () => {
 		expect(readFileSync(join(runDir, 'healer', `${TEST}.json`), 'utf8')).not.toContain(
 			'unreviewed'
 		);
+	});
+
+	test("can still be discarded after the reader's name went into its comment", async () => {
+		const { APP_ROOT } = await import('./paths.js');
+		const repaired = '// KI-generiert, geprüft von: <Name>\nH1';
+		writeFileSync(file('a.spec.ts'), repaired);
+		saved({}, { [file('a.spec.ts')]: { before: 'B0', after: repaired } });
+		healer.repairReviewed(RUN, TEST, [relative(APP_ROOT, file('a.spec.ts'))], 'Ana');
+		expect(readFileSync(file('a.spec.ts'), 'utf8')).toBe('// KI-generiert, geprüft von: Ana\nH1');
+		expect(healer.healingState(RUN, TEST)?.reviewedBy).toBe('Ana');
+		expect(healer.discardRepair(RUN, TEST)).toEqual({ ok: true, kept: [] });
+		expect(readFileSync(file('a.spec.ts'), 'utf8')).toBe('B0');
 	});
 
 	test('a discarded repair cannot be run', async () => {
@@ -705,7 +717,7 @@ describe('startHealing on a failed test', () => {
 		writeFileSync(changed, 'before');
 		review.beforeChange({ runId: RUN, testId: 'another', title: 'another test' }, changed);
 		writeFileSync(changed, 'after');
-		review.afterChange();
+		review.afterChange({ runId: RUN, testId: 'another' });
 		expect(await healer.startHealing(RUN, TEST)).toHaveProperty(
 			'error',
 			expect.stringMatching(/has not been read yet/)

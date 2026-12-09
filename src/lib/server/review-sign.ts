@@ -27,24 +27,31 @@ export function signedSource(source: string, name: string): string | null {
 	return source.replace(UNSIGNED, (_, head: string) => `${head} ${clean}`);
 }
 
+/** A file the app signed: its absolute path, and what it held before and holds now. */
+export type Signed = { abs: string; before: string; after: string };
+
 /**
  * After a person read AI-written tests and ran or kept them: their name goes into the comment of
  * each file (relative to the repository root, under sap-tests/tests). The app writes it, so
  * nobody edits a file for it; committing it stays for a person who works with the repository.
- * Written whole or not at all: a run may be loading the file.
+ * Written whole or not at all: a run may be loading the file. Returns the files it signed.
  */
-export function signReviewed(files: readonly string[], name: string) {
+export function signReviewed(files: readonly string[], name: string): Signed[] {
+	const signedFiles: Signed[] = [];
 	for (const file of files) {
 		const abs = resolve(APP_ROOT, file);
 		if (!within(TESTS_DIR, relative(TESTS_DIR, abs)) || !existsSync(abs)) continue;
 		try {
-			const signed = signedSource(readFileSync(abs, 'utf8'), name);
+			const before = readFileSync(abs, 'utf8');
+			const signed = signedSource(before, name);
 			if (signed === null) continue;
 			const temp = `${abs}.${process.pid}.signing`;
 			writeFileSync(temp, signed);
 			renameSync(temp, abs);
+			signedFiles.push({ abs, before, after: signed });
 		} catch {
 			// The name is a courtesy: the review counts without it.
 		}
 	}
+	return signedFiles;
 }
