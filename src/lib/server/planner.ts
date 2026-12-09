@@ -40,9 +40,12 @@ import {
 	beforeChange,
 	GENERATED,
 	openChanges,
+	openReview,
+	openReviews,
 	reviewBlock,
+	reviewGate,
 	settleRepair,
-	unreviewed
+	unreadEnv
 } from './healer-review.js';
 import { parseAgentFile, toolInput } from './healer-rules.js';
 import { setPlanning } from './healing-run.js';
@@ -63,6 +66,8 @@ import {
 	TESTS_DIR
 } from './planner-rules.js';
 import { redactor } from './redact.js';
+import { signReviewed } from './review-sign.js';
+import { testSteps } from './specs.js';
 import { startHostProxy, type HostProxy } from './agent-proxy.js';
 import { activeRunId } from './runner.js';
 import { signInSystems, systemOfTest, testFolders } from './systems.js';
@@ -177,6 +182,7 @@ const stateSchema = z.object({
 		)
 		.optional(),
 	review: z.enum(['run', 'kept', 'discarded']).optional(),
+	reviewedBy: z.string().optional(),
 	costUsd: z.number().optional()
 }) satisfies z.ZodType<PlannerState>;
 
@@ -424,6 +430,43 @@ export function planToRead(name: string): { text: string; hash: string; imported
 	}
 }
 
+/** The longest plan a person can save from the page. */
+export const PLAN_MAX = 200_000;
+
+/**
+ * A person corrected a plan on its page and saves it: the plan they were shown (`hash`) becomes
+ * `text`. Refused when the file has changed since, or is gone, so that no correction of another
+ * is lost, and while the planner works on it, which replaces it when it saves.
+ */
+export function savePlan(
+	name: string,
+	text: string,
+	hash: string
+): { ok: true; hash: string } | { ok: false; error: string } {
+	if (!PLAN_NAME.test(name)) return { ok: false, error: 'This is no plan of sap-tests/specs.' };
+	if (text.length > PLAN_MAX) return { ok: false, error: 'The plan is too long to save here.' };
+	if (!text.trim()) return { ok: false, error: 'An empty plan is not saved.' };
+	const working = active?.state;
+	if (working?.status === 'running' && working.plan === `${PLANS_DIR}/${name}`)
+		return {
+			ok: false,
+			error: `The ${working.kind === 'write' ? 'generator' : 'planner'} is working on this plan. Save once it has finished.`
+		};
+	const now = planToRead(name);
+	if (!now) return { ok: false, error: 'The plan is no longer there.' };
+	if (now.hash !== hash)
+		return {
+			ok: false,
+			error:
+				'The plan was changed since you opened it. Your text is still in the field: copy it, and open the plan again.'
+		};
+	const file = resolve(APP_ROOT, PLANS_DIR, name);
+	const temp = `${file}.${process.pid}.saving`;
+	writeFileSync(temp, text);
+	renameSync(temp, file);
+	return { ok: true, hash: sha256(text) };
+}
+
 /** The task for the generator: the plan, where to start, and what is different in this app. */
 function generatorTask(
 	plan: string,
@@ -460,7 +503,7 @@ function generatorTask(
  * limits), walks through the plan's scenarios in the application and writes one test file each.
  * Inside the run boundary (run-boundary.ts) it runs each and corrects it, within the limits of
  * generator-rules.ts; elsewhere it runs none. Either way the files go on the record of unread code
- * (healer-review.ts), and until a person has read them the app runs no test.
+ * (healer-review.ts), and until a person has read them they run nowhere in the app.
  */
 export function startGenerating(input: GeneratingInput): Promise<Started> {
 	const assistant = generating(input);
@@ -588,8 +631,10 @@ async function startSession(
 	const healing = activeHealing();
 	if (healing) return refuse(`The healer is working on "${healing.title}".`);
 	if (activeRunId()) return refuse(`A run is going; start the ${who} when it has finished.`);
-	const unread = reviewBlock();
-	if (unread) return refuse(unread);
+	// Its seed test and the tests it runs are test code: code other tests load holds up everything;
+	// the test files of open reviews its server leaves out.
+	const unread = reviewGate();
+	if (unread.block !== undefined) return refuse(unread.block);
 
 	const id = newId();
 	const files = sessionFiles(id);
@@ -848,7 +893,8 @@ async function startSession(
 		// those an admin added for what the application loads from elsewhere.
 		SAP_AGENT_HOSTS: [...hosts].join(','),
 		SAP_AGENT_PROXY: proxy.url,
-		FORCE_COLOR: '0'
+		FORCE_COLOR: '0',
+		...unreadEnv(unread)
 	};
 
 	const finish = (status: PlannerState['status'], error?: string) => {
@@ -974,8 +1020,7 @@ export function generatedTests(id: string): GeneratedTest[] {
 	if (state?.kind !== 'write') return [];
 	let unread: string[] | null;
 	try {
-		const open = unreviewed();
-		unread = open?.by === 'generator' && open.runId === id ? open.files : [];
+		unread = openReview({ runId: id, testId: GENERATED })?.files ?? [];
 	} catch {
 		// The record cannot be read: nothing runs, and every file counts as unread.
 		unread = null;
@@ -987,13 +1032,15 @@ export function generatedTests(id: string): GeneratedTest[] {
 		if (!file) return [];
 		const abs = resolve(APP_ROOT, file);
 		const code = existsSync(abs) ? readFileSync(abs, 'utf8') : null;
+		const steps = code === null ? undefined : testSteps(abs, code);
 		return [
 			{
 				file,
 				code,
 				hash: code === null ? null : sha256(code),
 				unread: unread === null || unread.includes(file),
-				...(state.runs?.[file] ? { ran: state.runs[file] } : {})
+				...(state.runs?.[file] ? { ran: state.runs[file] } : {}),
+				...(steps && steps.length > 0 ? { steps } : {})
 			}
 		];
 	});
@@ -1074,7 +1121,8 @@ export function generatedToRun(
 export function settleGenerated(
 	id: string,
 	review: 'run' | 'kept',
-	read: ReadTests
+	read: ReadTests,
+	reviewedBy?: string
 ): { ok: boolean; error?: string } {
 	const session = reviewable(id);
 	if (!session.ok) return session;
@@ -1082,8 +1130,11 @@ export function settleGenerated(
 	const unseen = review === 'kept' ? notAsRead(id, read) : undefined;
 	if (unseen) return { ok: false, error: unseen };
 	removeCheckCopies(session.state);
+	const files = generatedTests(id).flatMap((t) => (t.code === null ? [] : [t.file]));
 	settleRepair(id, GENERATED);
-	save({ ...session.state, review });
+	save({ ...session.state, review, ...(reviewedBy ? { reviewedBy } : {}) });
+	// Read: the reviewer's name goes into the comment the tests carry for it.
+	if (reviewedBy) signReviewed(files, reviewedBy);
 	return { ok: true };
 }
 
@@ -1099,7 +1150,7 @@ export function discardGenerated(
 	const kept: string[] = [];
 	try {
 		// Which files still hold the generator's code is on the record: without it, none is removed.
-		unreviewed();
+		openReviews();
 		for (const test of generatedTests(id)) {
 			if (test.code === null) continue;
 			if (test.unread) rmSync(resolve(APP_ROOT, test.file), { force: true });

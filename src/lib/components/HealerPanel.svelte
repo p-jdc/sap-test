@@ -12,6 +12,8 @@
 		startHealer,
 		stopHealer
 	} from '#lib/remote/healer.remote.js';
+	import { askForReview } from '#lib/remote/review.remote.js';
+	import { askedText } from '#lib/shared/review-text.js';
 
 	/**
 	 * The healer for one failed test of a finished run: a button that starts it, what it is doing,
@@ -30,7 +32,7 @@
 			(!!healer.current?.active &&
 				(healer.current.active.runId !== runId || healer.current.active.testId !== testId))
 	);
-	/** Files of this repair that nobody has read: nothing runs until it is run or discarded. */
+	/** Files of this repair that nobody has read: they run nowhere until it is run or discarded. */
 	const unread = $derived(heal?.unreviewed ?? []);
 	/** Why the healer cannot start: off or not set up, or a repair elsewhere is not read yet. */
 	const startProblem = $derived(healer.current?.problem ?? healer.current?.unread ?? null);
@@ -78,6 +80,15 @@
 		try {
 			await discardHealerRepair({ id: runId, testId });
 			void healer.refresh();
+		} catch (e) {
+			error = errorMessage(e);
+		}
+	}
+	async function ask() {
+		error = null;
+		try {
+			await askForReview({ runId, testId });
+			await healing.refresh();
 		} catch (e) {
 			error = errorMessage(e);
 		}
@@ -168,39 +179,75 @@
 					</ui5-message-strip>
 				{:else if !working && unread.length}
 					<ui5-message-strip design="Critical" hide-close-button>
-						Not run yet. Code the healer writes runs only after a person has read it, because it
-						would run with the test users' passwords: until this repair is run or discarded, no test
-						runs in this app. Read the whole diff: no assertion removed or loosened, and nothing
-						that reaches beyond the test (other hosts, files, the environment). “Run the repaired
-						test” counts as your review.
+						{#if view.technical}
+							Not run yet. Code the healer writes runs only after a person has read it, because it
+							would run with the test users' passwords: until this repair is run or discarded, the
+							files it changed run nowhere in this app. Read the whole diff: no assertion removed or
+							loosened, and nothing that reaches beyond the test (other hosts, files, the
+							environment). “Run the repaired test” counts as your review.
+						{:else}
+							The healer changed the test; what changed in its steps is listed below. Before the
+							repaired test runs, someone who reads test code has to check the change, because tests
+							run with the test users' passwords. Until then this test does not run; the others do.
+						{/if}
 					</ui5-message-strip>
+					{#if heal.asked}
+						<ui5-message-strip design="Information" hide-close-button data-review-asked>
+							{askedText(heal.asked)}
+							{#if !view.technical}
+								Someone who reads code opens this run with “Technical details” on.
+							{/if}
+						</ui5-message-strip>
+					{/if}
 				{:else if !working}
 					<ui5-message-strip design="Critical" hide-close-button>
 						{#if view.technical}
+							{heal.reviewedBy
+								? `${heal.reviewedBy} read the repair and ran it; the app put the name in the line “KI-generiert, geprüft von:”.`
+								: 'Put your name in the line “KI-generiert, geprüft von:”.'}
 							The healer changed {heal.changes.length === 1 ? 'this file' : 'these files'} in the working
-							tree. Nothing is committed: check that no assertion was removed or loosened, put your name
-							in the line “KI-generiert, geprüft von:”, and commit it, or discard the repair.
+							tree and nothing is committed: check that no assertion was removed or loosened and commit
+							it, or discard the repair.
 						{:else}
-							The healer changed the test, and the change is not final yet. Someone who writes the
-							tests needs to check that it still tests the same thing, and then keeps it. If the
+							{heal.reviewedBy ? `${heal.reviewedBy} read the repair and ran it. ` : ''}The change
+							is not final yet: someone who works with the test files keeps it for good. If the
 							repair is not wanted, discard it.
 						{/if}
 					</ui5-message-strip>
 				{/if}
-				{#each heal.changes as change (change.file)}
-					<details open={!heal.discarded || undefined}>
-						<summary class="mono">{change.file}</summary>
-						<pre class="diff">{#each change.diff.split('\n') as line, n (n)}<span
-									class={[line.startsWith('+') && 'add', line.startsWith('-') && 'del']}
-									>{line}</span
-								>{/each}</pre>
-					</details>
-				{/each}
+				{#if heal.stepChanges?.length}
+					<div class="step-changes" data-step-changes>
+						<span>What changed in the test's steps:</span>
+						<ul>
+							{#each heal.stepChanges as line, n (n)}<li>{line}</li>{/each}
+						</ul>
+					</div>
+				{/if}
+				{#if view.technical}
+					{#each heal.changes as change (change.file)}
+						<details open={!heal.discarded || undefined}>
+							<summary class="mono">{change.file}</summary>
+							<pre class="diff">{#each change.diff.split('\n') as line, n (n)}<span
+										class={[line.startsWith('+') && 'add', line.startsWith('-') && 'del']}
+										>{line}</span
+									>{/each}</pre>
+						</details>
+					{/each}
+				{/if}
 				{#if !working && !heal.discarded}
 					<div class="row">
-						{#if unread.length}
+						{#if unread.length && view.technical}
 							<ui5-button design="Emphasized" icon="media-play" onclick={runRepaired}>
 								Run the repaired test
+							</ui5-button>
+						{/if}
+						{#if unread.length && !heal.asked}
+							<ui5-button
+								design={view.technical ? 'Transparent' : 'Emphasized'}
+								icon="paper-plane"
+								onclick={ask}
+							>
+								Ask for a review
 							</ui5-button>
 						{/if}
 						<ui5-button design="Transparent" icon="undo" onclick={discard}>
@@ -227,7 +274,7 @@
 						onclick={start}
 						disabled={!!startProblem || busy || undefined}
 						title={unread.length
-							? 'Run or discard this repair first: nothing runs before it has been read.'
+							? 'Run or discard this repair first: its test does not run before it has been read.'
 							: undefined}
 					>
 						Diagnose again
@@ -286,6 +333,10 @@
 		margin: 0;
 		padding-left: 1.5rem;
 		font-size: 0.8125rem;
+	}
+	.step-changes ul {
+		margin: 0.25rem 0 0;
+		padding-left: 1.5rem;
 	}
 	summary {
 		cursor: pointer;

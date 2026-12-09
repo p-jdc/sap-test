@@ -150,22 +150,27 @@ describe('a repair nobody has read', () => {
 	test('keeps every run from starting until a person runs it', async () => {
 		const review = await unreadRepair();
 		expect(healer.healingState(RUN, TEST)?.unreviewed).toEqual([expect.stringMatching(/a\.ts$/)]);
-		expect(healer.runBlocker()).toMatch(/has not been read yet/);
-		expect(healer.repairToRun(RUN, TEST)).toEqual({ ok: true, file: 'a.spec.ts', title: 'a test' });
+		expect(healer.runGate().block).toMatch(/has not been read yet/);
+		expect(healer.repairToRun(RUN, TEST)).toEqual({
+			ok: true,
+			file: 'a.spec.ts',
+			title: 'a test',
+			files: [expect.stringMatching(/a\.ts$/)]
+		});
 		// Its own run may start; until it has, the repair stays unread for everything else.
-		expect(healer.runBlocker({ runId: RUN, testId: TEST })).toBeUndefined();
-		expect(healer.runBlocker({ runId: RUN, testId: 'another' })).toMatch(/has not been read/);
-		expect(healer.runBlocker()).toMatch(/has not been read yet/);
+		expect(healer.runGate({ runId: RUN, testId: TEST }).block).toBeUndefined();
+		expect(healer.runGate({ runId: RUN, testId: 'another' }).block).toMatch(/has not been read/);
+		expect(healer.runGate().block).toMatch(/has not been read yet/);
 		review.settleRepair(RUN, TEST);
-		expect(healer.runBlocker()).toBeUndefined();
-		expect(review.unreviewed()).toBeNull();
+		expect(healer.runGate().block).toBeUndefined();
+		expect(review.openReviews()).toEqual([]);
 		expect(healer.healingState(RUN, TEST)?.unreviewed).toBeUndefined();
 	});
 
 	test('or discards it', async () => {
 		await unreadRepair();
 		expect(healer.discardRepair(RUN, TEST)).toEqual({ ok: true, kept: [] });
-		expect(healer.runBlocker()).toBeUndefined();
+		expect(healer.runGate().block).toBeUndefined();
 		// The saved state does not keep the list of unread files.
 		expect(readFileSync(join(runDir, 'healer', `${TEST}.json`), 'utf8')).not.toContain(
 			'unreviewed'
@@ -185,13 +190,13 @@ describe('a repair nobody has read', () => {
 describe('the planner at work', () => {
 	test('keeps a run from starting', async () => {
 		const lock = await import('./healing-run.js');
-		expect(healer.runBlocker()).toBeUndefined();
+		expect(healer.runGate().block).toBeUndefined();
 		lock.setPlanning('check out');
-		expect(healer.runBlocker()).toMatch(/^The planner is exploring/);
+		expect(healer.runGate().block).toMatch(/^The planner is exploring/);
 		// Also the run of a repair a person has just read.
-		expect(healer.runBlocker({ runId: RUN, testId: TEST })).toMatch(/^The planner is exploring/);
+		expect(healer.runGate({ runId: RUN, testId: TEST }).block).toMatch(/^The planner is exploring/);
 		lock.setPlanning(null);
-		expect(healer.runBlocker()).toBeUndefined();
+		expect(healer.runGate().block).toBeUndefined();
 	});
 });
 

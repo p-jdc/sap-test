@@ -3,7 +3,8 @@ import { join, relative } from 'node:path';
 import { HELPERS_DIR, TESTS_DIR, toPosix, within } from './paths.js';
 import { parseHelpers, parseSpec, type HelperMap } from './spec-parser.js';
 import { systemsOfFiles } from './systems.js';
-import type { SpecFile } from '#lib/shared/types.js';
+import { describeStep } from '#lib/shared/step-text.js';
+import type { SpecFile, TestSteps } from '#lib/shared/types.js';
 
 function walk(dir: string, match: (f: string) => boolean): string[] {
 	if (!existsSync(dir)) return [];
@@ -74,4 +75,21 @@ function parsedSpecs(): SpecFile[] {
 export function readSpecSource(file: string): string | null {
 	const full = within(TESTS_DIR, file);
 	return full && existsSync(full) ? readFileSync(full, 'utf8') : null;
+}
+
+/**
+ * The tests of one file as step sentences, for a person who does not read code: what an AI
+ * assistant wrote, before anyone has read it. Undefined for a file outside sap-tests/tests or one
+ * that cannot be read as tests.
+ */
+export function testSteps(abs: string, source: string): TestSteps[] | undefined {
+	const rel = relative(TESTS_DIR, abs);
+	if (!within(TESTS_DIR, rel)) return undefined;
+	try {
+		const parsed = parseSpec(toPosix(rel), source, loadHelpers().map);
+		if (parsed.parseError) return undefined;
+		return parsed.tests.map((t) => ({ title: t.title, steps: t.steps.map(describeStep) }));
+	} catch {
+		return undefined;
+	}
 }

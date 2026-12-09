@@ -327,6 +327,32 @@ export interface EnvStatus {
 }
 
 /** A file the healer changed, as a unified diff against what it was before. */
+/** A person who does not read code asked someone who does to read code an AI assistant wrote. */
+export type ReviewAsk = {
+	/** Their name, with sign-in on. */
+	by?: string;
+	at: string;
+};
+
+/** One test of a file as step sentences (step-text.ts), for people who do not read code. */
+export type TestSteps = { title: string; steps: string[] };
+
+/**
+ * Code nobody has read yet, waiting for a person who reads code: a repair of the healer or the
+ * tests of a generator session. Its test files run nowhere until then.
+ */
+export type OpenReview = {
+	by: 'healer' | 'generator';
+	/** The run of the repaired test, or the generator's session. */
+	runId: string;
+	testId: string;
+	/** The repaired test, or the plan the generator wrote from. */
+	title: string;
+	/** Relative to the repository root. */
+	files: string[];
+	asked?: ReviewAsk;
+};
+
 interface HealerChange {
 	/** Relative to the repository root, e.g. sap-tests/tests/fiori/a.spec.ts. */
 	file: string;
@@ -357,10 +383,16 @@ export interface HealerState {
 	/** Files the undo left as they were, because someone changed them after the healer. */
 	discardKept?: string[];
 	/**
-	 * Files of the repair that hold code nobody has read yet: no test runs until a person runs the
-	 * repair from the run page or discards it.
+	 * Files of the repair that hold code nobody has read yet: they run nowhere until a person runs
+	 * the repair from the run page or discards it.
 	 */
 	unreviewed?: string[];
+	/** While unread: who asked for a review, and when. */
+	asked?: ReviewAsk;
+	/** Who read the repair and ran it, with sign-in on. */
+	reviewedBy?: string;
+	/** What the repair changed in the test's steps, as sentences (`Step 4 now: …`). */
+	stepChanges?: string[];
 	/** The estimated cost of the model calls, in US dollars. */
 	costUsd?: number;
 }
@@ -376,6 +408,8 @@ export type GeneratedTest = {
 	unread: boolean;
 	/** What the generator's own runs of it showed, inside the run boundary; absent when it ran none. */
 	ran?: GeneratorRuns;
+	/** Its tests as step sentences; absent when the file is gone or cannot be read as tests. */
+	steps?: TestSteps[];
 };
 
 /** The runs of one test in the generator session that wrote it. */
@@ -430,6 +464,8 @@ export interface PlannerState {
 	runs?: Record<string, GeneratorRuns>;
 	/** Generator: what a person did with its tests after reading them. */
 	review?: 'run' | 'kept' | 'discarded';
+	/** Generator: who read them and ran or kept them, with sign-in on. */
+	reviewedBy?: string;
 	/** The estimated cost of the model calls, in US dollars. */
 	costUsd?: number;
 }

@@ -15,12 +15,15 @@ export function testsHref(view: { show?: string | null; q?: string | null } = {}
 export const runsHref = () => resolve('/runs');
 /**
  * The page for a new test; `way` 'plan' opens it on the AI planner, 'write' on the generator,
- * there with `plan` (a file name in sap-tests/specs) chosen.
+ * there with `plan` (a file name in sap-tests/specs) chosen, or showing the session `session`.
  */
-export const recorderHref = (way?: 'plan' | 'write' | null, plan?: string) =>
-	resolve(
-		way ? `/recorder?way=${way}${plan ? `&plan=${encodeURIComponent(plan)}` : ''}` : '/recorder'
-	);
+export function recorderHref(way?: 'plan' | 'write' | null, plan?: string, session?: string) {
+	if (!way) return resolve('/recorder');
+	const params = new URLSearchParams({ way });
+	if (plan) params.set('plan', plan);
+	if (session) params.set('session', session);
+	return resolve(`/recorder?${params.toString()}`);
+}
 export const settingsHref = () => resolve('/settings');
 export const signavioHref = () => resolve('/signavio');
 /** The Processes page, opened on one imported process when `model` is given. */

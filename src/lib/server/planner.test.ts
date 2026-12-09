@@ -126,9 +126,10 @@ describe('the lock while the planner works', () => {
 		expect(lock.planningBlock()).toBeUndefined();
 		lock.setPlanning('check out');
 		expect(lock.planningBlock()).toMatch(/^The planner is exploring/);
-		// A run asks its `busy` callback after its last await, and answers with what it says.
+		// A run asks its `gate` after its last await, and answers with what it says.
 		const { startRun } = await import('./runner.js');
-		expect(await startRun({}, lock.planningBlock)).toEqual({
+		const gate = () => ({ block: String(lock.planningBlock()) });
+		expect(await startRun({}, gate)).toEqual({
 			ok: false,
 			error: lock.planningBlock()
 		});

@@ -36,9 +36,13 @@ import { LOCATOR_CHECK_TOOL } from './locator-check.js';
 import {
 	afterChange,
 	beforeChange,
-	reviewBlock,
+	heldByOther,
+	openReview,
+	type ReviewGate,
+	reviewGate,
 	settleRepair,
-	unreviewed
+	unreadEnv,
+	withoutUnread
 } from './healer-review.js';
 import { planningBlock, setHealingRun } from './healing-run.js';
 import { extraHosts, internalHosts, internalRefusal, testHosts } from './planner-rules.js';
@@ -47,7 +51,10 @@ import { idocTestEnv } from './idoc.js';
 import { childEnv, extraChildNames, PLAYWRIGHT_PACKAGE, playwrightCommand } from './node-cli.js';
 import { APP_ROOT, RUNS_DIR, TESTS_DIR, TESTS_ROOT, toPosix, within } from './paths.js';
 import { redactor } from './redact.js';
+import { signReviewed } from './review-sign.js';
 import { parseSpec } from './spec-parser.js';
+import { testSteps } from './specs.js';
+import { findTest, stepChanges } from '#lib/shared/step-changes.js';
 import type { Boundary } from './run-boundary.js';
 import { activeRunId, getLiveState } from './runner.js';
 import { readRunState } from './runs-store.js';
@@ -214,6 +221,8 @@ const stateSchema = z.object({
 	changes: z.array(z.object({ file: z.string(), diff: z.string() })),
 	discarded: z.boolean().optional(),
 	discardKept: z.array(z.string()).optional(),
+	reviewedBy: z.string().optional(),
+	stepChanges: z.array(z.string()).optional(),
 	costUsd: z.number().optional()
 }) satisfies z.ZodType<HealerState>;
 
@@ -239,13 +248,11 @@ export function healingState(runId: string, testId: string): HealerState | null 
 function withReview(state: HealerState): HealerState {
 	let open;
 	try {
-		open = unreviewed();
+		open = openReview(state);
 	} catch {
 		open = null;
 	}
-	return open?.runId === state.runId && open.testId === state.testId
-		? { ...state, unreviewed: open.files }
-		: state;
+	return open ? { ...state, unreviewed: open.files, asked: open.asked } : state;
 }
 
 function storedState(runId: string, testId: string): HealerState | null {
@@ -271,6 +278,27 @@ function storedState(runId: string, testId: string): HealerState | null {
 }
 
 const readText = (path: string) => (existsSync(path) ? readFileSync(path, 'utf8') : null);
+
+/**
+ * What the repair did to the steps of the test, as sentences: from its file before the healer and
+ * now (`changesOf` sets `after`). Undefined when the file was not changed or the test cannot be
+ * found in it.
+ */
+function stepChangesOf(
+	originals: Map<string, Original>,
+	file: string,
+	title: string
+): string[] | undefined {
+	const abs = resolve(TESTS_DIR, file);
+	const original = [...originals].find(([path]) => resolve(path) === abs)?.[1];
+	if (!original || original.after === undefined || original.after === original.before)
+		return undefined;
+	const steps = (source: string | null) => (source === null ? [] : (testSteps(abs, source) ?? []));
+	const before = findTest(steps(original.before), title);
+	const after = original.after === null ? undefined : findTest(steps(original.after), title);
+	if (!after) return undefined;
+	return stepChanges(before?.steps ?? [], after.steps);
+}
 
 /** The repair's changes as diffs, from what each file was before and is now. */
 function changesOf(originals: Map<string, Original>) {
@@ -633,9 +661,14 @@ export async function startHealing(
 	if (activeRunId()) return refuse('A run is going; start the healer when it has finished.');
 	const planning = planningBlock();
 	if (planning) return refuse(planning);
-	// Its test tools would run code nobody has read; it could not run a test at all.
-	const unread = reviewBlock();
-	if (unread) return refuse(unread);
+	// Its test tools would run code nobody has read: code other tests load holds up everything, and
+	// the test's own file may be one nobody has read (a repair of it, or another's). Its server
+	// leaves out the other unread test files.
+	const unread = reviewGate();
+	if (unread.block !== undefined) return refuse(unread.block);
+	const ownFile = withoutUnread([test.file], unread);
+	if ('error' in ownFile) return refuse(ownFile.error);
+	const ownKey = { runId, testId };
 
 	const redact = redactor(settings.secrets);
 	const allowed = new Set(agent.tools);
@@ -683,14 +716,15 @@ export async function startHealing(
 	const gate: HookCallback = (input) => {
 		if (input.hook_event_name !== 'PreToolUse') return Promise.resolve({});
 		const args = toolInput(input.tool_input);
-		// Code the healer changed runs only after a person has read it (healer-review.ts).
+		// Code the healer changed runs only after a person has read it (healer-review.ts): its own
+		// change, which its server would load, or code that holds up every run.
 		const decision = toolDecision(
 			input.tool_name,
 			args,
 			APP_ROOT,
 			allowed,
 			files.output,
-			TEST_CODE_TOOLS.has(input.tool_name) && reviewBlock() !== undefined,
+			TEST_CODE_TOOLS.has(input.tool_name) && testCodeBlocked(ownKey),
 			// Only the failed test: another test, also one of its file, may create or change data
 			// in the system. Read at each call: a person may have changed the file since the run.
 			{
@@ -717,6 +751,12 @@ export async function startHealing(
 			// make the healer's change look like a person's.
 			// The record that keeps the change from running unread comes first: no change without it.
 			try {
+				// A file another review holds: its code is someone else's to read first.
+				const other = heldByOther(decision.writes, ownKey);
+				if (other)
+					throw new Error(
+						`${toPosix(relative(APP_ROOT, decision.writes))} holds code of another review that nobody has read yet ("${other.title}")`
+					);
 				beforeChange({ runId, testId, title: test.title }, decision.writes);
 				const known = originals.get(decision.writes);
 				if (known) delete known.after;
@@ -770,6 +810,9 @@ export async function startHealing(
 		state.finishedAt = new Date().toISOString();
 		proxy.close();
 		state.changes = redact(changesOf(originals));
+		const steps = stepChangesOf(originals, test.file, test.title);
+		if (steps) state.stepChanges = redact(steps);
+		else delete state.stepChanges;
 		save(state, originals);
 		moveBrowserFiles(browserFilesBefore, files.browser);
 		if (active?.state === state) {
@@ -804,7 +847,9 @@ export async function startHealing(
 					// (sap-plugin/agent-hosts.ts).
 					SAP_AGENT_HOSTS: hosts.length > 0 ? hosts.join(',') : NO_HOST,
 					SAP_AGENT_PROXY: proxy.url,
-					FORCE_COLOR: '0'
+					FORCE_COLOR: '0',
+					// The test files of other reviews: its server does not load them.
+					...unreadEnv(unread)
 				},
 				secrets: settings.secrets
 			})
@@ -911,21 +956,45 @@ export function discardRepair(
 export function repairToRun(
 	runId: string,
 	testId: string
-): { ok: true; file: string; title: string } | { ok: false; error: string } {
+): { ok: true; file: string; title: string; files: string[] } | { ok: false; error: string } {
 	const state = healingState(runId, testId);
 	if (!state) return { ok: false, error: 'The healer did not work on this test.' };
 	if (state.status === 'running') return { ok: false, error: 'The healer is still working.' };
 	if (state.discarded) return { ok: false, error: 'The repair was discarded.' };
 	const [file = ''] = state.location.split(':');
-	return { ok: true, file, title: state.title };
+	return { ok: true, file, title: state.title, files: state.unreviewed ?? [] };
+}
+
+/** After the repair was read and its run started: who read it, and their name in its comment. */
+export function repairReviewed(runId: string, testId: string, files: string[], by?: string) {
+	const state = storedState(runId, testId);
+	if (!by || !state) return;
+	save({ ...state, reviewedBy: by });
+	signReviewed(files, by);
 }
 
 /**
- * Why no run may start now: the healer or the planner is working, or the healer's repair has not
- * been read. `reading` is the repair a person has just read, whose run is starting.
+ * What a run may run now: nothing while the healer or the planner is working, or while code nobody
+ * has read holds up every run; else every test but the unread files (healer-review.ts). `reading`
+ * is the code a person has just read, whose run is starting.
  */
-export function runBlocker(reading?: { runId: string; testId: string }): string | undefined {
+export function runGate(reading?: { runId: string; testId: string }): ReviewGate {
 	const healing = activeHealing();
-	if (healing) return `The healer is working on "${healing.title}". Wait or stop it first.`;
-	return planningBlock() ?? reviewBlock(reading);
+	if (healing)
+		return { block: `The healer is working on "${healing.title}". Wait or stop it first.` };
+	const planning = planningBlock();
+	if (planning) return { block: planning };
+	return reviewGate(reading);
+}
+
+/**
+ * Whether the healer's test tools may not run now: its own change is unread (its server, started
+ * before, would load it), or code nobody has read holds up every run.
+ */
+function testCodeBlocked(own: { runId: string; testId: string }): boolean {
+	try {
+		return reviewGate().block !== undefined || openReview(own) !== null;
+	} catch {
+		return true;
+	}
 }

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import HistoryDots from '#lib/components/HistoryDots.svelte';
+	import OpenReviews from '#lib/components/OpenReviews.svelte';
 	import StatusTag from '#lib/components/StatusTag.svelte';
 	import SettingsLink from '#lib/components/SettingsLink.svelte';
 	import { flowHref, recorderHref, runHref, testsHref } from '#lib/client/links.js';
@@ -162,6 +163,8 @@
 		</ol>
 	</ui5-card>
 {/if}
+
+<OpenReviews />
 
 <div class="grid">
 	<ui5-card>

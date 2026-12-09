@@ -209,8 +209,15 @@ async function freshRunner(
 
 type Runner = Awaited<ReturnType<typeof freshRunner>>;
 
-async function started(runner: Runner, input: Parameters<Runner['startRun']>[0] = {}) {
-	const result = await runner.startRun(input);
+/** Nothing unread: every test may run. */
+const FREE = () => ({ skip: [], skipped: [] });
+
+async function started(
+	runner: Runner,
+	input: Parameters<Runner['startRun']>[0] = {},
+	gate: Parameters<Runner['startRun']>[1] = FREE
+) {
+	const result = await runner.startRun(input, gate);
 	if (!result.ok) throw new Error(result.error);
 	return result.id;
 }
@@ -238,7 +245,7 @@ afterEach(() => {
 describe('startRun', () => {
 	test('says how to install Playwright when the test project has none', async () => {
 		const runner = await freshRunner('pass', false);
-		const result = await runner.startRun({});
+		const result = await runner.startRun({}, FREE);
 		expect(result.ok).toBe(false);
 		expect(JSON.stringify(result)).toContain('bun run setup');
 		expect(runner.activeRunId()).toBeNull();
@@ -247,7 +254,7 @@ describe('startRun', () => {
 	test('refuses to start while systems.json is broken, and says what is wrong with it', async () => {
 		const runner = await freshRunner('pass');
 		writeFileSync(join(testsRoot, 'systems.json'), '{ "systems": [');
-		const result = await runner.startRun({});
+		const result = await runner.startRun({}, FREE);
 		expect(result.ok).toBe(false);
 		expect(JSON.stringify(result)).toMatch(/systems\.json: not valid JSON/);
 		expect(runner.activeRunId()).toBeNull();
@@ -258,7 +265,7 @@ describe('startRun', () => {
 		let asked = 0;
 		const result = await runner.startRun({}, () => {
 			asked += 1;
-			return 'The healer is working on "a test".';
+			return { block: 'The healer is working on "a test".' };
 		});
 		expect(result).toEqual({ ok: false, error: 'The healer is working on "a test".' });
 		expect(asked).toBe(1);
@@ -414,6 +421,29 @@ describe('startRun', () => {
 		expect(env.PW_LIVE_TOKEN).toMatch(/^[0-9a-f]{48}$/);
 	});
 
+	test('leaves out the test files nobody has read, and refuses a run of only those', async () => {
+		vi.stubEnv('SAP_TESTS_UNREAD', '["from-the-app-environment.spec.ts"]');
+		const runner = await freshRunner('env');
+		const unread = { skip: ['fiori/new.spec.ts'], skipped: [] };
+		expect(await runner.startRun({ files: ['fiori/new.spec.ts:3'] }, () => unread)).toEqual({
+			ok: false,
+			error: 'fiori/new.spec.ts holds code nobody has read yet, so it does not run.'
+		});
+		const id = await started(
+			runner,
+			{ files: ['fiori/new.spec.ts', 'fiori/old.spec.ts'] },
+			() => unread
+		);
+		const state = await finished(runner, id);
+		expect(state.files).toEqual(['fiori/old.spec.ts']);
+		expect(state.log.join('\n')).toContain('nobody has read them yet: fiori/new.spec.ts');
+		const env = z
+			.record(z.string(), z.string())
+			.parse(JSON.parse(readFileSync(join(testsRoot, 'env.json'), 'utf8')));
+		// The app's list, whatever its own environment held.
+		expect(env.SAP_TESTS_UNREAD).toBe('["fiori/new.spec.ts"]');
+	});
+
 	test('a page watching with a view gets small snapshots and the steps on request', async () => {
 		const runner = await freshRunner('hang');
 		const id = await started(runner);
@@ -467,7 +497,10 @@ describe('startRun', () => {
 		const runner = await freshRunner('hang');
 		const id = await started(runner);
 		expect(runner.activeRunId()).toBe(id);
-		expect(await runner.startRun({})).toEqual({ ok: false, error: `Run ${id} is still running.` });
+		expect(await runner.startRun({}, FREE)).toEqual({
+			ok: false,
+			error: `Run ${id} is still running.`
+		});
 		expect(runner.stopRun('some-other-run')).toBe(false);
 
 		// Stop only once the stand-in has started its test (and so listens for the signal).
