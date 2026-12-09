@@ -55,7 +55,9 @@ const limiting = (s: OdataSnapshot) => {
 
 /**
  * A start that may still be going on. A test that times out during one leaves it running: without waiting for it,
- * the next test's start failed with "already starting" and every test after it in turn.
+ * the next test's start failed with "already starting" and every test after it in turn. Vitest does not stop the
+ * body of a test that timed out, so one that starts the mock twice can still interfere with the next test; the
+ * time limit below makes a timeout rare enough that this is left.
  */
 let starting: Promise<unknown> | undefined;
 
