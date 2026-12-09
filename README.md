@@ -285,6 +285,7 @@ to `@sveltejs/adapter-bun`, `patches/`, the same approach as the reference app).
 | `test`, `test:unit`, `test:e2e`                                                        | App tests (Vitest once / watch, Playwright e2e)                                                                                                                                                                                                                                                 |
 | `test:coverage`                                                                        | Vitest with v8 coverage of `src/lib` (text summary + HTML in `coverage/`)                                                                                                                                                                                                                       |
 | `test:sap`, `test:sap:list`                                                            | Run the SAP suite directly / list its tests                                                                                                                                                                                                                                                     |
+| `test:leftovers`                                                                       | Lists the sales orders killed test runs left behind; deletes them with `--delete` (see Cleaning up)                                                                                                                                                                                             |
 | `test:plugin`, `test:mfs`, `test:idoc`, `test:api:mock`, `test:demokit`                | The sap-tests suites that need no SAP system (plugin, Mock PLC, IDoc receiver, OData mock, UI5 demo kit)                                                                                                                                                                                        |
 | `codegen`, `report`                                                                    | Playwright-SAP recorder (WebGUI) and HTML report of the last SAP run                                                                                                                                                                                                                            |
 | `odata:fetch`, `odata:generate`, `mfs:server`, `mfs:demo`, `idoc:server`, `idoc:certs` | sap-tests tools, see their sections                                                                                                                                                                                                                                                             |
@@ -311,10 +312,10 @@ to the SAP locators:
 | `gwsample`         | Typed client for the Gateway sample service `GWSAMPLE_BASIC`                                                                                                                                                                                                               |
 | `salesOrder`       | Typed client for the S/4HANA sales order API `API_SALES_ORDER_SRV`                                                                                                                                                                                                         |
 | `outboundDelivery` | Typed client for the S/4HANA outbound delivery API `API_OUTBOUND_DELIVERY_SRV` (version 2), with its actions under `operations` (`pickAllItems`, `postGoodsIssue`, …)                                                                                                      |
-| `cleanup`          | `cleanup(label, undo)` registers an undo step for created data. The steps run after the test, newest first, also after a failure. A failing step fails the test                                                                                                            |
 
-Because the fixtures extend the SAP locators, one test can create data over the API, run the flow in
-the UI and check the result over the API. The UI examples do this, so none of them depends on a
+Every test also has `cleanup` (see [Test data](#test-data)). Because the fixtures extend the SAP
+locators, one test can create data over the API, run the flow in the UI and check the result over
+the API. The UI examples do this, so none of them depends on a
 customer or document number written into the test: `tests/webgui/display-order.spec.ts` creates the
 order it opens in VA03, while `tests/fiori/create-order.spec.ts` and the reference test take the
 customer from the system and find the order they saved by its customer reference. Both kinds delete
@@ -435,6 +436,30 @@ has no such entry, so the catalog can grow before every system has the data. It 
 named cannot be read, or when the file has a key the catalog does not know or a value of the wrong
 shape. A new entry goes into `catalog.ts`, with a description someone can set the data up from, and
 into `example.json`; a plugin test checks that the two match.
+
+#### Cleaning up
+
+Every `test` from `sap-plugin` has the `cleanup` fixture, not only those of `sap-plugin/odata`.
+`cleanup(label, undo)` registers an undo step for data the test made. The steps run after the test,
+newest first, each as a step of the report:
+
+- also after the test failed or timed out, and when a run is stopped with the app's Stop button;
+- while the test's page is still open, so a step can also reverse a document in the UI (VF11, MBST),
+  however the test lists its fixtures;
+- all of them, also after one failed. A failing step fails the test: what it leaves behind would
+  break later runs.
+
+For a document saved in the UI, register the step before the save, as `deleteByReferenceAfterTest`
+does for sales orders: a test that fails between the save and the line that reads the number still
+deletes it.
+
+A run that is killed (the computer shut down, the process ended with SIGKILL) runs no undo steps.
+`bun run test:leftovers` finds what such runs left behind: the sales orders whose customer reference
+comes from `newReference()` and is older than 24 hours, in the system `SAP_API_*` names. It lists
+them; `bun run test:leftovers --delete` deletes them, and `--older-than <hours>` sets another age.
+It keeps younger orders, because a run on another computer may still use them, and it never runs by
+itself. An order with a delivery or an invoice is not deleted: those come first. Other documents
+than sales orders it does not know.
 
 ### Running tests in parallel
 

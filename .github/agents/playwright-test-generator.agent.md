@@ -131,7 +131,8 @@ this file disagree, `sap-tests/CLAUDE.md` wins.
     - Customer and material for a new document come from the system, as in the reference test
       (`findOrderTemplate` in `sap-tests/helpers/sales-order.ts`).
     - A document the test needs before its first step, it creates over the API with the helpers of
-      `sap-tests/helpers/` and registers with `cleanup`.
+      `sap-tests/helpers/` and registers with `cleanup`. Every test has `cleanup`, also one that imports from
+      `sap-plugin`; an undo step may use the page, for a cancellation in the UI.
     - A sales order the test saves in the UI gets a `newReference()`, and `deleteByReferenceAfterTest(…)` before
       the save. The test finds it afterwards by that reference (`findSalesOrderByReference`). These helpers only
       know sales orders. For another document saved in the UI (a purchase order, a delivery, a billing document),

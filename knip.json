@@ -16,6 +16,7 @@
 		"sap-tests/odata/mock/server.mts",
 		"sap-tests/sap-plugin/{record.mjs,entries/*.ts}",
 		"sap-tests/recorder/codegen.cjs",
+		"sap-tests/tools/leftovers.ts",
 		"sap-tests/tools/oxlint/*/index.ts",
 		"tools/oxlint/*/index.ts"
 	],
