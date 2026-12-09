@@ -13,6 +13,7 @@ import { systemsProblem } from './systems.js';
 import {
 	ANSI,
 	applyEvent,
+	endStatus,
 	eventPrefix,
 	liveSnapshot,
 	newEventToken,
@@ -49,7 +50,14 @@ export const MAX_LOG_SIZE = 20_000_000;
 export const showsBrowser = (asked: boolean | undefined, signIn: boolean) =>
 	asked === true && !signIn;
 
-type Live = { state: RunState; proc: ChildProcess; updates: EventTarget; dir: string };
+type Live = {
+	state: RunState;
+	proc: ChildProcess;
+	updates: EventTarget;
+	dir: string;
+	/** The result the reporter's end event gave, taken when the process has exited. */
+	reported?: RunStatus;
+};
 let active: Live | null = null;
 
 export function activeRunId(): string | null {
@@ -223,7 +231,8 @@ export async function startRun(
 		if (output) onOutput(output);
 		if (event === undefined) return;
 		const parsed = parseEvent(event, prefix, redact);
-		if (parsed) applyEvent(live.state, dir, parsed);
+		if (parsed?.type === 'end') live.reported = endStatus(parsed);
+		else if (parsed) applyEvent(live.state, dir, parsed);
 	};
 	// setEncoding decodes across chunk boundaries, so a multi-byte character (ä, ›) split between
 	// two chunks stays intact.
@@ -267,7 +276,7 @@ function finish(live: Live, code: number | null, forced?: RunStatus) {
 		// Exit 0 with no tests means the filter matched nothing or Playwright never started properly.
 		state.status = 'error';
 		state.log.push('No tests were run.');
-	} else if (state.status === 'running') state.status = code === 0 ? 'passed' : 'failed';
+	} else state.status = live.reported ?? (code === 0 ? 'passed' : 'failed');
 	// Playwright does not run the tests of a sign-in that failed, and reports nothing for them.
 	// The sign-out is a setup test too, but it runs after the tests: its failure skipped nothing.
 	const signInFailed = state.tests.some((t) => t.setup && !isSignOut(t) && t.status === 'failed');

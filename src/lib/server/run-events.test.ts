@@ -3,6 +3,7 @@ import { must } from '../../test/must.js';
 import { SETUP_DIR, TESTS_DIR, TESTS_ROOT } from './paths.js';
 import {
 	applyEvent,
+	endStatus,
 	eventPrefix,
 	liveSnapshot,
 	MAX_STEPS,
@@ -189,8 +190,8 @@ describe('applyEvent', () => {
 			duration: 7,
 			error: 'Timeout'
 		});
-		applyEvent(state, DIR, { type: 'end', status: 'interrupted', duration: 1 });
-		expect(state.status).toBe('interrupted');
+		expect(endStatus({ type: 'end', status: 'interrupted', duration: 1 })).toBe('interrupted');
+		expect(endStatus({ type: 'end', status: 'timedOut', duration: 1 })).toBe('failed');
 	});
 });
 
