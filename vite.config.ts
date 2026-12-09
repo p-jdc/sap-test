@@ -87,6 +87,12 @@ export default defineConfig({
 						provider: playwright({ launchOptions: { executablePath } }),
 						instances: [{ browser: 'chromium', headless: true }]
 					},
+					// The browser server on one address, not "localhost", and free to move on: on macOS a
+					// second run at the same time bound the same port on the other of 127.0.0.1 and ::1
+					// without noticing, its browser opened localhost, reached the first run's server and
+					// waited there 60 s for a session it never got ("Failed to connect to the browser
+					// session"). strictPort comes from `server` above and would stop the second run instead.
+					api: { host: '127.0.0.1', strictPort: false },
 					include: ['src/**/*.svelte.{test,spec}.{js,ts}']
 				}
 			},
