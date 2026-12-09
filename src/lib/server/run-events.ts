@@ -145,6 +145,8 @@ export function splitAtEvent(line: string, prefix: string): { output: string; ev
 }
 
 type EndEvent = Extract<ReporterEvent, { type: 'end' }>;
+/** A reporter event about the tests: every one but the end. */
+export type TestEvent = Exclude<ReporterEvent, EndEvent>;
 
 /**
  * The run's result as the reporter's end event gives it. Playwright is not done when its reporter
@@ -159,7 +161,7 @@ export function endStatus(ev: EndEvent): RunStatus {
  * Applies one reporter event, other than the end (endStatus), to the run state. `dir` is the run
  * directory attachments live in.
  */
-export function applyEvent(state: RunState, dir: string, ev: Exclude<ReporterEvent, EndEvent>) {
+export function applyEvent(state: RunState, dir: string, ev: TestEvent) {
 	const test = (id: string) => state.tests.find((t) => t.testId === id);
 	switch (ev.type) {
 		case 'begin':

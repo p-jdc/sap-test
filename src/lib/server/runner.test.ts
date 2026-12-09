@@ -259,6 +259,13 @@ async function testRunning(runner: Runner, id: string) {
 	}
 }
 
+/** Resolves once the run's log has the line. */
+async function logged(runner: Runner, id: string, line: string) {
+	for await (const snapshot of runner.watchRun(id)) {
+		if (snapshot.log.includes(line)) return;
+	}
+}
+
 const argv = (): unknown => JSON.parse(readFileSync(join(testsRoot, 'argv.json'), 'utf8'));
 
 afterEach(() => {
@@ -337,9 +344,7 @@ describe('startRun', () => {
 	test('a run is going until Playwright has exited, not only until its reporter has ended', async () => {
 		const runner = await freshRunner('linger');
 		const id = await started(runner);
-		for await (const snapshot of runner.watchRun(id)) {
-			if (snapshot.log.includes('reporter ended')) break;
-		}
+		await logged(runner, id, 'reporter ended');
 		// The end event came before that line; the process is still there.
 		expect(runner.activeRunId()).toBe(id);
 		expect(runner.getLiveState(id)).toMatchObject({ status: 'running' });

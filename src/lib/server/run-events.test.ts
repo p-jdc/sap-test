@@ -10,7 +10,8 @@ import {
 	newEventToken,
 	parseEvent,
 	splitAtEvent,
-	type ReporterEvent
+	type ReporterEvent,
+	type TestEvent
 } from './run-events.js';
 import { redactor } from './redact.js';
 import type { RunState, TestStatus } from '#lib/shared/types.js';
@@ -46,7 +47,7 @@ const end = (
 	testId: string,
 	status: TestStatus,
 	extra: Partial<Extract<ReporterEvent, { type: 'testEnd' }>> = {}
-): ReporterEvent => ({
+): TestEvent => ({
 	type: 'testEnd',
 	testId,
 	status,
@@ -195,7 +196,7 @@ describe('applyEvent', () => {
 	});
 });
 
-const step = (testId: string, stepId: string): ReporterEvent => ({
+const step = (testId: string, stepId: string): TestEvent => ({
 	type: 'stepBegin',
 	testId,
 	stepId,
