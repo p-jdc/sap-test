@@ -3,7 +3,7 @@ import { error } from '@sveltejs/kit';
 import { z } from 'zod';
 import { recordActivity } from '#lib/server/auth/access.js';
 import { authMode } from '#lib/server/auth/policy.js';
-import { runBlocker } from '#lib/server/healer.js';
+import { runGate } from '#lib/server/healer.js';
 import {
 	activeRunId,
 	getLiveState,
@@ -122,10 +122,10 @@ export const startTestRun = command(
 		const chosen = process && testsOfLinks(process.model, process.step);
 		const input = chosen ? { ...asked, files: chosen.files } : asked;
 		// The healer runs the test it repairs itself; a run beside it would share the browser's
-		// session and the test results folder; so does the planner with its seed test. And code the
-		// healer wrote runs only after a person has read it.
+		// session and the test results folder; so does the planner with its seed test. And code an
+		// AI assistant wrote runs only after a person has read it.
 		const headed = showsBrowser(input.headed, authMode() !== 'off');
-		const result = await startRun({ ...input, headed }, () => runBlocker());
+		const result = await startRun({ ...input, headed }, () => runGate());
 		if (!result.ok) error(409, result.error);
 		await recordActivity(
 			'Started a run',

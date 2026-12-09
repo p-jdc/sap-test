@@ -14,6 +14,7 @@ import {
 	signOutTag,
 	testFiles
 } from './sap-plugin/systems';
+import { unreadIgnore, UNREAD_SETTING } from './sap-plugin/unread';
 import { testWorkers, WORKERS_SETTING } from './sap-plugin/workers';
 
 // Optional escape hatch for machines where `npx playwright install` cannot download
@@ -157,6 +158,9 @@ const systems = signInSystems();
 // the main process holds since the global setup (sap-plugin/sign-in-broker.ts), stay out of it.
 withoutPasswords(systems);
 const SIGNED_IN_SEED = /[\\/]tests[\\/]_agents[\\/]seed-signed-in\.spec\.ts$/;
+// Test files an AI assistant of the Test Lab app wrote that nobody has read yet: no project loads
+// them (sap-plugin/unread.ts). A project with an ignore list of its own names them there too.
+const unread = unreadIgnore(process.env[UNREAD_SETTING]);
 const browser = { ...devices['Desktop Chrome'] };
 // The password is typed only in the sign-in projects: no trace (it would record the filled field
 // and the login request) and no video.
@@ -176,6 +180,7 @@ export default defineConfig<SapOptions>({
 	// Takes the systems' passwords out of the environment before the first worker starts.
 	globalSetup: './sap-plugin/global-setup.ts',
 	testDir: './tests',
+	testIgnore: unread,
 	// The app's healer starts Playwright's MCP server, which takes no --output: its traces,
 	// screenshots and videos of SAP screens go to the healer's folder of the run this way.
 	...(process.env.SAP_TESTS_OUTPUT_DIR ? { outputDir: process.env.SAP_TESTS_OUTPUT_DIR } : {}),
@@ -227,7 +232,7 @@ export default defineConfig<SapOptions>({
 		// tool call names no project.
 		{
 			name: 'chromium',
-			testIgnore: [...systems.map((s) => testFiles(s)), SIGNED_IN_SEED],
+			testIgnore: [...systems.map((s) => testFiles(s)), SIGNED_IN_SEED, ...unread],
 			use: browser
 		},
 		...systems.map((system) => ({

@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 /** Switches on "Technical details" (kept in localStorage) before the app loads. */
@@ -111,6 +113,88 @@ test('the planner can start from a plan, which is read first', async ({ page }) 
 	await expect(page.getByText('Business process', { exact: true })).toBeVisible();
 	await expect(page.locator('[data-plan-to-read]')).toHaveCount(0);
 	await expect(page.getByRole('checkbox', { name: /I have read this plan/ })).toHaveCount(0);
+});
+
+test('a plan is corrected on its page, and a plan changed meanwhile is not overwritten', async ({
+	page
+}) => {
+	const name = 'e2e-corrected.plan.md';
+	const file = `sap-tests/specs/${name}`;
+	writeFileSync(file, '# E2E plan\n\n1. Open the cart\n');
+	try {
+		await page.goto(`/recorder?way=write&plan=${name}`);
+		const plan = page.locator(`[data-plan-to-read="${name}"]`);
+		await expect(plan).toContainText('1. Open the cart');
+		await plan.locator('ui5-button', { hasText: 'Correct the plan' }).click();
+		await plan
+			.locator('ui5-textarea')
+			.locator('textarea')
+			.fill('# E2E plan\n\n1. Open the cart\n2. Pay\n');
+		await plan.locator('ui5-button', { hasText: 'Save the plan' }).click();
+		await expect(plan.locator('pre')).toContainText('2. Pay');
+		expect(readFileSync(file, 'utf8')).toBe('# E2E plan\n\n1. Open the cart\n2. Pay\n');
+		// Someone else changes it while this page corrects it: the save is refused.
+		await plan.locator('ui5-button', { hasText: 'Correct the plan' }).click();
+		writeFileSync(file, '# Changed elsewhere\n');
+		await plan.locator('ui5-textarea').locator('textarea').fill('# Mine\n');
+		await plan.locator('ui5-button', { hasText: 'Save the plan' }).click();
+		await expect(plan.getByText(/changed since you opened it/)).toBeVisible();
+		expect(readFileSync(file, 'utf8')).toBe('# Changed elsewhere\n');
+	} finally {
+		rmSync(file, { force: true });
+	}
+});
+
+test('a test an AI assistant wrote runs nowhere until someone has read it, and waits on Home', async ({
+	page
+}) => {
+	const file = 'sap-tests/tests/_demo/unread-e2e.spec.ts';
+	const title = 'e2e: written by the AI, not read yet';
+	// A test that would fail, were it run.
+	const code = `import { test, expect } from '../../sap-plugin';\n\ntest('${title}', () => {\n\texpect(1).toBe(2);\n});\n`;
+	const record = '.data-e2e/healer-unreviewed.json';
+	writeFileSync(file, code);
+	writeFileSync(
+		record,
+		JSON.stringify({
+			open: [
+				{
+					runId: '20260101-000000-e2ee',
+					testId: 'generated',
+					title: 'sap-tests/specs/e2e.plan.md',
+					by: 'generator',
+					asked: { by: 'Ana', at: new Date().toISOString() },
+					files: {
+						[resolve(file)]: {
+							before: null,
+							healer: createHash('sha256').update(code).digest('hex')
+						}
+					}
+				}
+			]
+		})
+	);
+	try {
+		await page.goto('/');
+		const waiting = page.locator('[data-open-reviews]');
+		await expect(waiting).toContainText('Tests the AI wrote from the plan e2e.plan.md');
+		await expect(waiting).toContainText('Ana asked for a review');
+		// On its own it does not run, and the page says why.
+		await page.goto('/flow?key=' + encodeURIComponent(`_demo/unread-e2e.spec.ts::${title}`));
+		await page.locator('ui5-button', { hasText: 'Run this test' }).click();
+		await expect(page.getByText(/have not been read yet/)).toBeVisible();
+		// With the rest of the demo it is left out.
+		await page.goto('/');
+		await page.locator('ui5-button', { hasText: 'Try the demo' }).click();
+		await expect(page).toHaveURL(/\/runs\/\d{8}-/);
+		// The demo's three tests run to the end (one of them fails on purpose), and not this one.
+		await expect(page.getByText('3 of 3 tests')).toBeVisible({ timeout: 60_000 });
+		await expect(page.locator('.page-head ui5-tag', { hasText: 'Running' })).toHaveCount(0);
+		await expect(page.getByText(title)).toHaveCount(0);
+	} finally {
+		rmSync(file, { force: true });
+		rmSync(record, { force: true });
+	}
 });
 
 test('tests page lists the demo spec and opens its flow', async ({ page }) => {

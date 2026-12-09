@@ -156,7 +156,11 @@
 
 {#if way !== 'record'}
 	{#key way}
-		<PlannerPanel kind={way} plan={page.url.searchParams.get('plan')} />
+		<PlannerPanel
+			kind={way}
+			plan={page.url.searchParams.get('plan')}
+			session={page.url.searchParams.get('session')}
+		/>
 	{/key}
 {:else}
 	<ui5-message-strip design="Information" hide-close-button>

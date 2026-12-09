@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { z } from 'zod';
 import type { HealerState, RunState } from '#lib/shared/types.js';
@@ -141,7 +141,7 @@ async function unreadRepair() {
 	writeFileSync(file('a.ts'), 'B0');
 	review.beforeChange({ runId: RUN, testId: TEST, title: 'a test' }, file('a.ts'));
 	writeFileSync(file('a.ts'), 'H1');
-	review.afterChange();
+	review.afterChange({ runId: RUN, testId: TEST });
 	saved({}, { [file('a.ts')]: { before: 'B0', after: 'H1' } });
 	return review;
 }
@@ -150,26 +150,43 @@ describe('a repair nobody has read', () => {
 	test('keeps every run from starting until a person runs it', async () => {
 		const review = await unreadRepair();
 		expect(healer.healingState(RUN, TEST)?.unreviewed).toEqual([expect.stringMatching(/a\.ts$/)]);
-		expect(healer.runBlocker()).toMatch(/has not been read yet/);
-		expect(healer.repairToRun(RUN, TEST)).toEqual({ ok: true, file: 'a.spec.ts', title: 'a test' });
+		expect(healer.runGate().block).toMatch(/has not been read yet/);
+		expect(healer.repairToRun(RUN, TEST)).toEqual({
+			ok: true,
+			file: 'a.spec.ts',
+			title: 'a test',
+			files: [expect.stringMatching(/a\.ts$/)]
+		});
 		// Its own run may start; until it has, the repair stays unread for everything else.
-		expect(healer.runBlocker({ runId: RUN, testId: TEST })).toBeUndefined();
-		expect(healer.runBlocker({ runId: RUN, testId: 'another' })).toMatch(/has not been read/);
-		expect(healer.runBlocker()).toMatch(/has not been read yet/);
+		expect(healer.runGate({ runId: RUN, testId: TEST }).block).toBeUndefined();
+		expect(healer.runGate({ runId: RUN, testId: 'another' }).block).toMatch(/has not been read/);
+		expect(healer.runGate().block).toMatch(/has not been read yet/);
 		review.settleRepair(RUN, TEST);
-		expect(healer.runBlocker()).toBeUndefined();
-		expect(review.unreviewed()).toBeNull();
+		expect(healer.runGate().block).toBeUndefined();
+		expect(review.openReviews()).toEqual([]);
 		expect(healer.healingState(RUN, TEST)?.unreviewed).toBeUndefined();
 	});
 
 	test('or discards it', async () => {
 		await unreadRepair();
 		expect(healer.discardRepair(RUN, TEST)).toEqual({ ok: true, kept: [] });
-		expect(healer.runBlocker()).toBeUndefined();
+		expect(healer.runGate().block).toBeUndefined();
 		// The saved state does not keep the list of unread files.
 		expect(readFileSync(join(runDir, 'healer', `${TEST}.json`), 'utf8')).not.toContain(
 			'unreviewed'
 		);
+	});
+
+	test("can still be discarded after the reader's name went into its comment", async () => {
+		const { APP_ROOT } = await import('./paths.js');
+		const repaired = '// KI-generiert, geprüft von: <Name>\nH1';
+		writeFileSync(file('a.spec.ts'), repaired);
+		saved({}, { [file('a.spec.ts')]: { before: 'B0', after: repaired } });
+		healer.repairReviewed(RUN, TEST, [relative(APP_ROOT, file('a.spec.ts'))], 'Ana');
+		expect(readFileSync(file('a.spec.ts'), 'utf8')).toBe('// KI-generiert, geprüft von: Ana\nH1');
+		expect(healer.healingState(RUN, TEST)?.reviewedBy).toBe('Ana');
+		expect(healer.discardRepair(RUN, TEST)).toEqual({ ok: true, kept: [] });
+		expect(readFileSync(file('a.spec.ts'), 'utf8')).toBe('B0');
 	});
 
 	test('a discarded repair cannot be run', async () => {
@@ -185,13 +202,13 @@ describe('a repair nobody has read', () => {
 describe('the planner at work', () => {
 	test('keeps a run from starting', async () => {
 		const lock = await import('./healing-run.js');
-		expect(healer.runBlocker()).toBeUndefined();
+		expect(healer.runGate().block).toBeUndefined();
 		lock.setPlanning('check out');
-		expect(healer.runBlocker()).toMatch(/^The planner is exploring/);
+		expect(healer.runGate().block).toMatch(/^The planner is exploring/);
 		// Also the run of a repair a person has just read.
-		expect(healer.runBlocker({ runId: RUN, testId: TEST })).toMatch(/^The planner is exploring/);
+		expect(healer.runGate({ runId: RUN, testId: TEST }).block).toMatch(/^The planner is exploring/);
 		lock.setPlanning(null);
-		expect(healer.runBlocker()).toBeUndefined();
+		expect(healer.runGate().block).toBeUndefined();
 	});
 });
 
@@ -700,7 +717,7 @@ describe('startHealing on a failed test', () => {
 		writeFileSync(changed, 'before');
 		review.beforeChange({ runId: RUN, testId: 'another', title: 'another test' }, changed);
 		writeFileSync(changed, 'after');
-		review.afterChange();
+		review.afterChange({ runId: RUN, testId: 'another' });
 		expect(await healer.startHealing(RUN, TEST)).toHaveProperty(
 			'error',
 			expect.stringMatching(/has not been read yet/)

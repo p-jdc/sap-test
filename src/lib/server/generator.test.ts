@@ -64,7 +64,7 @@ function generated(...files: string[]) {
 			join(root, file)
 		);
 		writeFileSync(join(root, file), `// ${file}`);
-		review.afterChange();
+		review.afterChange({ runId: ID, testId: review.GENERATED });
 	}
 	saved({ tests: files });
 }
@@ -127,31 +127,97 @@ describe('startGenerating', () => {
 	});
 });
 
+/** The gate now, where nothing holds up every run. */
+function gateNow() {
+	const gate = review.reviewGate();
+	if (gate.block !== undefined) throw new Error(gate.block);
+	return gate;
+}
+/** Why a run of these files alone is refused, or undefined. */
+function unreadError(files: string[]): string | undefined {
+	const result = review.withoutUnread(files, gateNow());
+	return 'error' in result ? result.error : undefined;
+}
+
+/** The test files a run leaves out now, or the reason none runs. */
+function unreadNow(): string[] | string {
+	const gate = review.reviewGate();
+	return gate.block ?? gate.skip;
+}
+
+describe('a plan a person corrects on its page', () => {
+	test('replaces the plan they were shown, and not one changed since', () => {
+		const plan = join(root, 'sap-tests/specs/cart.plan.md');
+		writeFileSync(plan, '# Cart');
+		const shown = sha('# Cart');
+		expect(planner.savePlan('cart.plan.md', '# Cart, corrected', shown)).toEqual({
+			ok: true,
+			hash: sha('# Cart, corrected')
+		});
+		expect(readFileSync(plan, 'utf8')).toBe('# Cart, corrected');
+		// Saved again from the page that still shows the first text: the correction stays.
+		expect(planner.savePlan('cart.plan.md', '# Cart, other', shown)).toHaveProperty(
+			'error',
+			expect.stringMatching(/changed since you opened it/)
+		);
+		expect(readFileSync(plan, 'utf8')).toBe('# Cart, corrected');
+		expect(planner.savePlan('../cart.plan.md', 'x', shown)).toHaveProperty('ok', false);
+		expect(planner.savePlan('gone.plan.md', 'x', shown)).toHaveProperty('ok', false);
+		expect(planner.savePlan('cart.plan.md', '  ', sha('# Cart, corrected'))).toHaveProperty(
+			'ok',
+			false
+		);
+	});
+});
+
 describe('the tests a generator session wrote', () => {
-	test('keep every run, the healer and the planner from starting until they are read', () => {
+	test('run nowhere until they are read, while other tests and the assistants still may', () => {
 		generated(A, B);
 		expect(planner.generatedTests(ID)).toEqual([
 			{ file: A, code: `// ${A}`, hash: sha(`// ${A}`), unread: true },
 			{ file: B, code: `// ${B}`, hash: sha(`// ${B}`), unread: true }
 		]);
-		expect(review.reviewBlock()).toMatch(
+		expect(unreadNow()).toEqual(['fiori/add-to-cart.spec.ts', 'fiori/check-out.spec.ts']);
+		expect(unreadError(['fiori/check-out.spec.ts'])).toMatch(
 			/^The tests the generator wrote from .*have not been read/
 		);
 		vi.stubEnv('TEST_APP_PLANNER', 'on');
 		vi.stubEnv('TEST_APP_GENERATOR', 'on');
-		expect(planner.plannerProblem()).toMatch(/have not been read/);
-		expect(planner.generatorProblem()).toMatch(/have not been read/);
+		expect(String(planner.plannerProblem())).not.toMatch(/have not been read/);
+		expect(String(planner.generatorProblem())).not.toMatch(/have not been read/);
 		// Their own run may start; it settles the review once it was accepted.
-		expect(review.reviewBlock({ runId: ID, testId: review.GENERATED })).toBeUndefined();
+		expect(review.reviewGate({ runId: ID, testId: review.GENERATED })).toMatchObject({ skip: [] });
 		expect(planner.generatedToRun(ID, read(A, B))).toEqual({
 			ok: true,
 			files: ['fiori/add-to-cart.spec.ts', 'fiori/check-out.spec.ts']
 		});
-		expect(review.reviewBlock()).toBeDefined();
+		expect(unreadNow()).toHaveLength(2);
 		expect(planner.settleGenerated(ID, 'run', read(A, B))).toEqual({ ok: true });
-		expect(review.reviewBlock()).toBeUndefined();
+		expect(unreadNow()).toEqual([]);
 		expect(planner.planningState(ID)?.review).toBe('run');
 		expect(planner.generatedTests(ID).map((t) => t.unread)).toEqual([false, false]);
+	});
+
+	test('show their steps as sentences, and carry the name of who read them', () => {
+		const code =
+			"// KI-generiert, geprüft von: <Name>\ntest('adds a product', async ({ page }) => {\n\tawait page.goto('/cart');\n});\n";
+		review.beforeChange(
+			{ runId: ID, testId: review.GENERATED, title: 'a plan', by: 'generator' },
+			join(root, A)
+		);
+		writeFileSync(join(root, A), code);
+		review.afterChange({ runId: ID, testId: review.GENERATED });
+		saved({ tests: [A] });
+		expect(planner.generatedTests(ID)[0]?.steps).toEqual([
+			{ title: 'adds a product', steps: [expect.stringMatching(/cart/i)] }
+		]);
+		expect(planner.settleGenerated(ID, 'kept', { [A]: sha(code) }, 'Ana Muster')).toEqual({
+			ok: true
+		});
+		expect(readFileSync(join(root, A), 'utf8')).toMatch(
+			/^\/\/ KI-generiert, geprüft von: Ana Muster\n/
+		);
+		expect(planner.planningState(ID)?.reviewedBy).toBe('Ana Muster');
 	});
 
 	test('can be kept after reading, without a run', () => {
@@ -173,7 +239,7 @@ describe('the tests a generator session wrote', () => {
 			'ok',
 			false
 		);
-		expect(review.reviewBlock()).toBeDefined();
+		expect(unreadNow()).toHaveLength(2);
 		expect(planner.settleGenerated(ID, 'kept', read(A, B))).toEqual({ ok: true });
 	});
 

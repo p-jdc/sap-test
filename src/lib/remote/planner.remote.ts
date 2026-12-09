@@ -1,9 +1,9 @@
 import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
-import { isAdmin, recordActivity, requireAdmin } from '#lib/server/auth/access.js';
-import { runBlocker } from '#lib/server/healer.js';
-import { GENERATED } from '#lib/server/healer-review.js';
+import { currentUser, isAdmin, recordActivity, requireAdmin } from '#lib/server/auth/access.js';
+import { runGate } from '#lib/server/healer.js';
+import { GENERATED, openReview } from '#lib/server/healer-review.js';
 import {
 	activePlanning,
 	discardGenerated,
@@ -18,6 +18,8 @@ import {
 	plannerOn,
 	plannerProblem,
 	planningState,
+	PLAN_MAX,
+	savePlan as savePlanFile,
 	settleGenerated,
 	startGenerating,
 	startPlanning,
@@ -25,6 +27,7 @@ import {
 } from '#lib/server/planner.js';
 import { startRun } from '#lib/server/runner.js';
 import { getHealer } from './healer.remote.js';
+import { getOpenReviews } from './review.remote.js';
 import { getRuns } from './runs.remote.js';
 
 const sessionId = z.string().regex(/^[0-9]{8}-[0-9]{6}-[a-z0-9]{4}$/);
@@ -55,12 +58,32 @@ export const getPlanner = query(() => {
 export const getPlanning = query(sessionId, (id) => {
 	if (!isAdmin()) return null;
 	const state = planningState(id);
-	return state && { state, plan: planText(id), tests: generatedTests(id) };
+	return state && { state, plan: planText(id), tests: generatedTests(id), asked: askedOf(id) };
 });
 
 /** A plan of sap-tests/specs to read before tests are written from it, with the hash of its text. */
-export const getPlan = query(z.string().regex(/^[a-z0-9][a-z0-9._-]{0,80}\.plan\.md$/), (name) =>
-	isAdmin() ? planToRead(name) : null
+const planName = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,80}\.plan\.md$/);
+
+export const getPlan = query(planName, (name) => (isAdmin() ? planToRead(name) : null));
+
+/**
+ * A person corrected a plan on the page and saves it. Admins only, with sign-in on, like reading
+ * it. `hash` is the plan as the page showed it: a plan changed since is not overwritten.
+ */
+export const savePlan = command(
+	z.object({
+		name: planName,
+		text: z.string().max(PLAN_MAX),
+		hash: z.string().regex(/^[0-9a-f]{64}$/)
+	}),
+	async ({ name, text, hash }) => {
+		requireAdmin();
+		const result = savePlanFile(name, text, hash);
+		if (!result.ok) error(409, result.error);
+		await recordActivity('Corrected a plan', name);
+		await getPlan(name).refresh();
+		return { hash: result.hash };
+	}
 );
 
 /**
@@ -141,22 +164,37 @@ const reviewInput = z.object({
 
 /** After the tests of a session were run, kept or discarded: what the pages show of it. */
 const reviewed = (id: string) =>
-	Promise.all([getPlanning(id).refresh(), getPlanner().refresh(), getHealer().refresh()]);
+	Promise.all([
+		getPlanning(id).refresh(),
+		getPlanner().refresh(),
+		getHealer().refresh(),
+		getOpenReviews().refresh()
+	]);
+
+/** Who asked for a review of a session's tests while they are unread, and when. */
+function askedOf(id: string) {
+	try {
+		return openReview({ runId: id, testId: GENERATED })?.asked ?? null;
+	} catch {
+		return null;
+	}
+}
 
 /**
  * A person has read the tests the generator wrote: it counts as their review, and the tests run
- * like any run. Until then the app runs no test code (healer-review.ts).
+ * like any run. Until then they run nowhere in the app (healer-review.ts). With sign-in on, the
+ * reader's name goes into their comment.
  */
 export const runGeneratedTests = command(reviewInput, async ({ id, read }) => {
 	requireAdmin();
 	const tests = generatedToRun(id, read);
 	if (!tests.ok) error(409, tests.error);
 	const result = await startRun({ files: tests.files }, () =>
-		runBlocker({ runId: id, testId: GENERATED })
+		runGate({ runId: id, testId: GENERATED })
 	);
 	// Only a run that starts settles the review: a refused one leaves the tests unread.
 	if (!result.ok) error(409, result.error);
-	settleGenerated(id, 'run', read);
+	settleGenerated(id, 'run', read, currentUser()?.name);
 	await recordActivity('Read and ran tests of the generator', `${id} ${tests.files.join(', ')}`);
 	await Promise.all([reviewed(id), getRuns().refresh()]);
 	return { id: result.id };
@@ -165,7 +203,7 @@ export const runGeneratedTests = command(reviewInput, async ({ id, read }) => {
 /** Read, and kept without a run: for a person who first changes them in an editor. */
 export const keepGeneratedTests = command(reviewInput, async ({ id, read }) => {
 	requireAdmin();
-	const result = settleGenerated(id, 'kept', read);
+	const result = settleGenerated(id, 'kept', read, currentUser()?.name);
 	if (!result.ok) error(409, result.error ?? 'The tests could not be kept.');
 	await recordActivity('Read and kept tests of the generator', id);
 	await reviewed(id);

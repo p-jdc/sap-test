@@ -7,6 +7,7 @@ import { odataTestEnv, odataTestProblem } from './odata.js';
 import { lineSplitter } from './lines.js';
 import { childEnv, PLAYWRIGHT_PACKAGE, playwrightCommand } from './node-cli.js';
 import { LIVE_REPORTER, PACKAGES_DIR, RUNS_DIR, TESTS_DIR, TESTS_ROOT, within } from './paths.js';
+import { type ReviewGate, unreadEnv, withoutUnread } from './healer-review.js';
 import { redactor } from './redact.js';
 import { systemsProblem } from './systems.js';
 import {
@@ -88,12 +89,14 @@ function runArgs(input: StartRunInput, files: string[], results: string): string
 
 /**
  * Starts `playwright test` in sap-tests with the live, list and html reporters. One run at a time.
- * `busy` says why another job (the healer) keeps the run from starting; it is asked after the last
- * await, like the check for a run.
+ * `gate` says what may run (healer.ts, `runGate`): nothing while another job (the healer) works or
+ * code nobody has read holds up every run, else every test but the unread files, which Playwright
+ * is told to leave out (healer-review.ts). It is asked after the last await, like the check for a
+ * run.
  */
 export async function startRun(
 	input: StartRunInput,
-	busy?: () => string | undefined
+	gate: () => ReviewGate
 ): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
 	// Settings saved in the app live in the system credential store; the tests get them as
 	// environment variables. Read before the check below: nothing after it yields, so two requests
@@ -107,8 +110,15 @@ export async function startRun(
 	// reach the run state, the log or the UI that way.
 	const redact = redactor(settings.secrets, settings.logins);
 	if (activeRunId()) return { ok: false, error: `Run ${activeRunId()} is still running.` };
-	const other = busy?.();
-	if (other) return { ok: false, error: other };
+	const named = (input.files ?? []).filter((f) => {
+		const [path = ''] = f.split(':');
+		return within(TESTS_DIR, path) !== null;
+	});
+	const unread = gate();
+	if (unread.block !== undefined) return { ok: false, error: unread.block };
+	const readable = withoutUnread(named, unread);
+	if ('error' in readable) return { ok: false, error: readable.error };
+	const { files } = readable;
 	const odataProblem = odataTestProblem();
 	if (odataProblem) return { ok: false, error: odataProblem };
 	if (!existsSync(PLAYWRIGHT_PACKAGE)) {
@@ -117,10 +127,6 @@ export async function startRun(
 			error: `Playwright is not installed in ${PACKAGES_DIR}. Run "bun run setup" in the repo root.`
 		};
 	}
-	const files = (input.files ?? []).filter((f) => {
-		const [path = ''] = f.split(':');
-		return within(TESTS_DIR, path) !== null;
-	});
 	const id = newId();
 	const dir = join(RUNS_DIR, id);
 	mkdirSync(dir, { recursive: true });
@@ -143,7 +149,9 @@ export async function startRun(
 			PLAYWRIGHT_HTML_OUTPUT_DIR: join(dir, 'report'),
 			PLAYWRIGHT_HTML_OPEN: 'never',
 			FORCE_COLOR: '0',
-			[TOKEN_VARIABLE]: token
+			[TOKEN_VARIABLE]: token,
+			// Last: no setting may bring back a test file nobody has read.
+			...unreadEnv(unread)
 		}),
 		stdio: ['ignore', 'pipe', 'pipe']
 	});
@@ -162,6 +170,11 @@ export async function startRun(
 			tests: [],
 			log: [
 				`$ playwright ${args.join(' ')}`,
+				...(unread.skip.length > 0
+					? [
+							`Not run, as an AI assistant wrote them and nobody has read them yet: ${unread.skip.join(', ')}`
+						]
+					: []),
 				...(mock.SAP_API_URL
 					? [
 							`API tests call the local OData mock at ${mock.SAP_API_URL}, not the SAP system in the settings.`
