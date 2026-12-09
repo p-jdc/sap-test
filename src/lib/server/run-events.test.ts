@@ -3,13 +3,15 @@ import { must } from '../../test/must.js';
 import { SETUP_DIR, TESTS_DIR, TESTS_ROOT } from './paths.js';
 import {
 	applyEvent,
+	endStatus,
 	eventPrefix,
 	liveSnapshot,
 	MAX_STEPS,
 	newEventToken,
 	parseEvent,
 	splitAtEvent,
-	type ReporterEvent
+	type ReporterEvent,
+	type TestEvent
 } from './run-events.js';
 import { redactor } from './redact.js';
 import type { RunState, TestStatus } from '#lib/shared/types.js';
@@ -45,7 +47,7 @@ const end = (
 	testId: string,
 	status: TestStatus,
 	extra: Partial<Extract<ReporterEvent, { type: 'testEnd' }>> = {}
-): ReporterEvent => ({
+): TestEvent => ({
 	type: 'testEnd',
 	testId,
 	status,
@@ -189,12 +191,12 @@ describe('applyEvent', () => {
 			duration: 7,
 			error: 'Timeout'
 		});
-		applyEvent(state, DIR, { type: 'end', status: 'interrupted', duration: 1 });
-		expect(state.status).toBe('interrupted');
+		expect(endStatus({ type: 'end', status: 'interrupted', duration: 1 })).toBe('interrupted');
+		expect(endStatus({ type: 'end', status: 'timedOut', duration: 1 })).toBe('failed');
 	});
 });
 
-const step = (testId: string, stepId: string): ReporterEvent => ({
+const step = (testId: string, stepId: string): TestEvent => ({
 	type: 'stepBegin',
 	testId,
 	stepId,

@@ -28,7 +28,7 @@ const test = {
 	location: { file: join(process.cwd(), 'tests/a.spec.ts'), line: 3, column: 1 }
 };
 const mode = process.env.FAKE_RUN;
-if (['pass', 'hang', 'secret', 'forged', 'flood'].includes(mode)) {
+if (['pass', 'linger', 'hang', 'secret', 'forged', 'flood'].includes(mode)) {
 	emit({ type: 'begin', rootDir: process.cwd(), tests: [test] });
 	emit({ type: 'testBegin', testId: 't1', retry: 0, startTime: new Date().toISOString() });
 }
@@ -49,6 +49,28 @@ if (mode === 'pass') {
 	});
 	emit({ type: 'end', status: 'passed', duration: 5 });
 	process.stdout.write('last line without newline');
+}
+if (mode === 'linger') {
+	emit({
+		type: 'testEnd',
+		testId: 't1',
+		status: 'passed',
+		expectedStatus: 'passed',
+		duration: 5,
+		retry: 0,
+		attachments: []
+	});
+	emit({ type: 'end', status: 'passed', duration: 5 });
+	console.log('reporter ended');
+	// Playwright goes on after its reporter has ended (the HTML report): here until the test
+	// writes "done", for 30 seconds at most.
+	const { existsSync } = require('node:fs');
+	const giveUp = setTimeout(() => clearInterval(wait), 30000);
+	const wait = setInterval(() => {
+		if (!existsSync('done')) return;
+		clearInterval(wait);
+		clearTimeout(giveUp);
+	}, 20);
 }
 if (mode === 'sign-in-failed') {
 	// The sign-in setup project fails, so Playwright never runs the test that depends on it.
@@ -173,6 +195,7 @@ let testsRoot = '';
 async function freshRunner(
 	run:
 		| 'pass'
+		| 'linger'
 		| 'hang'
 		| 'secret'
 		| 'sign-in-failed'
@@ -233,6 +256,13 @@ async function finished(runner: Runner, id: string): Promise<RunState> {
 async function testRunning(runner: Runner, id: string) {
 	for await (const snapshot of runner.watchRun(id)) {
 		if (snapshot.tests[0]?.running) return;
+	}
+}
+
+/** Resolves once the run's log has the line. */
+async function logged(runner: Runner, id: string, line: string) {
+	for await (const snapshot of runner.watchRun(id)) {
+		if (snapshot.log.includes(line)) return;
 	}
 }
 
@@ -309,6 +339,23 @@ describe('startRun', () => {
 		expect(runner.activeRunId()).toBeNull();
 		expect(runner.readRunState(id)).toMatchObject({ id, status: 'passed' });
 		expect(runner.listRuns().map((r) => r.id)).toEqual([id]);
+	});
+
+	test('a run is going until Playwright has exited, not only until its reporter has ended', async () => {
+		const runner = await freshRunner('linger');
+		const id = await started(runner);
+		await logged(runner, id, 'reporter ended');
+		// The end event came before that line; the process is still there.
+		expect(runner.activeRunId()).toBe(id);
+		expect(runner.getLiveState(id)).toMatchObject({ status: 'running' });
+		expect(await runner.startRun({}, FREE)).toEqual({
+			ok: false,
+			error: `Run ${id} is still running.`
+		});
+
+		writeFileSync(join(testsRoot, 'done'), '');
+		expect(await finished(runner, id)).toMatchObject({ status: 'passed', exitCode: 0 });
+		expect(runner.activeRunId()).toBeNull();
 	});
 
 	test('passes spec files inside the test folder and the title filter to Playwright', async () => {

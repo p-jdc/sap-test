@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { relative } from 'node:path';
 import { z } from 'zod';
 import { SETUP_DIR, TESTS_DIR, toPosix, within } from './paths.js';
-import type { Attachment, LiveView, RunState, RunTest } from '#lib/shared/types.js';
+import type { Attachment, LiveView, RunState, RunStatus, RunTest } from '#lib/shared/types.js';
 
 /** Starts a reporter event line in the Playwright process's stdout; the run's token follows. */
 export const PREFIX = '@@pwlive@@';
@@ -144,8 +144,24 @@ export function splitAtEvent(line: string, prefix: string): { output: string; ev
 	return at === -1 ? { output: line } : { output: line.slice(0, at), event: line.slice(at) };
 }
 
-/** Applies one reporter event to the run state. `dir` is the run directory attachments live in. */
-export function applyEvent(state: RunState, dir: string, ev: ReporterEvent) {
+type EndEvent = Extract<ReporterEvent, { type: 'end' }>;
+/** A reporter event about the tests: every one but the end. */
+export type TestEvent = Exclude<ReporterEvent, EndEvent>;
+
+/**
+ * The run's result as the reporter's end event gives it. Playwright is not done when its reporter
+ * ends (it still writes the HTML report), so the run takes this result only when the process has
+ * exited (runner.ts); until then it is still running.
+ */
+export function endStatus(ev: EndEvent): RunStatus {
+	return ev.status === 'passed' ? 'passed' : ev.status === 'interrupted' ? 'interrupted' : 'failed';
+}
+
+/**
+ * Applies one reporter event, other than the end (endStatus), to the run state. `dir` is the run
+ * directory attachments live in.
+ */
+export function applyEvent(state: RunState, dir: string, ev: TestEvent) {
 	const test = (id: string) => state.tests.find((t) => t.testId === id);
 	switch (ev.type) {
 		case 'begin':
@@ -228,10 +244,6 @@ export function applyEvent(state: RunState, dir: string, ev: ReporterEvent) {
 			});
 			break;
 		}
-		case 'end':
-			state.status =
-				ev.status === 'passed' ? 'passed' : ev.status === 'interrupted' ? 'interrupted' : 'failed';
-			break;
 	}
 	recount(state);
 }
