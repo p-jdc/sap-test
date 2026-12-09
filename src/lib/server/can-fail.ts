@@ -16,10 +16,11 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { basename, join, resolve } from 'node:path';
 import { z } from 'zod';
 import { breakLastAssertion } from './generator-bench.js';
-import { unfitToRun } from './generator-rules.js';
+import { MAX_RUNS, unfitToRun } from './generator-rules.js';
 import { playwrightCommand } from './node-cli.js';
 import { TESTS_ROOT } from './paths.js';
 import type { Boundary } from './run-boundary.js';
+import type { GeneratorRuns } from '#lib/shared/types.js';
 
 /** How long the run of a changed copy may take: a test's own limit and the start of the browser. */
 export const CHECK_LIMIT_MS = 180_000;
@@ -82,11 +83,14 @@ export function verdict(
 	};
 }
 
-/** Runs a command to its end, at most `limit` ms; it and all it started are stopped then. */
-function finished(
+/** How a command is run to its end: what it ended with, null when it was stopped. */
+type Start = (
 	run: { cmd: string; args: string[] },
 	options: { cwd: string; env: Record<string, string>; limit: number; signal: AbortSignal }
-): Promise<number | null> {
+) => Promise<number | null>;
+
+/** Runs a command to its end, at most `limit` ms; it and all it started are stopped then. */
+const finished: Start = (run, options) => {
 	return new Promise((done) => {
 		// A group of its own: the browser and its helpers end with it.
 		const child = spawn(run.cmd, run.args, {
@@ -117,7 +121,7 @@ function finished(
 		});
 		if (options.signal.aborted) stop();
 	});
-}
+};
 
 export type CanFailRun = {
 	/** The repository root, and the test from it: one that has just passed in the session. */
@@ -133,6 +137,8 @@ export type CanFailRun = {
 	/** The record of unread code: called before the copy is written and after it is removed. */
 	record: { before: (abs: string) => void; after: (abs: string) => void };
 	limit?: number;
+	/** In place of the real run, for tests. */
+	start?: Start;
 };
 
 let checks = 0;
@@ -171,7 +177,7 @@ export async function canFail(o: CanFailRun): Promise<CanFail> {
 	let status: number | null;
 	try {
 		writeFileSync(abs, changed.code);
-		status = await finished(o.boundary.wrap(command.cmd, command.args), {
+		status = await (o.start ?? finished)(o.boundary.wrap(command.cmd, command.args), {
 			cwd: TESTS_ROOT,
 			env: { ...o.env, ...o.boundary.env, CI: '', PLAYWRIGHT_JSON_OUTPUT_NAME: json },
 			limit: o.limit ?? CHECK_LIMIT_MS,
@@ -189,4 +195,34 @@ export async function canFail(o: CanFailRun): Promise<CanFail> {
 		// No report: the run did not get as far as a test, or ran into its time limit.
 	}
 	return verdict(report, status, changed, copy);
+}
+
+/**
+ * What follows from a check: the runs of the test with its result (none when nothing is known),
+ * the line for the session's activity, and what the generator is told. `ran` is the run that
+ * passed; with a run left the generator corrects an assertion that checks nothing.
+ */
+export function checked(
+	file: string,
+	ran: GeneratorRuns,
+	found: CanFail
+): { ran?: GeneratorRuns; note: string; tell: string } {
+	if (found.outcome === 'unknown')
+		return {
+			note: `${file}: not known whether it can fail (${found.why})`,
+			tell: `${file} passed. Whether it fails when its last expected value is changed could not be found out (${found.why}): say so in your report.`
+		};
+	const at = `the expected value in line ${found.line}`;
+	if (found.outcome === 'fails')
+		return {
+			ran: { ...ran, canFail: true, canFailLine: found.line },
+			note: `${file}: fails when ${at} is changed`,
+			tell: `${file} passed, and a copy of it with ${at} changed failed at that assertion, as it must.`
+		};
+	const left = MAX_RUNS - ran.runs;
+	return {
+		ran: { ...ran, canFail: false, canFailLine: found.line },
+		note: `${file}: still passes when ${at} is changed`,
+		tell: `${file} passed, and a copy of it with ${at} changed passed too: the last assertion does not check what the application shows. ${left > 0 ? `Make it check the result of the scenario on the page (a value the application produced, not one the test typed, and a control that is only there on success), keep every other assertion, write the file again and run it again (${left} of ${MAX_RUNS} runs left).` : 'It has no run left: leave it as it is and say in your report that its last assertion checks nothing.'}`
+	};
 }

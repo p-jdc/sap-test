@@ -1,10 +1,11 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { canFail, checkCopy, verdict, type CanFailRun } from './can-fail.js';
-import { testFile } from './generator-rules.js';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { canFail, checkCopy, checked, verdict, type CanFailRun } from './can-fail.js';
+import { BROKEN } from './generator-bench.js';
+import { MAX_RUNS, testFile } from './generator-rules.js';
 import { playwrightCommand } from './node-cli.js';
 import { APP_ROOT } from './paths.js';
 import { boundaryOn, runBoundary } from './run-boundary.js';
@@ -41,6 +42,25 @@ const report = (
 		}
 	]
 });
+
+const PAGE =
+	"<label>Material <input id='m'></label><button onclick=\\\"document.getElementById('msg').textContent = document.getElementById('m').value ? 'Order 4711 created' : 'Fill all fields'\\\">Save</button><p id='msg' role='status'></p>";
+const STEPS = `import { test, expect } from '../../sap-plugin';
+
+test('order', async ({ page }) => {
+	await page.setContent("${PAGE}");
+	await page.getByLabel('Material').fill('TG11');
+	await page.getByRole('button', { name: 'Save' }).click();
+`;
+/** Checks what the page answered. */
+const STRICT = `${STEPS}	await expect(page.getByRole('status')).toHaveText('Order 4711 created', { timeout: 3000 });
+});
+`;
+/** Its last assertion holds whatever the page answered. */
+const WEAK = `${STEPS}	await expect(page.getByRole('status')).toHaveText('Order 4711 created');
+	expect((await page.getByRole('status').textContent()) ?? 'nothing').toBeTruthy();
+});
+`;
 
 describe('checkCopy', () => {
 	it('names a file beside the test that no generator can write', () => {
@@ -90,24 +110,117 @@ describe('verdict', () => {
 	});
 });
 
-const PAGE =
-	"<label>Material <input id='m'></label><button onclick=\\\"document.getElementById('msg').textContent = document.getElementById('m').value ? 'Order 4711 created' : 'Fill all fields'\\\">Save</button><p id='msg' role='status'></p>";
-const STEPS = `import { test, expect } from '../../sap-plugin';
+/** Runs that do not get as far as a result. */
+const broken: CanFailRun['start'] = () => Promise.reject(new Error('no such program'));
+const never: CanFailRun['start'] = () => Promise.reject(new Error('started'));
 
-test('order', async ({ page }) => {
-	await page.setContent("${PAGE}");
-	await page.getByLabel('Material').fill('TG11');
-	await page.getByRole('button', { name: 'Save' }).click();
-`;
-/** Checks what the page answered. */
-const STRICT = `${STEPS}	await expect(page.getByRole('status')).toHaveText('Order 4711 created', { timeout: 3000 });
+describe('canFail, with the run replaced', () => {
+	const test = 'sap-tests/tests/fiori/order.spec.ts';
+	let root: string;
+	let calls: string[];
+	/** A run that answers with `stats`, and says what it found on disk. */
+	const answers =
+		(stats: { expected: number; unexpected: number }, line?: number): CanFailRun['start'] =>
+		(command, options) => {
+			const copy = resolve(root, checkCopy(test));
+			calls.push(`run ${readFileSync(copy, 'utf8').includes(BROKEN)} ${command.cmd}`);
+			writeFileSync(
+				options.env.PLAYWRIGHT_JSON_OUTPUT_NAME ?? '',
+				JSON.stringify(report(stats, line))
+			);
+			return Promise.resolve(stats.unexpected > 0 ? 1 : 0);
+		};
+	const run = (start: CanFailRun['start'], signal = new AbortController().signal): CanFailRun => ({
+		root,
+		test,
+		boundary: { wrap: (cmd, args) => ({ cmd: 'inside', args: [cmd, ...args] }), env: {} },
+		env: {},
+		project: 'chromium',
+		output: join(root, 'out'),
+		signal,
+		record: {
+			before: (abs) => {
+				calls.push(`before ${existsSync(abs)}`);
+			},
+			after: (abs) => {
+				calls.push(`after ${existsSync(abs)}`);
+			}
+		},
+		start
+	});
+
+	beforeEach(() => {
+		root = mkdtempSync(join(tmpdir(), 'can-fail-unit-'));
+		calls = [];
+		mkdirSync(join(root, 'sap-tests/tests/fiori'), { recursive: true });
+		writeFileSync(join(root, test), STRICT);
+	});
+	afterEach(() => {
+		rmSync(root, { recursive: true, force: true });
+	});
+
+	it('runs the changed copy inside the boundary, on the record, and removes it', async () => {
+		// Line 7 holds the assertion of STRICT.
+		const found = await canFail(run(answers({ expected: 0, unexpected: 1 }, 7)));
+		expect(found).toEqual({ outcome: 'fails', line: 7 });
+		expect(calls).toEqual(['before false', 'run true inside', 'after false']);
+		expect(readFileSync(join(root, test), 'utf8')).toBe(STRICT);
+		expect(await canFail(run(answers({ expected: 1, unexpected: 0 })))).toEqual({
+			outcome: 'passes',
+			line: 7
+		});
+	});
+
+	it('removes the copy when the run throws, and says nothing when the session was stopped', async () => {
+		await expect(canFail(run(broken))).rejects.toThrow('no such program');
+		expect(calls).toEqual(['before false', 'after false']);
+		const stopped = new AbortController();
+		stopped.abort();
+		const found = await canFail(run(answers({ expected: 0, unexpected: 1 }, 7), stopped.signal));
+		expect(found).toEqual({ outcome: 'unknown', why: 'the session was stopped' });
+		expect(existsSync(resolve(root, checkCopy(test)))).toBe(false);
+	});
+
+	it("starts no run for a test with nothing to change, or beside a file of the copy's name", async () => {
+		writeFileSync(join(root, test), `${STEPS}});\n`);
+		expect((await canFail(run(never))).outcome).toBe('unknown');
+		writeFileSync(join(root, test), STRICT);
+		writeFileSync(resolve(root, checkCopy(test)), '// of a person');
+		expect((await canFail(run(never))).outcome).toBe('unknown');
+		expect(readFileSync(resolve(root, checkCopy(test)), 'utf8')).toBe('// of a person');
+		expect(calls).toEqual([]);
+	});
 });
-`;
-/** Its last assertion holds whatever the page answered. */
-const WEAK = `${STEPS}	await expect(page.getByRole('status')).toHaveText('Order 4711 created');
-	expect((await page.getByRole('status').textContent()) ?? 'nothing').toBeTruthy();
+
+describe('checked', () => {
+	const file = 'sap-tests/tests/fiori/order.spec.ts';
+
+	it('keeps the result with the runs and tells the generator', () => {
+		const fails = checked(file, { runs: 1, last: 'passed' }, { outcome: 'fails', line: 7 });
+		expect(fails.ran).toEqual({ runs: 1, last: 'passed', canFail: true, canFailLine: 7 });
+		expect(fails.tell).toContain('failed at that assertion');
+	});
+
+	it('asks for a correction while a run is left, and for a word in the report after the last', () => {
+		const weak = checked(file, { runs: 2, last: 'passed' }, { outcome: 'passes', line: 9 });
+		expect(weak.ran).toEqual({ runs: 2, last: 'passed', canFail: false, canFailLine: 9 });
+		expect(weak.note).toContain('still passes when the expected value in line 9 is changed');
+		expect(weak.tell).toContain(`run it again (${MAX_RUNS - 2} of ${MAX_RUNS} runs left)`);
+		const last = checked(file, { runs: MAX_RUNS, last: 'passed' }, { outcome: 'passes', line: 9 });
+		expect(last.tell).toContain('It has no run left');
+		expect(last.tell).not.toContain('run it again');
+	});
+
+	it('claims nothing when nothing is known', () => {
+		const unknown = checked(
+			file,
+			{ runs: 1, last: 'passed' },
+			{ outcome: 'unknown', why: 'the changed copy did not run' }
+		);
+		expect(unknown.ran).toBeUndefined();
+		expect(unknown.tell).toContain('could not be found out (the changed copy did not run)');
+	});
 });
-`;
 
 /** A record that keeps nothing. */
 const nothing = { before: () => {}, after: () => {} };

@@ -24,7 +24,7 @@ import {
 import { aiSwitch } from './ai/switches.js';
 import { playwrightCommand } from './node-cli.js';
 import { runBoundary, type Boundary } from './run-boundary.js';
-import { canFail, CHECK_LIMIT_MS, checkCopy, type CanFail } from './can-fail.js';
+import { canFail, checked, CHECK_LIMIT_MS, checkCopy, type CanFail } from './can-fail.js';
 import { LOCATOR_CHECK_TOOL, locatorCheckCode, locatorCheckOutcome } from './locator-check.js';
 import { masker, sessionCookies } from './healer-mask.js';
 import {
@@ -788,23 +788,12 @@ async function startSession(
 		} catch (e) {
 			found = { outcome: 'unknown', why: errorText(e) };
 		}
-		if (found.outcome === 'unknown') {
-			note(`  ${file}: not known whether it can fail (${found.why})`);
-			return `${file} passed. Whether it fails when its last expected value is changed could not be found out (${redact(found.why)}): say so in your report.`;
-		}
+		const result = checked(file, ran, found);
 		// Written again or started again meanwhile: the answer is about code that is gone.
 		if (state.runs?.[file] !== ran) return undefined;
-		const fails = found.outcome === 'fails';
-		state.runs = { ...state.runs, [file]: { ...ran, canFail: fails, canFailLine: found.line } };
-		note(
-			fails
-				? `  ${file}: fails when the expected value in line ${found.line} is changed`
-				: `  ${file}: still passes when the expected value in line ${found.line} is changed`
-		);
-		if (fails)
-			return `${file} passed, and a copy of it with the expected value in line ${found.line} changed failed at that assertion, as it must.`;
-		const left = MAX_RUNS - ran.runs;
-		return `${file} passed, and a copy of it with the expected value in line ${found.line} changed passed too: the last assertion does not check what the application shows. ${left > 0 ? `Make it check the result of the scenario on the page (a value the application produced, not one the test typed, and a control that is only there on success), keep every other assertion, write the file again and run it again (${left} of ${MAX_RUNS} runs left).` : 'It has no run left: leave it as it is and say in your report that its last assertion checks nothing.'}`;
+		if (result.ran) state.runs = { ...state.runs, [file]: result.ran };
+		note(`  ${result.note}`);
+		return redact(result.tell);
 	};
 	// What a tool returns (a page, a file) is masked as healer-mask.ts masks the server's answers,
 	// before the model sees it.
