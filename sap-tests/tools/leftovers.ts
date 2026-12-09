@@ -14,8 +14,6 @@ import { deleteOrder, findTestOrders, referenceTime } from '../helpers/sales-ord
 import type { TestOrder } from '../helpers/sales-order';
 import { sapApiDestination } from '../sap-plugin/sap-api';
 
-/** The most orders one call reads. More are listed on the next call, after deleting. */
-const MAX = 1000;
 const HOUR = 3_600_000;
 
 const { values } = parseArgs({
@@ -36,7 +34,7 @@ if (!destination) {
 	process.exit(2);
 }
 const client = apiSalesOrderSrv();
-const found = await findTestOrders(client, destination, MAX);
+const found = await findTestOrders(client, destination);
 const now = Date.now();
 const old: TestOrder[] = [];
 const recent: TestOrder[] = [];
@@ -57,7 +55,6 @@ const line = ({ salesOrder, reference }: TestOrder) => {
 	return `  ${salesOrder}  ${reference}${made}`;
 };
 console.log(`Sales orders with a test reference (PW-…) in ${where}: ${found.length}`);
-if (found.length === MAX) console.log(`  (the first ${MAX}; there may be more)`);
 if (recent.length > 0)
 	console.log(`Kept, younger than ${hours} hours (a run may still use them): ${recent.length}`);
 if (unknown.length > 0) {

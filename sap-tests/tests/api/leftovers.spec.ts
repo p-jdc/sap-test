@@ -45,11 +45,13 @@ test('lists test orders older than a day and keeps the newer ones', async ({
 	const old = await createSalesOrder(salesOrder, sapApi, cleanup, oldReference);
 	const recent = await createSalesOrder(salesOrder, sapApi, cleanup, newOne);
 
-	const found = await findTestOrders(salesOrder, sapApi, 1000);
+	const found = await findTestOrders(salesOrder, sapApi);
 	expect(found).toContainEqual({ salesOrder: old.salesOrder, reference: oldReference });
 	expect(found).toContainEqual({ salesOrder: recent.salesOrder, reference: newOne });
 	// The service applied the range: no order without a test reference.
 	expect(found.filter(({ reference }) => !reference.startsWith('PW-'))).toEqual([]);
+	// Read one at a time, the pages add up to the same orders.
+	expect(await findTestOrders(salesOrder, sapApi, 1)).toEqual(found);
 
 	const output = await leftovers();
 	expect(oldPart(output)).toContain(`${old.salesOrder}  ${oldReference}`);
@@ -72,7 +74,7 @@ test('--delete deletes the old test orders only', async ({ sapApi, salesOrder, c
 	const output = await leftovers('--delete');
 	expect(output).toContain(`Deleted ${old.salesOrder}`);
 	expect(output).not.toContain(`Deleted ${recent.salesOrder}`);
-	const left = (await findTestOrders(salesOrder, sapApi, 1000)).map((order) => order.salesOrder);
+	const left = (await findTestOrders(salesOrder, sapApi)).map((order) => order.salesOrder);
 	expect(left).not.toContain(old.salesOrder);
 	expect(left).toContain(recent.salesOrder);
 });

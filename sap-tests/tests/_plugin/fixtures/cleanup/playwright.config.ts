@@ -7,5 +7,10 @@ export default defineConfig({
 	testMatch: '*.run.ts',
 	workers: 1,
 	retries: 0,
-	use: { browserName: 'chromium', headless: true }
+	use: {
+		browserName: 'chromium',
+		headless: true,
+		// As in sap-tests/playwright.config.ts, for machines that cannot download the browser.
+		launchOptions: { executablePath: process.env.CHROMIUM_PATH || undefined }
+	}
 });

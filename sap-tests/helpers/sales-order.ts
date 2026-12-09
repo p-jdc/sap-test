@@ -254,29 +254,36 @@ export interface TestOrder {
 }
 
 /**
- * Every sales order whose customer reference starts like one from `newReference`, at most `max`.
- * The range `ge 'PW-' and lt 'PW.'` holds exactly those references ('.' follows '-'): it needs only
- * comparisons, which every S/4HANA serves, not the filter function startswith.
+ * Every sales order whose customer reference starts like one from `newReference`, read
+ * `pageSize` at a time until a page comes back empty: a service that pages at fewer rows cannot end the list
+ * early. The range `ge 'PW-' and lt 'PW.'` holds exactly those references ('.' follows '-'): it
+ * needs only comparisons, which every S/4HANA serves, not the filter function startswith.
  */
 export async function findTestOrders(
 	client: SalesOrderClient,
 	sapApi: HttpDestination,
-	max: number
+	pageSize = 500
 ): Promise<TestOrder[]> {
 	const { salesOrderApi: orders } = client;
-	const found = await orders
-		.requestBuilder()
-		.getAll()
-		.select(orders.schema.SALES_ORDER, orders.schema.PURCHASE_ORDER_BY_CUSTOMER)
-		.filter(
-			orders.schema.PURCHASE_ORDER_BY_CUSTOMER.greaterOrEqual(REFERENCE_PREFIX),
-			orders.schema.PURCHASE_ORDER_BY_CUSTOMER.lessThan('PW.')
-		)
-		.orderBy(orders.schema.SALES_ORDER)
-		.top(max)
-		.execute(sapApi);
-	return found.map(({ salesOrder, purchaseOrderByCustomer }) => ({
-		salesOrder,
-		reference: purchaseOrderByCustomer ?? ''
-	}));
+	const found = new Map<string, TestOrder>();
+	for (;;) {
+		const page = await orders
+			.requestBuilder()
+			.getAll()
+			.select(orders.schema.SALES_ORDER, orders.schema.PURCHASE_ORDER_BY_CUSTOMER)
+			.filter(
+				orders.schema.PURCHASE_ORDER_BY_CUSTOMER.greaterOrEqual(REFERENCE_PREFIX),
+				orders.schema.PURCHASE_ORDER_BY_CUSTOMER.lessThan('PW.')
+			)
+			.orderBy(orders.schema.SALES_ORDER)
+			.skip(found.size)
+			.top(pageSize)
+			.execute(sapApi);
+		if (page.length === 0) return [...found.values()];
+		const before = found.size;
+		for (const { salesOrder, purchaseOrderByCustomer } of page)
+			found.set(salesOrder, { salesOrder, reference: purchaseOrderByCustomer ?? '' });
+		if (found.size === before)
+			throw new Error('the sales order service ignores $skip: it returned the same orders again');
+	}
 }
