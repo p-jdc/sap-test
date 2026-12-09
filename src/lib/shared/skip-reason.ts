@@ -1,6 +1,8 @@
 // Why a skipped test did not run, from what the app knows: the reason the test itself gave, a
 // sign-in that failed, and which system the test starts signed in to.
 import { isSignOut, SURFACE_LABEL } from './format.js';
+import { texts } from './i18n/catalogue.js';
+import type { Lang } from './i18n/lang.js';
 import type { EnvStatus, RunTest, SignInSystemInfo, SkipNote, SpecFile } from './types.js';
 
 export type SkipWhy =
@@ -127,28 +129,30 @@ export function needsSettings(why: SkipWhy): boolean {
 }
 
 /** The reason as a sentence for a person who tests a process. */
-export function skipText(why: SkipWhy): string {
+export function skipText(why: SkipWhy, lang: Lang = 'en'): string {
+	const t = texts(lang).skip;
+	// The connection the API tests use goes by its kind of test, in the page's language.
+	const system = (title: string) =>
+		title === SURFACE_LABEL.api ? (texts(lang).format.surface.api ?? title) : title;
 	switch (why.why) {
 		case 'system':
-			return `This test did not run because the connection to ${why.system} is not set up.`;
+			return t.system(system(why.system));
 		case 'settings':
-			return `This test did not run because a setting it needs is missing: ${why.settings.join(', ')}.`;
+			return t.settings(why.settings.join(', '));
 		case 'signIn':
-			return why.system
-				? `This test did not run because signing in to ${why.system} failed.`
-				: 'This test did not run because signing in failed.';
+			return t.signIn(why.system);
 		case 'notReady':
-			return 'This test is marked as not ready, so it did not run. A test brought in from another tool stays like this until its steps are filled in.';
+			return t.notReady;
 		case 'testData':
-			return `This test did not run because the test data for this system has no ${why.entry ? `"${why.entry}"` : 'value it needs'}. Pass this on to whoever maintains the tests.`;
+			return t.testData(why.entry);
 		case 'mockPlc':
-			return 'This test did not run because no Mock PLC was running for it.';
+			return t.mockPlc;
 		case 'other':
-			return `This test was skipped. The reason the test gives: ${why.reason}`;
+			return t.other(why.reason);
 		case 'likelySystem':
-			return `This test was skipped. The run did not record why; the connection to ${why.system} is not set up at the moment, which is the likely reason.`;
+			return t.likelySystem(system(why.system));
 		case 'unknown':
 			break;
 	}
-	return 'This test was skipped, and the run did not record why.';
+	return t.unknown;
 }

@@ -1,65 +1,56 @@
 // The quality check in words: what it is, and for each level of a finding what a person who runs
-// the tests should do with it.
+// the tests should do with it. The words are in the catalogue (i18n/en.ts, `quality`).
+import { texts } from './i18n/catalogue.js';
+import type { Lang } from './i18n/lang.js';
 import type { Issue } from './types.js';
 
 type Level = Issue['severity'];
 
-export const QUALITY_INTRO =
-	'The app reads how each test is written and looks for habits that make tests break or prove little. It says nothing about SAP, and nothing about whether the test passed.';
-
-export const QUALITY_LEVELS: { level: Level; label: string; design: string; what: string }[] = [
-	{
-		level: 'error',
-		label: 'Problem',
-		design: 'Negative',
-		what: 'The test is likely to break, or may pass without proving anything. Pass it on to whoever maintains the test before you rely on its result.'
-	},
-	{
-		level: 'warning',
-		label: 'Warning',
-		design: 'Critical',
-		what: 'The test works, but something in it tends to cause trouble later. You can run it; mention it to whoever maintains the test.'
-	},
-	{
-		level: 'info',
-		label: 'Tip',
-		design: 'Information',
-		what: 'A suggestion that would make the test sturdier. You can ignore it.'
-	}
+const LEVELS: { level: Level; design: string }[] = [
+	{ level: 'error', design: 'Negative' },
+	{ level: 'warning', design: 'Critical' },
+	{ level: 'info', design: 'Information' }
 ];
 
-export const QUALITY_NONE = 'The check found nothing to improve.';
+/** The levels, most serious first, with their tag's design, name and what each asks of a person. */
+export function qualityLevels(
+	lang: Lang = 'en'
+): { level: Level; label: string; design: string; what: string }[] {
+	const t = texts(lang).quality;
+	return LEVELS.map(({ level, design }) => ({
+		level,
+		design,
+		label: t.label[level] ?? level,
+		what: t.what[level] ?? ''
+	}));
+}
 
-const LEAD: Record<Level, string> = {
-	error: 'Problem to pass on to whoever maintains this test',
-	warning: 'Warning for whoever maintains this test; you can still run it',
-	info: 'Tip for whoever maintains this test; you can ignore it'
-};
+export const QUALITY_LEVELS = qualityLevels();
 
 /** What stands before a finding's message for a person who does not maintain the test. */
-export const qualityLead = (level: Level): string => LEAD[level];
+export const qualityLead = (level: Level, lang: Lang = 'en'): string =>
+	texts(lang).quality.lead[level] ?? level;
 
 /** What a level means, as the tooltip of its tag. */
-export const qualityHint = (level: Level): string =>
-	QUALITY_LEVELS.find((l) => l.level === level)?.what ?? '';
-
-const WORD: Record<Level, string> = { error: 'problem', warning: 'warning', info: 'tip' };
+export const qualityHint = (level: Level, lang: Lang = 'en'): string =>
+	texts(lang).quality.what[level] ?? '';
 
 /**
  * A test's findings counted by level, most serious first ("1 problem, 2 tips"), with the most
  * serious level and what it asks of the person.
  */
 export function qualitySummary(
-	issues: Pick<Issue, 'severity'>[]
+	issues: Pick<Issue, 'severity'>[],
+	lang: Lang = 'en'
 ): { counts: string; worst: Level; what: string } | undefined {
-	const found = QUALITY_LEVELS.flatMap((l) => {
+	const found = qualityLevels(lang).flatMap((l) => {
 		const n = issues.filter((i) => i.severity === l.level).length;
 		return n ? [{ ...l, n }] : [];
 	});
 	const worst = found[0];
 	if (!worst) return undefined;
 	return {
-		counts: found.map((l) => `${l.n} ${WORD[l.level]}${l.n === 1 ? '' : 's'}`).join(', '),
+		counts: found.map((l) => texts(lang).quality.count(l.level, l.n)).join(', '),
 		worst: worst.level,
 		what: worst.what
 	};

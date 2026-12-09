@@ -1,10 +1,18 @@
+import { texts } from './i18n/catalogue.js';
+import { locale, type Lang } from './i18n/lang.js';
 import type { LocatorKind, Recorder, Surface } from './types';
 
-export function duration(ms: number | undefined): string {
+export function duration(ms: number | undefined, lang: Lang = 'en'): string {
 	if (ms === undefined) return '–';
-	if (ms < 1000) return `${Math.round(ms)} ms`;
+	const words = texts(lang).format;
+	if (ms < 1000) return words.ms(String(Math.round(ms)));
 	const s = ms / 1000;
-	return s < 60 ? `${s.toFixed(1)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
+	if (s >= 60) return words.minutes(Math.floor(s / 60), Math.round(s % 60));
+	return words.seconds(
+		lang === 'en'
+			? s.toFixed(1)
+			: s.toLocaleString(locale(lang), { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+	);
 }
 
 /**
@@ -16,8 +24,8 @@ export function isSignOut(test: { setup?: boolean; title: string }): boolean {
 	return test.setup === true && test.title.startsWith('sign out of ');
 }
 
-export function when(iso: string | undefined): string {
-	return iso ? new Date(iso).toLocaleString() : '–';
+export function when(iso: string | undefined, lang: Lang = 'en'): string {
+	return iso ? new Date(iso).toLocaleString(locale(lang)) : '–';
 }
 
 /** Keyed by TestStatus | RunStatus | StepStatus values. */
@@ -30,20 +38,10 @@ const DESIGNS = new Map<string, string>([
 	['running', 'Information']
 ]);
 
-const STATUS_LABELS = new Map<string, string>([
-	['passed', 'Passed'],
-	['failed', 'Failed'],
-	['timedOut', 'Took too long'],
-	['error', 'Could not run'],
-	['interrupted', 'Stopped'],
-	['running', 'Running'],
-	['skipped', 'Skipped'],
-	['pending', 'Waiting']
-]);
-
 /** A status in words for people; a missing status means the test has never been run. */
-export function statusLabel(status: string | undefined): string {
-	return status ? (STATUS_LABELS.get(status) ?? status) : 'Not run yet';
+export function statusLabel(status: string | undefined, lang: Lang = 'en'): string {
+	const labels = texts(lang).status;
+	return status ? (labels[status] ?? status) : (labels.notRun ?? 'Not run yet');
 }
 
 /** `fiori/create-order.spec.ts` → `Create order`: a spec file's name without path and code suffixes. */
@@ -54,8 +52,9 @@ export function specName(file: string): string {
 }
 
 /** What a run covered, in words. Its files are spec paths, optionally `:line` for one test, or folders. */
-export function scopeLabel(files: string[]): string {
-	if (files.length === 0) return 'All tests';
+export function scopeLabel(files: string[], lang: Lang = 'en'): string {
+	const words = texts(lang).format;
+	if (files.length === 0) return words.allTests;
 	// Single tests of one file are named together: "3 tests in Order", not three times "One test".
 	const single = new Map<string, number>();
 	const parts: { path: string; whole: boolean }[] = [];
@@ -70,10 +69,9 @@ export function scopeLabel(files: string[]): string {
 	}
 	return parts
 		.map(({ path, whole }) => {
-			if (!/\.[cm]?[jt]s$/.test(path)) return `${specName(path)} tests`;
+			if (!/\.[cm]?[jt]s$/.test(path)) return words.folder(specName(path));
 			if (whole) return specName(path);
-			const count = single.get(path) ?? 1;
-			return `${count === 1 ? 'One test' : `${count} tests`} in ${specName(path)}`;
+			return words.testsIn(single.get(path) ?? 1, specName(path));
 		})
 		.join(', ');
 }
@@ -95,8 +93,9 @@ export const SURFACE_LABEL: Record<Surface, string> = {
  * What a test is about: Fiori, WebGUI, API or demo; any other test by the system it signs in to
  * (its title from systems.json), else "Other".
  */
-export function kindLabel(surface: Surface, systemTitle?: string): string {
-	return surface === 'other' && systemTitle ? systemTitle : SURFACE_LABEL[surface];
+export function kindLabel(surface: Surface, systemTitle?: string, lang: Lang = 'en'): string {
+	if (surface === 'other' && systemTitle) return systemTitle;
+	return texts(lang).format.surface[surface] ?? SURFACE_LABEL[surface];
 }
 
 /** What the recorder records: the app's kind of page. */

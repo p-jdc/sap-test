@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { currentUser, requireAdmin } from '#lib/server/auth/access.js';
 import { authMode } from '#lib/server/auth/policy.js';
 import { inviteRefusal } from '#lib/server/auth/rules.js';
+import { LANGUAGES } from '#lib/shared/i18n/lang.js';
 import { defaultTechnical } from '#lib/shared/person-view.js';
 
 /** Bun's SQLite and Better Auth, loaded only with sign-in on. */
@@ -40,13 +41,20 @@ function inTurn<T>(work: () => Promise<T>): Promise<T> {
 
 /**
  * Who is signed in, or none with sign-in off. `technical` is the person's choice of "Technical
- * details", or what their role starts with; null with sign-in off, where the browser keeps it.
+ * details", or what their role starts with; `language` the language they chose, or null when they
+ * never chose. Both are null with sign-in off, where the browser keeps them.
  */
 export const getMe = query(async () => {
 	const user = currentUser() ?? null;
-	if (authMode() === 'off' || !user) return { auth: authMode() !== 'off', user, technical: null };
+	if (authMode() === 'off' || !user)
+		return { auth: authMode() !== 'off', user, technical: null, language: null };
 	const { store } = await signedIn();
-	return { auth: true, user, technical: store.technical(user.id) ?? defaultTechnical(user.role) };
+	return {
+		auth: true,
+		user,
+		technical: store.technical(user.id) ?? defaultTechnical(user.role),
+		language: store.language(user.id) ?? null
+	};
 });
 
 /** Keeps the signed-in person's choice of "Technical details", so another browser shows it too. */
@@ -55,6 +63,14 @@ export const setMyTechnical = command(z.boolean(), async (technical) => {
 	// With sign-in off there is no person to keep it for; the browser does.
 	if (authMode() === 'off' || !user) return;
 	(await signedIn()).store.setTechnical(user.id, technical);
+	await getMe().refresh();
+});
+
+/** Keeps the signed-in person's choice of language, so another browser shows it too. */
+export const setMyLanguage = command(z.enum(LANGUAGES), async (language) => {
+	const user = currentUser();
+	if (authMode() === 'off' || !user) return;
+	(await signedIn()).store.setLanguage(user.id, language);
 	await getMe().refresh();
 });
 

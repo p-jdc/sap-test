@@ -88,7 +88,10 @@ export function testSteps(abs: string, source: string): TestSteps[] | undefined 
 	try {
 		const parsed = parseSpec(toPosix(rel), source, loadHelpers().map);
 		if (parsed.parseError) return undefined;
-		return parsed.tests.map((t) => ({ title: t.title, steps: t.steps.map(describeStep) }));
+		return parsed.tests.map((t) => ({
+			title: t.title,
+			steps: t.steps.map((step) => describeStep(step))
+		}));
 	} catch {
 		return undefined;
 	}

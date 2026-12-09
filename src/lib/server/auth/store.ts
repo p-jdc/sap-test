@@ -1,9 +1,11 @@
 import { and, count, desc, eq, gt, isNull, notInArray, or, sql } from 'drizzle-orm';
 import { createHash, randomBytes } from 'node:crypto';
+import { isLang, type Lang } from '#lib/shared/i18n/lang.js';
 import type { AppDatabase } from '../db/database.js';
 import {
 	appActivity,
 	appInvite,
+	appPersonLanguage,
 	appPersonView,
 	appRecovery,
 	passkey,
@@ -293,6 +295,24 @@ export function openStore(db: AppDatabase) {
 			db.insert(appPersonView)
 				.values({ userId, technical, updatedAt })
 				.onConflictDoUpdate({ target: appPersonView.userId, set: { technical, updatedAt } })
+				.run();
+		},
+
+		/** The language this person chose, or undefined when they never chose or it is unknown. */
+		language(userId: string): Lang | undefined {
+			const stored = db
+				.select({ language: appPersonLanguage.language })
+				.from(appPersonLanguage)
+				.where(eq(appPersonLanguage.userId, userId))
+				.get()?.language;
+			return isLang(stored) ? stored : undefined;
+		},
+
+		setLanguage(userId: string, language: Lang) {
+			const updatedAt = new Date();
+			db.insert(appPersonLanguage)
+				.values({ userId, language, updatedAt })
+				.onConflictDoUpdate({ target: appPersonLanguage.userId, set: { language, updatedAt } })
 				.run();
 		},
 

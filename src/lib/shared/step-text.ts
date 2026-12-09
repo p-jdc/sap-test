@@ -1,3 +1,6 @@
+import { texts } from './i18n/catalogue.js';
+import { targetDe, targetEn, type Target, type Value } from './i18n/grammar.js';
+import type { Lang } from './i18n/lang.js';
 import type { FlowStep, LocatorInfo } from './types';
 
 /** `GenericTile`, `reviewsTile`, `SAP_USERNAME` → `generic tile`, `reviews tile`, `sap username`. */
@@ -13,28 +16,12 @@ function sentence(text: string): string {
 	return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-const quote = (text: string) => `“${text}”`;
-
-/** Settings the tests read at run time; the parser shows them as `$NAME`. */
-const SAVED: Record<string, string> = {
-	SAP_URL: 'the SAP address',
-	SAP_USERNAME: 'the SAP user',
-	SAP_PASSWORD: 'the SAP password',
-	ARIBA_URL: 'the Ariba address',
-	ARIBA_USER: 'the Ariba user',
-	ARIBA_PASS: 'the Ariba password',
-	SAP_API_URL: 'the SAP services address',
-	SAP_API_USERNAME: 'the SAP services user',
-	SAP_API_PASSWORD: 'the SAP services password',
-	SAP_CLIENT: 'the SAP client'
-};
-
-/** A step's value in words: saved settings by what they are, everything else quoted. */
-function valueText(value: string | undefined): string {
-	if (value === undefined) return 'a value';
+/** A step's value: a saved setting (`$SAP_URL`) by its name, everything else as text. */
+function valueOf(value: string | undefined): Value {
+	if (value === undefined) return { none: true };
 	const saved = /^\$([A-Z0-9_]+)$/.exec(value);
-	if (saved) return SAVED[saved[1] ?? ''] ?? 'a saved value';
-	return quote(value);
+	if (saved) return { setting: saved[1] ?? '' };
+	return { text: value };
 }
 
 const STRING = String.raw`(?<q>['"\`])(?<text>(?:\\.|(?!\k<q>).)*?)\k<q>`;
@@ -55,39 +42,52 @@ const inObject = (key: string, inner: string) =>
 	new RegExp(String.raw`\b${key}\s*:\s*\{[^}]*?\b${inner}\s*:\s*${STRING}`);
 
 /**
- * A UI5 control selector (locateUI5Control, as the recorder writes it) in words. The control is
+ * A UI5 control selector (locateUI5Control, as the recorder writes it) as a target. The control is
  * named by what a person sees of it where the selector says so (its label, a text), otherwise by
  * its text key, the record it shows or its ID. What it sits in (`ancestor`) is left out.
  */
-function controlTarget(selector: string): string {
+function controlTarget(selector: string): Target {
 	const own = selector.split(/\b(?:ancestor|sibling|descendant)\s*:/)[0] ?? selector;
 	const text = (pattern: RegExp) => pattern.exec(own)?.groups?.text?.replaceAll(/\\(.)/g, '$1');
 	const noun = typeNoun(text(quoted('controlType')));
 
 	const label = text(inObject('labelFor', 'text'));
-	if (label) return `the ${quote(label)} ${noun}`;
+	if (label) return { noun, name: label };
 	const properties = /\bproperties\s*:\s*\{(?<body>.*)/s.exec(own)?.groups?.body ?? '';
 	const shown = [...properties.matchAll(PROPERTY)].map((m) => m.groups?.text).find(Boolean);
-	if (shown) return `the ${quote(shown)} ${noun}`;
+	if (shown) return { noun, name: shown };
 	const key = text(inObject('i18NText', 'key'));
-	if (key) return `the ${quote(words(key))} ${noun}`;
+	if (key) return { noun, name: words(key) };
 	const record = text(inObject('bindingPath', 'path'));
-	if (record) return `the ${noun} of ${quote(record)}`;
+	if (record) return { noun, of: record };
 	const id = text(quoted('id'));
 	// `container-cart---checkoutView--creditCardNumber` → the credit card number
-	if (id) return `the ${words(id.slice(id.lastIndexOf('--') + 2))}`;
-	return `the ${noun}`;
+	if (id) return { words: words(id.slice(id.lastIndexOf('--') + 2)) };
+	return { noun };
 }
 
 /**
- * What a locator points at, in words: `the “Save” button`, `“Material”`, `the table`. Undefined
- * when only code identifies the element (CSS, XPath, an SAP screen path, a test id).
+ * What the recorder noted the person saw (`the "Go" button`), as a target where it has the form
+ * the recorder writes, so that every language words it; else as it is.
  */
-export function targetText(locator: LocatorInfo | undefined): string | undefined {
+function shownTarget(shown: string): Target {
+	const named = /^the "([^"]*)" ([a-z][a-z ]*)$/.exec(shown);
+	if (named) return { noun: named[2] ?? 'element', name: named[1] ?? '' };
+	const bare = /^"([^"]*)"$/.exec(shown);
+	if (bare) return { quoted: bare[1] ?? '' };
+	const plain = /^the ([a-z][a-z ]*)$/.exec(shown);
+	if (plain) return { noun: plain[1] ?? 'element' };
+	return { said: shown.replaceAll(/"([^"]*)"/g, '“$1”') };
+}
+
+/**
+ * What a locator points at: a control by its kind and name, a text, a name from the code.
+ * Undefined when only code identifies the element (CSS, XPath, an SAP screen path, a test id).
+ */
+export function targetOf(locator: LocatorInfo | undefined): Target | undefined {
 	if (!locator) return undefined;
 	// What the recording person saw, as the recorder noted it: `the "Go" button`.
-	if (locator.shown)
-		return locator.shown.replaceAll(/"([^"]*)"/g, (_, text: string) => quote(text));
+	if (locator.shown) return shownTarget(locator.shown);
 	const { kind, display } = locator;
 	if (
 		kind === 'css' ||
@@ -99,7 +99,7 @@ export function targetText(locator: LocatorInfo | undefined): string | undefined
 		return undefined;
 	}
 	// A variable that holds a locator: `reviewsTile` → the reviews tile.
-	if (IDENTIFIER.test(display)) return `the ${words(display)}`;
+	if (IDENTIFIER.test(display)) return { words: words(display) };
 
 	const control = CONTROL_SELECTOR.exec(display)?.groups?.selector;
 	if (control) return controlTarget(control);
@@ -113,191 +113,174 @@ export function targetText(locator: LocatorInfo | undefined): string | undefined
 		// The first non-empty text property names the control: { name: 'Save' }, { text: 'Save' }.
 		const name = [...display.matchAll(PROPERTY)].map((m) => m.groups?.text).find(Boolean);
 		const role = first ? words(first) : 'element';
-		return name ? `the ${quote(name)} ${role}` : `the ${role}`;
+		return name ? { noun: role, name } : { noun: role };
 	}
 	if (!first) return undefined;
 	const noun = locator.helper ? HELPER_NOUN[locator.helper] : undefined;
-	return noun ? `the ${quote(first)} ${noun}` : quote(first);
+	return noun ? { noun, name: first } : { quoted: first };
 }
 
-const ELEMENT = 'an element on the screen';
+/**
+ * What a locator points at, in words: `the “Save” button`, `“Material”`, `the table`; in German
+ * as the subject of a sentence. Undefined when only code identifies the element.
+ */
+export function targetText(
+	locator: LocatorInfo | undefined,
+	lang: Lang = 'en'
+): string | undefined {
+	const target = targetOf(locator);
+	if (!target) return undefined;
+	return lang === 'en' ? targetEn(target) : targetDe(target, 'nom');
+}
 
-function navigateText(step: FlowStep): string {
+const ELEMENT: Target = { some: 'element' };
+
+function navigateText(step: FlowStep, lang: Lang): string {
+	const t = texts(lang).step;
 	switch (step.action) {
 		case 'setContent':
-			return 'Open the built-in demo page';
+			return t.demoPage;
 		case 'reload':
-			return 'Reload the page';
+			return t.reload;
 		case 'goBack':
-			return 'Go back one page';
+			return t.back;
 		case 'goForward':
-			return 'Go forward one page';
+			return t.forward;
 		default: {
 			const { value } = step;
-			if (!value) return 'Open a page';
+			if (!value) return t.openAny;
 			try {
-				return `Open ${new URL(value).host}`;
+				return t.openHost(new URL(value).host);
 			} catch {
 				// Not a full address: a saved setting ($SAP_URL) or a path inside the system.
-				return `Open ${valueText(value)}`;
+				return t.openValue(valueOf(value));
 			}
 		}
 	}
 }
 
-function waitText(step: FlowStep): string {
+function waitText(step: FlowStep, lang: Lang): string {
+	const t = texts(lang).step;
 	const ms = Number(step.value);
-	if (step.action === 'waitForTimeout' && Number.isFinite(ms) && ms > 0) {
-		const s = ms / 1000;
-		return `Wait ${s} second${s === 1 ? '' : 's'}`;
-	}
-	return 'Wait until the page is ready';
+	if (step.action === 'waitForTimeout' && Number.isFinite(ms) && ms > 0)
+		return t.waitSeconds(ms / 1000);
+	return t.waitReady;
 }
 
-function actionText(step: FlowStep): string {
-	const target = targetText(step.locator) ?? ELEMENT;
-	const value = valueText(step.value);
+function actionText(step: FlowStep, lang: Lang): string {
+	const t = texts(lang).step;
+	const target = targetOf(step.locator) ?? ELEMENT;
+	const value = valueOf(step.value);
 	switch (step.action) {
 		case 'click':
 		case 'tap':
-			return `Click ${target}`;
+			return t.click(target);
 		case 'dblclick':
-			return `Double-click ${target}`;
+			return t.dblclick(target);
 		case 'fill':
 		case 'fillSecret':
 		case 'type':
 		case 'pressSequentially':
-			return step.value === '' ? `Clear ${target}` : `Enter ${value} in ${target}`;
+			return step.value === '' ? t.clear(target) : t.fill(value, target);
 		case 'clear':
-			return `Clear ${target}`;
+			return t.clear(target);
 		case 'check':
-			return `Tick ${target}`;
+			return t.check(target);
 		case 'uncheck':
-			return `Untick ${target}`;
+			return t.uncheck(target);
 		case 'selectOption':
-			return `Choose ${value} in ${target}`;
+			return t.choose(value, target);
 		case 'hover':
-			return `Point at ${target}`;
+			return t.hover(target);
 		case 'focus':
-			return `Go to ${target}`;
+			return t.focus(target);
 		case 'blur':
-			return `Leave ${target}`;
+			return t.blur(target);
 		case 'setInputFiles':
-			return `Upload a file to ${target}`;
+			return t.upload(target);
 		case 'dragTo':
-			return `Drag ${target}`;
+			return t.drag(target);
 		case 'press':
 		case 'keyboard.press':
-			return `Press the ${step.value ?? ''} key`.replace('  ', ' ');
+			return t.press(step.value ?? '');
 		case 'keyboard.type':
-			return `Type ${value}`;
+			return t.type(value);
 		default:
-			return sentence(`${words(step.action)} ${target}`);
+			return t.action(words(step.action), target);
 	}
 }
-
-/** Per matcher: what is true about the target when the check passes, and its opposite. */
-const CHECKS: Record<string, [string, string]> = {
-	toBeVisible: ['is shown', 'is not shown'],
-	toBeHidden: ['is not shown', 'is shown'],
-	toBeAttached: ['exists', 'does not exist'],
-	toBeEnabled: ['can be used', 'cannot be used'],
-	toBeDisabled: ['cannot be used', 'can be used'],
-	toBeEditable: ['can be edited', 'cannot be edited'],
-	toBeChecked: ['is ticked', 'is not ticked'],
-	toBeFocused: ['is selected', 'is not selected'],
-	toBeEmpty: ['is empty', 'is not empty']
-};
-const CHECKS_WITH_VALUE: Record<string, [string, string]> = {
-	toHaveText: ['says', 'does not say'],
-	toContainText: ['contains', 'does not contain'],
-	toHaveValue: ['has the value', 'does not have the value'],
-	toHaveCount: ['appears this many times:', 'does not appear this many times:']
-};
 
 const PROPERTY_PATH = /^([A-Za-z_$][\w$]*)(?:\.[A-Za-z_$][\w$]*)*$/;
 
-/** A checked value in words: `products.length` → `the products`; an expression → `a result`. */
-function valueSubject(display: string): string {
+/** A checked value: `products.length` → the products; an expression → a result. */
+function valueSubject(display: string): Target {
 	const name = PROPERTY_PATH.exec(display)?.[1];
-	return name ? `the ${words(name)}` : 'a result';
+	return name ? { words: words(name) } : { some: 'result' };
 }
 
-function assertText(step: FlowStep): string {
+function assertText(step: FlowStep, lang: Lang): string {
+	const t = texts(lang).step;
 	const negated = step.action.startsWith('not.');
 	const matcher = negated ? step.action.slice(4) : step.action;
-	const pick = (pair: [string, string]) => pair[negated ? 1 : 0];
-	const target = targetText(step.locator) ?? ELEMENT;
+	const target = targetOf(step.locator) ?? ELEMENT;
 
-	if (matcher === 'toHaveURL')
-		return `Check that the right page ${negated ? 'did not open' : 'opened'}`;
-	if (matcher === 'toHaveTitle') {
-		return `Check that the page title ${negated ? 'is not' : 'is'} ${valueText(step.value)}`;
-	}
+	if (matcher === 'toHaveURL') return t.url(negated);
+	if (matcher === 'toHaveTitle') return t.pageTitle(valueOf(step.value), negated);
 	if (matcher === 'toHaveValue' && step.value === '') {
-		return `Check that ${target} ${pick(['is empty', 'is not empty'])}`;
+		const [empty = '', notEmpty = ''] = t.states.toBeEmpty ?? [];
+		return t.state(target, negated ? notEmpty : empty);
 	}
-	const plain = CHECKS[matcher];
-	if (plain) return `Check that ${target} ${pick(plain)}`;
-	const withValue = CHECKS_WITH_VALUE[matcher];
-	if (withValue) {
-		const value = matcher === 'toHaveCount' ? (step.value ?? '') : valueText(step.value);
-		return `Check that ${target} ${pick(withValue)} ${value}`.trimEnd();
-	}
+	const states = t.states[matcher];
+	if (states) return t.state(target, states[negated ? 1 : 0]);
+	if (matcher === 'toHaveText') return t.says(target, valueOf(step.value), negated);
+	if (matcher === 'toContainText') return t.contains(target, valueOf(step.value), negated);
+	if (matcher === 'toHaveValue') return t.hasValue(target, valueOf(step.value), negated);
+	if (matcher === 'toHaveCount') return t.count(target, step.value ?? '', negated);
 	// Any other matcher on something that is not a locator checks a value the test read or computed.
 	if (step.locator?.kind === 'other') {
-		return `Check ${targetText(step.locator) ?? valueSubject(step.locator.display)}`;
+		return t.checkThis(targetOf(step.locator) ?? valueSubject(step.locator.display));
 	}
-	return `Check ${target}`;
+	return t.checkThis(target);
 }
 
-/** Requests to an SAP service (OData), by what they do; the parser names them `odata.<operation>`. */
-const SERVICE_CALLS: Record<string, string> = {
-	'odata.getAll': 'Read data from the SAP service',
-	'odata.getByKey': 'Read one entry from the SAP service',
-	'odata.create': 'Create an entry in the SAP service',
-	'odata.update': 'Change an entry in the SAP service',
-	'odata.delete': 'Delete an entry in the SAP service',
-	'odata.batch': 'Send several requests to the SAP service at once',
-	'odata.request': 'Call the SAP service'
-};
-
-function otherText(step: FlowStep): string {
-	const call = SERVICE_CALLS[step.action];
-	if (call) return step.value ? `${call}: ${words(step.value)}` : call;
+function otherText(step: FlowStep, lang: Lang): string {
+	const t = texts(lang).step;
+	const call = t.service[step.action];
+	if (call) return step.value ? t.serviceOn(call, words(step.value)) : call;
 	switch (step.action) {
 		case 'ui5BoundData':
-			return `Read the entries loaded in ${targetText(step.locator) ?? 'a list'}`;
+			return t.boundData(targetOf(step.locator) ?? { some: 'list' });
 		case 'ui5ModelProperty':
-			return `Read a value behind ${targetText(step.locator) ?? ELEMENT}`;
+			return t.modelProperty(targetOf(step.locator) ?? ELEMENT);
 		case 'ui5HasPendingChanges':
-			return 'Look for unsaved changes';
+			return t.pendingChanges;
 		case 'for':
 		case 'while':
 		case 'do':
-			return 'Repeat the next steps';
+			return t.repeat;
 		case 'if':
 		case 'switch':
-			return 'Depending on the situation';
+			return t.depending;
 		case 'try':
-			return 'Try the next steps';
+			return t.tryNext;
 		default:
-			return sentence(words(step.action)) || 'Other step';
+			return sentence(words(step.action)) || t.other;
 	}
 }
 
-const TEXT: Record<FlowStep['kind'], (step: FlowStep) => string> = {
+const TEXT: Record<FlowStep['kind'], (step: FlowStep, lang: Lang) => string> = {
 	navigate: navigateText,
-	login: () => 'Log in to SAP',
+	login: (_, lang) => texts(lang).step.login,
 	wait: waitText,
 	action: actionText,
 	assert: assertText,
-	group: (step) => step.value ?? 'Group of steps',
+	// What the people who wrote the test called the group or the helper stays as they wrote it.
+	group: (step, lang) => step.value ?? texts(lang).step.group,
 	helper: (step) => sentence(words(step.action)) + (step.value ? `: ${step.value}` : ''),
 	other: otherText
 };
 
 /** One test step as a sentence a person who does not read code can follow. */
-export function describeStep(step: FlowStep): string {
-	return TEXT[step.kind](step);
+export function describeStep(step: FlowStep, lang: Lang = 'en'): string {
+	return TEXT[step.kind](step, lang);
 }

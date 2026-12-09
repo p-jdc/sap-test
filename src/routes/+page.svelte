@@ -5,7 +5,7 @@
 	import SettingsLink from '#lib/components/SettingsLink.svelte';
 	import { flowHref, recorderHref, runHref, testsHref } from '#lib/client/links.js';
 	import { runAndOpen } from '#lib/client/run-actions.js';
-	import { view } from '#lib/client/view.svelte.js';
+	import { lang, t, view } from '#lib/client/view.svelte.js';
 	import { kindLabel, when } from '#lib/shared/format.js';
 	import { plainDuration } from '#lib/shared/handover.js';
 	import { businessScope, isInternal } from '#lib/shared/internal.js';
@@ -31,7 +31,7 @@
 	const tests = $derived(listed.flatMap((f) => f.tests));
 	const byKind = $derived(
 		listed
-			.flatMap((f) => f.tests.map((t) => kindLabel(t.surface, f.systemTitle)))
+			.flatMap((f) => f.tests.map((test) => kindLabel(test.surface, f.systemTitle, lang())))
 			.reduce<Record<string, number>>((acc, label) => {
 				acc[label] = (acc[label] ?? 0) + 1;
 				return acc;
@@ -43,7 +43,7 @@
 			(n, f) =>
 				n +
 				f.issues.length +
-				f.tests.reduce((m, t) => m + t.issues.filter((i) => i.severity !== 'info').length, 0),
+				f.tests.reduce((m, test) => m + test.issues.filter((i) => i.severity !== 'info').length, 0),
 			0
 		)
 	);
@@ -74,29 +74,29 @@
 </script>
 
 <div class="page-head">
-	<ui5-title level="H2">Home</ui5-title>
+	<ui5-title level="H2">{t().home.title}</ui5-title>
 	<span class="spacer"></span>
 	<ui5-button
 		icon="play"
 		design="Emphasized"
 		onclick={() => run(scope)}
 		disabled={busy || scope.length === 0 || undefined}
-		tooltip="Runs the tests of your SAP systems. The demo has its own button."
+		tooltip={t().home.runAllHint}
 	>
-		Run all tests
+		{t().home.runAll}
 	</ui5-button>
 	{#if view.technical}
 		<ui5-button
 			icon="play"
 			onclick={() => run()}
 			disabled={busy || undefined}
-			tooltip="Also runs the demo and the tests of the plugin, the mocks and the recorder"
+			tooltip={t().home.runEverythingHint}
 		>
-			Run everything
+			{t().home.runEverything}
 		</ui5-button>
 	{/if}
 	<ui5-button icon="lab" onclick={() => run(['_demo'])} disabled={busy || undefined}>
-		Try the demo
+		{t().home.demo}
 	</ui5-button>
 </div>
 
@@ -105,13 +105,13 @@
 {/if}
 {#if runs.current?.active}
 	<ui5-message-strip design="Information" hide-close-button>
-		Tests are running right now. <a href={runHref(runs.current.active)}>Watch the progress</a>
+		{t().home.running} <a href={runHref(runs.current.active)}>{t().home.watch}</a>
 	</ui5-message-strip>
 {/if}
 
 {#if env.current?.systemsError}
 	<ui5-message-strip design="Negative" hide-close-button>
-		The list of systems the tests sign in to cannot be read, so no test can run until it is fixed.
+		{t().home.systemsError}
 		<span class="mono">{env.current.systemsError}</span>
 	</ui5-message-strip>
 {/if}
@@ -120,45 +120,38 @@
 	<ui5-card class="start">
 		<ui5-card-header
 			slot="header"
-			title-text="Getting started"
-			subtitle-text="A test clicks through SAP the way a person would and checks that everything works."
+			title-text={t().home.startTitle}
+			subtitle-text={t().home.startSubtitle}
 		></ui5-card-header>
 		<ol class="steps">
 			<li class:done={hasRuns}>
 				<ui5-icon name={hasRuns ? 'accept' : 'lab'}></ui5-icon>
 				<div>
-					<strong>Try the demo</strong>
-					<span class="muted">
-						Three example tests that need no SAP system. One of them fails on purpose, so you see
-						what a problem looks like.
-					</span>
+					<strong>{t().home.demo}</strong>
+					<span class="muted">{t().home.demoText}</span>
 				</div>
 				<ui5-button onclick={() => run(['_demo'])} disabled={busy || undefined}>
-					{hasRuns ? 'Run it again' : 'Try the demo'}
+					{hasRuns ? t().home.demoAgain : t().home.demo}
 				</ui5-button>
 			</li>
 			<li class:done={sapReady}>
 				<ui5-icon name={sapReady ? 'accept' : 'action-settings'}></ui5-icon>
 				<div>
-					<strong>Connect your SAP test system</strong>
-					<span class="muted">
-						Enter its address and a test user once. Tests that need SAP are skipped until then.
-					</span>
+					<strong>{t().home.sapTitle}</strong>
+					<span class="muted">{t().home.sapText}</span>
 				</div>
 				<SettingsLink
-					label={sapReady ? 'Change' : 'Open Settings'}
-					ask={sapReady ? '' : 'Ask an admin to connect it.'}
+					label={sapReady ? t().home.change : t().home.openSettings}
+					ask={sapReady ? '' : t().home.askConnect}
 				/>
 			</li>
 			<li>
 				<ui5-icon name="record"></ui5-icon>
 				<div>
-					<strong>Record your own test</strong>
-					<span class="muted">
-						Click through a task in SAP once; the app saves your steps as a test you can repeat.
-					</span>
+					<strong>{t().home.recordTitle}</strong>
+					<span class="muted">{t().home.recordText}</span>
 				</div>
-				<a href={recorderHref()}>Record a test</a>
+				<a href={recorderHref()}>{t().home.record}</a>
 			</li>
 		</ol>
 	</ui5-card>
@@ -170,65 +163,68 @@
 	<ui5-card>
 		<ui5-card-header
 			slot="header"
-			title-text="Setup"
-			subtitle-text={view.technical ? (env.current?.testsDir ?? '') : 'What the tests need to run'}
+			title-text={t().home.setupTitle}
+			subtitle-text={view.technical ? (env.current?.testsDir ?? '') : t().home.setupSubtitle}
 		></ui5-card-header>
 		<div class="card-body">
 			{#if env.current}
 				<div class="check">
-					<span>Test tools</span>
+					<span>{t().home.testTools}</span>
 					<StatusTag
 						status={toolsReady ? 'passed' : 'failed'}
-						label={toolsReady ? 'Ready' : 'Not installed'}
+						label={toolsReady ? t().home.ready : t().home.notInstalled}
 					/>
 				</div>
 				{#each systems as system (system.id)}
 					<div class="check">
 						<span>
 							{system.title}
-							{#if system.optional}<span class="muted">(optional)</span>{/if}
+							{#if system.optional}<span class="muted">{t().home.optional}</span>{/if}
 						</span>
 						<StatusTag
 							status={ready(system) ? 'passed' : system.optional ? undefined : 'interrupted'}
-							label={ready(system) ? 'Ready' : 'Not set up'}
+							label={ready(system) ? t().home.ready : t().home.notSetUp}
 						/>
 					</div>
 				{/each}
 				<div class="check">
-					<span>SAP services (API) <span class="muted">(optional)</span></span>
+					<span>
+						{kindLabel('api', undefined, lang())}
+						<span class="muted">{t().home.optional}</span>
+					</span>
 					<StatusTag
 						status={apiReady ? 'passed' : undefined}
-						label={apiReady ? 'Ready' : 'Not set up'}
+						label={apiReady ? t().home.ready : t().home.notSetUp}
 					/>
 				</div>
 				{#if !toolsReady}
-					<span class="muted">Ask the person who installed this app to run its setup again.</span>
+					<span class="muted">{t().home.toolsMissing}</span>
 				{/if}
 				<SettingsLink
-					label={sapReady ? 'Change the connection' : 'Set up the connection'}
-					ask={sapReady ? '' : 'Ask an admin to set up the connection.'}
+					label={sapReady ? t().home.changeConnection : t().home.setUpConnection}
+					ask={sapReady ? '' : t().home.askConnection}
 				/>
 				{#if view.technical}
 					<div class="row">
 						<StatusTag
 							status={env.current.playwrightVersion && env.current.sapPlugin ? 'passed' : 'failed'}
 							label={env.current.playwrightVersion
-								? `Playwright ${env.current.playwrightVersion}${env.current.sapPlugin ? ' with SAP plugin' : ', SAP plugin missing'}`
-								: 'Playwright not installed'}
+								? t().home.playwright(env.current.playwrightVersion, !!env.current.sapPlugin)
+								: t().home.playwrightMissing}
 						/>
 						<StatusTag
 							status={env.current.recorderVersion ? 'passed' : 'interrupted'}
 							label={env.current.recorderVersion
-								? `Recorder: Playwright-SAP ${env.current.recorderVersion}`
-								: 'Recorder not installed'}
+								? t().home.recorder(env.current.recorderVersion)
+								: t().home.recorderMissing}
 						/>
 						<StatusTag
 							status={env.current.node.warning ? 'interrupted' : 'passed'}
-							label="Node {env.current.node.version ?? 'unknown'}"
+							label={t().home.node(env.current.node.version)}
 						/>
 						<StatusTag
 							status={env.current.envFile ? 'passed' : 'interrupted'}
-							label={env.current.envFile ? '.env found' : 'no .env'}
+							label={env.current.envFile ? t().home.envFound : t().home.noEnv}
 						/>
 					</div>
 					{#if env.current.node.warning}
@@ -247,10 +243,7 @@
 							</ui5-tag>
 						{/each}
 					</div>
-					<span class="muted">
-						Set under Settings (system credential store) or in sap-tests/.env. Values never reach
-						the browser.
-					</span>
+					<span class="muted">{t().home.settingsWhere}</span>
 				{/if}
 			{/if}
 		</div>
@@ -259,10 +252,10 @@
 	<ui5-card>
 		<ui5-card-header
 			slot="header"
-			title-text="Your tests"
+			title-text={t().home.yourTests}
 			subtitle-text={view.technical
-				? `${tests.length} tests in ${listed.length} files`
-				: `${tests.length} tests`}
+				? t().home.testsInFiles(tests.length, listed.length)
+				: t().home.testCount(tests.length)}
 		></ui5-card-header>
 		<div class="card-body">
 			<div class="row">
@@ -273,68 +266,63 @@
 			<div class="row">
 				<StatusTag
 					status={issueCount ? 'interrupted' : 'passed'}
-					label={issueCount
-						? `${issueCount} quality warning${issueCount === 1 ? '' : 's'}`
-						: 'No quality warnings'}
+					label={t().home.warnings(issueCount)}
 				/>
 			</div>
 			{#if issueCount}
-				<span class="muted">
-					Quality warnings point at steps that are written in a fragile way, or at tests nobody has
-					signed off yet. The tests still run.
-				</span>
+				<span class="muted">{t().home.warningsText}</span>
 			{/if}
-			<a href={testsHref()}>See all tests</a>
+			<a href={testsHref()}>{t().home.seeAll}</a>
 		</div>
 	</ui5-card>
 
 	<ui5-card>
 		<ui5-card-header
 			slot="header"
-			title-text="Latest result"
-			subtitle-text={lastRun ? when(lastRun.startedAt) : 'Nothing has run yet'}
+			title-text={t().home.latestTitle}
+			subtitle-text={lastRun ? when(lastRun.startedAt, lang()) : t().home.nothingYet}
 		></ui5-card-header>
 		<div class="card-body">
 			{#if lastRun}
 				<div class="row">
 					<StatusTag status={lastRun.status} />
-					<span>
-						{lastRun.stats.passed} passed · {lastRun.stats.failed} failed · {lastRun.stats.skipped} skipped
-					</span>
+					<span>{t().common.counts(lastRun.stats)}</span>
 				</div>
 				<span class="muted">
 					{lastRun.finishedAt
-						? `Took ${plainDuration(Date.parse(lastRun.finishedAt) - Date.parse(lastRun.startedAt), view.technical, 'under a second')}`
-						: 'Still running…'}
+						? t().home.took(
+								plainDuration(
+									Date.parse(lastRun.finishedAt) - Date.parse(lastRun.startedAt),
+									view.technical,
+									t().common.underSecond,
+									lang()
+								)
+							)
+						: t().home.stillRunning}
 				</span>
 				{#if lastRun.stats.skipped && !sapReady}
-					<span class="muted">Skipped tests need the SAP connection.</span>
+					<span class="muted">{t().home.skippedNeedSap}</span>
 				{/if}
-				<a href={runHref(lastRun.id)}>Open this result</a>
+				<a href={runHref(lastRun.id)}>{t().home.openResult}</a>
 			{:else}
-				<span class="muted">Start with “Try the demo” to see how a test run looks.</span>
+				<span class="muted">{t().home.startWithDemo}</span>
 			{/if}
 		</div>
 	</ui5-card>
 </div>
 
 <ui5-panel
-	header-text="Reliability: {stableCount} of {stabRows.length} tests passed {target} times in a row{view.technical
-		? ' (guide §4.8)'
-		: ''}"
+	header-text={t().home.reliability(stableCount, stabRows.length, target, view.technical)}
 	fixed
 >
 	{#if stabRows.length}
-		<p class="muted explain">
-			A test counts as reliable once it has passed {target} times in a row. Each dot is one run, oldest
-			first: green passed, red failed. Click a dot to open that run.
-		</p>
+		<p class="muted explain">{t().home.reliabilityText(target)}</p>
 		<ui5-table>
 			<ui5-table-header-row slot="headerRow">
-				<ui5-table-header-cell min-width="240px">Test</ui5-table-header-cell>
-				<ui5-table-header-cell>Last result</ui5-table-header-cell>
-				<ui5-table-header-cell min-width="200px">Passes in a row</ui5-table-header-cell>
-				<ui5-table-header-cell>History</ui5-table-header-cell>
+				<ui5-table-header-cell min-width="240px">{t().common.test}</ui5-table-header-cell>
+				<ui5-table-header-cell>{t().common.lastResult}</ui5-table-header-cell>
+				<ui5-table-header-cell min-width="200px">{t().home.passesInARow}</ui5-table-header-cell>
+				<ui5-table-header-cell>{t().home.history}</ui5-table-header-cell>
 			</ui5-table-header-row>
 			{#each stabRows as row (row.key)}
 				<ui5-table-row>
@@ -348,7 +336,7 @@
 					<ui5-table-cell>
 						<ui5-progress-indicator
 							value={Math.min(100, (row.streak / target) * 100)}
-							display-value="{row.streak} of {target}"
+							display-value={t().home.streak(row.streak, target)}
 							value-state={row.streak >= target
 								? 'Positive'
 								: row.lastStatus === 'passed'
@@ -361,10 +349,7 @@
 			{/each}
 		</ui5-table>
 	{:else}
-		<p class="muted">
-			Nothing has finished yet. Tests that were skipped because the SAP connection is missing do not
-			count.
-		</p>
+		<p class="muted">{t().home.noneFinished}</p>
 	{/if}
 </ui5-panel>
 

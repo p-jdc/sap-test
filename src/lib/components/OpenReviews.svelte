@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { recorderHref, runHref } from '#lib/client/links.js';
-	import { view } from '#lib/client/view.svelte.js';
+	import { lang, t, view } from '#lib/client/view.svelte.js';
 	import { getOpenReviews } from '#lib/remote/review.remote.js';
 	import { askedText, reviewLabel } from '#lib/shared/review-text.js';
 	import type { OpenReview } from '#lib/shared/types.js';
@@ -22,24 +22,21 @@
 	<ui5-card class="reviews" data-open-reviews>
 		<ui5-card-header
 			slot="header"
-			title-text="Waiting for a review"
-			subtitle-text="Tests an AI assistant wrote or repaired. They do not run until someone who reads test code has read them; all other tests do."
+			title-text={t().reviews.title}
+			subtitle-text={t().reviews.subtitle}
 		></ui5-card-header>
 		<ul>
 			{#each reviews.current as review (`${review.runId}/${review.testId}`)}
 				<li>
-					<a href={href(review)}>{reviewLabel(review)}</a>
+					<a href={href(review)}>{reviewLabel(review, lang())}</a>
 					<span class="muted">
-						{review.asked ? askedText(review.asked) : 'Nobody has asked for a review yet.'}
+						{review.asked ? askedText(review.asked, lang()) : t().reviews.nobodyAsked}
 					</span>
 				</li>
 			{/each}
 		</ul>
 		{#if !view.technical}
-			<p class="muted note">
-				Reading the code needs “Technical details” on. If you do not read code, open it and ask for
-				a review: it then shows here for your colleagues.
-			</p>
+			<p class="muted note">{t().reviews.note}</p>
 		{/if}
 	</ui5-card>
 {/if}
