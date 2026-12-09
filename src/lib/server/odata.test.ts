@@ -26,6 +26,9 @@ import { importedPackages, missingPackages } from './mfs.js';
 import { PACKAGES_DIR, TESTS_ROOT } from './paths.js';
 
 const SERVICE = 'GWSAMPLE_BASIC';
+const TEST_TIMEOUT_MS = 60_000;
+/** The wait for the mock to stop, plus a start still going on. */
+const HOOK_TIMEOUT_MS = 40_000;
 const BASE = '/sap/opu/odata/IWBEP/GWSAMPLE_BASIC';
 
 /** Reads the live view until a snapshot passes `check`. Leaving the loop closes the live view. */
@@ -50,19 +53,34 @@ const limiting = (s: OdataSnapshot) => {
 	return answer?.mode === 'fail' && answer.status === 429;
 };
 
+/**
+ * A start that may still be going on. A test that times out during one leaves it running: without waiting for it,
+ * the next test's start failed with "already starting" and every test after it in turn. Vitest does not stop the
+ * body of a test that timed out, so one that starts the mock twice can still interfere with the next test; the
+ * time limit below makes a timeout rare enough that this is left.
+ */
+let starting: Promise<unknown> | undefined;
+
 afterEach(async () => {
+	// Settled either way: a start that failed has nothing to stop.
+	await Promise.allSettled([starting]);
+	starting = undefined;
 	if (stopOdataMock()) await waitFor(stopped);
 	allowTestsOnSystem();
-});
+}, HOOK_TIMEOUT_MS);
 
 /** The address the mock serves at, from the live view. */
 async function started(): Promise<string> {
-	await startOdataMock();
+	starting = startOdataMock();
+	await starting;
 	const snapshot = await waitFor((s) => s.status.running && s.odataUrl !== undefined);
 	return snapshot.odataUrl ?? '';
 }
 
-describe('OData mock', () => {
+// Each test starts the mock as its own process, some twice, and the live view looks once a second: 1 to 2.5 s
+// on a quiet computer. Vitest's 5 s were too short while other checks ran on the same one. The app gives a start
+// 20 s (START_TIMEOUT_MS in odata.ts); these limits leave room for two starts and the waits around them.
+describe('OData mock', { timeout: TEST_TIMEOUT_MS }, () => {
 	test('its packages are installed by the setup', () => {
 		expect(
 			missingPackages(PACKAGES_DIR, [
