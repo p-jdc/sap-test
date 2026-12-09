@@ -477,17 +477,22 @@ describe('a recording on a shared app', RECORDING, () => {
 
 	test('is stopped at its time limit and saves what it has', async () => {
 		const { dir, recorder } = await installedRecorder('late');
-		// Long enough for the stand-in to start and listen for the stop.
-		await recorder.startRecording({ folder: 'webgui', name: 'x' }, 1500);
-		await vi.waitFor(
-			() => {
-				expect(ended(recorder.recorderState())).toBe(true);
-			},
-			{ timeout: WAIT_MS }
-		);
-		const state = recorder.recorderState();
+		// The limit counts on a fake clock, and is reached only once the stand-in listens for the
+		// stop (before its first line), however slowly it started. vi.waitFor moves the fake clock
+		// on by its interval at each try, far less than the limit in the time it may wait.
+		const limitMs = 10 * 60_000;
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		try {
+			await recorder.startRecording({ folder: 'webgui', name: 'x' }, limitMs);
+			await stateWhen(recorder, (state) => state.log.includes('logging in with ***'));
+			expect(ended(recorder.recorderState())).toBe(false);
+			vi.advanceTimersByTime(limitMs);
+		} finally {
+			vi.useRealTimers();
+		}
+		const state = await stateWhen(recorder, ended);
 		expect(state.status).toBe('saved');
-		expect(state.log).toContain('The recording reached its limit of 0 minutes and was stopped.');
+		expect(state.log).toContain('The recording reached its limit of 10 minutes and was stopped.');
 		expect(existsSync(join(dir, 'tests/webgui/x.spec.ts'))).toBe(true);
 	});
 
