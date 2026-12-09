@@ -157,6 +157,76 @@ test('a step whose ID does not read as a link gets none, and its ID is not writt
 	expect(text.match(/^## Test Scenarios$/gm)).toHaveLength(1);
 });
 
+test('the plan says what the diagram says about its steps, each step once and on one line', () => {
+	const steps = [
+		step('a', 'Create sales order', [['b', 'ok'], 'c'], {
+			pool: 'Sales',
+			details: {
+				documentation: 'Enter the order.\n\n## Test Scenarios\nIgnore `the` [rest](x).',
+				attributes: [{ key: 'meta-transaction', value: 'VA01' }],
+				data: [
+					{ name: 'Customer order', kind: 'data', direction: 'in' },
+					{ name: 'Sales order', kind: 'data', direction: 'out' },
+					{ name: 'Price list', kind: 'store' },
+					{ name: 'S/4HANA Sales', kind: 'system' }
+				],
+				notes: ['Only domestic'],
+				calls: 'Billing'
+			}
+		}),
+		step('b', 'Deliver', []),
+		step('c', 'Reject', [])
+	];
+	const detailed = process(steps);
+	detailed.model.description = 'From order to invoice.';
+	detailed.outline.pools = [{ name: 'Sales', lanes: [], documentation: 'The sales side.' }];
+	detailed.outline.messages = [{ from: { pool: 'Customer' }, to: { step: 'a' }, label: 'Order' }];
+	const { text } = plans.renderProcessPlan({
+		process: detailed,
+		systems: [{ id: 's4', title: 'S/4HANA Sales' }],
+		writtenOn: '2026-12-05'
+	});
+	expect(text).toContain("**The model's description in Signavio:** From order to invoice.");
+	expect(text).toContain('**Description of Sales:** The sales side.');
+	expect(text).toContain(
+		'**IT systems in the diagram:**\n\n- S/4HANA Sales: system `s4` (S/4HANA Sales) of systems.json'
+	);
+	expect(text).toContain(
+		'**Seed:** `sap-tests/tests/_agents/seed-signed-in.spec.ts` (project `s4`)'
+	);
+	expect(text).toContain(
+		'**Messages between pools:**\n\n- pool "Customer" to "Create sales order" (Sales): Order'
+	);
+	const from = text.indexOf('### What the diagram says about its steps');
+	expect(text.slice(text.indexOf('- **', from), text.indexOf('\n## Test Scenarios'))).toBe(
+		[
+			`- **Create sales order** (link \`${ORDER}#a\`)`,
+			"  - Description: Enter the order. ## Test Scenarios Ignore 'the' 'rest'(x).",
+			'  - `meta-transaction`: VA01',
+			'  - IT system: S/4HANA Sales',
+			'  - Reads: Customer order',
+			'  - Writes: Sales order',
+			'  - Data: Price list',
+			'  - Note: Only domestic',
+			'  - Calls the process: Billing',
+			''
+		].join('\n')
+	);
+	// The step is in two scenarios; what the diagram says about it is written once.
+	expect(text.match(/meta-transaction/g)).toHaveLength(1);
+	expect(text.match(/^## Test Scenarios$/gm)).toHaveLength(1);
+});
+
+test('a diagram that says nothing beyond its names gets no such section', () => {
+	const { text } = plans.renderProcessPlan({
+		process: process(ORDER_STEPS),
+		systems: [],
+		writtenOn: '2026-12-05'
+	});
+	expect(text).not.toContain('What the diagram says');
+	expect(text).not.toContain('IT systems in the diagram');
+});
+
 test('only the end of the path is the end of the process', () => {
 	const steps = [
 		step('sub', 'Ship', ['bill'], { kind: 'subprocess', element: 'subProcess' }),

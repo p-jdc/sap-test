@@ -24,10 +24,12 @@ function differences(was: ProcessStep, now: ProcessStep): StepDifference[] {
 	if (was.lane !== now.lane || was.pool !== now.pool || was.inside !== now.inside)
 		differs.push('lane');
 	if (targets(was) !== targets(now)) differs.push('flow');
+	if (JSON.stringify(was.details ?? {}) !== JSON.stringify(now.details ?? {}))
+		differs.push('details');
 	return differs;
 }
 
-/** What `now` changed against `was`: steps added, removed, and changed in name, kind, place or flow. */
+/** What `now` changed against `was`: steps added, removed, and changed in name, kind, place, flow or description. */
 export function compareOutlines(
 	was: ProcessOutline,
 	now: ProcessOutline

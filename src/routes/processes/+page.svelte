@@ -32,6 +32,7 @@
 	} from '#lib/shared/process-view.js';
 	import {
 		STEP_KIND_LABEL,
+		stepFacts,
 		stepTitle,
 		type LinkedTest,
 		type ProcessPlanResult
@@ -381,6 +382,20 @@
 								{STEP_KIND_LABEL[selected.kind]}{selected.lane ? ` · ${selected.lane}` : ''}
 							</span>
 							{#if view.technical}<span class="muted mono">{selected.id}</span>{/if}
+							{#if selected.details}
+								{@const facts = stepFacts(selected.details)}
+								{#if selected.details.documentation}
+									<p class="described">{selected.details.documentation}</p>
+								{/if}
+								{#if facts.length > 0}
+									<dl class="facts">
+										{#each facts as fact, index (index)}
+											<dt class={{ mono: fact.technical }}>{fact.label}</dt>
+											<dd>{fact.value}</dd>
+										{/each}
+									</dl>
+								{/if}
+							{/if}
 							<p>{STATE_TEXT[stepState(selected, selectedTests)]}</p>
 							{#if selectedTests.length > 0}
 								<ul class="tests">
@@ -509,6 +524,24 @@
 	}
 	.side p {
 		margin: 0;
+	}
+	/* What people wrote in Signavio: their line breaks are kept. */
+	.described {
+		white-space: pre-line;
+		overflow-wrap: anywhere;
+	}
+	.facts {
+		margin: 0;
+		display: grid;
+		grid-template-columns: auto 1fr;
+		gap: 0.25rem 0.75rem;
+	}
+	.facts dt {
+		color: var(--sapContent_LabelColor);
+	}
+	.facts dd {
+		margin: 0;
+		overflow-wrap: anywhere;
 	}
 	.tests {
 		margin: 0;

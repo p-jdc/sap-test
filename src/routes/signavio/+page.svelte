@@ -167,7 +167,8 @@
 		name: 'name',
 		kind: 'kind',
 		lane: 'lane',
-		flow: 'connections'
+		flow: 'connections',
+		details: 'description, attributes or data'
 	};
 
 	function find() {

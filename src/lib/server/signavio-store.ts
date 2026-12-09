@@ -1,6 +1,7 @@
 import { asc, eq } from 'drizzle-orm';
 import { database } from './db/database.js';
 import { signavioProcess } from './db/schema.js';
+import { processOutline } from './signavio-bpmn.js';
 import { compareOutlines, hasChanges } from './signavio-changes.js';
 import type {
 	ImportedProcess,
@@ -16,6 +17,20 @@ import type {
 // is edited, and importing a model again replaces its row.
 
 type Row = typeof signavioProcess.$inferSelect;
+
+/**
+ * The diagram as the app reads it now. The stored list is what the app read at the import; a later
+ * version of the app reads more of the same diagram (descriptions, attributes, data), so a process
+ * is read from its stored XML again and needs no new import. The stored list stands in where the
+ * XML can no longer be read.
+ */
+function readNow(row: Pick<Row, 'xml' | 'outline'>): ProcessOutline {
+	try {
+		return processOutline(row.xml);
+	} catch {
+		return row.outline;
+	}
+}
 
 function summary(row: Pick<Row, 'model' | 'importedAt' | 'importedBy' | 'outline' | 'changes'>) {
 	const process: ImportedProcess = {
@@ -64,7 +79,7 @@ export function importedProcess(modelId: string): ImportedProcessDetail | undefi
 		.from(signavioProcess)
 		.where(eq(signavioProcess.modelId, modelId))
 		.get();
-	return row && { ...summary(row), outline: row.outline };
+	return row && { ...summary(row), outline: readNow(row) };
 }
 
 /**
@@ -80,6 +95,7 @@ export function storeProcess(
 		const before = tx
 			.select({
 				model: signavioProcess.model,
+				xml: signavioProcess.xml,
 				outline: signavioProcess.outline,
 				changes: signavioProcess.changes
 			})
@@ -88,7 +104,9 @@ export function storeProcess(
 			.get();
 		let changes: ProcessChanges | undefined;
 		if (before) {
-			changes = compareOutlines(before.outline, read.outline);
+			// Against the earlier diagram as it is read now, so that what the app has learnt to read
+			// since does not show as a change in Signavio.
+			changes = compareOutlines(readNow(before), read.outline);
 			if (before.model.revision !== undefined) changes.fromRevision = before.model.revision;
 			if (read.model.revision !== undefined) changes.toRevision = read.model.revision;
 		}

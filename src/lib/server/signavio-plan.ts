@@ -8,8 +8,11 @@ import { processPaths, type ProcessPath } from '#lib/shared/process-paths.js';
 import {
 	PROCESS_LINK_TEXT,
 	processLinkText,
+	stepFacts,
 	stepTitle,
 	type ImportedProcessDetail,
+	type MessageEnd,
+	type ProcessOutline,
 	type ProcessPlanResult,
 	type ProcessStep
 } from '#lib/shared/signavio.js';
@@ -114,6 +117,58 @@ function scenarioSteps(model: string, path: ProcessPath): string[] {
 	return lines;
 }
 
+/** The longest text of the diagram written into the plan in one piece. */
+const DESCRIPTION_LENGTH = 600;
+const short = (text: string) => {
+	const line = plain(text);
+	return line.length > DESCRIPTION_LENGTH
+		? `${line.slice(0, DESCRIPTION_LENGTH - 1).trimEnd()}…`
+		: line;
+};
+
+const linkOf = (model: string, step: ProcessStep) => {
+	const text = processLinkText(model, step.id);
+	return PROCESS_LINK_TEXT.test(text) ? ` (link \`${text}\`)` : '';
+};
+
+/**
+ * What the diagram says about its steps beyond their names, each step once: its description,
+ * Signavio's attributes, the data it reads and writes, its IT systems and notes. People wrote
+ * these texts in Signavio; they are written as one line each, as what the diagram says.
+ */
+function stepDetails(model: string, outline: ProcessOutline): string[] {
+	const lines: string[] = [];
+	for (const step of outline.steps) {
+		const { details } = step;
+		if (!details) continue;
+		const facts = [
+			...(details.documentation ? [`Description: ${short(details.documentation)}`] : []),
+			...stepFacts(details).map(
+				(f) => `${f.technical ? `\`${plain(f.label)}\`` : f.label}: ${short(f.value)}`
+			)
+		];
+		if (facts.length === 0) continue;
+		lines.push(
+			`- **${plain(stepTitle(step))}**${linkOf(model, step)}`,
+			...facts.map((f) => `  - ${f}`)
+		);
+	}
+	return lines;
+}
+
+/** The messages between pools, as lines. */
+function messageLines(outline: ProcessOutline): string[] {
+	const byId = new Map(outline.steps.map((s) => [s.id, s]));
+	const end = ({ step, pool }: MessageEnd) => {
+		const found = step === undefined ? undefined : byId.get(step);
+		if (!found) return pool ? `pool "${plain(pool)}"` : 'a pool without a name';
+		return `"${plain(stepTitle(found))}"${found.pool ? ` (${plain(found.pool)})` : ''}`;
+	};
+	return (outline.messages ?? []).map(
+		(m) => `- ${end(m.from)} to ${end(m.to)}${m.label ? `: ${plain(m.label)}` : ''}`
+	);
+}
+
 export interface PlanInput {
 	process: ImportedProcessDetail;
 	systems: PlanSystem[];
@@ -132,7 +187,18 @@ export function renderProcessPlan(input: PlanInput): { text: string; scenarios: 
 				.map((s) => [where(s), systemOf(s.lane, input.systems) ?? systemOf(s.pool, input.systems)])
 		)
 	];
-	const matched = [...new Set(lanes.flatMap(([, system]) => (system ? [system] : [])))];
+	// The IT systems drawn at the steps, each once, with the system of systems.json it names.
+	const itSystems = [
+		...new Map(
+			outline.steps
+				.flatMap((s) => s.details?.data ?? [])
+				.filter((d) => d.kind === 'system')
+				.map((d) => [plain(d.name), systemOf(d.name, input.systems)])
+		)
+	];
+	const matched = [
+		...new Set([...lanes, ...itSystems].flatMap(([, system]) => (system ? [system] : [])))
+	];
 	const [only] = matched;
 	const seed =
 		matched.length === 1 && only
@@ -147,6 +213,14 @@ export function renderProcessPlan(input: PlanInput): { text: string; scenarios: 
 		'',
 		'**Not explored yet.** A diagram is no test case. The scenarios are the paths through the diagram: the main path, and one for each branch of a decision. The steps are the names of its tasks. They name no screens, controls, data or expected results: explore the running application (planner agent, or by hand) to add them, and check the plan before code is written from it. Edit the plan here, not in Signavio: writing it again replaces this file only when asked to.',
 		'',
+		...(model.description
+			? [`**The model's description in Signavio:** ${short(model.description)}`, '']
+			: []),
+		...outline.pools.flatMap((p) =>
+			p.documentation
+				? [`**Description${p.name ? ` of ${plain(p.name)}` : ''}:** ${short(p.documentation)}`, '']
+				: []
+		),
 		`**Links.** Each step ends with its link. A test that covers a step names it in its details, so that the Processes page shows the test on that step: \`{ annotation: { type: 'signavio', description: '<link>' } }\`. A test for the process as a whole names \`${processLinkText(model.id)}\`.`,
 		''
 	];
@@ -157,12 +231,32 @@ export function renderProcessPlan(input: PlanInput): { text: string; scenarios: 
 				`- ${lane}${system ? `: system \`${system.id}\` (${plain(system.title)}) of systems.json` : ''}`
 			);
 		lines.push('');
-		if (matched.length > 1)
-			lines.push(
-				'The lanes name more than one system. A test signs in to one: split a scenario where the lane changes to another system, or say here how the systems are chained.',
-				''
-			);
 	}
+	if (itSystems.length > 0) {
+		lines.push('**IT systems in the diagram:**', '');
+		for (const [itSystem, system] of itSystems)
+			lines.push(
+				`- ${itSystem}${system ? `: system \`${system.id}\` (${plain(system.title)}) of systems.json` : ''}`
+			);
+		lines.push('');
+	}
+	if (matched.length > 1)
+		lines.push(
+			'The diagram names more than one system. A test signs in to one: split a scenario where the lane changes to another system, or say here how the systems are chained.',
+			''
+		);
+	const messages = messageLines(outline);
+	if (messages.length > 0) lines.push('**Messages between pools:**', '', ...messages, '');
+	const details = stepDetails(model.id, outline);
+	if (details.length > 0)
+		lines.push(
+			'### What the diagram says about its steps',
+			'',
+			'Written by people in Signavio, each step once: its description, the attributes the workspace keeps for it (named by their ID there), the data and IT systems drawn at it, and its notes. They say where to look and what to expect; whether the application behaves so is found by exploring it.',
+			'',
+			...details,
+			''
+		);
 	if (more > 0)
 		lines.push(
 			`**Not all branches.** ${more} more ${more === 1 ? 'branch of a decision has' : 'branches of decisions have'} no scenario: the diagram has more than this plan lists. Add the ones that matter by hand.`,

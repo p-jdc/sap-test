@@ -3,7 +3,8 @@
    <collaboration id="sid-collab">
       <participant id="sid-pool" name="Order to cash" processRef="sid-process"/>
       <participant id="sid-customer" name="Customer"/>
-      <messageFlow id="sid-msg" sourceRef="sid-customer" targetRef="sid-start"/>
+      <messageFlow id="sid-msg" name="Order" sourceRef="sid-customer" targetRef="sid-start"/>
+      <messageFlow id="sid-msg2" sourceRef="sid-bill" targetRef="sid-customer"/>
    </collaboration>
    <process id="sid-process" name="Order to cash" isExecutable="false">
       <laneSet id="sid-lanes">
@@ -22,11 +23,41 @@
             <flowNodeRef>sid-escalate</flowNodeRef>
          </lane>
       </laneSet>
-      <dataObjectReference id="sid-data" name="Sales order"/>
+      <documentation id="sid-doc-process">From the customer's order to the invoice.</documentation>
+      <dataObject id="sid-data-object" name="Sales order"/>
+      <dataObjectReference id="sid-data" dataObjectRef="sid-data-object"/>
+      <dataObjectReference id="sid-request" name="Customer&#10;order"/>
+      <dataObjectReference id="sid-system" name="S/4HANA Sales">
+         <extensionElements>
+            <signavio:signavioType dataObjectType="IT-System"/>
+            <signavio:signavioMetaData metaKey="bgcolor" metaValue="#ffffff"/>
+         </extensionElements>
+      </dataObjectReference>
+      <textAnnotation id="sid-note">
+         <text>Only for domestic customers</text>
+      </textAnnotation>
+      <association id="sid-a1" sourceRef="sid-order" targetRef="sid-system"/>
+      <association id="sid-a2" sourceRef="sid-note" targetRef="sid-order"/>
       <startEvent id="sid-start" name="Order received">
          <outgoing>sid-f1</outgoing>
       </startEvent>
-      <userTask id="sid-order" name="Create sales order"/>
+      <userTask id="sid-order" name="Create sales order">
+         <documentation id="sid-doc-order">&lt;p&gt;Enter the order with &lt;b&gt;VA01&lt;/b&gt;.&lt;/p&gt;&lt;p&gt;Quantity &amp;lt; 100 needs no approval.&lt;/p&gt;</documentation>
+         <extensionElements>
+            <signavio:signavioMetaData metaKey="bgcolor" metaValue="#ffffcc"/>
+            <signavio:signavioMetaData metaKey="meta-transaction" metaValue="VA01"/>
+            <signavio:signavioMetaData metaKey="meta-apps" metaValue="[&quot;F1873&quot;,&quot;F3893&quot;]"/>
+            <signavio:signavioMetaData metaKey="meta-risks" metaValue="[]"/>
+            <signavio:signavioMetaData metaKey="meta-owner" metaValue=""/>
+         </extensionElements>
+         <dataInputAssociation id="sid-in">
+            <sourceRef>sid-request</sourceRef>
+            <targetRef>sid-order</targetRef>
+         </dataInputAssociation>
+         <dataOutputAssociation id="sid-out">
+            <targetRef>sid-data</targetRef>
+         </dataOutputAssociation>
+      </userTask>
       <exclusiveGateway id="sid-credit" name="Credit limit&#10;exceeded?" gatewayDirection="Diverging"/>
       <task id="sid-release" name="Release order"/>
       <subProcess id="sid-ship" name="Pick, pack and ship">

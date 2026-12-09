@@ -135,3 +135,27 @@ test('lists by name and removes one process', () => {
 	expect(store.removeProcess(ORDER)).toBe(false);
 	expect(store.importedProcesses().map((p) => p.model.name)).toEqual(['Procure to pay']);
 });
+
+const DIAGRAM = (documentation: string) =>
+	`<definitions><process id="p"><task id="a" name="Create order">${documentation}</task></process></definitions>`;
+
+test('a stored process is read from its diagram again, so it shows what the app reads now', async () => {
+	// Stored by a version of the app that read no descriptions: the list has none.
+	store.storeProcess({
+		model: model(ORDER, 'Order to cash', 7),
+		xml: DIAGRAM('<documentation>With VA01.</documentation>'),
+		outline: outline(step('a', 'Create order'))
+	});
+	expect(store.importedProcess(ORDER)?.outline.steps).toMatchObject([
+		{ id: 'a', details: { documentation: 'With VA01.' } }
+	]);
+
+	// The same diagram imported again has no change: the earlier one is compared as it reads now.
+	const xml = DIAGRAM('<documentation>With VA01.</documentation>');
+	const same = store.storeProcess({
+		model: model(ORDER, 'Order to cash', 7),
+		xml,
+		outline: (await import('./signavio-bpmn.js')).processOutline(xml)
+	});
+	expect(same.changes).toMatchObject({ added: [], removed: [], changed: [] });
+});
