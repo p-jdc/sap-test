@@ -6,7 +6,8 @@
 	import { kindLabel, scopeLabel, statusLabel, when } from '#lib/shared/format.js';
 	import { didFail, plainDuration, runTitle, summaryTests } from '#lib/shared/handover.js';
 	import { getRun } from '#lib/remote/runs.remote.js';
-	import { getSpecs } from '#lib/remote/specs.remote.js';
+	import { getEnvStatus, getSpecs } from '#lib/remote/specs.remote.js';
+	import { skipContext, skipText, skipWhy } from '#lib/shared/skip-reason.js';
 	import type { RunTest } from '#lib/shared/types.js';
 
 	/**
@@ -31,6 +32,11 @@
 		)
 	]);
 	const failure = (t: RunTest) => failureOf(matchFlow(specTests, run?.tests ?? [], t.key).test, t);
+	const env = getEnvStatus();
+	const skipped = (t: RunTest) =>
+		skipText(
+			skipWhy(t, skipContext(t.file, { specs: specs.current, env: env.current, tests: run?.tests }))
+		);
 	const screen = (t: RunTest) => t.attachments.find((a) => a.contentType.startsWith('image/'));
 	const took = $derived(
 		run?.finishedAt ? Date.parse(run.finishedAt) - Date.parse(run.startedAt) : undefined
@@ -87,7 +93,7 @@
 				{#each tests as t (t.testId)}
 					{@const f = didFail(t) && t.error ? failure(t) : null}
 					{@const picture = didFail(t) ? screen(t) : undefined}
-					{@const detail = !!f || !!picture || t.setup === true}
+					{@const detail = !!f || !!picture || t.setup === true || t.status === 'skipped'}
 					<tr class={{ last: !detail }}>
 						<td>{t.setup ? 'Signing in' : t.title}</td>
 						<td class={['status', t.status]}>
@@ -100,6 +106,8 @@
 							<td colspan="3">
 								{#if t.setup}
 									<p>Signing in failed, so the tests that need it did not run.</p>
+								{:else if t.status === 'skipped'}
+									<p>{skipped(t)}</p>
 								{:else if f?.why}
 									<p><strong>{f.why}</strong></p>
 								{:else if f}

@@ -325,6 +325,8 @@ describe('startRecording', () => {
 		const state = await stateWhen(recorder, ended);
 		expect(state.status).toBe('saved');
 		expect(state.log.at(-1)).toBe('Saved webgui/create-order.spec.ts');
+		// The page says that this test checks nothing, and how to record a check.
+		expect(state).toMatchObject({ checks: 0, recorder: 'webgui' });
 		expect(readFileSync(join(dir, 'tests/webgui/create-order.spec.ts'), 'utf8')).toBe(
 			"import { test } from '../../sap-plugin';\n"
 		);
@@ -751,6 +753,28 @@ describe('withoutTypedPasswords, beyond English and German and beyond whole text
 				`\tawait page.goto('https://sap.example.com/?next=***');\n` +
 				`\tawait expect(page).toHaveURL(/password'reset/);\n`
 		);
+	});
+});
+
+describe('countChecks', () => {
+	test('counts the checks of a recording, not the word in an import or a comment', async () => {
+		const { recorder } = await recorderWith(SAP);
+		const spec = [
+			"import { test, expect } from '../../sap-plugin';",
+			"test('order', async ({ page }) => {",
+			"\tawait page.getByRole('button', { name: 'Save' }).click();",
+			"\t// await expect(page.getByText('old')).toBeVisible();",
+			"\tawait expect(page.getByText('Order 4711 saved')).toBeVisible();",
+			"\tawait expect.soft(page.getByLabel('Status')).toHaveValue('Open');",
+			'\t/* expect(1).toBe(1) */',
+			// A glob in a string is no comment: the check after it counts.
+			"\tawait page.waitForURL('**/*');",
+			"\tawait expect(page).toHaveTitle('Orders');",
+			"\tawait page.goto('https://sap.example.com/*/');",
+			'});'
+		].join('\n');
+		expect(recorder.countChecks(spec)).toBe(3);
+		expect(recorder.countChecks("import { test, expect } from '../../sap-plugin';\n")).toBe(0);
 	});
 });
 

@@ -4,6 +4,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import StatusTag from '#lib/components/StatusTag.svelte';
+	import QualityHelp from '#lib/components/QualityHelp.svelte';
 	import StepNode from '#lib/components/flow/StepNode.svelte';
 	import TerminalNode from '#lib/components/flow/TerminalNode.svelte';
 	import {
@@ -20,6 +21,7 @@
 	import { matchFlow } from '#lib/shared/flow-match.js';
 	import { overlaySteps } from '#lib/shared/flow-overlay.js';
 	import { duration, kindLabel, LOCATOR_LABEL, statusLabel, when } from '#lib/shared/format.js';
+	import { qualityLead, qualitySummary } from '#lib/shared/quality.js';
 	import { plainDuration } from '#lib/shared/handover.js';
 	import { describeStep } from '#lib/shared/step-text.js';
 	import { getSpecSource, getSpecs } from '#lib/remote/specs.remote.js';
@@ -53,6 +55,7 @@
 	/** Findings on the whole spec file, such as a missing reviewer; not tied to a step. */
 	const specFile = $derived(specs.current?.find((f) => f.file === test?.file));
 	const fileIssues = $derived(specFile?.issues ?? []);
+	const quality = $derived(test ? qualitySummary(test.issues) : undefined);
 	const kind = $derived(test ? kindLabel(test.surface, specFile?.systemTitle) : '');
 	const runTest = $derived(flow.runTest);
 	const source = $derived(test ? getSpecSource(test.file) : undefined);
@@ -395,7 +398,8 @@
 							{#if view.technical}
 								<strong>{issue.rule}</strong>: {issue.message}
 							{:else}
-								Note for whoever maintains this test: {issue.message}
+								<strong>{qualityLead(issue.severity)}:</strong>
+								{issue.message}
 							{/if}
 						</ui5-message-strip>
 					{/each}
@@ -410,10 +414,17 @@
 							{view.technical ? `Line ${issue.line}: ` : ''}{issue.message}
 						</ui5-message-strip>
 					{/each}
-					{#if test.issues.length}
-						<ui5-message-strip design="Critical" hide-close-button>
-							{test.issues.length} quality warning{test.issues.length > 1 ? 's' : ''} in this test, marked
-							on the steps.
+					{#if quality}
+						<ui5-message-strip
+							design={quality.worst === 'error'
+								? 'Negative'
+								: quality.worst === 'warning'
+									? 'Critical'
+									: 'Information'}
+							hide-close-button
+						>
+							Quality check: {quality.counts}, marked on the steps. {quality.what}
+							<QualityHelp />
 						</ui5-message-strip>
 					{/if}
 				{/if}

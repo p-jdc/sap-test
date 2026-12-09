@@ -30,6 +30,10 @@ export type RecorderState = {
 	startedAt?: string;
 	/** The name of who started the recording, with sign-in on. */
 	startedBy?: string;
+	/** How the recording was made; the way to record a check differs. */
+	recorder?: RecordTarget['recorder'];
+	/** How many checks (`expect`) the saved test has. Without one it proves little. */
+	checks?: number;
 };
 
 /** Who asks: the signed-in user, or nobody with sign-in off. */
@@ -47,6 +51,17 @@ let owner: string | undefined;
 export function mayStopRecording(user?: Pick<Person, 'id' | 'role'>): boolean {
 	if (!proc || owner === undefined) return true;
 	return user?.role === 'admin' || user?.id === owner;
+}
+
+/**
+ * How many checks a recorded test makes: its statements that start with `expect(…)`, also
+ * `expect.soft` and `expect.poll`. The recorders write one such line per check the person asked
+ * for. Counted by line and not by removing comments first: a `/*` inside a string (an address,
+ * a glob) would otherwise take the checks after it with it.
+ */
+export function countChecks(source: string): number {
+	const check = /^(?:await\s+)?expect(?:\.soft|\.poll)?\s*\(/;
+	return source.split('\n').filter((line) => check.test(line.trimStart())).length;
 }
 
 export function recorderState(): RecorderState {
@@ -710,6 +725,7 @@ export async function startRecording(
 	state = {
 		status: 'recording',
 		file,
+		recorder: target.recorder,
 		log: [
 			`Recording ${file} – browser opens on the app host.`,
 			...sessionNote,
@@ -799,7 +815,13 @@ export async function startRecording(
 					: []),
 				`Saved ${savedAs}`
 			];
-			state = { ...state, status: 'saved', file: savedAs, log: [...state.log, ...notes] };
+			state = {
+				...state,
+				status: 'saved',
+				file: savedAs,
+				checks: countChecks(spec),
+				log: [...state.log, ...notes]
+			};
 		} catch (failure) {
 			const reason = failure instanceof Error ? failure.message : String(failure);
 			// The recorder's own file holds what was typed, a password too: it stays only without.

@@ -1,12 +1,14 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import QualityHelp from '#lib/components/QualityHelp.svelte';
 	import StatusTag from '#lib/components/StatusTag.svelte';
 	import { flowHref, recorderHref, testsHref } from '#lib/client/links.js';
 	import { runAndOpen } from '#lib/client/run-actions.js';
 	import { view } from '#lib/client/view.svelte.js';
 	import { kindLabel, SURFACE_LABEL, specName } from '#lib/shared/format.js';
 	import { isInternal, searchSpecs } from '#lib/shared/internal.js';
+	import { QUALITY_NONE, qualityHint } from '#lib/shared/quality.js';
 	import { getSpecs, getSystems } from '#lib/remote/specs.remote.js';
 	import { getRuns, getStability } from '#lib/remote/runs.remote.js';
 	import type { SpecFile, Surface } from '#lib/shared/types.js';
@@ -183,7 +185,9 @@
 				<!-- Fixed widths for the short columns, so the title gets the rest and every file's table lines up. -->
 				<ui5-table-header-cell min-width="260px">Test</ui5-table-header-cell>
 				<ui5-table-header-cell width="5rem">Steps</ui5-table-header-cell>
-				<ui5-table-header-cell width="13rem">Quality check</ui5-table-header-cell>
+				<ui5-table-header-cell width="13rem">
+					<span class="row">Quality check <QualityHelp /></span>
+				</ui5-table-header-cell>
 				<ui5-table-header-cell width="8rem">Last result</ui5-table-header-cell>
 				<ui5-table-header-cell width="15rem">Actions</ui5-table-header-cell>
 			</ui5-table-header-row>
@@ -205,12 +209,24 @@
 					<ui5-table-cell>{test.steps.length}</ui5-table-cell>
 					<ui5-table-cell>
 						<div class="row">
-							{#if errors}<ui5-tag design="Negative">{plural(errors, 'problem')}</ui5-tag>{/if}
-							{#if warnings}
-								<ui5-tag design="Critical">{plural(warnings, 'warning')}</ui5-tag>
+							{#if errors}
+								<ui5-tag design="Negative" title={qualityHint('error')}>
+									{plural(errors, 'problem')}
+								</ui5-tag>
 							{/if}
-							{#if infos}<ui5-tag design="Information">{plural(infos, 'tip')}</ui5-tag>{/if}
-							{#if !test.issues.length}<ui5-tag design="Positive">No issues</ui5-tag>{/if}
+							{#if warnings}
+								<ui5-tag design="Critical" title={qualityHint('warning')}>
+									{plural(warnings, 'warning')}
+								</ui5-tag>
+							{/if}
+							{#if infos}
+								<ui5-tag design="Information" title={qualityHint('info')}>
+									{plural(infos, 'tip')}
+								</ui5-tag>
+							{/if}
+							{#if !test.issues.length}
+								<ui5-tag design="Positive" title={QUALITY_NONE}>No issues</ui5-tag>
+							{/if}
 						</div>
 					</ui5-table-cell>
 					<ui5-table-cell><StatusTag status={lastStatus.get(test.key)} /></ui5-table-cell>

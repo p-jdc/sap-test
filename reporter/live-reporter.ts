@@ -45,6 +45,21 @@ function err(e: TestError | undefined) {
 		: undefined;
 }
 
+/**
+ * Why a skipped test did not run, as the test says it: `test.skip(condition, 'reason')` and
+ * `test.fixme()` leave an annotation. A test Playwright did not start (its sign-in failed, the run
+ * was stopped) has none.
+ */
+function skipOf(test: TestCase, result: TestResult) {
+	const found =
+		result.status === 'skipped'
+			? [...result.annotations, ...test.annotations].find(
+					(a) => a.type === 'skip' || a.type === 'fixme'
+				)
+			: undefined;
+	return found && { kind: found.type, reason: found.description };
+}
+
 export default class LiveReporter implements Reporter {
 	private stepIds = new WeakMap<TestStep, string>();
 	private seq = 0;
@@ -105,6 +120,7 @@ export default class LiveReporter implements Reporter {
 			duration: result.duration,
 			retry: result.retry,
 			error: err(result.error),
+			skip: skipOf(test, result),
 			attachments: result.attachments.flatMap((a) =>
 				a.path ? [{ name: a.name, contentType: a.contentType, path: a.path }] : []
 			)
