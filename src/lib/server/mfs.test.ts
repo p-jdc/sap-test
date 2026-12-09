@@ -77,9 +77,32 @@ async function externalMockPlc() {
 	return { proc, port };
 }
 
+// Each test starts the emulator as its own process, and the live view looks once a second. Vitest's 5 s were
+// too short while other checks ran on the same computer. The app gives a start 15 s (START_TIMEOUT_MS in
+// mfs.ts); a scenario run waits up to 30 s more.
+const TEST_TIMEOUT_MS = 60_000;
+/** The wait for the emulator to stop, plus a start still going on. */
+const HOOK_TIMEOUT_MS = 40_000;
+
+/**
+ * Starts that may still be going on. A test that times out during one leaves it running: without waiting for it,
+ * the next test's start fails with "already starting" and every test after it in turn. Vitest does not stop the
+ * body of a test that timed out, so it can still interfere with the next test; the time limit makes a timeout
+ * rare enough that this is left.
+ */
+const starts: Promise<unknown>[] = [];
+
+/** A start of the emulator that afterEach waits for. */
+function tracked<T>(start: Promise<T>): Promise<T> {
+	starts.push(start);
+	return start;
+}
+
 afterEach(async () => {
+	// Settled either way: a start that failed has nothing to stop.
+	await Promise.allSettled(starts.splice(0));
 	if (stopEmulator()) await waitFor(stopped);
-});
+}, HOOK_TIMEOUT_MS);
 
 describe('Mock PLC dependencies', () => {
 	test('the packages its source files import are found, without built-ins and relative files', () => {
@@ -112,13 +135,13 @@ describe('Mock PLC dependencies', () => {
 	});
 });
 
-describe('Mock PLC', () => {
+describe('Mock PLC', { timeout: TEST_TIMEOUT_MS }, () => {
 	test('lists the setups of sap-tests/mfs', () => {
 		expect(listSetups()).toContain('sap-example');
 	});
 
 	test('demo: starts with the simulated EWM connected, stores an HU, and stops', async () => {
-		await startEmulator({ setup: 'sap-example', mode: 'demo', speed: 20 });
+		await tracked(startEmulator({ setup: 'sap-example', mode: 'demo', speed: 20 }));
 		expect(mfsStatus()).toMatchObject({ running: true, setup: 'sap-example', mode: 'demo' });
 
 		const connected = await waitFor(allConnected);
@@ -132,9 +155,9 @@ describe('Mock PLC', () => {
 
 		await expect(mfsAction('/hus', { hu: '100001' })).rejects.toThrow(/already in the layout/);
 		await expect(mfsAction('/ewm/hus/NOPE/picked', {})).rejects.toThrow(/not at the pick point/);
-		await expect(startEmulator({ setup: 'sap-example', mode: 'demo', speed: 1 })).rejects.toThrow(
-			/already running/
-		);
+		await expect(
+			tracked(startEmulator({ setup: 'sap-example', mode: 'demo', speed: 1 }))
+		).rejects.toThrow(/already running/);
 
 		expect(stopEmulator()).toBe(true);
 		const end = await waitFor(stopped);
@@ -142,7 +165,9 @@ describe('Mock PLC', () => {
 	});
 
 	test('a scenario the app started can be paused and stopped by the app: it sends the run token', async () => {
-		await startEmulator({ setup: 'sap-example', mode: 'demo', speed: 1, scenario: 'crane-down' });
+		await tracked(
+			startEmulator({ setup: 'sap-example', mode: 'demo', speed: 1, scenario: 'crane-down' })
+		);
 		await waitFor((snapshot) => snapshot.run?.status === 'running');
 
 		// Without the run token the Mock PLC refuses both (423): the run belongs to whoever started it.
@@ -204,12 +229,14 @@ describe('Mock PLC', () => {
 	});
 
 	test('starts with a scenario, which runs on the Mock PLC and passes', async () => {
-		await startEmulator({
-			setup: 'sap-example',
-			mode: 'demo',
-			speed: 20,
-			scenario: 'bin-occupied'
-		});
+		await tracked(
+			startEmulator({
+				setup: 'sap-example',
+				mode: 'demo',
+				speed: 20,
+				scenario: 'bin-occupied'
+			})
+		);
 
 		const end = await waitFor(runEnded, 30_000);
 		// The whole run on failure: which step or check went wrong.
@@ -221,14 +248,17 @@ describe('Mock PLC', () => {
 
 	test('a scenario that does not exist is reported, and the Mock PLC keeps running', async () => {
 		await expect(
-			startEmulator({ setup: 'sap-example', mode: 'demo', speed: 20, scenario: 'nope' })
+			tracked(startEmulator({ setup: 'sap-example', mode: 'demo', speed: 20, scenario: 'nope' }))
 		).rejects.toThrow(/running, but the scenario did not start: there is no scenario "nope"/);
 		expect(mfsStatus().running).toBe(true);
 	});
 
 	test('two starts at the same moment start one emulator', async () => {
 		const input = { setup: 'sap-example', mode: 'demo', speed: 20 } as const;
-		const results = await Promise.allSettled([startEmulator(input), startEmulator(input)]);
+		const results = await Promise.allSettled([
+			tracked(startEmulator(input)),
+			tracked(startEmulator(input))
+		]);
 		expect(results.map((result) => result.status).toSorted()).toEqual(['fulfilled', 'rejected']);
 		const refused = results.filter(
 			(result): result is PromiseRejectedResult => result.status === 'rejected'
@@ -241,7 +271,7 @@ describe('Mock PLC', () => {
 	});
 
 	test('refuses a setup that does not exist', async () => {
-		await expect(startEmulator({ setup: 'nope', mode: 'demo', speed: 1 })).rejects.toThrow(
+		await expect(tracked(startEmulator({ setup: 'nope', mode: 'demo', speed: 1 }))).rejects.toThrow(
 			/no setup "nope"/
 		);
 		expect(mfsStatus().running).toBe(false);
