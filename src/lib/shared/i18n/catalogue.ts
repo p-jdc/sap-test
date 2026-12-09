@@ -54,8 +54,13 @@ export function extraTexts(own: Text): string[] {
 const complete = (value: Text): value is Catalogue =>
 	isGroup(value) && missingTexts(value).length === 0;
 
-const german = merge(en, de);
-const CATALOGUES: Record<Lang, Catalogue> = { en, de: complete(german) ? german : en };
+/** A language's texts with English in place of each one it lacks. */
+export function withEnglish(own: Translation<Catalogue>): Catalogue {
+	const merged = merge(en, own);
+	return complete(merged) ? merged : en;
+}
+
+const CATALOGUES: Record<Lang, Catalogue> = { en, de: withEnglish(de) };
 
 /** The texts of a language, English where it has none of its own. */
 export const texts = (lang: Lang): Catalogue => CATALOGUES[lang];

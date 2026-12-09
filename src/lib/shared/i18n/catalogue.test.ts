@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { extraTexts, missingTexts, segments, texts } from './catalogue.js';
+import { extraTexts, missingTexts, segments, texts, withEnglish } from './catalogue.js';
 import { de } from './de.js';
 import { prepDe, targetDe, valueDe } from './grammar.js';
 import { isLang, locale } from './lang.js';
@@ -13,6 +13,10 @@ describe('the catalogue', () => {
 
 	test('a text a language lacks falls back to English', () => {
 		expect(missingTexts({ home: { title: 'Start' } })).toContain('home.runAll');
+		const partial = withEnglish({ home: { title: 'Start' } });
+		expect(partial.home.title).toBe('Start');
+		expect(partial.home.runAll).toBe(texts('en').home.runAll);
+		expect(partial.nav.runs).toBe('Results');
 		expect(texts('de').home.title).toBe('Start');
 		expect(texts('en').home.title).toBe('Home');
 	});
