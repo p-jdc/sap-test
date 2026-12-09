@@ -1,14 +1,27 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 
 vi.mock('$app/server', () => ({ getRequestEvent: () => null }));
+
+const freshDataDir = () => mkdtempSync(join(tmpdir(), 'auth-start-'));
+
+/** For the first load of the sign-in and its libraries: on a busy machine more than a test's 5 s. */
+const LOAD_TIMEOUT_MS = 60_000;
+
+// Loaded once here, so the first test does not pay for it: after vi.resetModules() the modules run
+// again, but are not read and compiled again. On its own data directory, as paths.ts reads it when
+// it is imported.
+beforeAll(async () => {
+	vi.stubEnv('TEST_APP_DATA_DIR', freshDataDir());
+	await import('./auth.js');
+}, LOAD_TIMEOUT_MS);
 
 // paths.ts reads TEST_APP_DATA_DIR when it is first imported, so each test starts the sign-in on
 // its own database.
 beforeEach(() => {
-	vi.stubEnv('TEST_APP_DATA_DIR', mkdtempSync(join(tmpdir(), 'auth-start-')));
+	vi.stubEnv('TEST_APP_DATA_DIR', freshDataDir());
 	vi.stubEnv('TEST_APP_RECOVERY_TOKEN', '');
 	vi.resetModules();
 	vi.spyOn(console, 'log').mockImplementation(() => {});
