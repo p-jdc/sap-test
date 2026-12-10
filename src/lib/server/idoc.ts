@@ -192,9 +192,12 @@ async function launch(): Promise<void> {
 			...settings,
 			IDOC_CONTROL_HOST: '127.0.0.1',
 			IDOC_CONTROL_PORT: '0',
-			IDOC_CONTROL_TOKEN: token
+			IDOC_CONTROL_TOKEN: token,
+			// Its input stays open as long as this process lives: the receiver stops when it closes, also when
+			// this process ends without the exit handler above (killed, crashed, a test worker torn down).
+			IDOC_STOP_WITH_PARENT: '1'
 		}),
-		stdio: ['ignore', 'pipe', 'pipe']
+		stdio: ['pipe', 'pipe', 'pipe']
 	});
 	const output: string[] = [];
 	const urls = await new Promise<{ idocUrl: string; controlUrl: string }>((done, failed) => {

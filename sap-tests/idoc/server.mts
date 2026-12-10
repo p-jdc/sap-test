@@ -30,6 +30,9 @@
 //   IDOC_S4_TIMEOUT_MS  how long to wait for SAP's answer (default 60000)
 //   IDOC_FAKE_SAP=1     every system without an address gets a stand-in for SAP in this process (fake-sap.mts),
 //                       for trying it out
+//   IDOC_STOP_WITH_PARENT=1
+//                       stops when its input closes. For a program that starts it with an input it keeps open
+//                       (the app): when that program is gone, however it ended, the receiver goes too.
 // With a login for SAP, IDOC_CONTROL_TOKEN is required: the control API could otherwise send in its name.
 // When ready it prints one line `IDOC_READY {"idocUrl":…,"controlUrl":…}` for programs that start it. Nothing it
 // prints later starts a line with text from an IDoc: those values go through oneLine.
@@ -170,8 +173,18 @@ inbox.onIdoc(({ seq, partner, accepted, idoc: { control } }) =>
 	)
 );
 
+let closing = false;
 const shutdown = () => {
+	if (closing) return;
+	closing = true;
 	void Promise.all([receiver.close(), ...fakes.map((f) => f.close())]).then(() => process.exit(0));
 };
 process.once('SIGINT', shutdown);
 process.once('SIGTERM', shutdown);
+// The program that started the receiver can end without stopping it (killed, crashed, a test worker torn
+// down); the system closes its end of the input then, and only that reaches the receiver.
+if (env.IDOC_STOP_WITH_PARENT === '1') {
+	process.stdin.once('end', shutdown);
+	process.stdin.once('close', shutdown);
+	process.stdin.resume();
+}

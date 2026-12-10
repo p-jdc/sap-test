@@ -3,7 +3,12 @@
 // receiver run it inside Playwright, which is Node, and the two differ in their TLS and HTTP servers. So what
 // keeps strangers out (the client certificate) and what the app reads from the process (its log) are checked
 // here against the real thing. This test plays SAP from Node. Skipped without Bun or openssl.
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import {
+	spawn,
+	spawnSync,
+	type ChildProcess,
+	type ChildProcessWithoutNullStreams
+} from 'node:child_process';
 import { request as httpsRequest } from 'node:https';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,6 +32,7 @@ interface Started {
 	controlUrl: string;
 	/** Every line the process printed so far. */
 	lines: string[];
+	proc: ChildProcessWithoutNullStreams;
 }
 
 let processes: ChildProcess[] = [];
@@ -51,7 +57,8 @@ function start(settings: Record<string, string>): Promise<Started> {
 			IDOC_CONTROL_PORT: '0',
 			...settings
 		},
-		stdio: ['ignore', 'pipe', 'pipe']
+		// An input as the app gives it, kept open: only IDOC_STOP_WITH_PARENT=1 makes the receiver read it.
+		stdio: ['pipe', 'pipe', 'pipe']
 	});
 	processes.push(proc);
 	const lines: string[] = [];
@@ -66,7 +73,7 @@ function start(settings: Record<string, string>): Promise<Started> {
 				const ready = z
 					.object({ idocUrl: z.string(), controlUrl: z.string() })
 					.safeParse(JSON.parse(line.slice(READY.length)));
-				if (ready.success) resolve({ ...ready.data, lines });
+				if (ready.success) resolve({ ...ready.data, lines, proc });
 			}
 		};
 		proc.stdout.setEncoding('utf8').on('data', onData);
@@ -159,4 +166,11 @@ test('a line break in an IDoc field starts no line of its own in the log the app
 		.poll(() => started.lines.find((line) => line.includes('#1 ')))
 		.toMatch(/#1 ORDERS05 X\?IDOC_READY \{ for PWMOCK$/);
 	expect(started.lines.filter((line) => line.startsWith(READY))).toHaveLength(1);
+});
+
+test('with IDOC_STOP_WITH_PARENT=1 it stops when its input closes, as when the app that started it is gone', async () => {
+	const { proc } = await start({ IDOC_STOP_WITH_PARENT: '1' });
+	const exited = new Promise<number | null>((done) => proc.once('exit', done));
+	proc.stdin.end();
+	expect(await exited).toBe(0);
 });
