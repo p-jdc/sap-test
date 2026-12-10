@@ -681,6 +681,8 @@ test('an action posted without a body and a JSON create are answered as before',
 	).toEqual({ SalesOrderID: 'X1', Note: 'from a test' });
 });
 
+const BUN = process.env.BUN_BINARY || 'bun';
+
 /** Starts odata/mock/server.mts with an input kept open, as the app does, and waits for its ready line. */
 async function startedServer(
 	settings: Record<string, string>
@@ -689,14 +691,12 @@ async function startedServer(
 	const env = Object.fromEntries(
 		Object.entries(process.env).filter(([setting]) => !setting.startsWith('ODATA_'))
 	);
-	const proc = spawn(
-		process.execPath,
-		[fileURLToPath(new URL('../../odata/mock/server.mts', import.meta.url))],
-		{
-			env: { ...env, ODATA_MOCK_PORT: '0', ODATA_CONTROL_PORT: '0', ...settings },
-			stdio: ['pipe', 'pipe', 'pipe']
-		}
-	);
+	const server = fileURLToPath(new URL('../../odata/mock/server.mts', import.meta.url));
+	// Under Bun, as the app runs it: what a closed input does to process.stdin differs from Node's.
+	const proc = spawn(BUN, ['--no-env-file', server], {
+		env: { ...env, ODATA_MOCK_PORT: '0', ODATA_CONTROL_PORT: '0', ...settings },
+		stdio: ['pipe', 'pipe', 'pipe']
+	});
 	let output = '';
 	await new Promise<void>((started, failed) => {
 		const onData = (chunk: string) => {
@@ -713,6 +713,10 @@ async function startedServer(
 }
 
 test('with ODATA_STOP_WITH_PARENT=1 the server stops when its input closes, as when the app that started it is gone', async () => {
+	test.skip(
+		Boolean(spawnSync(BUN, ['--version']).error),
+		'needs Bun, which the app runs the server with'
+	);
 	const proc = await startedServer({ ODATA_STOP_WITH_PARENT: '1' });
 	try {
 		const exited = new Promise<number | null>((done) => proc.once('exit', done));

@@ -749,6 +749,8 @@ test('the simulated EWM connects through a list meant for a real EWM', async ({ 
 	}
 });
 
+const BUN = process.env.BUN_BINARY || 'bun';
+
 /** Starts mfs/server.mts with an input kept open, as the app does, and waits for its ready line. */
 async function startedServer(
 	settings: Record<string, string>
@@ -757,10 +759,15 @@ async function startedServer(
 	const env = Object.fromEntries(
 		Object.entries(process.env).filter(([setting]) => !setting.startsWith('MFS_'))
 	);
-	const proc = spawn(process.execPath, [resolvePath(import.meta.dirname, '../../mfs/server.mts')], {
-		env: { ...env, MFS_BASE_PORT: '0', MFS_CONTROL_PORT: '0', ...settings },
-		stdio: ['pipe', 'pipe', 'pipe']
-	});
+	// Under Bun, as the app runs it: what a closed input does to process.stdin differs from Node's.
+	const proc = spawn(
+		BUN,
+		['--no-env-file', resolvePath(import.meta.dirname, '../../mfs/server.mts')],
+		{
+			env: { ...env, MFS_BASE_PORT: '0', MFS_CONTROL_PORT: '0', ...settings },
+			stdio: ['pipe', 'pipe', 'pipe']
+		}
+	);
 	let output = '';
 	await new Promise<void>((started, failed) => {
 		const onData = (chunk: string) => {
@@ -777,6 +784,10 @@ async function startedServer(
 }
 
 test('with MFS_STOP_WITH_PARENT=1 the server stops when its input closes, as when the app that started it is gone', async () => {
+	test.skip(
+		Boolean(spawnSync(BUN, ['--version']).error),
+		'needs Bun, which the app runs the server with'
+	);
 	const proc = await startedServer({ MFS_STOP_WITH_PARENT: '1' });
 	try {
 		const exited = new Promise<number | null>((done) => proc.once('exit', done));
