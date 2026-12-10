@@ -175,13 +175,23 @@ const PART_LEFT_AFTER_MS = BACKUP_LIMIT_MS + BACKUP_GRACE_MS;
 
 /**
  * Deletes the app's backups beyond the newest `keep`, and what a cut-off backup left half written.
- * The names sort by time. The backup just written (`latest`) always stays, also when a clock that
- * was ahead left files with later names. Other files in the folder stay.
+ * The names sort by time, and the backup just written (`latest`) is the newest that counts. Other
+ * files in the folder stay.
  */
 async function removeOld(dir: string, keep: number, latest: string, now: number): Promise<void> {
 	const names = await readdir(dir);
-	const others = names.filter((name) => BACKUP.test(name) && name !== latest).toSorted();
-	const old = others.slice(0, Math.max(0, others.length - (keep - 1)));
+	// Only what is older than the backup just written counts. A name after it is from a clock that
+	// was ahead: left alone until its time has come, or it would take the place of a real backup.
+	const earlier = names.filter((name) => BACKUP.test(name) && name < latest).toSorted();
+	const old = earlier.slice(0, Math.max(0, earlier.length - (keep - 1)));
+	// Not without end, though: of those no more than `keep` stay, the nearest in time, and the
+	// log names them for as long as they are there.
+	const later = names.filter((name) => BACKUP.test(name) && name > latest).toSorted();
+	old.push(...later.slice(keep));
+	if (later.length > 0)
+		console.warn(
+			`The backup folder "${dir}" holds ${later.length} backup(s) with a later time than the one just written (${later[0]} and after), from a clock that was ahead. ${Math.min(later.length, keep)} stay until their time has come; delete them by hand if they must not be kept.`
+		);
 	const left: string[] = [];
 	for (const name of names.filter((part) => PART.test(part))) {
 		// oxlint-disable-next-line no-await-in-loop -- a handful of files, one after the other
@@ -256,12 +266,15 @@ async function within(ms: number, store: (signal: AbortSignal) => Promise<void>)
  * complete, consistent database file as of one moment, also while the app writes. It is made in
  * the data directory, where SQLite has a local disk, and lies there only until it is in the backup
  * folder. One backup at a time: each removes the copies it finds.
+ * `schedule.busy` tells the schedule whether work on the backup folder has still not ended.
  */
 export async function backupNow(
 	config: BackupConfig,
 	store: Store = storeInFolder,
-	now = new Date()
+	now = new Date(),
+	schedule?: { busy: boolean }
 ): Promise<string> {
+	const folder = schedule ?? { busy: false };
 	const dir = copyFolder();
 	const name = `app-${stamp(now)}.sqlite`;
 	const file = join(dir, name);
@@ -275,9 +288,15 @@ export async function backupNow(
 		const backup = { written: false };
 		try {
 			await within(BACKUP_LIMIT_MS, async (signal) => {
-				await store(config, name, file, signal);
-				backup.written = true;
-				await removeOld(config.dir, config.keep, name, Date.now());
+				// Busy until all of it has ended, which may be after the limit has given it up.
+				folder.busy = true;
+				try {
+					await store(config, name, file, signal);
+					backup.written = true;
+					await removeOld(config.dir, config.keep, name, Date.now());
+				} finally {
+					folder.busy = false;
+				}
 			});
 		} catch (e) {
 			if (!backup.written) throw e;
@@ -299,10 +318,17 @@ export async function backupNow(
  */
 async function warnIfOpen(dir: string): Promise<void> {
 	const folder = await stat(dir).catch(() => null);
+	if (!folder) return;
 	// Writable by the group or by everybody.
-	if (folder && (folder.mode & 0o022) !== 0)
+	if ((folder.mode & 0o022) !== 0)
 		console.warn(
 			`The backup folder "${dir}" can be written by other users of this computer (mode ${(folder.mode & 0o777).toString(8)}). Restrict it to the app's user.`
+		);
+	// Somebody else's folder: its owner can do there what they like, whatever the mode says.
+	const self = process.getuid?.();
+	if (self !== undefined && folder.uid !== self && folder.uid !== 0)
+		console.warn(
+			`The backup folder "${dir}" belongs to another user of this computer (uid ${folder.uid}), who can replace the backups in it. Give it to the app's user.`
 		);
 }
 
@@ -315,9 +341,21 @@ export function startBackups(config: BackupConfig, store: Store = storeInFolder)
 	// given up BACKUP_GRACE_MS later, well within the shortest interval (one hour).
 	useBackupFolder(config.dir);
 	void warnIfOpen(config.dir);
+	// A backup that was given up may still wait for a share that does not answer, in its write or
+	// in clearing older backups. No new one is begun beside it: each would wait as well, for as
+	// long as the share is away.
+	const folder = { busy: false };
 	const run = async () => {
+		if (folder.busy) {
+			console.error(
+				`The database backup to "${config.dir}" is skipped: the last write to the folder has still not ended.`
+			);
+			return;
+		}
 		try {
-			console.info(`Database backup written to ${await backupNow(config, store)}`);
+			console.info(
+				`Database backup written to ${await backupNow(config, store, new Date(), folder)}`
+			);
 		} catch (e) {
 			console.error(`The database backup to "${config.dir}" failed:`, e);
 		}
