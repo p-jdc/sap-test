@@ -3,7 +3,12 @@
 // receiver run it inside Playwright, which is Node, and the two differ in their TLS and HTTP servers. So what
 // keeps strangers out (the client certificate) and what the app reads from the process (its log) are checked
 // here against the real thing. This test plays SAP from Node. Skipped without Bun or openssl.
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import {
+	spawn,
+	spawnSync,
+	type ChildProcess,
+	type ChildProcessWithoutNullStreams
+} from 'node:child_process';
 import { request as httpsRequest } from 'node:https';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,7 +32,7 @@ interface Started {
 	controlUrl: string;
 	/** Every line the process printed so far. */
 	lines: string[];
-	proc: ChildProcess;
+	proc: ChildProcessWithoutNullStreams;
 }
 
 let processes: ChildProcess[] = [];
@@ -37,10 +42,7 @@ test.afterEach(() => {
 });
 
 /** Starts idoc/server.mts under Bun with these settings and no others, and waits for its ready line. */
-function start(
-	settings: Record<string, string>,
-	stdin: 'ignore' | 'pipe' = 'ignore'
-): Promise<Started> {
+function start(settings: Record<string, string>): Promise<Started> {
 	// Nothing of a developer's own receiver settings (playwright.config.ts loads .env into this process).
 	const env = Object.fromEntries(
 		Object.entries(process.env).filter(([name]) => !name.startsWith('IDOC_'))
@@ -55,7 +57,8 @@ function start(
 			IDOC_CONTROL_PORT: '0',
 			...settings
 		},
-		stdio: [stdin, 'pipe', 'pipe']
+		// An input as the app gives it, kept open: only IDOC_STOP_WITH_PARENT=1 makes the receiver read it.
+		stdio: ['pipe', 'pipe', 'pipe']
 	});
 	processes.push(proc);
 	const lines: string[] = [];
@@ -166,8 +169,8 @@ test('a line break in an IDoc field starts no line of its own in the log the app
 });
 
 test('with IDOC_STOP_WITH_PARENT=1 it stops when its input closes, as when the app that started it is gone', async () => {
-	const { proc } = await start({ IDOC_STOP_WITH_PARENT: '1' }, 'pipe');
+	const { proc } = await start({ IDOC_STOP_WITH_PARENT: '1' });
 	const exited = new Promise<number | null>((done) => proc.once('exit', done));
-	proc.stdin?.end();
+	proc.stdin.end();
 	expect(await exited).toBe(0);
 });
