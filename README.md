@@ -621,7 +621,8 @@ The folder is yours to provide:
 
 The app keeps the newest `TEST_APP_BACKUP_KEEP` backups and deletes its older ones after each new
 backup. When that fails, the log says so and the backup itself still counts. A backup with a later
-name than the one just written (from a clock that was ahead) is left alone until its time has come. A backup also keeps what the app has deleted since (runs past their retention, a removed
+name than the one just written (from a clock that was ahead) is left alone until its time has come: at
+most `TEST_APP_BACKUP_KEEP` of them, and the log names them after every backup. A backup also keeps what the app has deleted since (runs past their retention, a removed
 person), so keep no more than your retention allows. Other files in the folder are left alone. A backup
 is written beside its final name (`.part`) and renamed when all of it is on the disk, so every
 `app-<UTC time>.sqlite` in the folder is a whole one. A `.part` file left by a backup that was cut off

@@ -191,12 +191,15 @@ describe('backup', () => {
 	test('backups with later names, from a clock that was ahead, take no place of a real one', async () => {
 		const { database, backupNow } = await fresh();
 		database();
+		const warn = vi.spyOn(console, 'warn').mockImplementation(quiet);
 		const target = { ...config(), keep: 2 };
 		writeFileSync(join(target.dir, 'app-20261201T080000Z.sqlite'), 'older');
 		writeFileSync(join(target.dir, 'app-20261202T080000Z.sqlite'), 'old');
 		// Written while the clock was ahead.
 		writeFileSync(join(target.dir, 'app-20270101T000000Z.sqlite'), 'later');
 		writeFileSync(join(target.dir, 'app-20270102T000000Z.sqlite'), 'latest');
+		// More of them than are kept at all: the furthest goes.
+		writeFileSync(join(target.dir, 'app-20990101T000000Z.sqlite'), 'far');
 
 		const file = await backupNow(target, undefined, new Date('2026-12-03T08:00:00Z'));
 
@@ -208,6 +211,9 @@ describe('backup', () => {
 			'app-20270101T000000Z.sqlite',
 			'app-20270102T000000Z.sqlite'
 		]);
+		expect(warn).toHaveBeenCalledWith(
+			expect.stringContaining('3 backup(s) with a later time than the one just written')
+		);
 
 		// Once the clock has passed them they are old backups like any other.
 		await backupNow(target, undefined, new Date('2027-01-03T08:00:00Z'));
@@ -431,21 +437,25 @@ describe('backup', () => {
 		expect(warn).toHaveBeenCalledWith(expect.stringContaining(open.dir));
 	});
 
-	test("the schedule says so when the backup folder is another user's", async () => {
-		const { database, startBackups } = await fresh();
-		database();
-		vi.spyOn(console, 'info').mockImplementation(quiet);
-		const warn = vi.spyOn(console, 'warn').mockImplementation(quiet);
-		const target = config();
-		// As another user of this computer would see this folder.
-		vi.spyOn(process, 'getuid').mockReturnValue(statSync(target.dir).uid + 1);
+	// Run as root, the folder is root's, which is nobody else's.
+	test.skipIf(process.getuid?.() === 0)(
+		"the schedule says so when the backup folder is another user's",
+		async () => {
+			const { database, startBackups } = await fresh();
+			database();
+			vi.spyOn(console, 'info').mockImplementation(quiet);
+			const warn = vi.spyOn(console, 'warn').mockImplementation(quiet);
+			const target = config();
+			// As another user of this computer would see this folder.
+			vi.spyOn(process, 'getuid').mockReturnValue(statSync(target.dir).uid + 1);
 
-		startBackups(target, () => Promise.resolve());
+			startBackups(target, () => Promise.resolve());
 
-		await vi.waitFor(() => {
-			expect(warn).toHaveBeenCalledWith(expect.stringContaining('belongs to another user'));
-		});
-	});
+			await vi.waitFor(() => {
+				expect(warn).toHaveBeenCalledWith(expect.stringContaining('belongs to another user'));
+			});
+		}
+	);
 
 	test('while a write that was given up has still not ended, no new one is begun beside it', async () => {
 		const { database, startBackups, BACKUP_LIMIT_MS, BACKUP_GRACE_MS } = await fresh();
@@ -476,10 +486,12 @@ describe('backup', () => {
 			`The database backup to "${target.dir}" is skipped: the last write to the folder has still not ended.`
 		);
 
-		// The share is back: the next backup runs.
+		// The share is back: once the work on the folder has ended, the next backup runs.
 		ended.now();
-		await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
-		expect(store).toHaveBeenCalledTimes(2);
+		await vi.waitFor(async () => {
+			await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+			expect(store).toHaveBeenCalledTimes(2);
+		});
 	});
 
 	test('a write that never finishes is given up, and the next backup still runs', async () => {
