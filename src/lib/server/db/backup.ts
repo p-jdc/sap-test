@@ -293,6 +293,9 @@ export async function backupNow(
 				try {
 					await store(config, name, file, signal);
 					backup.written = true;
+					// Given up in the meantime: newer backups may have been written since, and this
+					// one is no longer the latest to clear by.
+					if (signal.aborted) return;
 					await removeOld(config.dir, config.keep, name, Date.now());
 				} finally {
 					folder.pending -= 1;
@@ -334,6 +337,8 @@ async function warnIfOpen(dir: string): Promise<void> {
 
 /** How many backups in a row the schedule skips while earlier work on the folder has not ended. */
 const MAX_SKIPPED = 3;
+/** How many backups may wait at a time for a folder that does not answer. */
+const MAX_PENDING = 2;
 
 /**
  * One backup now and one every `everyHours` from then on, for as long as the app runs. A failed
@@ -345,24 +350,35 @@ export function startBackups(config: BackupConfig, store: Store = storeInFolder)
 	useBackupFolder(config.dir);
 	void warnIfOpen(config.dir);
 	// A backup that was given up may still wait for a share that does not answer, in its write or
-	// in clearing older backups. No new one is begun beside it: each would wait as well, for as
-	// long as the share is away. Not for ever, though: a share that was replaced, not brought back,
-	// never ends the old work, and a new backup would succeed.
+	// in clearing older backups. No new one is begun beside it at once: each would wait as well,
+	// for as long as the share is away.
 	const folder = { pending: 0 };
+	// Work that is taken as lost: a backup succeeded beside it, so the share it waits for was
+	// replaced, not brought back. It no longer holds up the schedule.
+	let lost = 0;
 	let skipped = 0;
 	const run = async () => {
-		if (folder.pending > 0 && skipped < MAX_SKIPPED) {
+		lost = Math.min(lost, folder.pending);
+		if (folder.pending > lost && skipped < MAX_SKIPPED) {
 			skipped += 1;
 			console.error(
 				`The database backup to "${config.dir}" is skipped: the last write to the folder has still not ended. After ${MAX_SKIPPED} skipped in a row the next one is tried beside it.`
 			);
 			return;
 		}
+		// Every backup that hangs holds file work of the app for good: no more than a few.
+		if (folder.pending >= MAX_PENDING) {
+			console.error(
+				`The database backup to "${config.dir}" is skipped: ${folder.pending} earlier writes to the folder have never ended. Backups go on when they end or the app is restarted.`
+			);
+			return;
+		}
 		skipped = 0;
 		try {
-			console.info(
-				`Database backup written to ${await backupNow(config, store, new Date(), folder)}`
-			);
+			const file = await backupNow(config, store, new Date(), folder);
+			// The folder answers: whatever has not ended by now waits for something that is gone.
+			lost = folder.pending;
+			console.info(`Database backup written to ${file}`);
 		} catch (e) {
 			console.error(`The database backup to "${config.dir}" failed:`, e);
 		}
