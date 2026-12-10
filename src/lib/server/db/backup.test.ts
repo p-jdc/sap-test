@@ -511,7 +511,7 @@ describe('backup', () => {
 		expect(store).toHaveBeenCalledTimes(1);
 		expect(error).toHaveBeenLastCalledWith(
 			expect.stringContaining(
-				`The database backup to "${target.dir}" is skipped: the last write to the folder has still not ended.`
+				`The database backup to "${target.dir}" is skipped: an earlier write to the folder has still not ended.`
 			)
 		);
 
@@ -521,63 +521,22 @@ describe('backup', () => {
 		expect(store).toHaveBeenCalledTimes(2);
 	});
 
-	test('a write that never ends holds up three backups; after one beside it succeeds, none', async () => {
-		const { database, startBackups } = await fresh();
-		database();
-		const info = vi.spyOn(console, 'info').mockImplementation(quiet);
-		const error = vi.spyOn(console, 'error').mockImplementation(quiet);
-		vi.useFakeTimers(SCHEDULE_CLOCK);
-		const target = { ...config(), everyHours: 1 };
-		const hour = 60 * 60 * 1000;
-		// The share was replaced, not brought back: the first write never ends.
-		const store = vi
-			.fn<Store>()
-			.mockImplementationOnce(() => new Promise<void>(quiet))
-			.mockImplementation(() => Promise.resolve());
-
-		startBackups(target, store);
-		await vi.advanceTimersByTimeAsync(3 * hour);
-
-		// Given up once, then skipped three times.
-		expect(store).toHaveBeenCalledTimes(1);
-		expect(error).toHaveBeenCalledTimes(4);
-		expect(error).toHaveBeenLastCalledWith(expect.stringContaining('is skipped'));
-
-		await vi.advanceTimersByTimeAsync(hour);
-		expect(store).toHaveBeenCalledTimes(2);
-		await reached(written(info, target.dir), 1);
-		expect(written(info, target.dir)()).toBe(1);
-
-		// The folder answers, so the old write is taken as lost: a backup at every interval again.
-		await vi.advanceTimersByTimeAsync(hour);
-		expect(store).toHaveBeenCalledTimes(3);
-		// Each is over before the next interval, as it is with a real clock.
-		await reached(written(info, target.dir), 2);
-		expect(written(info, target.dir)()).toBe(2);
-		await vi.advanceTimersByTimeAsync(hour);
-		expect(store).toHaveBeenCalledTimes(4);
-		expect(error).toHaveBeenCalledTimes(4);
-	});
-
-	test('no third backup is begun beside two that have never ended', async () => {
+	test('a write that never ends holds up every later backup, and the log says what to do', async () => {
 		const { database, startBackups } = await fresh();
 		database();
 		vi.spyOn(console, 'info').mockImplementation(quiet);
 		const error = vi.spyOn(console, 'error').mockImplementation(quiet);
 		vi.useFakeTimers();
 		const target = { ...config(), everyHours: 1 };
-		const hour = 60 * 60 * 1000;
-		// The share stays away: no write ever ends.
 		const store = vi.fn<Store>(() => new Promise<void>(quiet));
 
 		startBackups(target, store);
-		// The first, three skipped, the second beside it, three skipped, and then no more.
-		await vi.advanceTimersByTimeAsync(12 * hour);
+		await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
 
-		expect(store).toHaveBeenCalledTimes(2);
-		expect(error).toHaveBeenLastCalledWith(
-			expect.stringContaining('2 earlier writes to the folder have never ended')
-		);
+		// Given up once, then skipped at every interval: none is begun beside it.
+		expect(store).toHaveBeenCalledTimes(1);
+		expect(error).toHaveBeenCalledTimes(25);
+		expect(error).toHaveBeenLastCalledWith(expect.stringContaining('restart the app'));
 	});
 
 	test('a backup that was given up and ends later clears nothing', async () => {

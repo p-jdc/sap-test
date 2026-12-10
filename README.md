@@ -598,10 +598,8 @@ one moment, also while tests run. While the copy is made the app answers no requ
 small database, seconds for a large one. A backup that fails, or that takes longer than 30 minutes to
 write into the folder and is then cancelled, is logged and tried again at the next interval. While a
 write that was given up has still not ended (a share that does not answer), the next backup is skipped
-and the log says so. After three skipped in a row the next one is tried all the same: if it succeeds
-(the share was replaced, not brought back), backups run at every interval again. If it hangs as well,
-no further one is begun until one of them ends or the app is restarted. The
-backups before it stay.
+and the log says so; backups go on when that write ends. If it never does (a share that was replaced
+under the running app, not brought back), restart the app. The backups before it stay.
 
 The folder is yours to provide:
 
