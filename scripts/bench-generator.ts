@@ -48,6 +48,7 @@ process.env.TEST_APP_DATA_DIR ??= join(root, '.data/bench/app');
 const planner = await import('../src/lib/server/planner.ts');
 const bench = await import('../src/lib/server/generator-bench.ts');
 const { listSpecs } = await import('../src/lib/server/specs.ts');
+const { staticCheck } = await import('../src/lib/server/static-check.ts');
 
 // oxlint-disable-next-line no-control-regex -- the colours of Playwright's error messages
 const plain = (text: string) => text.replaceAll(/\u001B\[[0-9;]*m/g, '');
@@ -142,35 +143,19 @@ function run(file: string, out: string, name: string) {
 	return { passed, failure };
 }
 
-/** Type check and linter for one written test; their output is kept beside the results. */
-function clean(file: string, out: string): boolean {
-	const types = spawnSync('bunx', ['tsc', '-p', 'sap-tests', '--noEmit', '--pretty', 'false'], {
-		cwd: root,
-		encoding: 'utf8'
-	});
-	// The whole project is checked; only this file's errors count.
-	const typeErrors = bench.typeErrors(types.stdout, file);
-	// A type check that did not run, or failed without naming a file, proves nothing.
-	const checked =
-		!types.error && (types.status === 0 || /\(\d+,\d+\): error TS/.test(types.stdout));
-	const lint = spawnSync('bunx', ['oxlint', '--type-aware', '--deny-warnings', file], {
-		cwd: root,
-		encoding: 'utf8'
-	});
+/**
+ * Type check and linter for one written test, the same check the generator is told about after
+ * each write (static-check.ts); what they found is kept beside the results.
+ */
+async function clean(file: string, out: string): Promise<boolean> {
+	const check = await staticCheck(root, file);
 	writeFileSync(
 		join(out, 'static.txt'),
-		[
-			checked
-				? `types: ${typeErrors.length} errors`
-				: `types: not checked (${types.error ? String(types.error) : `tsc ended with ${types.status}`})`,
-			...typeErrors,
-			'',
-			'lint:',
-			lint.stdout,
-			lint.stderr
-		].join('\n')
+		check.checked
+			? [`${check.findings.length} findings`, ...check.findings].join('\n')
+			: `not checked: ${check.why}`
 	);
-	return checked && typeErrors.length === 0 && lint.status === 0;
+	return check.checked && check.findings.length === 0;
 }
 
 /** The findings of the app's quality check for a test file (from sap-tests/tests). */
@@ -270,7 +255,7 @@ async function score(id: string, result: ScenarioResult, out: string): Promise<S
 	const inTests = file.slice('sap-tests/tests/'.length);
 	writeFileSync(join(out, basename(file)), test.code);
 	result.shape = bench.testShape(test.code);
-	result.clean = clean(file, out);
+	result.clean = await clean(file, out);
 	result.issues = issues(inTests);
 	const first = run(join('tests', inTests), out, 'run');
 	result.passed = first.passed;

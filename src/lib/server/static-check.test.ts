@@ -1,0 +1,165 @@
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { APP_ROOT } from './paths.js';
+import { staticCheck, staticTold, type StaticCheck } from './static-check.js';
+
+const FILE = 'sap-tests/tests/fiori/order.spec.ts';
+
+const found = (findings: string[]): StaticCheck => ({ checked: true, findings });
+
+/** A test project of its own, so that no file with errors lies in sap-tests while other checks run. */
+function project(files: Record<string, string>, bin?: Record<string, string>): string {
+	const root = mkdtempSync(join(tmpdir(), 'static-check-'));
+	mkdirSync(join(root, 'sap-tests', 'tests'), { recursive: true });
+	writeFileSync(
+		join(root, 'sap-tests', 'tsconfig.json'),
+		JSON.stringify({ compilerOptions: { strict: true, noEmit: true }, include: ['tests'] })
+	);
+	for (const [name, code] of Object.entries(files)) writeFileSync(join(root, name), code);
+	if (bin) {
+		// Stand-ins for the tools, to see how an answer that cannot be read is taken.
+		mkdirSync(join(root, 'node_modules', '.bin'), { recursive: true });
+		for (const [name, script] of Object.entries(bin)) {
+			const file = join(root, 'node_modules', '.bin', name);
+			writeFileSync(file, `#!/bin/sh\n${script}\n`);
+			chmodSync(file, 0o755);
+		}
+	} else symlinkSync(join(APP_ROOT, 'node_modules'), join(root, 'node_modules'));
+	return root;
+}
+
+describe('staticCheck with the real tools', () => {
+	let root: string;
+	beforeAll(() => {
+		root = project({
+			'sap-tests/tests/wrong.spec.ts': 'export const n: number = "one";\ndebugger;\n',
+			'sap-tests/tests/other.spec.ts': 'export const s: string = 2;\n',
+			'sap-tests/tests/right.spec.ts': 'export const n: number = 1;\n'
+		});
+	});
+	afterAll(() => {
+		rmSync(root, { recursive: true, force: true });
+	});
+
+	it("names the type errors and the linter's findings of the file, not of others", async () => {
+		expect(await staticCheck(root, 'sap-tests/tests/wrong.spec.ts')).toEqual({
+			checked: true,
+			findings: [
+				expect.stringMatching(
+					/^sap-tests\/tests\/wrong\.spec\.ts\(1,14\): error TS2322/
+				) as unknown,
+				expect.stringMatching(/^sap-tests\/tests\/wrong\.spec\.ts:2:1: .*no-debugger/) as unknown
+			]
+		});
+	}, 60_000);
+
+	it('finds nothing in a file without errors, while another file has some', async () => {
+		expect(await staticCheck(root, 'sap-tests/tests/right.spec.ts')).toEqual({
+			checked: true,
+			findings: []
+		});
+	}, 60_000);
+});
+
+describe('staticCheck when the tools give no answer', () => {
+	const roots: string[] = [];
+	const make = (bin?: Record<string, string>) => {
+		const root = project({ 'sap-tests/tests/a.spec.ts': 'export {};\n' }, bin);
+		roots.push(root);
+		return root;
+	};
+	afterAll(() => {
+		for (const root of roots) rmSync(root, { recursive: true, force: true });
+	});
+
+	it('is unchecked without the tools (a server without the development packages)', async () => {
+		const root = mkdtempSync(join(tmpdir(), 'static-check-'));
+		roots.push(root);
+		const check = await staticCheck(root, 'sap-tests/tests/a.spec.ts');
+		expect(check).toEqual({
+			checked: false,
+			why: expect.stringMatching(/^The type check did not run/) as unknown
+		});
+	});
+
+	it('is unchecked when the type check fails without naming an error', async () => {
+		const root = make({ tsc: 'echo "cannot read tsconfig" >&2; exit 2', oxlint: 'exit 0' });
+		expect(await staticCheck(root, 'sap-tests/tests/a.spec.ts')).toEqual({
+			checked: false,
+			why: 'The type check ended with 2: cannot read tsconfig'
+		});
+	});
+
+	it('is unchecked when the linter fails without a finding of the file', async () => {
+		const root = make({ tsc: 'exit 0', oxlint: 'echo "Failed to parse config" >&2; exit 1' });
+		expect(await staticCheck(root, 'sap-tests/tests/a.spec.ts')).toEqual({
+			checked: false,
+			why: 'The linter ended with 1: Failed to parse config'
+		});
+	});
+
+	it('is unchecked when a tool takes too long', async () => {
+		const root = make({ tsc: 'exec sleep 5', oxlint: 'exit 0' });
+		expect(await staticCheck(root, 'sap-tests/tests/a.spec.ts', { limit: 200 })).toEqual({
+			checked: false,
+			why: 'The type check did not run: stopped after 0.2 s'
+		});
+	});
+
+	it('is unchecked when the session stops', async () => {
+		const root = make({ tsc: 'exec sleep 5', oxlint: 'exec sleep 5' });
+		const abort = new AbortController();
+		setTimeout(() => {
+			abort.abort();
+		}, 100);
+		const started = Date.now();
+		const check = await staticCheck(root, 'sap-tests/tests/a.spec.ts', { signal: abort.signal });
+		expect(check.checked).toBe(false);
+		expect(Date.now() - started).toBeLessThan(4000);
+	});
+});
+
+describe('staticTold', () => {
+	it('tells the generator when nothing was found', () => {
+		expect(staticTold(FILE, found([]), true)).toEqual({
+			note: `${FILE}: the type check and the linter found nothing`,
+			tell: `The type check and the linter found nothing in ${FILE}.`
+		});
+	});
+
+	it('lists the findings and asks for a correction before the run', () => {
+		const told = staticTold(FILE, found([`${FILE}(3,1): error TS2322: x`]), true);
+		expect(told.note).toBe(`${FILE}: the type check and the linter found 1 problem`);
+		expect(told.tell).toBe(
+			[
+				`The type check (tsc) and the linter (oxlint, with the rules for SAP tests) found 1 problem in ${FILE}:`,
+				`- ${FILE}(3,1): error TS2322: x`,
+				'Correct it by writing the whole file again, before you run it, without removing or weakening an assertion.'
+			].join('\n')
+		);
+	});
+
+	it('asks for no run where the generator cannot run its tests', () => {
+		const told = staticTold(FILE, found(['a', 'b']), false);
+		expect(told.tell).toContain(
+			'Correct them by writing the whole file again, without removing or weakening an assertion.'
+		);
+	});
+
+	it('passes on at most 20 findings, each cut to 400 characters, and counts the rest', () => {
+		const many = Array.from({ length: 23 }, (_, i) => `${FILE}:${i + 1}:1: ${'x'.repeat(500)}`);
+		const lines = staticTold(FILE, found(many), true).tell.split('\n');
+		expect(lines.filter((line) => line.startsWith(`- ${FILE}`))).toHaveLength(20);
+		expect(lines[1]).toHaveLength(2 + 400 + 1);
+		expect(lines).toContain('- and 3 more');
+	});
+
+	it('tells the generator when the file could not be checked', () => {
+		expect(staticTold(FILE, { checked: false, why: 'The linter ended with 1' }, true)).toEqual({
+			note: `${FILE}: not type-checked and linted (The linter ended with 1)`,
+			tell: `The app could not type-check and lint ${FILE}: The linter ended with 1.`
+		});
+	});
+});

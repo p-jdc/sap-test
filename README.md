@@ -1190,6 +1190,14 @@ same place. It walks through each scenario in the application and writes one tes
   its run (`<name>.can-fail.spec.ts`, a name no generator can write) and is on the record of unread
   code meanwhile. One value is changed, the last: this finds a test whose end result is not
   checked, not one that skips a check in the middle.
+- **Type check and linter after each write.** After each test the generator writes, the app runs
+  the type check (`tsc` on the test project) and the linter (`oxlint` with the rules for SAP
+  tests) on that file (`src/lib/server/static-check.ts`) and tells the generator what they found,
+  so that it corrects the file before it runs it and before a person reads it. Neither runs the
+  test's code, so this happens with and without the run boundary. The session's activity says
+  per write how many problems were found. Where the two are not installed (a server without the
+  development packages) or give no answer that can be read, the generator is told that the file
+  could not be checked.
 - **The review step.** Whether the generator ran a test or not, each file goes on the app's record
   of unread code (`src/lib/server/healer-review.ts`, the one the healer's repairs use) before it
   is written, and until a person has read the tests they run nowhere in the app, as an unread

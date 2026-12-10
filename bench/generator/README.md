@@ -38,7 +38,9 @@ For every scenario (a `#### ` heading) of every plan in `plans/`:
    generators and are not to be compared.
 2. Takes the place of the person who reads the test (keeps it), then scores the file:
    - **Clean:** no type error in the file (`tsc -p sap-tests`) and no linter finding
-     (`oxlint`, with the rules for SAP tests).
+     (`oxlint`, with the rules for SAP tests). It is the check the app runs after each write of
+     the generator and tells it about (`src/lib/server/static-check.ts`), so the column measures
+     what is left after the generator's correction.
    - **Quality check:** the findings the Tests page would show (CSS on SAP screens, fixed waits
      and so on).
    - **Passed:** one run with Playwright, no retry, of the file as the session left it.

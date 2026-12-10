@@ -25,6 +25,7 @@ import { aiSwitch } from './ai/switches.js';
 import { playwrightCommand } from './node-cli.js';
 import { runBoundary, type Boundary } from './run-boundary.js';
 import { canFail, checked, CHECK_LIMIT_MS, checkCopy, type CanFail } from './can-fail.js';
+import { staticCheck, staticTold } from './static-check.js';
 import { LOCATOR_CHECK_TOOL, locatorCheckCode, locatorCheckOutcome } from './locator-check.js';
 import { masker, sessionCookies } from './healer-mask.js';
 import {
@@ -493,7 +494,7 @@ function generatorTask(
 		`${start} Use this seed and project for every scenario, whatever seed the plan names.`,
 		'You are started from the Test Lab app, not from a chat: nobody can answer a question, and your closing report is shown to the person who reviews the tests.',
 		`In this app \`browser_run_code_unsafe\`, \`browser_file_upload\`${noRun} are not available, tool results cannot be saved to files, and the browser reaches only the host you start on. ${soNoRun} prove an SAP locator with \`sap_locator_check\` instead of Playwright code. Walk through each step with the browser tools (\`browser_click\`, \`browser_type\`, ...) and read the type and the properties of each UI5 control you act on with \`browser_evaluate\` as your instructions describe. Before you write the test, check every \`getByRoleUI5\` locator of it with \`sap_locator_check\`, on the page as it is at that step: the locator of an action and of an assertion must match exactly one control (with \`visible: true\` when hidden twins exist, and then write \`.filter({ visible: true })\`); for an assertion that something is gone, check that it matches none. Change the properties until the count is right, and write the locator exactly as the tool's answer gives it. The checks appear in the browser log as code; they are no steps of the test. Do not save or delete data unless the plan's step says so.`,
-		`Write each test with \`generator_write_test\` as a new file ${TESTS_DIR}/<folder>/<scenario>.spec.ts, where <folder> is one of: ${folders.join(', ') || '(none is set up)'}. Tests in these folders start the way this session did, with or without sign-in. At most ${MAX_TESTS} files; a file that exists already is refused, one you wrote in this session you may write again. ${afterWriting}`
+		`Write each test with \`generator_write_test\` as a new file ${TESTS_DIR}/<folder>/<scenario>.spec.ts, where <folder> is one of: ${folders.join(', ') || '(none is set up)'}. Tests in these folders start the way this session did, with or without sign-in. At most ${MAX_TESTS} files; a file that exists already is refused, one you wrote in this session you may write again. After each write the app runs the type check and the linter (with the rules for SAP tests) on the file and tells you what they found: correct every finding by writing the whole file again${runs ? ' before you run it' : ''}. ${afterWriting}`
 	].join('\n\n');
 }
 
@@ -770,13 +771,15 @@ async function startSession(
 	// A write has ended, well or not: what that file holds now is what the generator left. Only
 	// that file: another write may still be under way, and its entry stays open, which keeps it
 	// unread.
+	// The file, when there is one.
 	const closeWrite = (tool: string, given: unknown) => {
-		if (assistant.kind !== 'write' || tool !== WRITE_TEST) return;
+		if (assistant.kind !== 'write' || tool !== WRITE_TEST) return null;
 		const written = testFile(APP_ROOT, inputText(toolInput(given), 'fileName'));
-		if (!written) return;
+		if (!written) return null;
 		const abs = resolve(APP_ROOT, written);
 		// Its own from here on, to write again; a write that failed left no file.
-		if (existsSync(abs)) state.tests = [...new Set([...(state.tests ?? []), written])];
+		const exists = existsSync(abs);
+		if (exists) state.tests = [...new Set([...(state.tests ?? []), written])];
 		// What ran before is no longer what the file holds.
 		const ran = state.runs?.[written];
 		if (ran) state.runs = { ...state.runs, [written]: { ...ran, changed: true } };
@@ -785,6 +788,7 @@ async function startSession(
 		} catch {
 			// The file stays on the record as it is, which keeps it unread.
 		}
+		return exists ? written : null;
 	};
 	// A run of one of its tests has ended: how, beside the test for the person who reads it.
 	// Which test, from the call itself: two runs may be under way at once.
@@ -840,6 +844,26 @@ async function startSession(
 		note(`  ${result.note}`);
 		return redact(result.tell);
 	};
+	// A test it wrote: what the type check and the linter find in it (static-check.ts), so that it
+	// corrects that before it runs the test and before a person reads it.
+	const checkStatic = async (file: string): Promise<string | undefined> => {
+		const abs = resolve(APP_ROOT, file);
+		const holds = () => {
+			try {
+				return readFileSync(abs, 'utf8');
+			} catch {
+				return null;
+			}
+		};
+		const before = holds();
+		if (before === null) return undefined;
+		const found = await staticCheck(APP_ROOT, file, { signal: abort.signal });
+		// Written again meanwhile: the answer is about code that is gone.
+		if (holds() !== before) return undefined;
+		const result = staticTold(file, found, boundary !== null);
+		note(`  ${result.note}`);
+		return redact(result.tell);
+	};
 	// What a tool returns (a page, a file) is masked as healer-mask.ts masks the server's answers,
 	// before the model sees it.
 	const mask = masker(settings.secrets, sessionCookies(resolve(TESTS_ROOT, '.auth')));
@@ -854,9 +878,13 @@ async function startSession(
 
 	const afterTool: HookCallback = async (hook) => {
 		if (hook.hook_event_name !== 'PostToolUse') return {};
-		closeWrite(hook.tool_name, hook.tool_input);
+		const written = closeWrite(hook.tool_name, hook.tool_input);
 		const passed = closeRun(hook.tool_name, hook.tool_input, runOutcome(hook.tool_response));
-		const weak = passed ? await checkCanFail(passed) : undefined;
+		const told = written
+			? await checkStatic(written)
+			: passed
+				? await checkCanFail(passed)
+				: undefined;
 		// Saved, not only allowed to: until here the plan it started from is the text a person
 		// read, and the gate replaces no other.
 		if (state.from && !state.saved && hook.tool_name === SAVE_PLAN) {
@@ -879,7 +907,7 @@ async function startSession(
 			hookSpecificOutput: {
 				hookEventName: 'PostToolUse',
 				updatedToolOutput: mask.deep(hook.tool_response),
-				...(weak ? { additionalContext: weak } : {})
+				...(told ? { additionalContext: told } : {})
 			}
 		};
 	};
@@ -952,7 +980,8 @@ async function startSession(
 					abort,
 					hooks: {
 						PreToolUse: [{ hooks: [gate], onFailure: 'block' }],
-						// Long enough for the run of a changed copy (can-fail.ts).
+						// Long enough for the run of a changed copy (can-fail.ts), and for the type check
+						// and the linter of a written test (static-check.ts).
 						PostToolUse: [
 							{ hooks: [afterTool], onFailure: 'block', timeout: CHECK_LIMIT_MS / 1000 + 60 }
 						],
