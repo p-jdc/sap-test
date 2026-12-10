@@ -293,17 +293,28 @@ async function installedRecorder(
 	return made;
 }
 
+/**
+ * How long a wait for the recorder's state may take. A recording starts a stand-in recorder as a
+ * process of its own, which on a busy machine took longer than vi.waitFor's default of 1 s.
+ */
+const WAIT_MS = 20_000;
+/** The options of a group whose tests start a recording, and may wait for it more than once. */
+const RECORDING = { timeout: 60_000 };
+
 /** Resolves with the state once `done` holds for it. */
 async function stateWhen(recorder: Recorder, done: (state: RecorderState) => boolean) {
-	await vi.waitFor(() => {
-		expect(done(recorder.recorderState())).toBe(true);
-	});
+	await vi.waitFor(
+		() => {
+			expect(done(recorder.recorderState())).toBe(true);
+		},
+		{ timeout: WAIT_MS }
+	);
 	return recorder.recorderState();
 }
 
 const ended = (state: RecorderState) => state.status !== 'recording';
 
-describe('startRecording', () => {
+describe('startRecording', RECORDING, () => {
 	test('says how to install the recorder when it is missing', async () => {
 		const { recorder } = await recorderWith(SAP);
 		const result = await recorder.startRecording({ folder: 'webgui', name: 'x' });
@@ -434,7 +445,7 @@ describe('startRecording', () => {
 	});
 });
 
-describe('a recording on a shared app', () => {
+describe('a recording on a shared app', RECORDING, () => {
 	const ANNA = { id: 'u1', name: 'Anna' };
 
 	test('is stopped only by who started it or an admin', async () => {
@@ -466,17 +477,22 @@ describe('a recording on a shared app', () => {
 
 	test('is stopped at its time limit and saves what it has', async () => {
 		const { dir, recorder } = await installedRecorder('late');
-		// Long enough for the stand-in to start and listen for the stop.
-		await recorder.startRecording({ folder: 'webgui', name: 'x' }, 1500);
-		await vi.waitFor(
-			() => {
-				expect(ended(recorder.recorderState())).toBe(true);
-			},
-			{ timeout: 10_000 }
-		);
-		const state = recorder.recorderState();
+		// The limit counts on a fake clock, and is reached only once the stand-in listens for the
+		// stop (before its first line), however slowly it started. vi.waitFor moves the fake clock
+		// on by its interval at each try, far less than the limit in the time it may wait.
+		const limitMs = 10 * 60_000;
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		try {
+			await recorder.startRecording({ folder: 'webgui', name: 'x' }, limitMs);
+			await stateWhen(recorder, (state) => state.log.includes('logging in with ***'));
+			expect(ended(recorder.recorderState())).toBe(false);
+			vi.advanceTimersByTime(limitMs);
+		} finally {
+			vi.useRealTimers();
+		}
+		const state = await stateWhen(recorder, ended);
 		expect(state.status).toBe('saved');
-		expect(state.log).toContain('The recording reached its limit of 0 minutes and was stopped.');
+		expect(state.log).toContain('The recording reached its limit of 10 minutes and was stopped.');
 		expect(existsSync(join(dir, 'tests/webgui/x.spec.ts'))).toBe(true);
 	});
 
@@ -538,7 +554,7 @@ describe('a recording on a shared app', () => {
 	});
 });
 
-describe('a recording that could not be saved or was left behind', () => {
+describe('a recording that could not be saved or was left behind', RECORDING, () => {
 	test('stays without the typed password when the spec cannot be saved', async () => {
 		const { dir, recorder } = await installedRecorder('late-password');
 		await recorder.startRecording({ folder: 'webgui', name: 'x' });
@@ -1081,7 +1097,7 @@ const OTHER_SYSTEMS = JSON.stringify({
 	]
 });
 
-describe('startRecording for systems.json', () => {
+describe('startRecording for systems.json', RECORDING, () => {
 	test('records into the folder of the system it is asked for, signed in with its login', async () => {
 		const made = await recorderWith(
 			`${SAP}EWM_URL=https://ewm.example.com/fiori\nEWM_USER=E\nEWM_PASSWORD=EP\nSF_URL=https://sf.example.com\n`,
