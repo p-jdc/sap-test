@@ -483,7 +483,9 @@ describe('backup', () => {
 		await vi.advanceTimersByTimeAsync(60 * 60 * 1000 - BACKUP_LIMIT_MS - BACKUP_GRACE_MS);
 		expect(store).toHaveBeenCalledTimes(1);
 		expect(error).toHaveBeenLastCalledWith(
-			`The database backup to "${target.dir}" is skipped: the last write to the folder has still not ended.`
+			expect.stringContaining(
+				`The database backup to "${target.dir}" is skipped: the last write to the folder has still not ended.`
+			)
 		);
 
 		// The share is back: once the work on the folder has ended, the next backup runs.
@@ -492,6 +494,39 @@ describe('backup', () => {
 			await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
 			expect(store).toHaveBeenCalledTimes(2);
 		});
+	});
+
+	test('a write that never ends holds up three backups, then the next is tried beside it', async () => {
+		const { database, startBackups } = await fresh();
+		database();
+		const info = vi.spyOn(console, 'info').mockImplementation(quiet);
+		const error = vi.spyOn(console, 'error').mockImplementation(quiet);
+		vi.useFakeTimers();
+		const target = { ...config(), everyHours: 1 };
+		const hour = 60 * 60 * 1000;
+		// The share was replaced, not brought back: the first write never ends.
+		const store = vi
+			.fn<Store>()
+			.mockImplementationOnce(() => new Promise<void>(quiet))
+			.mockImplementation(() => Promise.resolve());
+
+		startBackups(target, store);
+		await vi.advanceTimersByTimeAsync(3 * hour);
+
+		// Given up once, then skipped three times.
+		expect(store).toHaveBeenCalledTimes(1);
+		expect(error).toHaveBeenCalledTimes(4);
+		expect(error).toHaveBeenLastCalledWith(expect.stringContaining('is skipped'));
+
+		await vi.advanceTimersByTimeAsync(hour);
+		expect(store).toHaveBeenCalledTimes(2);
+		await vi.waitFor(() => {
+			expect(info).toHaveBeenCalledWith(expect.stringContaining('Database backup written to'));
+		});
+
+		// The old write still has not ended, so the count begins again: skipped, not tried each time.
+		await vi.advanceTimersByTimeAsync(hour);
+		expect(store).toHaveBeenCalledTimes(2);
 	});
 
 	test('a write that never finishes is given up, and the next backup still runs', async () => {

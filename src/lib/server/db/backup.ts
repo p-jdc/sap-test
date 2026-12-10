@@ -266,15 +266,15 @@ async function within(ms: number, store: (signal: AbortSignal) => Promise<void>)
  * complete, consistent database file as of one moment, also while the app writes. It is made in
  * the data directory, where SQLite has a local disk, and lies there only until it is in the backup
  * folder. One backup at a time: each removes the copies it finds.
- * `schedule.busy` tells the schedule whether work on the backup folder has still not ended.
+ * `schedule.pending` tells the schedule how much work on the backup folder has still not ended.
  */
 export async function backupNow(
 	config: BackupConfig,
 	store: Store = storeInFolder,
 	now = new Date(),
-	schedule?: { busy: boolean }
+	schedule?: { pending: number }
 ): Promise<string> {
-	const folder = schedule ?? { busy: false };
+	const folder = schedule ?? { pending: 0 };
 	const dir = copyFolder();
 	const name = `app-${stamp(now)}.sqlite`;
 	const file = join(dir, name);
@@ -289,13 +289,13 @@ export async function backupNow(
 		try {
 			await within(BACKUP_LIMIT_MS, async (signal) => {
 				// Busy until all of it has ended, which may be after the limit has given it up.
-				folder.busy = true;
+				folder.pending += 1;
 				try {
 					await store(config, name, file, signal);
 					backup.written = true;
 					await removeOld(config.dir, config.keep, name, Date.now());
 				} finally {
-					folder.busy = false;
+					folder.pending -= 1;
 				}
 			});
 		} catch (e) {
@@ -332,6 +332,9 @@ async function warnIfOpen(dir: string): Promise<void> {
 		);
 }
 
+/** How many backups in a row the schedule skips while earlier work on the folder has not ended. */
+const MAX_SKIPPED = 3;
+
 /**
  * One backup now and one every `everyHours` from then on, for as long as the app runs. A failed
  * backup is logged and the next one is tried as scheduled; it does not stop the app.
@@ -343,15 +346,19 @@ export function startBackups(config: BackupConfig, store: Store = storeInFolder)
 	void warnIfOpen(config.dir);
 	// A backup that was given up may still wait for a share that does not answer, in its write or
 	// in clearing older backups. No new one is begun beside it: each would wait as well, for as
-	// long as the share is away.
-	const folder = { busy: false };
+	// long as the share is away. Not for ever, though: a share that was replaced, not brought back,
+	// never ends the old work, and a new backup would succeed.
+	const folder = { pending: 0 };
+	let skipped = 0;
 	const run = async () => {
-		if (folder.busy) {
+		if (folder.pending > 0 && skipped < MAX_SKIPPED) {
+			skipped += 1;
 			console.error(
-				`The database backup to "${config.dir}" is skipped: the last write to the folder has still not ended.`
+				`The database backup to "${config.dir}" is skipped: the last write to the folder has still not ended. After ${MAX_SKIPPED} skipped in a row the next one is tried beside it.`
 			);
 			return;
 		}
+		skipped = 0;
 		try {
 			console.info(
 				`Database backup written to ${await backupNow(config, store, new Date(), folder)}`
