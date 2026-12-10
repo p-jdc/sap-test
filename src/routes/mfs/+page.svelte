@@ -1,4 +1,5 @@
 <script lang="ts">
+	import FaultRules from '#lib/components/mfs/FaultRules.svelte';
 	import MfsLayout from '#lib/components/mfs/MfsLayout.svelte';
 	import ScenarioRun from '#lib/components/mfs/ScenarioRun.svelte';
 	import { errorMessage } from '#lib/client/run-actions.js';
@@ -505,6 +506,19 @@
 				{/each}
 			</div>
 		</ui5-card>
+
+		{#if snap.setup?.sends?.length && snap.state?.plcs.length}
+			<ui5-card class="faults">
+				<ui5-card-header
+					slot="header"
+					title-text="Telegram faults"
+					subtitle-text="Make a PLC report wrongly, to see how EWM copes"
+				></ui5-card-header>
+				<div class="card-body">
+					<FaultRules sends={snap.setup.sends} plcs={snap.state.plcs} {busy} {run} />
+				</div>
+			</ui5-card>
+		{/if}
 
 		{#if demo && snap.ewm}
 			<ui5-card>

@@ -408,6 +408,29 @@ interface Mapped {
 const mapped = (layout: TelegramLayout, kind: MessageKind): Mapped | undefined =>
 	layout.messages[kind];
 
+/**
+ * The telegrams a PLC sends to EWM, for whoever writes a fault rule: the type and field names a rule may name,
+ * and the field that carries the telegram's result with the codes the layout knows for it.
+ */
+export function sentTelegrams(
+	layout: TelegramLayout
+): { kind: MessageKind; type: string; fields: string[]; codeField?: string; codes: string[] }[] {
+	return (['confirmation', 'scan', 'status'] as const).flatMap((kind) => {
+		const message = mapped(layout, kind);
+		if (!message) return [];
+		const codes = Object.values(message.codes).filter((code) => code !== undefined);
+		return [
+			{
+				kind,
+				type: message.type,
+				fields: (layout.telegrams[message.type] ?? []).map((def) => def.name),
+				codeField: message.fields[CODED[kind]],
+				codes: [...new Set(codes)]
+			}
+		];
+	});
+}
+
 /** The code the layout sends for one of the emulator's results (`occupied` → `OCCU`). */
 export function wireCode(layout: TelegramLayout, kind: MessageKind, result: string): string {
 	const codes = mapped(layout, kind)?.codes ?? {};

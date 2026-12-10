@@ -6,6 +6,7 @@ import {
 	decode,
 	encode,
 	Framer,
+	sentTelegrams,
 	TelegramError,
 	TelegramLayoutSchema
 } from '../../mfs/telegram.mts';
@@ -159,4 +160,32 @@ test('the framer does not keep a start that no end follows within a telegram len
 	for (let i = 0; i < 20; i++) expect(framer.push(start + flood).garbage).toHaveLength(1);
 	// The next whole telegram is read as usual.
 	expect(framer.push(one).frames).toEqual([one.slice(1, -1)]);
+});
+
+test('the telegrams a PLC sends are listed with their fields and the codes of their result field', () => {
+	expect(sentTelegrams(layout)).toEqual([
+		{
+			kind: 'confirmation',
+			type: 'WTCO',
+			fields: ['hu', 'src', 'dst', 'tanum', 'result'],
+			codeField: 'result',
+			codes: ['OK', 'ERR', 'NORT', 'WPLC', 'NOHU', 'OCCU']
+		},
+		{
+			kind: 'scan',
+			type: 'SCAN',
+			fields: ['cp', 'hu', 'result'],
+			codeField: 'result',
+			codes: ['OK', 'ERR', 'NORD', 'CONT', 'WGHT']
+		},
+		{
+			kind: 'status',
+			type: 'STAT',
+			fields: ['device', 'status'],
+			codeField: 'status',
+			codes: ['UP', 'DOWN']
+		}
+	]);
+	// What EWM sends (the task) is not among them: fault rules act on the PLC's telegrams only.
+	expect(sentTelegrams(layout).map((sent) => sent.type)).not.toContain('WT');
 });

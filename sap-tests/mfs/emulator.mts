@@ -33,6 +33,7 @@ import {
 	checkValue,
 	encode,
 	fromWire,
+	sentTelegrams,
 	toWire,
 	wireCode,
 	type Fields,
@@ -842,7 +843,11 @@ export class Emulator {
 		if (method === 'GET' && path === '/health') return json(response, 200, { ok: true });
 		if (method === 'GET' && path === '/setup') {
 			const { layout, ...setup } = this.setup;
-			return json(response, 200, { ...setup, interfaceType: layout.interfaceType });
+			return json(response, 200, {
+				...setup,
+				interfaceType: layout.interfaceType,
+				sends: sentTelegrams(layout)
+			});
 		}
 		if (method === 'GET' && path === '/state') return json(response, 200, this.state());
 		if (method === 'GET' && path === '/log') return json(response, 200, this.log(since));

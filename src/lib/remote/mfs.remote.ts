@@ -2,7 +2,9 @@ import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
 import { recordActivity } from '#lib/server/auth/access.js';
+import { MfsFaultRuleSchema, sameFaultRule } from '#lib/shared/mfs.js';
 import {
+	changeFaultRules,
 	listScenarios,
 	listSetups,
 	mfsAction,
@@ -95,6 +97,41 @@ export const setPlcFaults = command(
 	}),
 	({ plc, ...faults }) =>
 		act(`set faults of PLC ${plc}`, `/plcs/${encodeURIComponent(plc)}/faults`, faults)
+);
+
+/** Changes the fault rules of a PLC and notes it; the Mock PLC's refusal reaches the page as a 409. */
+async function changeRules(
+	plc: string,
+	what: string,
+	detail: unknown,
+	change: Parameters<typeof changeFaultRules>[1]
+) {
+	try {
+		await changeFaultRules(plc, change);
+	} catch (e) {
+		error(409, e instanceof Error ? e.message : String(e));
+	}
+	await recordActivity(`Mock PLC: ${what} of PLC ${plc}`, JSON.stringify(detail).slice(0, 300));
+}
+
+/** Adds a rule for the telegrams a PLC sends: drop, delay, send twice or change the next one(s) of a type. */
+export const addFaultRule = command(
+	z.object({ plc: objectId, rule: MfsFaultRuleSchema }),
+	({ plc, rule }) => changeRules(plc, 'added a fault rule', rule, (rules) => [...rules, rule])
+);
+
+/** Takes back a rule that is not used up yet: the first one that says the same. Gone already is fine. */
+export const removeFaultRule = command(
+	z.object({ plc: objectId, rule: MfsFaultRuleSchema }),
+	({ plc, rule }) =>
+		changeRules(plc, 'removed a fault rule', rule, (rules) => {
+			const index = rules.findIndex((candidate) => sameFaultRule(candidate, rule));
+			return index === -1 ? rules : rules.toSpliced(index, 1);
+		})
+);
+
+export const clearFaultRules = command(z.object({ plc: objectId }), ({ plc }) =>
+	changeRules(plc, 'removed all fault rules', {}, () => [])
 );
 
 /** Demo only: what a warehouse clerk would trigger in EWM. */

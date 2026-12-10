@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 import { z } from 'zod';
 import {
 	EwmStateSchema,
+	MAX_FAULT_RULES,
 	MfsEventSchema,
 	MfsScenarioInfoSchema,
 	MfsScenarioRunSchema,
@@ -15,6 +16,7 @@ import {
 	MfsStateSchema,
 	MfsTelegramSchema,
 	type MfsEvent,
+	type MfsFaultRule,
 	type MfsMode,
 	type MfsScenarioInfo,
 	type MfsSetup,
@@ -308,6 +310,24 @@ export async function mfsAction(path: string, body: unknown): Promise<void> {
 	});
 	if (path === '/scenario/start')
 		runToken = z.object({ token: z.string() }).safeParse(answer).data?.token;
+}
+
+/**
+ * Changes the fault rules of one PLC. The Mock PLC only takes a whole list, so this reads the rules it has now
+ * (with what is left of each), applies the change and sets the result. Rules it has not used up keep their count;
+ * a telegram that goes out between the read and the write can use a rule once more than its count says.
+ */
+export async function changeFaultRules(
+	plc: string,
+	change: (rules: MfsFaultRule[]) => MfsFaultRule[]
+): Promise<void> {
+	const state = await call('/state', MfsStateSchema);
+	const found = state.plcs.find((candidate) => candidate.id === plc);
+	if (!found) throw new Error(`The Mock PLC has no PLC "${plc}".`);
+	const rules = change(found.faults.rules ?? []);
+	if (rules.length > MAX_FAULT_RULES)
+		throw new Error(`A PLC takes at most ${MAX_FAULT_RULES} fault rules.`);
+	await mfsAction(`/plcs/${encodeURIComponent(plc)}/faults`, { rules });
 }
 
 /** The number of the newest entry, for asking only for newer ones. */

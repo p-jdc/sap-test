@@ -9,6 +9,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { MfsEventSchema, MfsTelegramSchema, type MfsSnapshot } from '#lib/shared/mfs.js';
 import {
+	changeFaultRules,
 	importedPackages,
 	listScenarios,
 	listSetups,
@@ -40,6 +41,12 @@ const allConnected = (s: MfsSnapshot) =>
 	s.ewm !== undefined && (s.state?.plcs.every((plc) => plc.connected) ?? false);
 const stored = (hu: string) => (s: MfsSnapshot) =>
 	s.ewm?.hus.some((record) => record.hu === hu && record.status === 'stored') ?? false;
+const inClearing = (hu: string) => (s: MfsSnapshot) =>
+	s.ewm?.hus.some((record) => record.hu === hu && record.status === 'in-clearing') ?? false;
+/** The fault rules a PLC still has. */
+const rulesOf = (s: MfsSnapshot, plc: string) =>
+	s.state?.plcs.find((candidate) => candidate.id === plc)?.faults.rules ?? [];
+const twoRules = (s: MfsSnapshot) => rulesOf(s, 'CONS').length === 2;
 const stopped = (s: MfsSnapshot) => !s.status.running;
 const runEnded = (s: MfsSnapshot) =>
 	s.run?.status === 'passed' || s.run?.status === 'failed' || s.run?.status === 'stopped';
@@ -214,6 +221,34 @@ describe('Mock PLC', { timeout: TEST_TIMEOUT_MS }, () => {
 			delete process.env.MFS_EMULATOR_URL;
 			proc.kill('SIGTERM');
 		}
+	});
+
+	test('fault rules: one is added next to those there, acts on its telegram and is gone; one is taken back', async () => {
+		await tracked(startEmulator({ setup: 'sap-example', mode: 'demo', speed: 20 }));
+		const start = await waitFor(allConnected);
+		expect(start.setup?.sends?.map((sent) => sent.type)).toEqual(['WTCO', 'SCAN', 'STAT']);
+
+		const late = { type: 'WTCO', action: 'delay', delayMs: 50, times: 2 } as const;
+		const changed = { type: 'SCAN', action: 'change', set: { result: 'CONT' } } as const;
+		await changeFaultRules('CONS', (rules) => [...rules, late]);
+		await changeFaultRules('CONS', (rules) => [...rules, changed]);
+		const set = await waitFor(twoRules);
+		expect(rulesOf(set, 'CONS')).toEqual([late, { ...changed, times: 1 }]);
+
+		await changeFaultRules('CONS', (rules) => rules.filter((rule) => rule.type !== 'WTCO'));
+		// The scan goes out as a contour error, so EWM sends the HU to clearing; the rule is used up.
+		await mfsAction('/hus', { hu: '100001' });
+		const after = await waitFor(inClearing('100001'));
+		expect(rulesOf(after, 'CONS')).toEqual([]);
+		expect(after.telegrams.find((t) => t.type === 'SCAN')).toMatchObject({
+			fields: { result: 'CONT' },
+			note: 'result changed (fault rule)'
+		});
+
+		await expect(changeFaultRules('NOPE', () => [])).rejects.toThrow(/no PLC "NOPE"/);
+		await expect(
+			changeFaultRules('CONS', () => [{ type: 'WTCO', action: 'change', set: { nope: 'x' } }])
+		).rejects.toThrow(/WTCO has no field "nope"/);
 	});
 
 	test('lists the scenario files with their setup and modes', () => {

@@ -156,6 +156,10 @@ how EWM copes when a PLC misbehaves:
   that was not sent when the connection ends goes out after the reconnect, without further delay. A fresh demo
   run drops the delayed ones still held, and stops sending again what EWM has not acknowledged yet.
 - A telegram goes through the rules once. Sent again after a reconnect, it goes out as it was first sent.
+- The app's Mock PLC page sets rules in its card "Telegram faults": PLC, telegram, what happens and how often.
+  It offers what `GET /setup` lists under `sends`: the telegrams a PLC sends, with their fields and the codes of
+  their result field. The page adds and removes single rules by reading the PLC's rules from `GET /state` and
+  setting the changed list.
 - `sendTelegram` makes a PLC send what no device reported: a telegram built from type and fields (it goes through
   the rules and waits for its acknowledgement), or `raw` text exactly as given, start and end characters included,
   broken on purpose if need be.
