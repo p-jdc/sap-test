@@ -101,6 +101,34 @@ function untilCancelled(signal: AbortSignal): Promise<void> {
 	});
 }
 
+/**
+ * Waits in real time until `count()` has reached `wanted`, for file work the schedule does. Under
+ * a faked clock `vi.waitFor` moves that clock with every look, by minutes before the file work is
+ * done: a backup then seems to have taken longer than its limit.
+ */
+async function reached(count: () => number, wanted: number): Promise<void> {
+	// Up to five seconds by the real clock; a number of turns would pass too soon on a busy machine.
+	const until = performance.now() + 5000;
+	while (count() < wanted && performance.now() < until)
+		// oxlint-disable-next-line no-await-in-loop -- one turn of the event loop after the other
+		await new Promise<void>((next) => {
+			setImmediate(next);
+		});
+}
+
+/**
+ * How many backups the log says were written to `dir`. Not every line of the log: a backup that an
+ * earlier test began may end, and be logged, during a later one.
+ */
+const written = (info: { mock: { calls: unknown[][] } }, dir: string) => () =>
+	info.mock.calls.filter(([line]) => String(line).startsWith(`Database backup written to ${dir}`))
+		.length;
+
+/** The clock of the schedule faked, and `setImmediate` left real for `reached`. */
+const SCHEDULE_CLOCK = {
+	toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date']
+} satisfies Parameters<typeof vi.useFakeTimers>[0];
+
 /** For console spies: the schedule's log lines are checked, not printed. */
 function quiet(): void {
 	// nothing to print
@@ -308,7 +336,7 @@ describe('backup', () => {
 		database();
 		const info = vi.spyOn(console, 'info').mockImplementation(quiet);
 		const error = vi.spyOn(console, 'error').mockImplementation(quiet);
-		vi.useFakeTimers();
+		vi.useFakeTimers(SCHEDULE_CLOCK);
 		const target = { ...config(), everyHours: 6 };
 		const store = vi
 			.fn<Store>()
@@ -332,11 +360,10 @@ describe('backup', () => {
 		await vi.advanceTimersByTimeAsync(1);
 		expect(store).toHaveBeenCalledTimes(2);
 		// The older backups are cleared away in the folder itself, which takes a moment.
-		await vi.waitFor(() => {
-			expect(info).toHaveBeenCalledWith(
-				expect.stringMatching(/^Database backup written to .+\/app-\d{8}T\d{6}Z\.sqlite$/)
-			);
-		});
+		await reached(written(info, target.dir), 1);
+		expect(info).toHaveBeenCalledWith(
+			expect.stringMatching(/^Database backup written to .+\/app-\d{8}T\d{6}Z\.sqlite$/)
+		);
 		expect(info).toHaveBeenCalledWith(expect.stringContaining(target.dir));
 		expect(error).toHaveBeenCalledTimes(1);
 	});
@@ -483,15 +510,104 @@ describe('backup', () => {
 		await vi.advanceTimersByTimeAsync(60 * 60 * 1000 - BACKUP_LIMIT_MS - BACKUP_GRACE_MS);
 		expect(store).toHaveBeenCalledTimes(1);
 		expect(error).toHaveBeenLastCalledWith(
-			`The database backup to "${target.dir}" is skipped: the last write to the folder has still not ended.`
+			expect.stringContaining(
+				`The database backup to "${target.dir}" is skipped: the last write to the folder has still not ended.`
+			)
 		);
 
-		// The share is back: once the work on the folder has ended, the next backup runs.
+		// The share is back: the work on the folder ends, and the next backup runs.
 		ended.now();
-		await vi.waitFor(async () => {
-			await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
-			expect(store).toHaveBeenCalledTimes(2);
+		await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+		expect(store).toHaveBeenCalledTimes(2);
+	});
+
+	test('a write that never ends holds up three backups; after one beside it succeeds, none', async () => {
+		const { database, startBackups } = await fresh();
+		database();
+		const info = vi.spyOn(console, 'info').mockImplementation(quiet);
+		const error = vi.spyOn(console, 'error').mockImplementation(quiet);
+		vi.useFakeTimers(SCHEDULE_CLOCK);
+		const target = { ...config(), everyHours: 1 };
+		const hour = 60 * 60 * 1000;
+		// The share was replaced, not brought back: the first write never ends.
+		const store = vi
+			.fn<Store>()
+			.mockImplementationOnce(() => new Promise<void>(quiet))
+			.mockImplementation(() => Promise.resolve());
+
+		startBackups(target, store);
+		await vi.advanceTimersByTimeAsync(3 * hour);
+
+		// Given up once, then skipped three times.
+		expect(store).toHaveBeenCalledTimes(1);
+		expect(error).toHaveBeenCalledTimes(4);
+		expect(error).toHaveBeenLastCalledWith(expect.stringContaining('is skipped'));
+
+		await vi.advanceTimersByTimeAsync(hour);
+		expect(store).toHaveBeenCalledTimes(2);
+		await reached(written(info, target.dir), 1);
+		expect(written(info, target.dir)()).toBe(1);
+
+		// The folder answers, so the old write is taken as lost: a backup at every interval again.
+		await vi.advanceTimersByTimeAsync(hour);
+		expect(store).toHaveBeenCalledTimes(3);
+		// Each is over before the next interval, as it is with a real clock.
+		await reached(written(info, target.dir), 2);
+		expect(written(info, target.dir)()).toBe(2);
+		await vi.advanceTimersByTimeAsync(hour);
+		expect(store).toHaveBeenCalledTimes(4);
+		expect(error).toHaveBeenCalledTimes(4);
+	});
+
+	test('no third backup is begun beside two that have never ended', async () => {
+		const { database, startBackups } = await fresh();
+		database();
+		vi.spyOn(console, 'info').mockImplementation(quiet);
+		const error = vi.spyOn(console, 'error').mockImplementation(quiet);
+		vi.useFakeTimers();
+		const target = { ...config(), everyHours: 1 };
+		const hour = 60 * 60 * 1000;
+		// The share stays away: no write ever ends.
+		const store = vi.fn<Store>(() => new Promise<void>(quiet));
+
+		startBackups(target, store);
+		// The first, three skipped, the second beside it, three skipped, and then no more.
+		await vi.advanceTimersByTimeAsync(12 * hour);
+
+		expect(store).toHaveBeenCalledTimes(2);
+		expect(error).toHaveBeenLastCalledWith(
+			expect.stringContaining('2 earlier writes to the folder have never ended')
+		);
+	});
+
+	test('a backup that was given up and ends later clears nothing', async () => {
+		const { database, backupNow, BACKUP_LIMIT_MS, BACKUP_GRACE_MS } = await fresh();
+		database();
+		vi.useFakeTimers();
+		const target = { ...config(), keep: 1 };
+		const late = { end: quiet };
+		const slow: Store = () =>
+			new Promise<void>((done) => {
+				late.end = done;
+			});
+
+		const failed = backupNow(target, slow, new Date('2026-12-01T08:00:00Z')).catch(String);
+		await vi.advanceTimersByTimeAsync(BACKUP_LIMIT_MS + BACKUP_GRACE_MS);
+		expect(await failed).toContain('did not finish');
+		// Backups written since, more than are kept by the old one's count.
+		writeFileSync(join(target.dir, 'app-20261202T080000Z.sqlite'), 'newer');
+		writeFileSync(join(target.dir, 'app-20261203T080000Z.sqlite'), 'newest');
+
+		vi.useRealTimers();
+		late.end();
+		await new Promise((moment) => {
+			setTimeout(moment, 100);
 		});
+
+		expect(readdirSync(target.dir).toSorted()).toEqual([
+			'app-20261202T080000Z.sqlite',
+			'app-20261203T080000Z.sqlite'
+		]);
 	});
 
 	test('a write that never finishes is given up, and the next backup still runs', async () => {
