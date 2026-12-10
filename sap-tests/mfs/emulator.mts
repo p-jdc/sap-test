@@ -259,6 +259,8 @@ export class Emulator {
 	#logSize: number;
 	#allowedPeers: Set<string> | undefined;
 	#plcs = new Map<string, PlcState>();
+	/** The highest id a fault rule has had. */
+	#lastRuleId = 0;
 	#devices = new Map<string, DeviceState>();
 	#hus = new Map<string, HuState>();
 	#log: LogEntry[] = [];
@@ -479,7 +481,16 @@ export class Emulator {
 			if (problems.length > 0)
 				throw new UserError(`fault rules refused:\n- ${problems.join('\n- ')}`);
 			// Parsed again: defaults filled in, and a copy, so using a rule up does not change the caller's.
-			plc.faults.rules = rules.map((rule) => FaultRuleSchema.parse(rule));
+			// Every rule gets an id of its own, above every id given out or sent in: a rule that came without
+			// one, and one that came with the id of a rule before it in the list.
+			this.#lastRuleId = Math.max(this.#lastRuleId, ...rules.map((rule) => rule.id ?? 0));
+			const taken = new Set<number>();
+			plc.faults.rules = rules.map((rule) => {
+				const parsed = FaultRuleSchema.parse(rule);
+				if (parsed.id === undefined || taken.has(parsed.id)) parsed.id = ++this.#lastRuleId;
+				taken.add(parsed.id);
+				return parsed;
+			});
 		}
 		Object.assign(plc.faults, rest);
 		if (disconnect) {

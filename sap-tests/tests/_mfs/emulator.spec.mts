@@ -345,7 +345,9 @@ test('control API: fault rules and telegrams sent on request, checked against th
 
 	const rule = { type: 'SCAN', action: 'delay', delayMs: 100, times: 3 };
 	expect((await post('/plcs/CONS/faults', { rules: [rule] })).status).toBe(200);
-	expect(emulator.state().plcs.find((plc) => plc.id === 'CONS')?.faults.rules).toEqual([rule]);
+	expect(emulator.state().plcs.find((plc) => plc.id === 'CONS')?.faults.rules).toEqual([
+		{ ...rule, id: expect.any(Number) }
+	]);
 	// Starting from an empty warehouse clears the rules with the other faults.
 	emulator.reset();
 	expect(emulator.state().plcs.find((plc) => plc.id === 'CONS')?.faults.rules).toBeUndefined();
@@ -498,8 +500,39 @@ test('a telegram EWM never acknowledged goes out again when EWM connects again',
 	const second = await silentPeer(emulator, 'CONS');
 	await eventually(emulator, () => expect(second.data()).toContain('STAT'));
 	expect(second.data()).toContain(device);
-	expect(emulator.state().plcs.find((plc) => plc.id === 'CONS')?.faults.rules).toEqual([drop]);
+	expect(emulator.state().plcs.find((plc) => plc.id === 'CONS')?.faults.rules).toEqual([
+		{ ...drop, id: expect.any(Number) }
+	]);
 	second.socket.destroy();
+});
+
+test('every fault rule has an id of its own, and a rule set again with its id stays that rule', ({
+	emulator
+}) => {
+	const rulesOf = (plc: string) =>
+		emulator.state().plcs.find((candidate) => candidate.id === plc)?.faults.rules ?? [];
+	const drop = { type: 'WTCO', action: 'drop' } as const;
+
+	// Two rules that say the same can be told apart, also across PLCs.
+	emulator.setFaults('CONS', { rules: [drop, drop] });
+	emulator.setFaults('SRM1', { rules: [drop] });
+	const [first, second] = rulesOf('CONS');
+	const ids = [first?.id, second?.id, rulesOf('SRM1')[0]?.id];
+	expect(new Set(ids).size).toBe(3);
+	expect(ids.every((id) => typeof id === 'number')).toBe(true);
+
+	// The list set again without the first, with a new rule: the second keeps its id, the new one gets its own.
+	emulator.setFaults('CONS', { rules: [{ ...drop, id: second?.id }, drop] });
+	const [kept, added] = rulesOf('CONS');
+	expect(kept?.id).toBe(second?.id);
+	expect(ids).not.toContain(added?.id);
+
+	// An id sent twice, or one the Mock PLC never gave out, does not make two rules share an id.
+	emulator.setFaults('CONS', { rules: [{ ...drop, id: 500 }, { ...drop, id: 500 }, drop] });
+	const now = rulesOf('CONS').map((rule) => rule.id);
+	expect(now[0]).toBe(500);
+	expect(new Set(now).size).toBe(3);
+	expect(Math.min(...now.slice(1).map(Number))).toBeGreaterThan(500);
 });
 
 test('a reset stops the resends of telegrams EWM has not acknowledged yet', async ({

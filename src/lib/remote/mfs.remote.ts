@@ -2,9 +2,10 @@ import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
 import { recordActivity } from '#lib/server/auth/access.js';
-import { MfsFaultRuleSchema, sameFaultRule } from '#lib/shared/mfs.js';
+import { NewFaultRuleSchema } from '#lib/shared/mfs.js';
 import {
 	changeFaultRules,
+	clearFaultRules as clearRules,
 	listScenarios,
 	listSetups,
 	mfsAction,
@@ -101,13 +102,13 @@ export const setPlcFaults = command(
 
 /** Changes the fault rules of a PLC and notes it; the Mock PLC's refusal reaches the page as a 409. */
 async function changeRules(
-	plc: string,
 	what: string,
+	plc: string,
 	detail: unknown,
-	change: Parameters<typeof changeFaultRules>[1]
+	change: () => Promise<void>
 ) {
 	try {
-		await changeFaultRules(plc, change);
+		await change();
 	} catch (e) {
 		error(409, e instanceof Error ? e.message : String(e));
 	}
@@ -116,22 +117,25 @@ async function changeRules(
 
 /** Adds a rule for the telegrams a PLC sends: drop, delay, send twice or change the next one(s) of a type. */
 export const addFaultRule = command(
-	z.object({ plc: objectId, rule: MfsFaultRuleSchema }),
-	({ plc, rule }) => changeRules(plc, 'added a fault rule', rule, (rules) => [...rules, rule])
+	z.object({ plc: objectId, rule: NewFaultRuleSchema }),
+	// The Mock PLC gives the rule its id; one sent along is not taken over.
+	({ plc, rule: { id: _, ...rule } }) =>
+		changeRules('added a fault rule', plc, rule, () =>
+			changeFaultRules(plc, (rules) => [...rules, rule])
+		)
 );
 
-/** Takes back a rule that is not used up yet: the first one that says the same. Gone already is fine. */
+/** Takes back the rule with this id, as the Mock PLC named it. Used up already is fine. */
 export const removeFaultRule = command(
-	z.object({ plc: objectId, rule: MfsFaultRuleSchema }),
-	({ plc, rule }) =>
-		changeRules(plc, 'removed a fault rule', rule, (rules) => {
-			const index = rules.findIndex((candidate) => sameFaultRule(candidate, rule));
-			return index === -1 ? rules : rules.toSpliced(index, 1);
-		})
+	z.object({ plc: objectId, id: z.number().int().positive() }),
+	({ plc, id }) =>
+		changeRules('removed a fault rule', plc, { id }, () =>
+			changeFaultRules(plc, (rules) => rules.filter((rule) => rule.id !== id))
+		)
 );
 
 export const clearFaultRules = command(z.object({ plc: objectId }), ({ plc }) =>
-	changeRules(plc, 'removed all fault rules', {}, () => [])
+	changeRules('removed all fault rules', plc, {}, () => clearRules(plc))
 );
 
 /** Demo only: what a warehouse clerk would trigger in EWM. */

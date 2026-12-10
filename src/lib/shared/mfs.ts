@@ -4,30 +4,42 @@ import { z } from 'zod';
 
 const Position = z.object({ x: z.number(), y: z.number() });
 
-/** A telegram's type or one of its fields, as the telegram layout names it. */
-const layoutName = z.string().min(1).max(40);
-const fieldValues = z.record(layoutName, z.string().max(200));
-const RuleBase = {
-	type: layoutName,
-	/** Only telegrams whose fields have these values. */
-	fields: fieldValues.optional(),
-	/** How many matching telegrams the rule still acts on. */
-	times: z.number().int().positive().max(10_000).optional()
-};
 /**
  * What happens to the next telegram(s) of a type that a PLC sends (sap-tests/mfs/channel.mts, FaultRuleSchema).
- * The Mock PLC checks a rule against its telegram layout; the limits here only keep a rule small.
+ * `name` checks a telegram's type and its field names, `value` a field's value.
  */
-export const MfsFaultRuleSchema = z.discriminatedUnion('action', [
-	z.object({ ...RuleBase, action: z.literal('drop') }),
-	z.object({
-		...RuleBase,
-		action: z.literal('delay'),
-		delayMs: z.number().int().positive().max(600_000)
-	}),
-	z.object({ ...RuleBase, action: z.literal('duplicate'), sameSeq: z.boolean().optional() }),
-	z.object({ ...RuleBase, action: z.literal('change'), set: fieldValues })
-]);
+const faultRule = (name: z.ZodString, value: z.ZodString) => {
+	const values = z.record(name, value);
+	const base = {
+		type: name,
+		/** Only telegrams whose fields have these values. */
+		fields: values.optional(),
+		/** How many matching telegrams the rule still acts on. */
+		times: z.number().int().positive().max(10_000).optional(),
+		/** Given by the Mock PLC: names the rule among its rules. */
+		id: z.number().optional()
+	};
+	return z.discriminatedUnion('action', [
+		z.object({ ...base, action: z.literal('drop') }),
+		z.object({
+			...base,
+			action: z.literal('delay'),
+			delayMs: z.number().int().positive().max(600_000)
+		}),
+		z.object({ ...base, action: z.literal('duplicate'), sameSeq: z.boolean().optional() }),
+		z.object({ ...base, action: z.literal('change'), set: values })
+	]);
+};
+/**
+ * A rule as the Mock PLC reports it. No limits on its texts: the Mock PLC has none, and a rule set elsewhere (a
+ * scenario, a test) that this refused would fail the whole state, and with it the page.
+ */
+const MfsFaultRuleSchema = faultRule(z.string(), z.string());
+/**
+ * A rule entered in the app. The Mock PLC checks it against its telegram layout; the limits here only keep it
+ * small. It gets its id from the Mock PLC.
+ */
+export const NewFaultRuleSchema = faultRule(z.string().min(1).max(40), z.string().max(200));
 export type MfsFaultRule = z.infer<typeof MfsFaultRuleSchema>;
 /** The most rules a PLC takes (the Mock PLC's own limit). */
 export const MAX_FAULT_RULES = 100;
@@ -49,28 +61,6 @@ export function describeFaultRule(rule: MfsFaultRule): string {
 		.map(([name, value]) => `${name} = ${value}`)
 		.join(', ');
 	return `${which} ${one ? 'is' : 'are'} sent with ${set}`;
-}
-
-/** Field values as text, whatever order they were written in. */
-const sorted = (values: Record<string, string> | undefined) =>
-	JSON.stringify(Object.entries(values ?? {}).toSorted(([x], [y]) => x.localeCompare(y)));
-
-/** Whether two rules say the same, apart from how often they still act. */
-export function sameFaultRule(a: MfsFaultRule, b: MfsFaultRule): boolean {
-	const detail = (rule: MfsFaultRule) =>
-		rule.action === 'delay'
-			? String(rule.delayMs)
-			: rule.action === 'duplicate'
-				? String(rule.sameSeq ?? false)
-				: rule.action === 'change'
-					? sorted(rule.set)
-					: '';
-	return (
-		a.type === b.type &&
-		a.action === b.action &&
-		sorted(a.fields) === sorted(b.fields) &&
-		detail(a) === detail(b)
-	);
 }
 
 export const MfsSetupSchema = z.object({

@@ -102,12 +102,7 @@
 
 	const active = $derived(
 		plcs.flatMap((candidate) =>
-			(candidate.faults.rules ?? []).map((entry, index) => ({
-				plc: candidate.id,
-				rule: entry,
-				// Rules have no id of their own: their place in the PLC's list and what they say.
-				key: `${candidate.id} ${index} ${JSON.stringify(entry)}`
-			}))
+			(candidate.faults.rules ?? []).map((entry) => ({ plc: candidate.id, rule: entry }))
 		)
 	);
 
@@ -233,7 +228,7 @@
 </div>
 
 <div class="rules">
-	{#each active as entry (entry.key)}
+	{#each active as entry (`${entry.plc} ${entry.rule.id}`)}
 		<div class="rule">
 			<span class="plc">{entry.plc}</span>
 			<span>{describeFaultRule(entry.rule)}</span>
@@ -243,7 +238,11 @@
 				icon="decline"
 				tooltip="Remove this fault"
 				accessible-name="Remove this fault"
-				onclick={() => run(() => removeFaultRule({ plc: entry.plc, rule: entry.rule }))}
+				disabled={busy || entry.rule.id === undefined || undefined}
+				onclick={() => {
+					const id = entry.rule.id;
+					if (id !== undefined) void run(() => removeFaultRule({ plc: entry.plc, id }));
+				}}
 			></ui5-button>
 		</div>
 	{:else}
@@ -253,6 +252,7 @@
 		<div class="row">
 			<ui5-button
 				design="Transparent"
+				disabled={busy || undefined}
 				onclick={() =>
 					run(async () => {
 						for (const id of new Set(active.map((entry) => entry.plc)))

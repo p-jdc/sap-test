@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { describeFaultRule, MfsFaultRuleSchema, sameFaultRule, type MfsFaultRule } from './mfs.js';
+import { describeFaultRule, MfsStateSchema, NewFaultRuleSchema } from './mfs.js';
 
-const ok = (rule: unknown) => MfsFaultRuleSchema.safeParse(rule).success;
+const ok = (rule: unknown) => NewFaultRuleSchema.safeParse(rule).success;
 
 describe('Mock PLC fault rules', () => {
 	test('a rule reads as a sentence, in the singular and the plural', () => {
@@ -22,25 +22,23 @@ describe('Mock PLC fault rules', () => {
 		).toBe('The next 2 WTCO telegrams are sent with result = ERR');
 	});
 
-	test('two rules are the same whatever is left of them, and differ in anything else', () => {
-		const rule: MfsFaultRule = {
-			type: 'WTCO',
-			action: 'change',
-			fields: { hu: '1', src: 'IP' },
-			set: { result: 'ERR' },
-			times: 3
+	test('a rule set elsewhere that is larger than the app allows is still read with the state', () => {
+		// The Mock PLC has no limit on these texts. A rule the app refused to read would fail the whole state.
+		const large = {
+			type: 'T'.repeat(60),
+			action: 'drop',
+			fields: { ['f'.repeat(60)]: 'v'.repeat(500) },
+			times: 10_000,
+			id: 7
 		};
-		expect(sameFaultRule(rule, { ...rule, times: 1 })).toBe(true);
-		expect(sameFaultRule(rule, { ...rule, fields: { src: 'IP', hu: '1' } })).toBe(true);
-		expect(sameFaultRule(rule, { ...rule, fields: { hu: '2', src: 'IP' } })).toBe(false);
-		expect(sameFaultRule(rule, { ...rule, set: { result: 'OK' } })).toBe(false);
-		expect(sameFaultRule(rule, { ...rule, type: 'SCAN' })).toBe(false);
-		expect(sameFaultRule(rule, { type: 'WTCO', action: 'drop', fields: rule.fields })).toBe(false);
-		const delay: MfsFaultRule = { type: 'WTCO', action: 'delay', delayMs: 100 };
-		expect(sameFaultRule(delay, { ...delay, delayMs: 200 })).toBe(false);
-		const twice: MfsFaultRule = { type: 'WTCO', action: 'duplicate' };
-		expect(sameFaultRule(twice, { ...twice, sameSeq: false })).toBe(true);
-		expect(sameFaultRule(twice, { ...twice, sameSeq: true })).toBe(false);
+		expect(NewFaultRuleSchema.safeParse(large).success).toBe(false);
+		const state = MfsStateSchema.parse({
+			setup: 'sap-example',
+			plcs: [{ id: 'CONS', port: 1, connected: true, lastLifeAt: 0, faults: { rules: [large] } }],
+			devices: [],
+			hus: []
+		});
+		expect(state.plcs[0]?.faults.rules).toEqual([large]);
 	});
 
 	test('a rule that is too large or has no known action is refused before it reaches the Mock PLC', () => {

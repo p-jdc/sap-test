@@ -10,6 +10,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { MfsEventSchema, MfsTelegramSchema, type MfsSnapshot } from '#lib/shared/mfs.js';
 import {
 	changeFaultRules,
+	clearFaultRules,
 	importedPackages,
 	listScenarios,
 	listSetups,
@@ -46,7 +47,14 @@ const inClearing = (hu: string) => (s: MfsSnapshot) =>
 /** The fault rules a PLC still has. */
 const rulesOf = (s: MfsSnapshot, plc: string) =>
 	s.state?.plcs.find((candidate) => candidate.id === plc)?.faults.rules ?? [];
-const twoRules = (s: MfsSnapshot) => rulesOf(s, 'CONS').length === 2;
+const dropFor = (hu: string) => ({ type: 'WTCO', action: 'drop', fields: { hu } }) as const;
+const add = (hu: string) => changeFaultRules('SRM2', (rules) => [...rules, dropFor(hu)]);
+const ruleCount = (count: number) => (plc: string) => (s: MfsSnapshot) =>
+	s.state !== undefined && rulesOf(s, plc).length === count;
+const noRules = ruleCount(0);
+const oneRule = ruleCount(1);
+const twoRules = ruleCount(2);
+const fourRules = ruleCount(4);
 const stopped = (s: MfsSnapshot) => !s.status.running;
 const runEnded = (s: MfsSnapshot) =>
 	s.run?.status === 'passed' || s.run?.status === 'failed' || s.run?.status === 'stopped';
@@ -232,8 +240,8 @@ describe('Mock PLC', { timeout: TEST_TIMEOUT_MS }, () => {
 		const changed = { type: 'SCAN', action: 'change', set: { result: 'CONT' } } as const;
 		await changeFaultRules('CONS', (rules) => [...rules, late]);
 		await changeFaultRules('CONS', (rules) => [...rules, changed]);
-		const set = await waitFor(twoRules);
-		expect(rulesOf(set, 'CONS')).toEqual([late, { ...changed, times: 1 }]);
+		const set = await waitFor(twoRules('CONS'));
+		expect(rulesOf(set, 'CONS')).toMatchObject([late, { ...changed, times: 1 }]);
 
 		await changeFaultRules('CONS', (rules) => rules.filter((rule) => rule.type !== 'WTCO'));
 		// The scan goes out as a contour error, so EWM sends the HU to clearing; the rule is used up.
@@ -249,6 +257,47 @@ describe('Mock PLC', { timeout: TEST_TIMEOUT_MS }, () => {
 		await expect(
 			changeFaultRules('CONS', () => [{ type: 'WTCO', action: 'change', set: { nope: 'x' } }])
 		).rejects.toThrow(/WTCO has no field "nope"/);
+	});
+
+	test('fault rules: of two that say the same, the one with the given id is removed', async () => {
+		await tracked(startEmulator({ setup: 'sap-example', mode: 'demo', speed: 20 }));
+		await waitFor(allConnected);
+		const drop = { type: 'WTCO', action: 'drop' } as const;
+		await changeFaultRules('SRM1', () => [{ ...drop, times: 3 }, drop]);
+		const [first, second] = rulesOf(await waitFor(twoRules('SRM1')), 'SRM1');
+		expect(first?.id).not.toBe(second?.id);
+
+		await changeFaultRules('SRM1', (rules) => rules.filter((rule) => rule.id !== second?.id));
+		const left = rulesOf(await waitFor(oneRule('SRM1')), 'SRM1');
+		expect(left).toEqual([{ ...drop, times: 3, id: first?.id }]);
+		// Gone already: nothing else is removed in its place.
+		await changeFaultRules('SRM1', (rules) => rules.filter((rule) => rule.id !== second?.id));
+		expect(rulesOf(await waitFor(oneRule('SRM1')), 'SRM1')).toEqual(left);
+	});
+
+	test('fault rules: changes made at the same moment all take effect, and one that fails does not stop the next', async () => {
+		await tracked(startEmulator({ setup: 'sap-example', mode: 'demo', speed: 20 }));
+		await waitFor(allConnected);
+
+		const results = await Promise.allSettled([
+			add('1'),
+			changeFaultRules('SRM2', () => [{ type: 'NOPE', action: 'drop' }]),
+			add('2'),
+			add('3'),
+			add('4')
+		]);
+		expect(results.map((result) => result.status)).toEqual([
+			'fulfilled',
+			'rejected',
+			'fulfilled',
+			'fulfilled',
+			'fulfilled'
+		]);
+		const after = await waitFor(fourRules('SRM2'));
+		expect(rulesOf(after, 'SRM2').map((entry) => entry.fields?.hu)).toEqual(['1', '2', '3', '4']);
+
+		await clearFaultRules('SRM2');
+		expect(rulesOf(await waitFor(noRules('SRM2')), 'SRM2')).toEqual([]);
 	});
 
 	test('lists the scenario files with their setup and modes', () => {

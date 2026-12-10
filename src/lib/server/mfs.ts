@@ -312,22 +312,42 @@ export async function mfsAction(path: string, body: unknown): Promise<void> {
 		runToken = z.object({ token: z.string() }).safeParse(answer).data?.token;
 }
 
+/** The last change of fault rules, done or still going on: the next one starts after it. */
+let ruleChange: Promise<unknown> = Promise.resolve();
+
+/** Runs changes of fault rules one after the other, so that two of them cannot overwrite each other's result. */
+function inTurn<T>(change: () => Promise<T>): Promise<T> {
+	// A change that failed has told its own caller; the next one runs all the same.
+	const result = ruleChange.then(change, change);
+	ruleChange = result.catch(() => null);
+	return result;
+}
+
 /**
  * Changes the fault rules of one PLC. The Mock PLC only takes a whole list, so this reads the rules it has now
- * (with what is left of each), applies the change and sets the result. Rules it has not used up keep their count;
- * a telegram that goes out between the read and the write can use a rule once more than its count says.
+ * (with their ids and what is left of each), applies the change and sets the result. Changes made through this
+ * app wait for one another. What stays open: a telegram that goes out between the read and the write can use a
+ * rule once more than its count says, and a change made past this app at that moment (a scenario, a test, a
+ * second app on the same Mock PLC) is overwritten.
  */
-export async function changeFaultRules(
+export function changeFaultRules(
 	plc: string,
 	change: (rules: MfsFaultRule[]) => MfsFaultRule[]
 ): Promise<void> {
-	const state = await call('/state', MfsStateSchema);
-	const found = state.plcs.find((candidate) => candidate.id === plc);
-	if (!found) throw new Error(`The Mock PLC has no PLC "${plc}".`);
-	const rules = change(found.faults.rules ?? []);
-	if (rules.length > MAX_FAULT_RULES)
-		throw new Error(`A PLC takes at most ${MAX_FAULT_RULES} fault rules.`);
-	await mfsAction(`/plcs/${encodeURIComponent(plc)}/faults`, { rules });
+	return inTurn(async () => {
+		const state = await call('/state', MfsStateSchema);
+		const found = state.plcs.find((candidate) => candidate.id === plc);
+		if (!found) throw new Error(`The Mock PLC has no PLC "${plc}".`);
+		const rules = change(found.faults.rules ?? []);
+		if (rules.length > MAX_FAULT_RULES)
+			throw new Error(`A PLC takes at most ${MAX_FAULT_RULES} fault rules.`);
+		await mfsAction(`/plcs/${encodeURIComponent(plc)}/faults`, { rules });
+	});
+}
+
+/** Removes all fault rules of one PLC. It does not read them first, so it also works on rules it cannot read. */
+export function clearFaultRules(plc: string): Promise<void> {
+	return inTurn(() => mfsAction(`/plcs/${encodeURIComponent(plc)}/faults`, { rules: [] }));
 }
 
 /** The number of the newest entry, for asking only for newer ones. */
