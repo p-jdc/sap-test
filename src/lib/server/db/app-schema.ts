@@ -44,3 +44,15 @@ export const appPersonView = sqliteTable('app_person_view', {
 	technical: integer('technical', { mode: 'boolean' }).notNull(),
 	updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull()
 });
+
+/**
+ * The language a person chose for the app, with sign-in on: it follows them to another browser. No
+ * row means they have not chosen, and the browser's choice stays.
+ */
+export const appPersonLanguage = sqliteTable('app_person_language', {
+	userId: text('user_id')
+		.primaryKey()
+		.references(() => user.id, { onDelete: 'cascade' }),
+	language: text('language').notNull(),
+	updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull()
+});

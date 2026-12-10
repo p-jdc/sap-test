@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { runHref } from '#lib/client/links.js';
+	import { lang, t } from '#lib/client/view.svelte.js';
 	import { statusLabel } from '#lib/shared/format.js';
 	import { HISTORY_SHOWN, type TestStatus } from '#lib/shared/types.js';
 
@@ -10,13 +11,13 @@
 	const shown = $derived(history.slice(-max));
 </script>
 
-<span class="dots" aria-label="Run history, oldest to newest">
+<span class="dots" aria-label={t().history.label}>
 	{#each shown as h (h.runId)}
 		<a
 			href={runHref(h.runId)}
 			class="dot {h.status}"
-			title="{statusLabel(h.status)} – open this run"
-			aria-label="Run {h.runId}: {statusLabel(h.status)}"
+			title={t().history.dot(statusLabel(h.status, lang()))}
+			aria-label={t().history.dotLabel(h.runId, statusLabel(h.status, lang()))}
 		></a>
 	{/each}
 </span>

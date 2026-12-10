@@ -1,11 +1,13 @@
 // A run's result, worded for the people it is handed to: its title, durations that mean something
 // to them, and the text of "Report a problem".
 import { duration, isSignOut, statusLabel, when } from './format.js';
+import { texts } from './i18n/catalogue.js';
+import type { Lang } from './i18n/lang.js';
 import type { RunMeta, RunTest } from './types.js';
 
 /** What a run is called: the name a person gave it, else when it started. */
-export function runTitle(run: Pick<RunMeta, 'name' | 'startedAt'>): string {
-	return run.name ?? `Run from ${when(run.startedAt)}`;
+export function runTitle(run: Pick<RunMeta, 'name' | 'startedAt'>, lang: Lang = 'en'): string {
+	return run.name ?? texts(lang).handover.runFrom(when(run.startedAt, lang));
 }
 
 /** A test that did not do what it should: it failed, or its time ran out. */
@@ -27,8 +29,13 @@ export function summaryTests<T extends Pick<RunTest, 'setup' | 'status' | 'title
  * A duration for the plain view: under a second it says nothing to a person who tests a process,
  * so it is left out (`short`, by default nothing). With technical details every duration shows.
  */
-export function plainDuration(ms: number | undefined, technical: boolean, short = ''): string {
-	if (technical || ms === undefined || ms >= 1000) return duration(ms);
+export function plainDuration(
+	ms: number | undefined,
+	technical: boolean,
+	short = '',
+	lang: Lang = 'en'
+): string {
+	if (technical || ms === undefined || ms >= 1000) return duration(ms, lang);
 	return short;
 }
 
@@ -56,24 +63,25 @@ export interface ProblemInput {
  * The text "Report a problem" copies: first what a person saw, then what a developer needs to find
  * the test and the error without opening the app.
  */
-export function problemReport(input: ProblemInput): string {
+export function problemReport(input: ProblemInput, lang: Lang = 'en'): string {
 	const { run, test } = input;
+	const t = texts(lang).handover;
 	const error = (test.error?.message ?? '').replaceAll(ANSI, '').trim().split('\n');
 	const shown = error.slice(0, ERROR_LINES).map((line) => `  ${line}`);
 	if (error.length > ERROR_LINES) shown.push('  …');
 	return [
-		`Problem in the test "${test.title}"`,
+		t.problem(test.title),
 		'',
-		`Result: ${statusLabel(test.status)}`,
-		...(input.why ? [`What happened: ${input.why}`] : []),
-		...(input.step ? [`Step: ${input.step}`] : []),
-		...(input.system ? [`System: ${input.system}`] : []),
-		`When: ${when(run.startedAt)}`,
-		...(run.name ? [`Run: ${run.name}`] : []),
-		`Result page: ${input.link}`,
+		`${t.result}: ${statusLabel(test.status, lang)}`,
+		...(input.why ? [`${t.what}: ${input.why}`] : []),
+		...(input.step ? [`${t.step}: ${input.step}`] : []),
+		...(input.system ? [`${t.system}: ${input.system}`] : []),
+		`${t.when}: ${when(run.startedAt, lang)}`,
+		...(run.name ? [`${t.run}: ${run.name}`] : []),
+		`${t.page}: ${input.link}`,
 		'',
-		'For the developer',
-		`Test: ${test.file}:${test.line}`,
-		...(test.error?.message ? ['Error message:', ...shown] : [])
+		t.developer,
+		`${t.test}: ${test.file}:${test.line}`,
+		...(test.error?.message ? [`${t.error}:`, ...shown] : [])
 	].join('\n');
 }

@@ -147,6 +147,27 @@ test('an admin invites a member, who registers once, cannot change settings, is 
 	await member.reload();
 	await expect(technical(member)).toHaveAttribute('checked');
 
+	// So is the language.
+	const language = member.waitForResponse(
+		(r) => r.url().includes('/_app/remote/') && r.request().method() === 'POST'
+	);
+	await member.locator('ui5-select[data-language]').click();
+	await member.locator('ui5-option[data-lang="de"]').click();
+	await language;
+	await member.evaluate(() => {
+		localStorage.clear();
+	});
+	await member.reload();
+	await expect(member.getByText('Erste Schritte')).toBeVisible();
+	// Back to English, saved before the next page loads the person's choice again.
+	const english = member.waitForResponse(
+		(r) => r.url().includes('/_app/remote/') && r.request().method() === 'POST'
+	);
+	await member.locator('ui5-select[data-language]').click();
+	await member.locator('ui5-option[data-lang="en"]').click();
+	await english;
+	await expect(member.getByText('Getting started')).toBeVisible();
+
 	await member.goto(`${APP}/settings`);
 	await expect(member.getByText('Only an admin can change these settings.')).toBeVisible();
 	await expect(member.getByText('People')).toHaveCount(0);

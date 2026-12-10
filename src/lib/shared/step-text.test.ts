@@ -234,3 +234,86 @@ test.each<[FlowStep, string]>([
 ])('describes %o', (s, expected) => {
 	expect(describeStep(s)).toBe(expected);
 });
+
+// The same steps in German: the article follows the kind of control and the sentence's case.
+test.each<[Partial<FlowStep> & Pick<FlowStep, 'kind' | 'action'>, string]>([
+	[
+		{
+			kind: 'action',
+			action: 'click',
+			locator: loc('role', `getByRole('button', { name: 'Sichern' })`)
+		},
+		'Klicke auf die Schaltfläche „Sichern“'
+	],
+	[
+		{
+			kind: 'action',
+			action: 'fill',
+			value: '4711',
+			locator: loc('sid', `field("VBAK-VBELN")`, 'field')
+		},
+		'Gib „4711“ ins Feld „VBAK-VBELN“ ein'
+	],
+	[
+		{
+			kind: 'action',
+			action: 'fill',
+			value: '$SAP_USERNAME',
+			locator: loc('label', `getByLabel('User')`)
+		},
+		'Gib den SAP-Benutzer in „User“ ein'
+	],
+	[
+		{
+			kind: 'action',
+			action: 'selectOption',
+			value: 'Rot',
+			locator: loc('role', `getByRole('list')`)
+		},
+		'Wähle „Rot“ in der Liste aus'
+	],
+	[
+		{
+			kind: 'action',
+			action: 'uncheck',
+			locator: loc('role', `getByRole('checkbox', { name: 'Eilig' })`)
+		},
+		'Entferne den Haken beim Kontrollkästchen „Eilig“'
+	],
+	[
+		{
+			kind: 'assert',
+			action: 'toBeVisible',
+			locator: loc('role', `getByRole('link', { name: 'Weiter' })`)
+		},
+		'Prüfe, dass der Link „Weiter“ angezeigt wird'
+	],
+	[
+		{
+			kind: 'assert',
+			action: 'not.toHaveText',
+			value: 'Fehler',
+			locator: loc('role', `getByRole('status')`)
+		},
+		'Prüfe, dass die Statusanzeige „Fehler“ nicht anzeigt'
+	],
+	[
+		{ kind: 'assert', action: 'toHaveCount', value: '3', locator: loc('role', `getByRole('row')`) },
+		'Prüfe, dass die Zeile genau 3-mal vorkommt'
+	],
+	[{ kind: 'navigate', action: 'goto', value: 'https://example.org/x' }, 'Öffne example.org'],
+	[{ kind: 'wait', action: 'waitForTimeout', value: '1500' }, 'Warte 1,5 Sekunden'],
+	[{ kind: 'action', action: 'press', value: 'Enter' }, 'Drücke die Taste Enter'],
+	[{ kind: 'login', action: 'SAPLogin' }, 'Melde dich bei SAP an']
+])('in German: %o', (partial, expected) => {
+	expect(describeStep(step(partial), 'de')).toBe(expected);
+});
+
+test('a target the recorder noted is worded in German too', () => {
+	expect(targetText({ kind: 'ui5', display: 'x', shown: 'the "Go" button' }, 'de')).toBe(
+		'die Schaltfläche „Go“'
+	);
+	expect(targetText({ kind: 'ui5', display: 'x', shown: 'the "Go" button' })).toBe(
+		'the “Go” button'
+	);
+});

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Handle, Position, type NodeProps } from '@xyflow/svelte';
-	import { view } from '#lib/client/view.svelte.js';
+	import { lang, t, view } from '#lib/client/view.svelte.js';
 	import { duration, LOCATOR_LABEL, locatorColor } from '#lib/shared/format.js';
 	import { plainDuration } from '#lib/shared/handover.js';
 	import { describeStep } from '#lib/shared/step-text.js';
@@ -36,7 +36,9 @@
 		{#if view.technical}
 			<span class="action">{step.kind === 'group' ? step.value : step.action}</span>
 		{:else}
-			<span class="action plain" title={describeStep(step)}>{describeStep(step)}</span>
+			<span class="action plain" title={describeStep(step, lang())}>
+				{describeStep(step, lang())}
+			</span>
 		{/if}
 		{#if step.locator && view.technical}
 			<ui5-tag color-scheme={locatorColor(step.locator.kind)} hide-state-icon>
@@ -66,20 +68,23 @@
 		{#if view.technical}
 			<span>{step.hook ? 'beforeEach · ' : ''}line {step.line}</span>
 		{:else}
-			<span>{step.hook ? 'Before every test' : ''}</span>
+			<span>{step.hook ? t().flow.beforeEvery : ''}</span>
 		{/if}
 		{#if data.overlay && data.overlay.status !== 'pending' && data.overlay.status !== 'skipped'}
 			<span>
 				{status === 'running'
-					? 'running…'
+					? t().flow.stepRunning
 					: view.technical
-						? duration(data.overlay.duration)
-						: [status === 'failed' ? 'Failed' : 'Done', plainDuration(data.overlay.duration, false)]
+						? duration(data.overlay.duration, lang())
+						: [
+								status === 'failed' ? t().flow.stepFailed : t().flow.stepDone,
+								plainDuration(data.overlay.duration, false, '', lang())
+							]
 								.filter(Boolean)
 								.join(' · ')}
 			</span>
 		{:else if data.overlay?.status === 'skipped'}
-			<span>not reached</span>
+			<span>{t().flow.stepNotReached}</span>
 		{/if}
 	</div>
 </div>

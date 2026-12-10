@@ -135,3 +135,15 @@ describe('skipContext', () => {
 		expect(skipContext('demo/a.spec.ts', {})).toEqual({ systems: [], tests: [] });
 	});
 });
+
+test('says why a test was skipped in German', () => {
+	expect(skipText({ why: 'system', system: 'S/4HANA', settings: [] }, 'de')).toBe(
+		'Dieser Test lief nicht, weil die Verbindung zu S/4HANA nicht eingerichtet ist.'
+	);
+	expect(skipText({ why: 'system', system: 'SAP services (API)', settings: [] }, 'de')).toContain(
+		'SAP-Services (API)'
+	);
+	expect(skipText({ why: 'unknown' }, 'de')).toBe(
+		'Dieser Test wurde übersprungen, und der Lauf hat nicht festgehalten, warum.'
+	);
+});

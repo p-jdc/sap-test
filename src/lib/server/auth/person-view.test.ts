@@ -60,3 +60,19 @@ test('the choice goes with the person when they are removed', () => {
 	addPerson('a');
 	expect(store.technical('a')).toBeUndefined();
 });
+
+test('a language is kept per person, apart from "Technical details", and goes with them', () => {
+	addPerson('a');
+	addPerson('b');
+	expect(store.language('a')).toBeUndefined();
+	store.setLanguage('a', 'de');
+	expect(store.language('a')).toBe('de');
+	expect(store.language('b')).toBeUndefined();
+	// Choosing a language decides nothing about the view.
+	expect(store.technical('a')).toBeUndefined();
+	store.setLanguage('a', 'en');
+	expect(store.language('a')).toBe('en');
+	removePerson('a');
+	addPerson('a');
+	expect(store.language('a')).toBeUndefined();
+});

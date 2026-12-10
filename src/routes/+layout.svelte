@@ -5,20 +5,30 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { authClient } from '#lib/client/auth.js';
-	import { loadPersonView, setShowBrowser, setTechnical, view } from '#lib/client/view.svelte.js';
+	import {
+		loadPersonView,
+		setLanguage,
+		setShowBrowser,
+		setTechnical,
+		t,
+		view
+	} from '#lib/client/view.svelte.js';
 	import { getMe } from '#lib/remote/people.remote.js';
+	import { isLang, LANGUAGE_NAMES, LANGUAGES } from '#lib/shared/i18n/lang.js';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
 
+	/** `text` names the item's text in the catalogue (`nav`). */
 	type Item = { href: string; link: ReturnType<typeof resolve>; text: string; icon: string };
+	const label = (key: string) => t().nav[key] ?? key;
 	// What everyone does every day stands at the top level.
 	const TEST: Item[] = [
-		{ href: '/', link: resolve('/'), text: 'Home', icon: 'home' },
-		{ href: '/tests', link: resolve('/tests'), text: 'Tests', icon: 'process' },
-		{ href: '/runs', link: resolve('/runs'), text: 'Results', icon: 'history' },
-		{ href: '/processes', link: resolve('/processes'), text: 'Processes', icon: 'org-chart' },
-		{ href: '/recorder', link: resolve('/recorder'), text: 'Record a test', icon: 'record' }
+		{ href: '/', link: resolve('/'), text: 'home', icon: 'home' },
+		{ href: '/tests', link: resolve('/tests'), text: 'tests', icon: 'process' },
+		{ href: '/runs', link: resolve('/runs'), text: 'runs', icon: 'history' },
+		{ href: '/processes', link: resolve('/processes'), text: 'processes', icon: 'org-chart' },
+		{ href: '/recorder', link: resolve('/recorder'), text: 'recorder', icon: 'record' }
 	];
 	/**
 	 * The rest is grouped by job, each group one line until it is opened. `technical` groups are
@@ -28,36 +38,36 @@
 	const GROUPS: { id: string; text: string; icon: string; technical: boolean; items: Item[] }[] = [
 		{
 			id: 'import',
-			text: 'Bring tests in',
+			text: 'import',
 			icon: 'download',
 			technical: false,
 			items: [
-				{ href: '/octane', link: resolve('/octane'), text: 'Import from Octane', icon: 'download' },
-				{ href: '/uft', link: resolve('/uft'), text: 'Move from UFT', icon: 'journey-arrive' },
+				{ href: '/octane', link: resolve('/octane'), text: 'octane', icon: 'download' },
+				{ href: '/uft', link: resolve('/uft'), text: 'uft', icon: 'journey-arrive' },
 				{
 					href: '/signavio',
 					link: resolve('/signavio'),
-					text: 'Processes from Signavio',
+					text: 'signavio',
 					icon: 'workflow-tasks'
 				}
 			]
 		},
 		{
 			id: 'tools',
-			text: 'Tools',
+			text: 'tools',
 			icon: 'wrench',
 			technical: true,
 			items: [
-				{ href: '/mfs', link: resolve('/mfs'), text: 'Mock PLC', icon: 'machine' },
-				{ href: '/idoc', link: resolve('/idoc'), text: 'Mock IDoc', icon: 'inbox' },
-				{ href: '/odata', link: resolve('/odata'), text: 'Mock OData', icon: 'database' }
+				{ href: '/mfs', link: resolve('/mfs'), text: 'mfs', icon: 'machine' },
+				{ href: '/idoc', link: resolve('/idoc'), text: 'idoc', icon: 'inbox' },
+				{ href: '/odata', link: resolve('/odata'), text: 'odata', icon: 'database' }
 			]
 		}
 	];
 	const SETTINGS: Item = {
 		href: '/settings',
 		link: resolve('/settings'),
-		text: 'Settings',
+		text: 'settings',
 		icon: 'action-settings'
 	};
 	const NAV = [...TEST, ...GROUPS.flatMap((g) => g.items), SETTINGS];
@@ -113,12 +123,12 @@
 </script>
 
 <svelte:head>
-	<title>{NAV.find((n) => n.href === current)?.text ?? 'Home'} · SAP Test Lab</title>
+	<title>{t().shell.pageTitle(label(NAV.find((n) => n.href === current)?.text ?? 'home'))}</title>
 </svelte:head>
 
 {#snippet entry(item: Item)}
 	<ui5-side-navigation-item
-		text={item.text}
+		text={label(item.text)}
 		icon={item.icon}
 		data-href={item.href}
 		selected={current === item.href || undefined}
@@ -129,39 +139,54 @@
 	{@render children()}
 {:else}
 	<div class="shell">
-		<ui5-shellbar primary-title="SAP Test Lab" secondary-title="Run and check SAP tests">
+		<ui5-shellbar primary-title="SAP Test Lab" secondary-title={t().shell.subtitle}>
 			<ui5-button
 				icon="menu2"
 				slot="startButton"
 				onclick={() => (collapsed = !collapsed)}
-				tooltip="Show or hide the menu"
+				tooltip={t().shell.menu}
 			></ui5-button>
 			<ui5-shellbar-spacer slot="content"></ui5-shellbar-spacer>
 			<!-- The window opens on the machine that runs the app: with sign-in on that is a server,
 			     and the server ignores the request (showsBrowser in runner.ts). -->
 			{#if me?.auth === false}
-				<div
-					slot="content"
-					class="bar-switch"
-					title="Open a browser window when a test runs, so you can watch it"
-				>
-					<ui5-label for="show-browser">Show browser</ui5-label>
+				<div slot="content" class="bar-switch" title={t().shell.showBrowserHint}>
+					<ui5-label for="show-browser">{t().shell.showBrowser}</ui5-label>
 					<ui5-switch
 						id="show-browser"
-						accessible-name="Show browser"
+						accessible-name={t().shell.showBrowser}
 						checked={view.showBrowser || undefined}
 						onchange={(e: Event) => setShowBrowser((e.target as HTMLInputElement).checked)}
 					></ui5-switch>
 				</div>
 			{/if}
-			<div slot="content" class="bar-switch" title="Also show file names, code and logs">
-				<ui5-label for="technical">Technical details</ui5-label>
+			<div slot="content" class="bar-switch" title={t().shell.technicalHint}>
+				<ui5-label for="technical">{t().shell.technical}</ui5-label>
 				<ui5-switch
 					id="technical"
-					accessible-name="Technical details"
+					accessible-name={t().shell.technical}
 					checked={view.technical || undefined}
 					onchange={(e: Event) => setTechnical((e.target as HTMLInputElement).checked)}
 				></ui5-switch>
+			</div>
+			<!-- Named in both languages, so that a person who chose the other one still finds it. -->
+			<div slot="content" class="bar-switch">
+				<ui5-select
+					class="language"
+					accessible-name="Language / Sprache"
+					tooltip={t().shell.language}
+					data-language
+					onchange={(e: CustomEvent<{ selectedOption: HTMLElement }>) => {
+						const chosen = e.detail.selectedOption.dataset.lang;
+						if (isLang(chosen)) setLanguage(chosen);
+					}}
+				>
+					{#each LANGUAGES as language (language)}
+						<ui5-option data-lang={language} selected={view.language === language || undefined}>
+							{LANGUAGE_NAMES[language]}
+						</ui5-option>
+					{/each}
+				</ui5-select>
 			</div>
 		</ui5-shellbar>
 		<div class="body">
@@ -173,7 +198,7 @@
 					{@const here = group.items.some((item) => item.href === current)}
 					{#if !group.technical || view.technical || here}
 						<ui5-side-navigation-item
-							text={group.text}
+							text={label(group.text)}
 							icon={group.icon}
 							data-group={group.id}
 							unselectable
@@ -181,7 +206,7 @@
 						>
 							{#each group.items as item (item.href)}
 								<ui5-side-navigation-sub-item
-									text={item.text}
+									text={label(item.text)}
 									icon={item.icon}
 									data-href={item.href}
 									selected={current === item.href || undefined}
@@ -193,7 +218,7 @@
 				<!-- At the foot, apart from the daily work. -->
 				<ui5-side-navigation-item
 					slot="fixedItems"
-					text={SETTINGS.text}
+					text={label(SETTINGS.text)}
 					icon={SETTINGS.icon}
 					data-href={SETTINGS.href}
 					selected={current === SETTINGS.href || undefined}
@@ -203,7 +228,7 @@
 						slot="fixedItems"
 						icon="log"
 						data-action="sign-out"
-						text={`Sign out: ${me.user.name}${me.user.role === 'admin' ? ' (admin)' : ''}`}
+						text={t().shell.signOut(me.user.name, me.user.role === 'admin')}
 					></ui5-side-navigation-item>
 				{/if}
 			</ui5-side-navigation>
@@ -224,5 +249,8 @@
 	}
 	.bar-switch ui5-label {
 		color: var(--sapShell_TextColor);
+	}
+	.language {
+		width: 7.5rem;
 	}
 </style>

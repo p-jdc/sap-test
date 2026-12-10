@@ -3,44 +3,68 @@
 // choice is kept with the person (and starts by their role), so another browser shows it too;
 // without sign-in it is kept in this browser. The browser's copy is what a page starts with.
 //
+// The language works the same way: kept with the person with sign-in on, else in the browser. A
+// person who never chose gets English; the browser's own language does not decide while only part
+// of the app speaks German (#169).
+//
 // "Show browser" opens a browser window for every test run started from this browser, so a person
 // can watch the test work. Without it tests run unseen. It is offered with sign-in off only, and
 // kept in the browser.
-import { getMe, setMyTechnical } from '#lib/remote/people.remote.js';
+import { setLanguage as setUi5Language } from '@ui5/webcomponents-base/dist/config/Language.js';
+import { getMe, setMyLanguage, setMyTechnical } from '#lib/remote/people.remote.js';
+import { texts, type Catalogue } from '#lib/shared/i18n/catalogue.js';
+import { isLang, type Lang } from '#lib/shared/i18n/lang.js';
 
 const TECHNICAL = 'sap-test-lab.technical';
 const SHOW_BROWSER = 'sap-test-lab.show-browser';
+const LANGUAGE = 'sap-test-lab.language';
 
-function stored(key: string): boolean {
+function read(key: string): string | null {
 	try {
-		return localStorage.getItem(key) === '1';
+		return localStorage.getItem(key);
 	} catch {
 		// Storage can be blocked (private window); the switch then lasts for this page only.
-		return false;
+		return null;
 	}
 }
 
-function store(key: string, on: boolean) {
+function store(key: string, value: string) {
 	try {
-		localStorage.setItem(key, on ? '1' : '0');
+		localStorage.setItem(key, value);
 	} catch {
-		// See stored().
+		// See read().
 	}
 }
+
+const storedLanguage = read(LANGUAGE);
 
 export const view = $state({
-	technical: stored(TECHNICAL),
-	showBrowser: stored(SHOW_BROWSER)
+	technical: read(TECHNICAL) === '1',
+	showBrowser: read(SHOW_BROWSER) === '1',
+	language: isLang(storedLanguage) ? storedLanguage : 'en'
 });
+
+/** The texts of the language chosen now; a page that reads them follows a change at once. */
+export const t = (): Catalogue => texts(view.language);
+
+/** The language chosen now, for the shared helpers that word dates, durations and sentences. */
+export const lang = (): Lang => view.language;
+
+/** UI5's own texts (dates in pickers, "No data") and the page's language follow the choice. */
+function applyLanguage(language: Lang) {
+	document.documentElement.lang = language;
+	void setUi5Language(language);
+}
+applyLanguage(view.language);
 
 /** Whether the choice is also kept with the signed-in person. */
 let personal = false;
-/** Whether the person has used the switch since the app loaded. */
-let touched = false;
+/** Whether the person has used a switch since the app loaded. */
+const touched = { technical: false, language: false };
 
 /**
- * Takes over the signed-in person's choice, once when the app loads. Signed out, or with sign-in
- * off, the browser's own choice stays.
+ * Takes over the signed-in person's choices, once when the app loads. Signed out, or with sign-in
+ * off, the browser's own choices stay.
  */
 export async function loadPersonView() {
 	try {
@@ -48,26 +72,39 @@ export async function loadPersonView() {
 		if (me.technical === null) return;
 		personal = true;
 		// A choice made while this was loading is the newer one: it is kept and saved.
-		if (touched) {
-			void setMyTechnical(view.technical).catch(() => null);
-			return;
+		if (touched.technical) void setMyTechnical(view.technical).catch(() => null);
+		else {
+			view.technical = me.technical;
+			store(TECHNICAL, me.technical ? '1' : '0');
 		}
-		view.technical = me.technical;
-		store(TECHNICAL, me.technical);
+		if (touched.language) void setMyLanguage(view.language).catch(() => null);
+		else if (isLang(me.language)) {
+			view.language = me.language;
+			store(LANGUAGE, me.language);
+			applyLanguage(me.language);
+		}
 	} catch {
 		// Signed out (401): the sign-in page shows, and the app loads again after it.
 	}
 }
 
 export function setTechnical(on: boolean) {
-	touched = true;
+	touched.technical = true;
 	view.technical = on;
-	store(TECHNICAL, on);
+	store(TECHNICAL, on ? '1' : '0');
 	// A choice that could not be saved still holds in this browser.
 	if (personal) void setMyTechnical(on).catch(() => null);
 }
 
+export function setLanguage(language: Lang) {
+	touched.language = true;
+	view.language = language;
+	store(LANGUAGE, language);
+	applyLanguage(language);
+	if (personal) void setMyLanguage(language).catch(() => null);
+}
+
 export function setShowBrowser(on: boolean) {
 	view.showBrowser = on;
-	store(SHOW_BROWSER, on);
+	store(SHOW_BROWSER, on ? '1' : '0');
 }

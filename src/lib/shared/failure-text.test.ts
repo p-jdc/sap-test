@@ -393,3 +393,17 @@ test('a run of an older version of the test file does not borrow the step now on
 		failureOf(clicks, clickRun({ error: { message: other, line: 5, file: 'b.spec.ts' } })).why
 	).toBe('The “Post” button did not appear, so the step could not be done.');
 });
+
+test('says why in German', () => {
+	const said = check('toHaveText', [STATUS, 'Expected: "Done"', 'Received: "Open"']);
+	expect(describeFailure(said, undefined, 'de')).toBe(
+		'Die Statusanzeige sollte „Done“ anzeigen, aber angezeigt wurde „Open“.'
+	);
+	const hidden = check('toBeVisible', [SAVE, 'Expected: visible', 'Received: hidden']);
+	expect(describeFailure(hidden, undefined, 'de')).toBe(
+		'Die Schaltfläche „Save“ sollte sichtbar sein, war aber nicht sichtbar.'
+	);
+	expect(describeFailure('Test timeout of 30000ms exceeded.', undefined, 'de')).toBe(
+		'Der Test dauerte länger als die erlaubten 30 Sekunden und wurde gestoppt.'
+	);
+});

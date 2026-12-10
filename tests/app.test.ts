@@ -450,6 +450,41 @@ test('a failed test says what was expected and what the screen showed instead', 
 	await expect(summary).toBeVisible();
 });
 
+test('the app speaks German once chosen, keeps it, and says in German why a test failed', async ({
+	page
+}) => {
+	await page.goto('/');
+	await expect(page.getByText('Getting started')).toBeVisible();
+	await page.locator('ui5-select[data-language]').click();
+	await page.locator('ui5-option[data-lang="de"]').click();
+	await expect(page.getByText('Erste Schritte')).toBeVisible();
+	await expect(page.locator('ui5-button', { hasText: 'Alle Tests ausführen' })).toBeVisible();
+	await expect(page.locator('ui5-side-navigation-item[text="Ergebnisse"]')).toBeVisible();
+	await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+	// The choice survives a reload.
+	await page.reload();
+	await expect(page.getByText('Erste Schritte')).toBeVisible();
+
+	await page.goto(
+		'/flow?key=' +
+			encodeURIComponent('_demo/order-form.spec.ts::demo: intentional failure (shows trace)')
+	);
+	await page.locator('ui5-button', { hasText: 'Diesen Test ausführen' }).click();
+	await expect(page.getByText('Test: Fehlgeschlagen')).toBeVisible({ timeout: 30_000 });
+	const expected =
+		'Die Statusanzeige sollte „Sales order 4711 created“ anzeigen, aber angezeigt wurde „Fill all fields“.';
+	await expect(page.locator('.svelte-flow__node .node.failed')).toContainText(expected);
+	await expect(
+		page.locator('.svelte-flow__node', { hasText: 'Klicke auf die Schaltfläche „Save“' })
+	).toHaveCount(1);
+	await page.getByRole('link', { name: 'Ganzen Lauf öffnen' }).click();
+	await expect(page.locator('ui5-message-strip', { hasText: expected })).toContainText(
+		'Der Test hielt bei diesem Schritt an: Prüfe, dass die Statusanzeige „Sales order 4711 created“ anzeigt'
+	);
+	// A decimal comma in the duration.
+	await expect(page.getByText(/^\d+,\d s$/).first()).toBeVisible();
+});
+
 test('settings page lists the settings without showing values', async ({ page }) => {
 	await page.goto('/settings');
 	await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();

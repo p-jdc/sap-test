@@ -2,13 +2,14 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import QualityHelp from '#lib/components/QualityHelp.svelte';
+	import Sentence from '#lib/components/Sentence.svelte';
 	import StatusTag from '#lib/components/StatusTag.svelte';
 	import { flowHref, recorderHref, testsHref } from '#lib/client/links.js';
 	import { runAndOpen } from '#lib/client/run-actions.js';
-	import { view } from '#lib/client/view.svelte.js';
-	import { kindLabel, SURFACE_LABEL, specName } from '#lib/shared/format.js';
+	import { lang, t, view } from '#lib/client/view.svelte.js';
+	import { kindLabel, specName } from '#lib/shared/format.js';
 	import { isInternal, searchSpecs } from '#lib/shared/internal.js';
-	import { QUALITY_NONE, qualityHint } from '#lib/shared/quality.js';
+	import { qualityHint } from '#lib/shared/quality.js';
 	import { getSpecs, getSystems } from '#lib/remote/specs.remote.js';
 	import { getRuns, getStability } from '#lib/remote/runs.remote.js';
 	import type { SpecFile, Surface } from '#lib/shared/types.js';
@@ -60,7 +61,7 @@
 	]);
 	const title = (group: string) => {
 		const surface = SURFACES.find((s) => surfaceGroup(s) === group);
-		if (surface) return SURFACE_LABEL[surface];
+		if (surface) return kindLabel(surface, undefined, lang());
 		return systems.current?.find((s) => s.id === group)?.title ?? group;
 	};
 	const counts = $derived(
@@ -79,8 +80,9 @@
 	// A search can leave only some tests of a file; its Run button then runs the ones shown.
 	const sizes = $derived(new Map(listed.map((f) => [f.file, f.tests.length])));
 	const shown = (f: SpecFile) =>
-		f.tests.length === sizes.get(f.file) ? [f.file] : f.tests.map((t) => `${f.file}:${t.line}`);
-	const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+		f.tests.length === sizes.get(f.file)
+			? [f.file]
+			: f.tests.map((test) => `${f.file}:${test.line}`);
 	const lastStatus = $derived(
 		new Map((stab.current?.rows ?? []).map((r) => [r.key, r.lastStatus]))
 	);
@@ -97,12 +99,12 @@
 </script>
 
 <div class="page-head">
-	<ui5-title level="H2">Tests</ui5-title>
+	<ui5-title level="H2">{t().tests.title}</ui5-title>
 	{#if filters.length > 2}
-		<ui5-segmented-button onselection-change={onFilter} accessible-name="Filter by system">
+		<ui5-segmented-button onselection-change={onFilter} accessible-name={t().tests.filter}>
 			{#each filters as f (f)}
 				<ui5-segmented-button-item data-value={f} selected={filter === f || undefined}>
-					{f === ALL ? 'All' : title(f)} ({f === ALL ? total : (counts.get(f) ?? 0)})
+					{f === ALL ? t().tests.all : title(f)} ({f === ALL ? total : (counts.get(f) ?? 0)})
 				</ui5-segmented-button-item>
 			{/each}
 		</ui5-segmented-button>
@@ -112,8 +114,8 @@
 		class="search"
 		type="Search"
 		value={q}
-		placeholder="Search tests"
-		accessible-name="Search tests by name"
+		placeholder={t().tests.search}
+		accessible-name={t().tests.searchName}
 		show-clear-icon
 		oninput={(e: Event) => show({ q: (e.target as HTMLInputElement).value })}
 	>
@@ -123,7 +125,7 @@
 		icon="refresh"
 		design="Transparent"
 		onclick={() => specs.refresh()}
-		tooltip="Look for new tests"
+		tooltip={t().tests.lookForNew}
 	></ui5-button>
 </div>
 
@@ -134,28 +136,28 @@
 {#if !specs.current}
 	<ui5-busy-indicator active size="L" class="page-busy"></ui5-busy-indicator>
 {:else if files.length === 0 && q.trim()}
-	<ui5-illustrated-message name="NoSearchResults" title-text="No test matches “{q.trim()}”">
+	<ui5-illustrated-message name="NoSearchResults" title-text={t().tests.noMatch(q.trim())}>
 		<span slot="subtitle">
-			The search looks at the names of the tests{filter === ALL ? '' : ` in ${title(filter)}`}.
-			<a href={testsHref()}>Show all tests</a>
+			{t().tests.searchLooks(filter === ALL ? undefined : title(filter))}
+			<a href={testsHref()}>{t().tests.showAll}</a>
 		</span>
 	</ui5-illustrated-message>
 {:else if files.length === 0}
-	<ui5-illustrated-message name="NoData" title-text="No tests here">
+	<ui5-illustrated-message name="NoData" title-text={t().tests.noTests}>
 		<span slot="subtitle">
-			<a href={recorderHref()}>Record a test</a> to get started{view.technical
-				? ', or add a spec under sap-tests/tests'
-				: ''}.
+			<Sentence text={t().tests.getStarted(view.technical)} parts={{ record }} />
 		</span>
 	</ui5-illustrated-message>
 {/if}
+
+{#snippet record()}<a href={recorderHref()}>{t().tests.record}</a>{/snippet}
 
 {#each files as file (file.file)}
 	{@const name = nameOf(file)}
 	<ui5-panel header-text={name} class="file-panel" collapsed={closed || undefined}>
 		<div slot="header" class="file-head">
 			<ui5-title level="H5">{name}</ui5-title>
-			<ui5-tag hide-state-icon>{kindLabel(file.surface, file.systemTitle)}</ui5-tag>
+			<ui5-tag hide-state-icon>{kindLabel(file.surface, file.systemTitle, lang())}</ui5-tag>
 			<span class="spacer"></span>
 			<ui5-button
 				icon="play"
@@ -166,30 +168,29 @@
 					void run(shown(file));
 				}}
 			>
-				Run {file.tests.length === 1 ? 'this test' : `these ${file.tests.length} tests`}
+				{t().tests.runFile(file.tests.length)}
 			</ui5-button>
 		</div>
 		{#if file.parseError}
 			<ui5-message-strip design="Negative" hide-close-button>
-				This test could not be read, so it is not listed. Someone who writes the tests needs to fix
-				it{view.technical ? `: ${file.parseError}` : '.'}
+				{t().tests.parseError(view.technical ? file.parseError : undefined)}
 			</ui5-message-strip>
 		{/if}
 		{#each file.issues as issue (issue.rule + issue.line)}
 			<ui5-message-strip design="Critical" hide-close-button>
-				{view.technical ? `Line ${issue.line}: ` : ''}{issue.message}
+				{view.technical ? t().common.line(issue.line) : ''}{issue.message}
 			</ui5-message-strip>
 		{/each}
 		<ui5-table overflow-mode="Popin">
 			<ui5-table-header-row slot="headerRow">
 				<!-- Fixed widths for the short columns, so the title gets the rest and every file's table lines up. -->
-				<ui5-table-header-cell min-width="260px">Test</ui5-table-header-cell>
-				<ui5-table-header-cell width="5rem">Steps</ui5-table-header-cell>
+				<ui5-table-header-cell min-width="260px">{t().common.test}</ui5-table-header-cell>
+				<ui5-table-header-cell width="5rem">{t().tests.steps}</ui5-table-header-cell>
 				<ui5-table-header-cell width="13rem">
-					<span class="row">Quality check <QualityHelp /></span>
+					<span class="row">{t().tests.quality} <QualityHelp /></span>
 				</ui5-table-header-cell>
-				<ui5-table-header-cell width="8rem">Last result</ui5-table-header-cell>
-				<ui5-table-header-cell width="15rem">Actions</ui5-table-header-cell>
+				<ui5-table-header-cell width="8rem">{t().common.lastResult}</ui5-table-header-cell>
+				<ui5-table-header-cell width="15rem">{t().tests.actions}</ui5-table-header-cell>
 			</ui5-table-header-row>
 			{#each file.tests as test, i (test.key + i)}
 				{@const errors = test.issues.filter((i) => i.severity === 'error').length}
@@ -201,7 +202,7 @@
 							<a href={flowHref(test.key)}>{test.title}</a>
 							{#if view.technical}
 								<div class="muted">
-									line {test.line}{test.dynamic ? ' · title generated at run time' : ''}
+									{t().tests.lineOf(test.line, !!test.dynamic)}
 								</div>
 							{/if}
 						</div>
@@ -210,22 +211,22 @@
 					<ui5-table-cell>
 						<div class="row">
 							{#if errors}
-								<ui5-tag design="Negative" title={qualityHint('error')}>
-									{plural(errors, 'problem')}
+								<ui5-tag design="Negative" title={qualityHint('error', lang())}>
+									{t().quality.count('error', errors)}
 								</ui5-tag>
 							{/if}
 							{#if warnings}
-								<ui5-tag design="Critical" title={qualityHint('warning')}>
-									{plural(warnings, 'warning')}
+								<ui5-tag design="Critical" title={qualityHint('warning', lang())}>
+									{t().quality.count('warning', warnings)}
 								</ui5-tag>
 							{/if}
 							{#if infos}
-								<ui5-tag design="Information" title={qualityHint('info')}>
-									{plural(infos, 'tip')}
+								<ui5-tag design="Information" title={qualityHint('info', lang())}>
+									{t().quality.count('info', infos)}
 								</ui5-tag>
 							{/if}
 							{#if !test.issues.length}
-								<ui5-tag design="Positive" title={QUALITY_NONE}>No issues</ui5-tag>
+								<ui5-tag design="Positive" title={t().quality.none}>{t().tests.noIssues}</ui5-tag>
 							{/if}
 						</div>
 					</ui5-table-cell>
@@ -233,14 +234,14 @@
 					<ui5-table-cell>
 						<div class="row">
 							<ui5-button icon="process" onclick={() => goto(flowHref(test.key))}>
-								View steps
+								{t().tests.viewSteps}
 							</ui5-button>
 							<ui5-button
 								icon="play"
 								disabled={busy || undefined}
 								onclick={() => run([`${file.file}:${test.line}`])}
 							>
-								Run
+								{t().tests.run}
 							</ui5-button>
 						</div>
 					</ui5-table-cell>
@@ -251,10 +252,7 @@
 {/each}
 
 {#if hidden > 0}
-	<p class="muted hidden-note">
-		{hidden} file{hidden === 1 ? '' : 's'} with tests of the app's own tools
-		{hidden === 1 ? 'is' : 'are'} not listed. “Technical details” in the top bar shows them.
-	</p>
+	<p class="muted hidden-note">{t().tests.hidden(hidden)}</p>
 {/if}
 
 <style>

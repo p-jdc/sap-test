@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { runFileHref, runHref, runsHref } from '#lib/client/links.js';
+	import { lang, t as catalogue } from '#lib/client/view.svelte.js';
 	import { failureOf } from '#lib/shared/failure-text.js';
 	import { matchFlow } from '#lib/shared/flow-match.js';
 	import { kindLabel, scopeLabel, statusLabel, when } from '#lib/shared/format.js';
@@ -27,15 +28,20 @@
 		...new Set(
 			tests.flatMap((t) => {
 				const spec = specs.current?.find((f) => f.file === t.file);
-				return spec ? [kindLabel(spec.surface, spec.systemTitle)] : [];
+				return spec ? [kindLabel(spec.surface, spec.systemTitle, lang())] : [];
 			})
 		)
 	]);
-	const failure = (t: RunTest) => failureOf(matchFlow(specTests, run?.tests ?? [], t.key).test, t);
+	const failure = (t: RunTest) =>
+		failureOf(matchFlow(specTests, run?.tests ?? [], t.key).test, t, lang());
 	const env = getEnvStatus();
 	const skipped = (t: RunTest) =>
 		skipText(
-			skipWhy(t, skipContext(t.file, { specs: specs.current, env: env.current, tests: run?.tests }))
+			skipWhy(
+				t,
+				skipContext(t.file, { specs: specs.current, env: env.current, tests: run?.tests })
+			),
+			lang()
 		);
 	const screen = (t: RunTest) => t.attachments.find((a) => a.contentType.startsWith('image/'));
 	const took = $derived(
@@ -44,81 +50,83 @@
 </script>
 
 {#if query.error}
-	<ui5-illustrated-message name="NoSearchResults" title-text="This result no longer exists">
-		<span slot="subtitle"><a href={runsHref()}>See all results</a></span>
+	<ui5-illustrated-message name="NoSearchResults" title-text={catalogue().common.resultGone}>
+		<span slot="subtitle"><a href={runsHref()}>{catalogue().common.seeAllResults}</a></span>
 	</ui5-illustrated-message>
 {:else if run && specs.current}
 	<div class="page-head no-print">
-		<a href={runHref(id)}>Back to the result</a>
+		<a href={runHref(id)}>{catalogue().summary.back}</a>
 		<span class="spacer"></span>
 		<ui5-button icon="print" design="Emphasized" onclick={() => window.print()}>
-			Print or save as PDF
+			{catalogue().summary.print}
 		</ui5-button>
 	</div>
 
 	<article class="summary">
-		<h1>{runTitle(run)}</h1>
+		<h1>{runTitle(run, lang())}</h1>
 		{#if run.note}<p class="note">{run.note}</p>{/if}
 
 		<dl>
-			<dt>Result</dt>
-			<dd class={['status', run.status]}>{statusLabel(run.status)}</dd>
-			<dt>Tests</dt>
-			<dd>
-				{run.stats.passed} passed · {run.stats.failed} failed · {run.stats.skipped} skipped
-			</dd>
-			<dt>Started</dt>
-			<dd>{when(run.startedAt)}</dd>
+			<dt>{catalogue().common.result}</dt>
+			<dd class={['status', run.status]}>{statusLabel(run.status, lang())}</dd>
+			<dt>{catalogue().common.tests}</dt>
+			<dd>{catalogue().common.counts(run.stats)}</dd>
+			<dt>{catalogue().summary.started}</dt>
+			<dd>{when(run.startedAt, lang())}</dd>
 			{#if took !== undefined}
-				<dt>Took</dt>
-				<dd>{plainDuration(took, false, 'under a second')}</dd>
+				<dt>{catalogue().common.took}</dt>
+				<dd>{plainDuration(took, false, catalogue().common.underSecond, lang())}</dd>
 			{/if}
-			<dt>What ran</dt>
-			<dd>{scopeLabel(run.files)}</dd>
+			<dt>{catalogue().summary.whatRan}</dt>
+			<dd>{scopeLabel(run.files, lang())}</dd>
 			{#if systems.length}
-				<dt>Tested on</dt>
+				<dt>{catalogue().summary.testedOn}</dt>
 				<dd>{systems.join(', ')}</dd>
 			{/if}
 		</dl>
 
 		{#if run.status === 'running'}
-			<p class="muted">This run has not finished yet; the results below are not final.</p>
+			<p class="muted">{catalogue().summary.notFinal}</p>
 		{/if}
 
 		<table>
 			<thead>
-				<tr><th>Test</th><th>Result</th><th class="num">Took</th></tr>
+				<tr>
+					<th>{catalogue().common.test}</th>
+					<th>{catalogue().common.result}</th>
+					<th class="num">{catalogue().common.took}</th>
+				</tr>
 			</thead>
 			<tbody>
 				{#each tests as t (t.testId)}
+					{@const texts = catalogue()}
 					{@const f = didFail(t) && t.error ? failure(t) : null}
 					{@const picture = didFail(t) ? screen(t) : undefined}
 					{@const detail = !!f || !!picture || t.setup === true || t.status === 'skipped'}
 					<tr class={{ last: !detail }}>
-						<td>{t.setup ? 'Signing in' : t.title}</td>
+						<td>{t.setup ? texts.summary.signingIn : t.title}</td>
 						<td class={['status', t.status]}>
-							{statusLabel(t.status)}{t.expectedFailure ? ' (failed as expected)' : ''}
+							{statusLabel(t.status, lang())}{t.expectedFailure
+								? texts.summary.expectedFailure
+								: ''}
 						</td>
-						<td class="num">{plainDuration(t.duration, false)}</td>
+						<td class="num">{plainDuration(t.duration, false, '', lang())}</td>
 					</tr>
 					{#if detail}
 						<tr class="detail last">
 							<td colspan="3">
 								{#if t.setup}
-									<p>Signing in failed, so the tests that need it did not run.</p>
+									<p>{texts.summary.signInFailed}</p>
 								{:else if t.status === 'skipped'}
 									<p>{skipped(t)}</p>
 								{:else if f?.why}
 									<p><strong>{f.why}</strong></p>
 								{:else if f}
-									<p>This test did not finish successfully.</p>
+									<p>{texts.common.notFinished}</p>
 								{/if}
-								{#if f?.step}<p>It stopped at this step: {f.step}</p>{/if}
+								{#if f?.step}<p>{texts.common.stoppedAt(f.step)}</p>{/if}
 								{#if picture}
-									<img
-										src={runFileHref(id, picture.path)}
-										alt="The screen when {t.title} stopped"
-									/>
+									<img src={runFileHref(id, picture.path)} alt={texts.summary.screen(t.title)} />
 								{/if}
 							</td>
 						</tr>
@@ -128,11 +136,11 @@
 		</table>
 
 		{#if run.tests.some((t) => t.detailsRemoved)}
-			<p class="muted">
-				This run is older: the steps and error messages of its tests were removed to save space.
-			</p>
+			<p class="muted">{catalogue().summary.detailsRemoved}</p>
 		{/if}
-		<p class="muted foot">SAP Test Lab · summary made {when(new Date().toISOString())}</p>
+		<p class="muted foot">
+			{catalogue().summary.made(when(new Date().toISOString(), lang()))}
+		</p>
 	</article>
 {:else}
 	<ui5-busy-indicator active size="L" class="page-busy"></ui5-busy-indicator>

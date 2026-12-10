@@ -16,7 +16,7 @@
 		traceHref
 	} from '#lib/client/links.js';
 	import { errorMessage } from '#lib/client/run-actions.js';
-	import { view } from '#lib/client/view.svelte.js';
+	import { lang, t, view } from '#lib/client/view.svelte.js';
 	import { describeFailure, failureOf } from '#lib/shared/failure-text.js';
 	import { matchFlow } from '#lib/shared/flow-match.js';
 	import { overlaySteps } from '#lib/shared/flow-overlay.js';
@@ -55,13 +55,13 @@
 	/** Findings on the whole spec file, such as a missing reviewer; not tied to a step. */
 	const specFile = $derived(specs.current?.find((f) => f.file === test?.file));
 	const fileIssues = $derived(specFile?.issues ?? []);
-	const quality = $derived(test ? qualitySummary(test.issues) : undefined);
-	const kind = $derived(test ? kindLabel(test.surface, specFile?.systemTitle) : '');
+	const quality = $derived(test ? qualitySummary(test.issues, lang()) : undefined);
+	const kind = $derived(test ? kindLabel(test.surface, specFile?.systemTitle, lang()) : '');
 	const runTest = $derived(flow.runTest);
 	const source = $derived(test ? getSpecSource(test.file) : undefined);
 	const overlay = $derived(test ? overlaySteps(test.steps, runTest) : {});
 	/** The failed step and why it failed, in words. */
-	const failure = $derived(test && runTest ? failureOf(test, runTest) : {});
+	const failure = $derived(test && runTest ? failureOf(test, runTest, lang()) : {});
 
 	// The live stream ends with the run; refresh the run list so `active` clears and the picker updates.
 	$effect(() => {
@@ -105,11 +105,11 @@
 				type: 'terminal',
 				position: { x: 0, y: y(steps.length) },
 				data: {
-					label: end ? `Test ${statusLabel(end).toLowerCase()}` : 'End',
+					label: t().flow.end(end ? statusLabel(end, lang()) : undefined),
 					sub:
 						runTest?.duration === undefined
 							? undefined
-							: plainDuration(runTest.duration, view.technical) || undefined,
+							: plainDuration(runTest.duration, view.technical, '', lang()) || undefined,
 					status: end
 				},
 				draggable: false
@@ -173,8 +173,8 @@
 </script>
 
 {#if specs.current && !test && (!runId || run || runQuery?.error)}
-	<ui5-illustrated-message name="NoSearchResults" title-text="This test no longer exists">
-		<span slot="subtitle"><a href={testsHref()}>Back to all tests</a></span>
+	<ui5-illustrated-message name="NoSearchResults" title-text={t().flow.gone}>
+		<span slot="subtitle"><a href={testsHref()}>{t().flow.back}</a></span>
 	</ui5-illustrated-message>
 {:else if test}
 	<div class="page-head">
@@ -183,36 +183,36 @@
 			{#if view.technical}
 				<div class="muted mono">{test.file}:{test.line}</div>
 			{:else}
-				<div class="muted">
-					What this test does, step by step, from top to bottom{runTest
-						? ', and how each step went'
-						: ''}
-				</div>
+				<div class="muted">{t().flow.subtitle(!!runTest)}</div>
 			{/if}
 		</div>
 		<ui5-tag hide-state-icon>{kind}</ui5-tag>
 		{#if test.dynamic && view.technical}
-			<ui5-tag hide-state-icon design="Information">generated title</ui5-tag>
+			<ui5-tag hide-state-icon design="Information">{t().flow.generatedTitle}</ui5-tag>
 		{/if}
 		<span class="spacer"></span>
-		<ui5-label for="run-picker" show-colon>Show the run from</ui5-label>
+		<ui5-label for="run-picker" show-colon>{t().flow.showRun}</ui5-label>
 		<ui5-select id="run-picker" onchange={pickRun} style="min-width: 260px">
 			{#each runs.current?.runs ?? [] as r (r.id)}
 				<ui5-option data-id={r.id} selected={r.id === runId || undefined}>
-					{r.id === active ? '● live · ' : ''}{r.name ? `${r.name} · ` : ''}{when(r.startedAt)} · {statusLabel(
-						r.status
-					)}
+					{r.id === active ? `${t().flow.live} · ` : ''}{r.name ? `${r.name} · ` : ''}{when(
+						r.startedAt,
+						lang()
+					)} · {statusLabel(r.status, lang())}
 				</ui5-option>
 			{/each}
 			<!-- The list holds the newest runs only; a run opened from further back still shows. -->
 			{#if run && !runs.current?.runs.some((r) => r.id === run.id)}
 				<ui5-option data-id={run.id} selected>
-					{run.name ? `${run.name} · ` : ''}{when(run.startedAt)} · {statusLabel(run.status)}
+					{run.name ? `${run.name} · ` : ''}{when(run.startedAt, lang())} · {statusLabel(
+						run.status,
+						lang()
+					)}
 				</ui5-option>
 			{/if}
 		</ui5-select>
 		<ui5-button icon="play" design="Emphasized" onclick={runThis} disabled={!!active || undefined}>
-			Run this test
+			{t().flow.runThis}
 		</ui5-button>
 	</div>
 
@@ -221,14 +221,12 @@
 	{/if}
 	{#if runTest?.detailsRemoved}
 		<ui5-message-strip design="Information" hide-close-button>
-			The selected run is older, so how each step went was removed to save space. The result of the
-			test is kept. Pick a newer run or press “Run this test”.
+			{t().flow.detailsRemoved}
 		</ui5-message-strip>
 	{/if}
 	{#if run && !runTest}
 		<ui5-message-strip design="Information" hide-close-button>
-			This test was not part of the selected run, so the steps show no results. Pick another run or
-			press “Run this test”.
+			{t().flow.notInRun}
 		</ui5-message-strip>
 	{/if}
 
@@ -258,30 +256,28 @@
 					<div class="row">
 						<StatusTag status={runTest.running ? 'running' : runTest.status} />
 						<span class="muted">
-							{plainDuration(runTest.duration, view.technical)}{runTest.retry
-								? ` · retry ${runTest.retry}`
+							{plainDuration(runTest.duration, view.technical, '', lang())}{runTest.retry
+								? t().flow.retry(runTest.retry)
 								: ''}
 						</span>
-						{#if run}<a href={runHref(run.id)}>Open the whole run</a>{/if}
+						{#if run}<a href={runHref(run.id)}>{t().flow.openRun}</a>{/if}
 					</div>
 					{#if runTest.error && view.technical}
 						<pre class="log">{runTest.error.message}</pre>
 					{:else if runTest.error}
 						{#if failure.why}<strong class="why">{failure.why}</strong>{/if}
-						<span>
-							The test stopped at the step marked in red. The steps after it were not reached.
-						</span>
+						<span>{t().flow.stoppedRed}</span>
 						{#if screenshot && run}
 							<a target="_blank" rel="noreferrer" href={runFileHref(run.id, screenshot.path)}>
 								<img
 									class="shot"
 									src={runFileHref(run.id, screenshot.path)}
-									alt="The screen when the test stopped"
+									alt={t().flow.screen}
 								/>
 							</a>
 						{/if}
 						<details>
-							<summary>Show the error message</summary>
+							<summary>{t().common.showError}</summary>
 							<pre class="log">{runTest.error.message}</pre>
 						</details>
 					{/if}
@@ -292,19 +288,19 @@
 									target="_blank"
 									rel="noreferrer"
 									href={reportHref(run.id, runTest.testId)}
-									title="This test case in Playwright's HTML report"
+									title={t().common.playwrightResultTitle}
 								>
-									Playwright result
+									{t().common.playwrightResult}
 								</a>
 							{/if}
 							{#if trace && run?.hasReport}
 								<a target="_blank" rel="noreferrer" href={traceHref(run.id, trace.path)}>
-									Replay step by step
+									{t().flow.replay}
 								</a>
 							{/if}
 							{#if screenshot && run}
 								<a target="_blank" rel="noreferrer" href={runFileHref(run.id, screenshot.path)}>
-									Screenshot
+									{t().flow.screenshot}
 								</a>
 							{/if}
 						</div>
@@ -319,65 +315,67 @@
 							? selected.kind === 'group'
 								? selected.value
 								: selected.action
-							: describeStep(selected)}
+							: describeStep(selected, lang())}
 					</ui5-title>
 					{#if !view.technical}
 						{#if selected.hook}
-							<span class="muted">This step runs before every test in this group.</span>
+							<span class="muted">{t().flow.hookStep}</span>
 						{/if}
 						{#if selectedOverlay}
 							<div class="row">
 								<StatusTag
 									status={selectedOverlay.status}
-									label={selectedOverlay.status === 'skipped' ? 'Not reached' : undefined}
+									label={selectedOverlay.status === 'skipped' ? t().flow.notReached : undefined}
 								/>
 								{#if selectedOverlay.duration !== undefined && plainDuration(selectedOverlay.duration, view.technical)}
 									<span class="muted">
-										took {plainDuration(selectedOverlay.duration, view.technical)}
+										{t().flow.tookStep(
+											plainDuration(selectedOverlay.duration, view.technical, '', lang())
+										)}
 									</span>
 								{/if}
 							</div>
 						{:else}
-							<span class="muted">Run the test to see how this step goes.</span>
+							<span class="muted">{t().flow.runToSee}</span>
 						{/if}
 						{#if selectedOverlay?.status === 'failed'}
 							{@const why =
 								selected.id === failure.stepId
 									? failure.why
-									: describeFailure(selectedOverlay.error, selected)}
+									: describeFailure(selectedOverlay.error, selected, lang())}
 							{#if why}<span>{why}</span>{/if}
 						{/if}
 					{/if}
 					<dl class:hidden={!view.technical}>
-						<dt>Kind</dt>
+						<dt>{t().flow.kind}</dt>
 						<dd>{selected.kind}{selected.hook ? ' (beforeEach)' : ''}</dd>
 						{#if selected.locator}
-							<dt>Locator</dt>
+							<dt>{t().flow.locator}</dt>
 							<dd>
 								<span class="mono">{selected.locator.display}</span><br />
 								<span class="muted">
 									{LOCATOR_LABEL[selected.locator.kind]}{selected.locator.helper
-										? ` via helpers/${selected.locator.helper}`
+										? t().flow.via(selected.locator.helper)
 										: ''}
 								</span>
 							</dd>
 						{/if}
 						{#if selected.value !== undefined}
-							<dt>Value</dt>
+							<dt>{t().flow.value}</dt>
 							<dd class="mono">{selected.value}</dd>
 						{/if}
-						<dt>Lines</dt>
+						<dt>{t().flow.lines}</dt>
 						<dd>
 							{selected.line}{selected.endLine !== selected.line ? `–${selected.endLine}` : ''}
 						</dd>
 						{#if selectedOverlay}
-							<dt>Result</dt>
+							<dt>{t().common.result}</dt>
 							<dd>
 								<StatusTag status={selectedOverlay.status} />
-								{duration(selectedOverlay.duration)}
+								{duration(selectedOverlay.duration, lang())}
 							</dd>
 							{#if selectedOverlay.calls.length}
-								<dt>Playwright calls</dt>
+								<dt>{t().flow.calls}</dt>
 								<dd>
 									<ul class="calls">
 										{#each selectedOverlay.calls as c, i (i)}<li class="mono">{c}</li>{/each}
@@ -398,20 +396,18 @@
 							{#if view.technical}
 								<strong>{issue.rule}</strong>: {issue.message}
 							{:else}
-								<strong>{qualityLead(issue.severity)}:</strong>
+								<strong>{qualityLead(issue.severity, lang())}:</strong>
 								{issue.message}
 							{/if}
 						</ui5-message-strip>
 					{/each}
 				{:else}
 					<span class="muted">
-						{view.technical
-							? 'Click a step to see its locator, rule findings and Playwright calls.'
-							: 'Click a step to see what it does and how it went.'}
+						{view.technical ? t().flow.clickTechnical : t().flow.click}
 					</span>
 					{#each fileIssues as issue (issue.rule + issue.line)}
 						<ui5-message-strip design="Critical" hide-close-button>
-							{view.technical ? `Line ${issue.line}: ` : ''}{issue.message}
+							{view.technical ? t().common.line(issue.line) : ''}{issue.message}
 						</ui5-message-strip>
 					{/each}
 					{#if quality}
@@ -423,7 +419,7 @@
 									: 'Information'}
 							hide-close-button
 						>
-							Quality check: {quality.counts}, marked on the steps. {quality.what}
+							{t().flow.quality(quality.counts, quality.what)}
 							<QualityHelp />
 						</ui5-message-strip>
 					{/if}
