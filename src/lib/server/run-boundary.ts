@@ -22,6 +22,7 @@
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
+import { backupFolderInUse } from './db/backup-folder.js';
 import { APP_ROOT, DATA_DIR, PACKAGES_DIR, TESTS_ROOT } from './paths.js';
 
 const SANDBOX_EXEC = '/usr/bin/sandbox-exec';
@@ -193,6 +194,7 @@ export function runBoundary(
 		throw new Error(
 			`The browser or Node is set to a place (${wide}) that would open the home folder or this repository.`
 		);
+	const backups = backupFolderInUse();
 	const text = profile({
 		hidden: [
 			'/Users',
@@ -218,7 +220,9 @@ export function runBoundary(
 		// The bundler of the SAP locators looks for the packages folder from the test project up.
 		list: [app],
 		write: [output, ...session.shared.map((folder) => real(folder))],
-		sealed: [join(tests, '.auth')],
+		// The copies of the database (db/backup.ts) lie outside the data directory. Sealed, not
+		// hidden: also where the folder lies inside one that is opened for the browser or Node.
+		sealed: [join(tests, '.auth'), ...(backups ? [backups] : [])],
 		settingsIn: [...new Set([tests, app])],
 		port: Number(new URL(session.proxy).port)
 	});
