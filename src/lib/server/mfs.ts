@@ -198,9 +198,12 @@ async function launch(input: StartInput): Promise<void> {
 			MFS_CONTROL_TOKEN: token,
 			MFS_HOST: demo ? '127.0.0.1' : process.env.MFS_HOST || '127.0.0.1',
 			MFS_BASE_PORT: demo ? '0' : process.env.MFS_BASE_PORT || '47101',
-			MFS_FAKE_EWM: demo ? '1' : ''
+			MFS_FAKE_EWM: demo ? '1' : '',
+			// Its input stays open as long as this process lives: the server stops when it closes, also when this
+			// process ends without the exit handler above (killed, crashed, a test worker torn down).
+			MFS_STOP_WITH_PARENT: '1'
 		}),
-		stdio: ['ignore', 'pipe', 'pipe']
+		stdio: ['pipe', 'pipe', 'pipe']
 	});
 	const output: string[] = [];
 	const url = await new Promise<string>((done, failed) => {

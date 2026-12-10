@@ -4,6 +4,9 @@
 //   ODATA_MOCK_PORT      port of the OData endpoint (default 4010; 0 = a free port). It listens on 127.0.0.1 only.
 //   ODATA_CONTROL_PORT   port of the control API (default 0 = a free port), also on 127.0.0.1 only
 //   ODATA_CONTROL_TOKEN  token every control API request must carry, except GET /health
+//   ODATA_STOP_WITH_PARENT
+//                        1 = stop when its input closes. For a program that starts it with an input it keeps
+//                        open (the app): when that program is gone, however it ended, the mock goes too.
 // When ready it prints one line `ODATA_READY {"odataUrl":…,"controlUrl":…}` for programs that start it.
 import { startOdataMock } from './mock.mts';
 
@@ -33,8 +36,18 @@ mock.onRequest(({ method, url, status, answer }) =>
 	)
 );
 
+let closing = false;
 const shutdown = () => {
+	if (closing) return;
+	closing = true;
 	void mock.close().then(() => process.exit(0));
 };
 process.once('SIGINT', shutdown);
 process.once('SIGTERM', shutdown);
+// The program that started it can end without stopping it (killed, crashed, a test worker torn down); the
+// system closes its end of the input then, and only that reaches this process.
+if (process.env.ODATA_STOP_WITH_PARENT === '1') {
+	process.stdin.once('end', shutdown);
+	process.stdin.once('close', shutdown);
+	process.stdin.resume();
+}

@@ -4,7 +4,7 @@
 // a test moves time on itself, so it takes no real time and no timeout fires because the computer was busy.
 // The protocol over real TCP is checked in channel.spec.mts, the whole Mock PLC over TCP and HTTP in
 // fixture.spec.mts.
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { connect, type Socket } from 'node:net';
 import { resolve as resolvePath } from 'node:path';
 import { test as base, expect } from '../../sap-plugin';
@@ -746,5 +746,43 @@ test('the simulated EWM connects through a list meant for a real EWM', async ({ 
 	} finally {
 		ewm.close();
 		await emulator.stop();
+	}
+});
+
+/** Starts mfs/server.mts with an input kept open, as the app does, and waits for its ready line. */
+async function startedServer(
+	settings: Record<string, string>
+): Promise<ChildProcessWithoutNullStreams> {
+	// Nothing of a developer's own Mock PLC settings (playwright.config.ts loads .env into this process).
+	const env = Object.fromEntries(
+		Object.entries(process.env).filter(([setting]) => !setting.startsWith('MFS_'))
+	);
+	const proc = spawn(process.execPath, [resolvePath(import.meta.dirname, '../../mfs/server.mts')], {
+		env: { ...env, MFS_BASE_PORT: '0', MFS_CONTROL_PORT: '0', ...settings },
+		stdio: ['pipe', 'pipe', 'pipe']
+	});
+	let output = '';
+	await new Promise<void>((started, failed) => {
+		const onData = (chunk: string) => {
+			output += chunk;
+			if (output.includes('MFS_READY ')) started();
+		};
+		proc.stdout.setEncoding('utf8').on('data', onData);
+		proc.stderr.setEncoding('utf8').on('data', onData);
+		proc.once('exit', (code) => {
+			failed(new Error(`the Mock PLC stopped while starting (exit code ${code}):\n${output}`));
+		});
+	});
+	return proc;
+}
+
+test('with MFS_STOP_WITH_PARENT=1 the server stops when its input closes, as when the app that started it is gone', async () => {
+	const proc = await startedServer({ MFS_STOP_WITH_PARENT: '1' });
+	try {
+		const exited = new Promise<number | null>((done) => proc.once('exit', done));
+		proc.stdin.end();
+		expect(await exited).toBe(0);
+	} finally {
+		proc.kill('SIGKILL');
 	}
 });

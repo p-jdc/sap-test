@@ -163,8 +163,15 @@ async function launch(): Promise<void> {
 	// --no-env-file: Bun would otherwise read sap-tests/.env itself; the mock needs nothing from it.
 	const proc = spawn(bunBinary(), ['--no-env-file', resolve(MOCK_DIR, 'server.mts')], {
 		cwd: TESTS_ROOT,
-		env: childEnv({ ODATA_MOCK_PORT: '0', ODATA_CONTROL_PORT: '0', ODATA_CONTROL_TOKEN: token }),
-		stdio: ['ignore', 'pipe', 'pipe']
+		env: childEnv({
+			ODATA_MOCK_PORT: '0',
+			ODATA_CONTROL_PORT: '0',
+			ODATA_CONTROL_TOKEN: token,
+			// Its input stays open as long as this process lives: the server stops when it closes, also when this
+			// process ends without the exit handler above (killed, crashed, a test worker torn down).
+			ODATA_STOP_WITH_PARENT: '1'
+		}),
+		stdio: ['pipe', 'pipe', 'pipe']
 	});
 	const output: string[] = [];
 	const urls = await new Promise<{ odataUrl: string; controlUrl: string }>((done, failed) => {
