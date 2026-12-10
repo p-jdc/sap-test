@@ -2,8 +2,11 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import type { HookCallback } from '@anthropic-ai/claude-agent-sdk';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { z } from 'zod';
 import type { PlannerState } from '#lib/shared/types.js';
+import type { StaticCheck } from './static-check.js';
 
 // paths.ts takes the repository root from the working directory and reads TEST_APP_DATA_DIR when
 // it is first imported: each test gets a repository of its own.
@@ -398,4 +401,168 @@ describe('the lock while the generator works', () => {
 		lock.setPlanning(null);
 		expect(lock.planningBlock()).toBeUndefined();
 	});
+});
+
+const nothing = () => {};
+const nothingFound = (): Promise<StaticCheck> => Promise.resolve({ checked: true, findings: [] });
+/** A session of Claude Code that says nothing and ends when it is told to. */
+async function* silentSession(ended: Promise<void>): AsyncGenerator<never> {
+	await ended;
+	yield* [];
+}
+/** The activity of the session at work. */
+const activity = () => planner.planningState(planner.activePlanning()?.id ?? '')?.activity ?? [];
+
+describe('what the generator is told after it wrote a test', () => {
+	const AGENT =
+		'---\nname: generator\ndescription: Writes tests\ntools: Read, mcp__playwright-test__generator_write_test\nmodel: sonnet\n---\n\nYou are the generator.\n';
+	const FILE = 'sap-tests/tests/fiori/demokit/order.spec.ts';
+	const WRITE = 'mcp__playwright-test__generator_write_test';
+	/** The session's PostToolUse hook, as the app hands it to Claude Code. */
+	let afterTool: HookCallback | undefined;
+	/** The files the type check and the linter were asked about, and what they answer. */
+	let checkedFiles: string[] = [];
+	let answer: (file: string) => Promise<StaticCheck> = nothingFound;
+	let end: () => void = nothing;
+
+	beforeEach(async () => {
+		for (const folder of [
+			'sap-tests/tests/fiori/demokit',
+			'.claude/agents',
+			'src/lib/server',
+			'node_modules/@playwright/test'
+		])
+			mkdirSync(join(root, folder), { recursive: true });
+		writeFileSync(join(root, '.claude/agents/playwright-test-generator.md'), AGENT);
+		writeFileSync(join(root, 'src/lib/server/healer-mask.ts'), '');
+		writeFileSync(
+			join(root, 'sap-tests/systems.json'),
+			JSON.stringify({
+				systems: [
+					{
+						id: 'sap',
+						title: 'SAP test system',
+						description: 'For Fiori tests',
+						signIn: { method: 'sapLogin' },
+						env: { url: 'SAP_URL', user: 'SAP_USERNAME', password: 'SAP_PASSWORD' },
+						tests: ['fiori'],
+						exclude: ['fiori/demokit']
+					}
+				]
+			})
+		);
+		writeFileSync(join(root, 'sap-tests/specs/cart.plan.md'), '# Cart');
+		afterTool = undefined;
+		checkedFiles = [];
+		answer = nothingFound;
+		const ended = new Promise<void>((resolve) => {
+			end = resolve;
+		});
+		for (const name of ['TEST_APP_AI', 'TEST_APP_AUTH', 'HOST', 'TEST_APP_PLANNER_HOSTS'])
+			vi.stubEnv(name, '');
+		vi.stubEnv('TEST_APP_GENERATOR', 'on');
+		// The tell is the same with the boundary; static-check.test.ts covers the wording of both.
+		vi.stubEnv('TEST_APP_RUN_BOUNDARY', 'off');
+		vi.resetModules();
+		vi.doMock('./agent-proxy.js', async (original) => ({
+			...(await original<typeof import('./agent-proxy.js')>()),
+			startHostProxy: () =>
+				Promise.resolve({
+					url: 'http://127.0.0.1:9',
+					close: () => {},
+					unresolved: [],
+					internal: []
+				})
+		}));
+		vi.doMock('./static-check.js', async (original) => ({
+			...(await original<typeof import('./static-check.js')>()),
+			staticCheck: (_root: string, file: string) => {
+				checkedFiles.push(file);
+				return answer(file);
+			}
+		}));
+		vi.doMock('@anthropic-ai/claude-agent-sdk', async (original) => ({
+			...(await original<typeof import('@anthropic-ai/claude-agent-sdk')>()),
+			query: (input: unknown) => {
+				afterTool = sessionHooks.parse(input).options.hooks.PostToolUse[0]?.hooks[0];
+				return silentSession(ended);
+			}
+		}));
+		planner = await import('./planner.js');
+	});
+
+	afterEach(() => {
+		end();
+		for (const module of [
+			'./agent-proxy.js',
+			'./static-check.js',
+			'@anthropic-ai/claude-agent-sdk'
+		])
+			vi.doUnmock(module);
+	});
+
+	/** The generator wrote `code` to `file`, and its write ended. */
+	async function written(code: string, tool = WRITE, file = FILE) {
+		writeFileSync(join(root, file), code);
+		const result = await afterTool?.(
+			{
+				hook_event_name: 'PostToolUse',
+				tool_name: tool,
+				tool_input: { fileName: file, code },
+				tool_response: { content: [{ type: 'text', text: 'written' }] },
+				tool_use_id: 'tool-1',
+				session_id: 'session-1',
+				transcript_path: '',
+				cwd: root
+			},
+			'tool-1',
+			{ signal: new AbortController().signal }
+		);
+		return z
+			.object({ hookSpecificOutput: z.object({ additionalContext: z.string().optional() }) })
+			.parse(result).hookSpecificOutput.additionalContext;
+	}
+
+	test('tells it what the type check and the linter found in the file it wrote', async () => {
+		answer = () =>
+			Promise.resolve({ checked: true, findings: [`${FILE}(3,7): error TS2322: wrong type`] });
+		expect(await start('cart.plan.md')).toMatchObject({ ok: true });
+		const told = await written('// the test');
+		expect(checkedFiles).toEqual([FILE]);
+		expect(told).toContain(`found 1 problem in ${FILE}:\n- ${FILE}(3,7): error TS2322: wrong type`);
+		expect(activity()).toContain(`  ${FILE}: the type check and the linter found 1 problem`);
+	});
+
+	test('tells it when nothing was found, and checks after no other tool', async () => {
+		expect(await start('cart.plan.md')).toMatchObject({ ok: true });
+		expect(await written('// the test')).toBe(
+			`The type check and the linter found nothing in ${FILE}.`
+		);
+		expect(await written('// the test', 'mcp__playwright-test__browser_click')).toBeUndefined();
+		expect(checkedFiles).toEqual([FILE]);
+	});
+
+	test('says nothing about code that was written again while it was checked', async () => {
+		answer = (file) => {
+			writeFileSync(join(root, file), '// written again');
+			return Promise.resolve({ checked: true, findings: [`${FILE}(1,1): error TS1: gone`] });
+		};
+		expect(await start('cart.plan.md')).toMatchObject({ ok: true });
+		expect(await written('// the test')).toBeUndefined();
+		expect(checkedFiles).toEqual([FILE]);
+		expect(activity().join('\n')).not.toMatch(/found 1 problem/);
+	});
+});
+
+/** The hooks the generator hands Claude Code, as far as these tests look at them. */
+const sessionHooks = z.object({
+	options: z.object({
+		hooks: z.object({
+			PostToolUse: z.array(
+				z.object({
+					hooks: z.array(z.custom<HookCallback>((hook) => typeof hook === 'function'))
+				})
+			)
+		})
+	})
 });
