@@ -446,11 +446,8 @@ describe('a run that finishes', () => {
 
 /** Writes a run the way this app kept them before the database. */
 function writeOldRun(results: Record<string, TestStatus>, status: RunState['status'] = 'passed') {
-	const { log, hasReport, ...state } = runState(results, status);
-	void log;
-	void hasReport;
-	const { tests, ...meta } = state;
-	void tests;
+	const { log: _log, hasReport: _hasReport, ...state } = runState(results, status);
+	const { tests: _tests, ...meta } = state;
 	const dir = join(dataDir, 'runs', state.id);
 	mkdirSync(dir, { recursive: true });
 	writeFileSync(join(dir, 'state.json'), JSON.stringify(state));
