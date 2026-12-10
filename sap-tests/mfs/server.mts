@@ -13,6 +13,9 @@
 //   MFS_CONTROL_PORT  HTTP control API (default 47100; 0 = a free port)
 //   MFS_SPEED         time factor (default 1)
 //   MFS_FAKE_EWM      1 = also start the fake EWM, connected to all PLCs; its actions are under /ewm
+//   MFS_STOP_WITH_PARENT
+//                     1 = stop when its input closes. For a program that starts it with an input it keeps
+//                     open (the app): when that program is gone, however it ended, the Mock PLC goes too.
 // When ready it prints one line `MFS_READY {"control":…,"plcs":{…},"fakeEwm":…}` for programs that start it.
 import { createServer } from 'node:http';
 import { z } from 'zod';
@@ -203,10 +206,20 @@ emulator.onEvent((event) =>
 	console.log(`${new Date(event.at).toISOString().slice(11, 23)}  ${printable(event.text)}`)
 );
 
+let closing = false;
 const shutdown = () => {
+	if (closing) return;
+	closing = true;
 	ewm?.close();
 	control.close();
 	void emulator.stop().then(() => process.exit(0));
 };
 process.once('SIGINT', shutdown);
 process.once('SIGTERM', shutdown);
+// The program that started it can end without stopping it (killed, crashed, a test worker torn down); the
+// system closes its end of the input then, and only that reaches this process.
+if (process.env.MFS_STOP_WITH_PARENT === '1') {
+	process.stdin.once('end', shutdown);
+	process.stdin.once('close', shutdown);
+	process.stdin.resume();
+}
