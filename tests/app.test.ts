@@ -373,6 +373,8 @@ test('a failed test says what was expected and what the screen showed instead', 
 			encodeURIComponent('_demo/order-form.spec.ts::demo: intentional failure (shows trace)')
 	);
 	await page.locator('ui5-button', { hasText: 'Run this test' }).click();
+	// The new run, not an earlier one of this test, which the page shows until the run has started.
+	await expect(page).toHaveURL(/run=\d{8}-\d{6}-/);
 	await expect(page.getByText('Test failed')).toBeVisible({ timeout: 30_000 });
 	// On the red step and next to the steps, without opening the error message.
 	await expect(page.locator('.svelte-flow__node .node.failed')).toContainText(expected);
@@ -470,6 +472,8 @@ test('the app speaks German once chosen, keeps it, and says in German why a test
 			encodeURIComponent('_demo/order-form.spec.ts::demo: intentional failure (shows trace)')
 	);
 	await page.locator('ui5-button', { hasText: 'Diesen Test ausführen' }).click();
+	// The new run: the previous test's run of the same demo test shows "Fehlgeschlagen" already.
+	await expect(page).toHaveURL(/run=\d{8}-\d{6}-/);
 	await expect(page.getByText('Test: Fehlgeschlagen')).toBeVisible({ timeout: 30_000 });
 	const expected =
 		'Die Statusanzeige sollte „Sales order 4711 created“ anzeigen, aber angezeigt wurde „Fill all fields“.';
