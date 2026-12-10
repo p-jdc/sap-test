@@ -606,22 +606,27 @@ The folder is yours to provide:
 - **It exists when the app starts.** The app does not create it and does not start without it, so a
   volume that is not mounted is noticed. It cannot tell an empty mount point from the volume itself,
   though: if the mount point exists without the volume, the backups land on the local disk.
+- **A folder of its own, for this installation only.** Not in or around the data directory, the test
+  project or its installed packages: the app does not start with such a folder. Two installations that
+  share one folder would count each other's backups as their own and delete them.
 - **Restricted and, where it leaves the machine, encrypted.** The backup holds everything the run
   history shows of SAP, and the people with their passkeys' public keys. The app writes each backup
-  readable by its own user only; who may read the folder is up to the volume.
+  readable by its own user only; who may read the folder is up to the volume. Tests nobody has read
+  run inside a boundary that hides the folder from them (macOS; see the run boundary).
 
 The app keeps the newest `TEST_APP_BACKUP_KEEP` backups and deletes its older ones after each new
 backup. A backup also keeps what the app has deleted since (runs past their retention, a removed
 person), so keep no more than your retention allows. Other files in the folder are left alone. A backup
 is written beside its final name (`.part`) and renamed when all of it is on the disk, so every
-`app-<UTC time>.sqlite` in the folder is a whole one.
+`app-<UTC time>.sqlite` in the folder is a whole one. A `.part` file left by a backup that was cut off
+is deleted once it is older than the longest a backup can take.
 
 Sessions are left out of the backup, so reading the folder is not signing in to the app. After a restore
 everybody signs in again with their passkey.
 
 The copy is first made in `TEST_APP_DATA_DIR/backup`, a folder of this user only, where SQLite has a
 local disk. The app removes its own copies there before and after each backup and leaves other files
-alone. That folder must not be a link, and it cannot be the backup folder itself.
+alone. That folder must not be a link.
 
 Not in the backup: the files of each run under `TEST_APP_DATA_DIR/runs` (reports, screenshots, videos,
 traces). After a restore the run history is complete, but runs whose files are gone show no report.
@@ -630,7 +635,8 @@ To restore: stop the app, copy the backup you want into the data directory as `a
 `app.sqlite-wal` and `app.sqlite-shm` if they are there, and start the app.
 
 Object storage (S3 and the like) is not supported by the app. To get the backups there, sync the folder
-from outside the app.
+from outside the app. With `TEST_APP_BACKUP_BUCKET` still set from an earlier version, the app does not
+start and says so.
 
 ### Signing in to the app (passkeys)
 

@@ -205,7 +205,9 @@ export function runBoundary(
 			'/Library/Keychains',
 			app,
 			tests,
-			real(DATA_DIR)
+			real(DATA_DIR),
+			// The copies of the database (db/backup.ts), which lie outside the data directory.
+			...(env.TEST_APP_BACKUP_DIR?.trim() ? [real(env.TEST_APP_BACKUP_DIR.trim())] : [])
 		],
 		read: [
 			real(PACKAGES_DIR),

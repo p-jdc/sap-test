@@ -16,10 +16,10 @@ import {
 	rmSync,
 	statSync
 } from 'node:fs';
-import { open, rename } from 'node:fs/promises';
+import { open, readdir, rename, rm, stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { DATA_DIR } from '../paths.js';
+import { DATA_DIR, PACKAGES_DIR, TESTS_ROOT } from '../paths.js';
 import { database } from './database.js';
 
 export type BackupConfig = {
@@ -40,6 +40,25 @@ export const BACKUP_GRACE_MS = 10 * 1000;
 /** Where the copy is made before it goes to the backup folder: on the data directory's own disk. */
 const stagingFolder = () => join(DATA_DIR, 'backup');
 
+/** A path as the system resolves it, where it exists. */
+const resolved = (path: string) =>
+	statSync(path, { throwIfNoEntry: false }) ? realpathSync(path) : path;
+
+/** Whether `folder` is `path` or a folder above it. */
+const holds = (folder: string, path: string) =>
+	path === folder || path.startsWith(folder.endsWith('/') ? folder : `${folder}/`);
+
+/**
+ * The app's folders the backups must lie apart from. The data directory is the disk they protect,
+ * and its files are served and cleaned up by the app. The test project and its packages are open
+ * to tests nobody has read (run-boundary.ts), which hides the backup folder from them.
+ */
+const APP_FOLDERS = [
+	{ path: DATA_DIR, name: 'the data directory' },
+	{ path: TESTS_ROOT, name: 'the test project' },
+	{ path: PACKAGES_DIR, name: 'the installed packages' }
+];
+
 /**
  * The backup settings from the environment: null when backups are off (no folder), or the problem
  * that keeps them from working. A backup that is set up but cannot run must not go unnoticed, so
@@ -48,6 +67,12 @@ const stagingFolder = () => join(DATA_DIR, 'backup');
 export function backupFromEnv(
 	env: NodeJS.ProcessEnv = process.env
 ): BackupConfig | { problem: string } | null {
+	// Backups to object storage are gone: an installation still set up for them makes none.
+	if (env.TEST_APP_BACKUP_BUCKET?.trim())
+		return {
+			problem:
+				'TEST_APP_BACKUP_BUCKET is set, but the app no longer backs up to object storage. Set TEST_APP_BACKUP_DIR to a folder for the backups and remove the TEST_APP_BACKUP_BUCKET settings.'
+		};
 	const dir = env.TEST_APP_BACKUP_DIR?.trim();
 	if (!dir) return null;
 	if (!isAbsolute(dir))
@@ -58,14 +83,14 @@ export function backupFromEnv(
 		return {
 			problem: `TEST_APP_BACKUP_DIR is "${dir}", which is not a folder. Create it, or mount the volume it lies on.`
 		};
-	// The folder the copy is made in is emptied of copies before and after each backup.
-	const staging = stagingFolder();
-	if (
-		realpathSync(dir) ===
-		(statSync(staging, { throwIfNoEntry: false }) ? realpathSync(staging) : staging)
-	)
+	const real = realpathSync(dir);
+	const mixed = APP_FOLDERS.find(({ path }) => {
+		const folder = resolved(path);
+		return holds(folder, real) || holds(real, folder);
+	});
+	if (mixed)
 		return {
-			problem: `TEST_APP_BACKUP_DIR must not be "${dir}": the app makes its copy there and removes it again. Take a folder on another disk.`
+			problem: `TEST_APP_BACKUP_DIR is "${dir}", which lies in or around ${mixed.name} (${mixed.path}). Take a folder of its own on another disk.`
 		};
 	const hours = env.TEST_APP_BACKUP_EVERY_HOURS?.trim();
 	const everyHours = hours ? Number(hours) : DEFAULT_EVERY_HOURS;
@@ -96,13 +121,14 @@ export type Store = (
 
 /**
  * Writes the copy beside its final name and renames it when all of it is on the disk: a backup in
- * the folder is always a whole one, also after a full disk or a restart in the middle.
+ * the folder is always a whole one, also after a full disk or a restart in the middle. Nothing here
+ * waits for the folder in a way that holds the app: a share that hangs holds only this backup.
  */
 export const storeInFolder: Store = async (config, name, file, signal) => {
 	const part = join(config.dir, `${name}.part`);
 	try {
 		// A new file of this user only. `wx` never writes through a link somebody put there.
-		rmSync(part, { force: true });
+		await rm(part, { force: true });
 		await pipeline(createReadStream(file), createWriteStream(part, { flags: 'wx', mode: 0o600 }), {
 			signal
 		});
@@ -115,7 +141,7 @@ export const storeInFolder: Store = async (config, name, file, signal) => {
 		signal.throwIfAborted();
 		await rename(part, join(config.dir, name));
 	} catch (e) {
-		rmSync(part, { force: true });
+		await rm(part, { force: true }).catch(() => null);
 		// Cancelled: the reason it was given, not the stream's "The operation was aborted".
 		if (signal.aborted) throw signal.reason;
 		throw e;
@@ -145,18 +171,25 @@ function removeCopies(dir: string): void {
 		if (OWN_FILE.test(name)) rmSync(join(dir, name), { force: true });
 }
 
+/** How old a half-written backup is before it counts as left behind: no write lasts longer. */
+const PART_LEFT_AFTER_MS = BACKUP_LIMIT_MS + BACKUP_GRACE_MS;
+
 /**
  * Deletes the app's backups beyond the newest `keep`, and what a cut-off backup left half written.
- * The names sort by time. Other files in the folder stay.
+ * The names sort by time. The backup just written (`latest`) always stays, also when a clock that
+ * was ahead left files with later names. Other files in the folder stay.
  */
-function removeOld(dir: string, keep: number): void {
-	const names = readdirSync(dir);
-	const old = names
-		.filter((name) => BACKUP.test(name))
-		.toSorted()
-		.slice(0, -keep);
-	for (const gone of [...old, ...names.filter((name) => PART.test(name))])
-		rmSync(join(dir, gone), { force: true });
+async function removeOld(dir: string, keep: number, latest: string, now: number): Promise<void> {
+	const names = await readdir(dir);
+	const others = names.filter((name) => BACKUP.test(name) && name !== latest).toSorted();
+	const old = others.slice(0, Math.max(0, others.length - (keep - 1)));
+	const left: string[] = [];
+	for (const name of names.filter((part) => PART.test(part))) {
+		// oxlint-disable-next-line no-await-in-loop -- a handful of files, one after the other
+		const written = await stat(join(dir, name)).catch(() => null);
+		if (written && now - written.mtimeMs > PART_LEFT_AFTER_MS) left.push(name);
+	}
+	await Promise.all([...old, ...left].map((name) => rm(join(dir, name), { force: true })));
 }
 
 /** The folder the copy is made in, of this user only. Never through a link: files are deleted in it. */
@@ -239,8 +272,10 @@ export async function backupNow(
 		database().$client.exec(`VACUUM INTO '${file.replaceAll("'", "''")}'`);
 		chmodSync(file, 0o600);
 		removeSessions(file);
-		await within(BACKUP_LIMIT_MS, (signal) => store(config, name, file, signal));
-		removeOld(config.dir, config.keep);
+		await within(BACKUP_LIMIT_MS, async (signal) => {
+			await store(config, name, file, signal);
+			await removeOld(config.dir, config.keep, name, Date.now());
+		});
 		return join(config.dir, name);
 	} finally {
 		removeCopies(dir);

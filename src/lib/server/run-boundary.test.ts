@@ -195,6 +195,15 @@ function readOpened(output: string, node: string, env: NodeJS.ProcessEnv = {}): 
 	return lines.find((line) => line.startsWith('(allow file-read* (subpath')) ?? '';
 }
 
+/** What a session's profile hides from reading, for a Node and settings. */
+function readHidden(output: string, node: string, env: NodeJS.ProcessEnv = {}): string {
+	const run = made(
+		runBoundary({ output, shared: [], proxy: 'http://127.0.0.1:1', node }, env)
+	).wrap('x', []);
+	const lines = (run.args[1] ?? '').split('\n');
+	return lines.find((line) => line.startsWith('(deny file-read* (subpath')) ?? '';
+}
+
 /** Waits for the answer with an id among the lines a JSON-RPC server prints. */
 function answersOf(server: Pick<ChildProcessWithoutNullStreams, 'stdout'>) {
 	const lines: string[] = [];
@@ -234,6 +243,13 @@ describe.skipIf(!boundaryOn())('inside the boundary', () => {
 	afterAll(() => {
 		for (const server of servers) server.close();
 		rmSync(output, { recursive: true, force: true });
+	});
+
+	it('hides the folder of the database backups, which lies outside the data directory', () => {
+		expect(readHidden(output, node, { TEST_APP_BACKUP_DIR: '/opt/test-lab-backups' })).toContain(
+			'(subpath "/opt/test-lab-backups")'
+		);
+		expect(readHidden(output, node)).not.toContain('backups');
 	});
 
 	it('lets a program reach the proxy, the test project and its own folder, and nothing else', async () => {

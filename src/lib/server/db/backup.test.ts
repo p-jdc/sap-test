@@ -6,6 +6,7 @@ import {
 	readFileSync,
 	statSync,
 	symlinkSync,
+	utimesSync,
 	writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,11 +17,14 @@ import { backupFromEnv, type BackupConfig, type Store } from './backup.js';
 /** A folder of its own for the backups, as a mounted volume would be. */
 const backupDir = () => mkdtempSync(join(tmpdir(), 'backup-target-'));
 
-/** What keeps a backup with these settings from working, or '' when nothing does. */
-function problem(env: NodeJS.ProcessEnv): string {
-	const settings = backupFromEnv({ TEST_APP_BACKUP_DIR: backupDir(), ...env });
+/** The problem in what the settings came to, or '' when there is none. */
+function problemOf(settings: ReturnType<typeof backupFromEnv>): string {
 	return settings && 'problem' in settings ? settings.problem : '';
 }
+
+/** What keeps a backup with these settings from working, or '' when nothing does. */
+const problem = (env: NodeJS.ProcessEnv) =>
+	problemOf(backupFromEnv({ TEST_APP_BACKUP_DIR: backupDir(), ...env }));
 
 describe('backup settings', () => {
 	test('off without a folder, whatever else is set', () => {
@@ -49,6 +53,11 @@ describe('backup settings', () => {
 		const file = join(backupDir(), 'a-file');
 		writeFileSync(file, '');
 		expect(problem({ TEST_APP_BACKUP_DIR: file })).toContain('which is not a folder');
+		// Still set up for object storage, which is gone: no silent end of the backups.
+		expect(problem({ TEST_APP_BACKUP_BUCKET: 'backups' })).toContain(
+			'no longer backs up to object storage'
+		);
+		expect(backupFromEnv({ TEST_APP_BACKUP_BUCKET: 'backups' })).toHaveProperty('problem');
 		expect(
 			['0', '-1', 'daily', '577'].map((hours) =>
 				problem({ TEST_APP_BACKUP_EVERY_HOURS: hours }).slice(0, 27)
@@ -149,9 +158,14 @@ describe('backup', () => {
 		const { database, backupNow } = await fresh();
 		database();
 		const target = { ...config(), keep: 2 };
-		// Somebody's own file, and what a backup left that was cut off in the middle.
+		// Somebody's own file.
 		writeFileSync(join(target.dir, 'before-upgrade.sqlite'), 'mine');
-		writeFileSync(join(target.dir, 'app-20260101T000000Z.sqlite.part'), 'half');
+		// What a backup left that was cut off in the middle, long ago.
+		const left = join(target.dir, 'app-20260101T000000Z.sqlite.part');
+		writeFileSync(left, 'half');
+		utimesSync(left, new Date('2026-01-01'), new Date('2026-01-01'));
+		// And one that is being written this moment, by whoever.
+		writeFileSync(join(target.dir, 'app-20991231T000000Z.sqlite.part'), 'in progress');
 
 		await backupNow(target, undefined, new Date('2026-12-01T08:00:00Z'));
 		await backupNow(target, undefined, new Date('2026-12-02T08:00:00Z'));
@@ -160,7 +174,25 @@ describe('backup', () => {
 		expect(readdirSync(target.dir).toSorted()).toEqual([
 			'app-20261202T080000Z.sqlite',
 			'app-20261203T080000Z.sqlite',
+			'app-20991231T000000Z.sqlite.part',
 			'before-upgrade.sqlite'
+		]);
+	});
+
+	test('the backup just written stays, also beside backups with later names', async () => {
+		const { database, backupNow } = await fresh();
+		database();
+		const target = { ...config(), keep: 2 };
+		// Written while the clock was ahead.
+		writeFileSync(join(target.dir, 'app-20270101T000000Z.sqlite'), 'later');
+		writeFileSync(join(target.dir, 'app-20270102T000000Z.sqlite'), 'latest');
+
+		const file = await backupNow(target, undefined, new Date('2026-12-03T08:00:00Z'));
+
+		expect(statSync(file).size).toBeGreaterThan(1000);
+		expect(readdirSync(target.dir).toSorted()).toEqual([
+			'app-20261203T080000Z.sqlite',
+			'app-20270102T000000Z.sqlite'
 		]);
 	});
 
@@ -272,9 +304,12 @@ describe('backup', () => {
 		expect(store).toHaveBeenCalledTimes(1);
 		await vi.advanceTimersByTimeAsync(1);
 		expect(store).toHaveBeenCalledTimes(2);
-		expect(info).toHaveBeenCalledWith(
-			expect.stringMatching(/^Database backup written to .+\/app-\d{8}T\d{6}Z\.sqlite$/)
-		);
+		// The older backups are cleared away in the folder itself, which takes a moment.
+		await vi.waitFor(() => {
+			expect(info).toHaveBeenCalledWith(
+				expect.stringMatching(/^Database backup written to .+\/app-\d{8}T\d{6}Z\.sqlite$/)
+			);
+		});
 		expect(info).toHaveBeenCalledWith(expect.stringContaining(target.dir));
 		expect(error).toHaveBeenCalledTimes(1);
 	});
@@ -308,16 +343,22 @@ describe('backup', () => {
 		expect(readdirSync(elsewhere)).toEqual(['app-20200101T000000Z.sqlite']);
 	});
 
-	test('the folder the copy is made in cannot be the backup folder', async () => {
+	test("the backup folder lies apart from the app's own folders", async () => {
 		const { dataDir, backupFromEnv: settings } = await fresh();
 		mkdirSync(join(dataDir, 'backup'));
+		mkdirSync(join(dataDir, 'runs', 'backups'), { recursive: true });
+		const { TESTS_ROOT, PACKAGES_DIR } = await import('../paths.js');
+		const said = (dir: string) => problemOf(settings({ TEST_APP_BACKUP_DIR: dir }));
 
-		const refused = settings({ TEST_APP_BACKUP_DIR: join(dataDir, 'backup') });
-
-		expect(refused).toHaveProperty(
-			'problem',
-			expect.stringContaining('the app makes its copy there')
-		);
+		// Where the copy is made and removed again, where run files are served, the disk to protect.
+		expect(said(join(dataDir, 'backup'))).toContain('the data directory');
+		expect(said(join(dataDir, 'runs', 'backups'))).toContain('the data directory');
+		expect(said(dataDir)).toContain('the data directory');
+		// A folder around it would be hidden from tests as a whole, the data directory with it.
+		expect(said(tmpdir())).toContain('in or around the data directory');
+		// Open to tests nobody has read.
+		expect(said(TESTS_ROOT)).toContain('the test project');
+		expect(said(PACKAGES_DIR)).toContain('the installed packages');
 	});
 
 	test('a write that never finishes is given up, and the next backup still runs', async () => {
