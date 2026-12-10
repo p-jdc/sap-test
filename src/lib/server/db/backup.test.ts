@@ -1,151 +1,64 @@
 import { Database } from 'bun:sqlite';
-import { mkdirSync, mkdtempSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
+import {
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	statSync,
+	symlinkSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { must } from '../../../test/must.js';
-import { backupFromEnv, type BackupConfig, type Upload } from './backup.js';
+import { backupFromEnv, type BackupConfig, type Store } from './backup.js';
 
-const keys = {
-	TEST_APP_BACKUP_ACCESS_KEY_ID: 'key-id',
-	TEST_APP_BACKUP_SECRET_ACCESS_KEY: 'secret'
-};
+/** A folder of its own for the backups, as a mounted volume would be. */
+const backupDir = () => mkdtempSync(join(tmpdir(), 'backup-target-'));
 
-/** What keeps a backup with this bucket and these settings from working, or '' when nothing does. */
+/** What keeps a backup with these settings from working, or '' when nothing does. */
 function problem(env: NodeJS.ProcessEnv): string {
-	const settings = backupFromEnv({ TEST_APP_BACKUP_BUCKET: 'backups', ...env });
+	const settings = backupFromEnv({ TEST_APP_BACKUP_DIR: backupDir(), ...env });
 	return settings && 'problem' in settings ? settings.problem : '';
 }
 
 describe('backup settings', () => {
-	test('off without a bucket, whatever else is set', () => {
+	test('off without a folder, whatever else is set', () => {
 		expect(backupFromEnv({})).toBeNull();
-		expect(backupFromEnv({ ...keys, TEST_APP_BACKUP_BUCKET: ' ' })).toBeNull();
+		expect(backupFromEnv({ TEST_APP_BACKUP_DIR: ' ', TEST_APP_BACKUP_KEEP: '3' })).toBeNull();
 	});
 
-	test('a bucket with credentials: daily, under the default prefix, on AWS unless told otherwise', () => {
-		expect(backupFromEnv({ ...keys, TEST_APP_BACKUP_BUCKET: 'backups' })).toEqual({
-			bucket: 'backups',
-			endpoint: 'https://s3.us-east-1.amazonaws.com',
-			region: 'us-east-1',
-			accessKeyId: 'key-id',
-			secretAccessKey: 'secret',
-			prefix: 'sap-test-lab/',
-			everyHours: 24
-		});
+	test('a folder: daily, the newest seven kept, unless told otherwise', () => {
+		const dir = backupDir();
+		expect(backupFromEnv({ TEST_APP_BACKUP_DIR: dir })).toEqual({ dir, everyHours: 24, keep: 7 });
 		expect(
 			backupFromEnv({
-				...keys,
-				TEST_APP_BACKUP_BUCKET: 'backups',
-				TEST_APP_BACKUP_ENDPOINT: 'https://minio.example.com',
-				TEST_APP_BACKUP_REGION: 'eu-central-1',
-				TEST_APP_BACKUP_PREFIX: 'lab/dev',
-				TEST_APP_BACKUP_EVERY_HOURS: '6'
+				TEST_APP_BACKUP_DIR: dir,
+				TEST_APP_BACKUP_EVERY_HOURS: '6',
+				TEST_APP_BACKUP_KEEP: '28'
 			})
-		).toMatchObject({
-			endpoint: 'https://minio.example.com',
-			region: 'eu-central-1',
-			prefix: 'lab/dev/',
-			everyHours: 6
-		});
-		expect(
-			backupFromEnv({ ...keys, TEST_APP_BACKUP_BUCKET: 'b', TEST_APP_BACKUP_PREFIX: '' })
-		).toMatchObject({ prefix: '' });
-	});
-
-	test("the address and region are the backup's own, never the ones Bun would take from the environment", () => {
-		expect(
-			backupFromEnv({
-				...keys,
-				TEST_APP_BACKUP_BUCKET: 'backups',
-				TEST_APP_BACKUP_REGION: 'eu-central-1',
-				S3_ENDPOINT: 'http://other-host:9000',
-				AWS_ENDPOINT: 'http://other-host:9000',
-				AWS_REGION: 'xx-other-1'
-			})
-		).toMatchObject({
-			endpoint: 'https://s3.eu-central-1.amazonaws.com',
-			region: 'eu-central-1'
-		});
-		// A session token in the environment would go out with the backup's own key.
-		expect(problem({ ...keys, S3_SESSION_TOKEN: 'token' })).toContain('S3_SESSION_TOKEN is set');
-		expect(problem({ ...keys, AWS_SESSION_TOKEN: 'token' })).toContain('AWS_SESSION_TOKEN is set');
+		).toEqual({ dir, everyHours: 6, keep: 28 });
 	});
 
 	test('a backup that is set up but cannot work is a problem, not a silent off', () => {
-		expect(problem({})).toContain('has no credentials');
-		expect(problem({ TEST_APP_BACKUP_ACCESS_KEY_ID: 'key-id' })).toContain(
-			'TEST_APP_BACKUP_SECRET_ACCESS_KEY'
-		);
-		// The database holds session tokens: not over the network unencrypted.
-		expect(problem({ ...keys, TEST_APP_BACKUP_ENDPOINT: 'http://minio.example.com' })).toContain(
-			'must be an https:// address'
-		);
-		expect(problem({ ...keys, TEST_APP_BACKUP_ENDPOINT: 'http://127.0.0.1:9000' })).toBe('');
+		expect(problem({ TEST_APP_BACKUP_DIR: 'backups' })).toContain('must be an absolute path');
+		// A volume that is not mounted: the folder is not made on the spot.
+		const missing = join(backupDir(), 'not-mounted');
+		expect(problem({ TEST_APP_BACKUP_DIR: missing })).toContain('which is not a folder');
+		expect(statSync(missing, { throwIfNoEntry: false })).toBeUndefined();
+		const file = join(backupDir(), 'a-file');
+		writeFileSync(file, '');
+		expect(problem({ TEST_APP_BACKUP_DIR: file })).toContain('which is not a folder');
 		expect(
 			['0', '-1', 'daily', '577'].map((hours) =>
-				problem({ ...keys, TEST_APP_BACKUP_EVERY_HOURS: hours }).slice(0, 27)
+				problem({ TEST_APP_BACKUP_EVERY_HOURS: hours }).slice(0, 27)
 			)
 		).toEqual(Array.from({ length: 4 }, () => 'TEST_APP_BACKUP_EVERY_HOURS'));
+		expect(
+			['0', '-1', '2.5', 'all'].map((keep) => problem({ TEST_APP_BACKUP_KEEP: keep }).slice(0, 20))
+		).toEqual(Array.from({ length: 4 }, () => 'TEST_APP_BACKUP_KEEP'));
 	});
 });
-
-type Stored = { method: string; url: string; authorization: string; length: string; body: Buffer };
-
-/**
- * A stand-in for an S3 bucket on this computer: keeps what is put and answers every request with
- * a status, or never answers. `arrived` and `received` tell when the first request came in and
- * when its body was complete; `open()` tells whether its connection is still there. That follows the
- * socket: the request's own 'close' event also comes once its body has been read.
- */
-async function bucketServer(answer: number | 'never' = 200) {
-	const requests: Stored[] = [];
-	const first = { arrived: quiet, received: quiet, open: false };
-	const arrived = new Promise<void>((done) => {
-		first.arrived = done;
-	});
-	const received = new Promise<void>((done) => {
-		first.received = done;
-	});
-	const server: Server = createServer((request, response) => {
-		if (requests.length === 0 && !first.open) {
-			first.open = true;
-			request.socket.on('close', () => {
-				first.open = false;
-			});
-		}
-		first.arrived();
-		const chunks: Buffer[] = [];
-		request.on('data', (chunk: Buffer) => {
-			chunks.push(chunk);
-		});
-		request.on('end', () => {
-			requests.push({
-				method: request.method ?? '',
-				url: request.url ?? '',
-				authorization: request.headers.authorization ?? '',
-				length: request.headers['content-length'] ?? '',
-				body: Buffer.concat(chunks)
-			});
-			first.received();
-			if (answer === 'never') return;
-			response.writeHead(answer, { etag: '"stand-in"' });
-			response.end(
-				answer === 200
-					? ''
-					: '<Error><Code>AccessDenied</Code><Message>Access Denied</Message><AWSAccessKeyId>key-id</AWSAccessKeyId></Error>'
-			);
-		});
-	});
-	await new Promise<void>((listening) => {
-		server.listen(0, '127.0.0.1', listening);
-	});
-	const address = server.address();
-	const port = typeof address === 'object' && address ? address.port : 0;
-	const open = () => first.open;
-	return { requests, server, arrived, received, open, endpoint: `http://127.0.0.1:${port}` };
-}
 
 // paths.ts reads TEST_APP_DATA_DIR when it is first imported: a fresh data directory, with its
 // own database, and fresh copies of the modules for each test.
@@ -158,17 +71,9 @@ async function fresh() {
 	return { dataDir, database, ...backup };
 }
 
-const config = (endpoint: string): BackupConfig => ({
-	bucket: 'backups',
-	endpoint,
-	region: 'eu-central-1',
-	accessKeyId: 'key-id',
-	secretAccessKey: 'secret',
-	prefix: 'lab/',
-	everyHours: 24
-});
+const config = (dir = backupDir()): BackupConfig => ({ dir, everyHours: 24, keep: 7 });
 
-/** An upload on a connection that stalls: it ends only when it is cancelled, with the reason given. */
+/** A write to a share that hangs: it ends only when it is cancelled, with the reason given. */
 function untilCancelled(signal: AbortSignal): Promise<void> {
 	return new Promise<void>((_done, failed) => {
 		signal.addEventListener('abort', () => {
@@ -184,16 +89,11 @@ function quiet(): void {
 }
 
 describe('backup', () => {
-	let server: Server | undefined;
 	afterEach(() => {
-		server?.close();
-		server = undefined;
 		vi.useRealTimers();
 	});
 
-	test('uploads a complete copy of the database, signed, and leaves no copy behind', async () => {
-		const bucket = await bucketServer();
-		server = bucket.server;
+	test('writes a complete copy of the database into the folder and leaves no copy behind', async () => {
 		const { dataDir, database, backupNow } = await fresh();
 		// Something written after the app opened the database: still in the write-ahead log, not in
 		// app.sqlite itself. A copy of the file alone would miss it.
@@ -211,30 +111,17 @@ describe('backup', () => {
 		writeFileSync(join(dataDir, 'backup', 'app-20200101T000000Z.sqlite'), 'left behind');
 		// And something the backup did not write: somebody's own copy.
 		writeFileSync(join(dataDir, 'backup', 'before-upgrade.sqlite'), 'mine');
+		const target = config();
 
-		const key = await backupNow(
-			config(bucket.endpoint),
-			undefined,
-			new Date('2026-12-03T22:10:39.123Z')
-		);
+		const file = await backupNow(target, undefined, new Date('2026-12-03T22:10:39.123Z'));
 
-		expect(key).toBe('lab/app-20261203T221039Z.sqlite');
-		const put = must(bucket.requests.find((request) => request.method === 'PUT'));
-		expect(put.url).toContain('lab/app-20261203T221039Z.sqlite');
-		expect(put.url).toContain('backups');
-		// Signed in the address, with the key's id and never the secret itself.
-		expect(put.url).toContain('X-Amz-Credential=key-id%2F');
-		expect(put.url).toMatch(/X-Amz-Signature=[0-9a-f]{64}/);
-		expect(put.url + put.authorization).not.toContain('secret');
-		// The address is good for the start of the request only, and the file goes with its length
-		// (not in chunks, which S3 refuses).
-		expect(put.url).toContain('X-Amz-Expires=300&');
-		expect(put.length).toBe(String(put.body.length));
+		expect(file).toBe(join(target.dir, 'app-20261203T221039Z.sqlite'));
+		// Nothing half written beside it, and readable by this user only.
+		expect(readdirSync(target.dir)).toEqual(['app-20261203T221039Z.sqlite']);
+		expect(statSync(file).mode & 0o777).toBe(0o600);
 
-		// What arrived is a database of its own, with the app's tables and the row from the log.
-		const restored = join(dataDir, 'restored.sqlite');
-		writeFileSync(restored, put.body);
-		const copy = new Database(restored);
+		// It is a database of its own, with the app's tables and the row from the log.
+		const copy = new Database(file);
 		expect(copy.query('SELECT note FROM backup_probe').all()).toEqual([
 			{ note: 'written before the backup' }
 		]);
@@ -245,66 +132,116 @@ describe('backup', () => {
 				.get()?.n
 		).toBeGreaterThan(1);
 		expect(copy.query('PRAGMA integrity_check').all()).toEqual([{ integrity_check: 'ok' }]);
-		// The person came along, the session did not: reading the bucket is not signing in.
+		// The person came along, the session did not: reading the folder is not signing in.
 		expect(copy.query('SELECT name FROM user').all()).toEqual([{ name: 'Ada' }]);
 		expect(copy.query('SELECT id FROM session').all()).toEqual([]);
 		copy.close();
-		expect(put.body.includes('session-token-in-the-clear')).toBe(false);
+		expect(readFileSync(file).includes('session-token-in-the-clear')).toBe(false);
 		// The app's own database still has it.
 		expect(database().$client.query('SELECT id FROM session').all()).toEqual([{ id: 's1' }]);
 
-		// The copy lay in a folder of this user only, and is gone after the upload, like the old one.
+		// The copy was made in a folder of this user only, and is gone from there, like the old one.
 		expect(readdirSync(join(dataDir, 'backup'))).toEqual(['before-upgrade.sqlite']);
 		expect(statSync(join(dataDir, 'backup')).mode & 0o777).toBe(0o700);
 	});
 
-	test('a refused upload fails the backup and still leaves no copy behind', async () => {
-		const bucket = await bucketServer(403);
-		server = bucket.server;
-		const { dataDir, database, backupNow } = await fresh();
-		database();
-
-		const failed = await backupNow(config(bucket.endpoint)).catch(String);
-
-		expect(failed).toContain('The storage answered 403');
-		expect(failed).toContain('AccessDenied: Access Denied');
-		// Nothing else of the storage's answer: S3 names the key's id there.
-		expect(failed).not.toContain('key-id');
-		// The address is named without its signature.
-		expect(failed).toContain(`${bucket.endpoint}/backups/lab/app-`);
-		expect(failed).not.toContain('X-Amz-Signature');
-
-		expect(readdirSync(join(dataDir, 'backup'))).toEqual([]);
-	});
-
-	test('a storage that cannot be reached fails the backup, named without the signature', async () => {
-		const { dataDir, database, backupNow } = await fresh();
-		database();
-
-		// Nothing listens on port 1.
-		const failed = await backupNow(config('http://127.0.0.1:1')).catch(String);
-
-		expect(failed).toContain('The upload to http://127.0.0.1:1/backups/lab/app-');
-		expect(failed).not.toContain('X-Amz-');
-		expect(failed).not.toContain('key-id');
-		expect(readdirSync(join(dataDir, 'backup'))).toEqual([]);
-	});
-
-	test('the copy handed to the upload is readable by this user only, under the prefix', async () => {
+	test('keeps the newest backups and deletes its older ones, nothing else', async () => {
 		const { database, backupNow } = await fresh();
 		database();
-		const seen: { key: string; mode: number }[] = [];
+		const target = { ...config(), keep: 2 };
+		// Somebody's own file, and what a backup left that was cut off in the middle.
+		writeFileSync(join(target.dir, 'before-upgrade.sqlite'), 'mine');
+		writeFileSync(join(target.dir, 'app-20260101T000000Z.sqlite.part'), 'half');
+
+		await backupNow(target, undefined, new Date('2026-12-01T08:00:00Z'));
+		await backupNow(target, undefined, new Date('2026-12-02T08:00:00Z'));
+		await backupNow(target, undefined, new Date('2026-12-03T08:00:00Z'));
+
+		expect(readdirSync(target.dir).toSorted()).toEqual([
+			'app-20261202T080000Z.sqlite',
+			'app-20261203T080000Z.sqlite',
+			'before-upgrade.sqlite'
+		]);
+	});
+
+	test('a folder that cannot be written fails the backup: no half backup, nothing deleted', async () => {
+		const { dataDir, database, backupNow } = await fresh();
+		database();
+		const target = { ...config(), keep: 1 };
+		writeFileSync(join(target.dir, 'app-20200101T000000Z.sqlite'), 'the last good one');
+		// The volume went away after the app started.
+		const gone = { ...target, dir: join(target.dir, 'unmounted') };
+
+		const failed = await backupNow(gone).catch(String);
+
+		expect(failed).toContain('ENOENT');
+		expect(readdirSync(target.dir)).toEqual(['app-20200101T000000Z.sqlite']);
+		expect(readdirSync(join(dataDir, 'backup'))).toEqual([]);
+	});
+
+	test('a failed backup keeps the older ones, however many there are', async () => {
+		const { database, backupNow } = await fresh();
+		database();
+		const target = { ...config(), keep: 1 };
+		writeFileSync(join(target.dir, 'app-20200101T000000Z.sqlite'), 'older');
+		writeFileSync(join(target.dir, 'app-20200102T000000Z.sqlite'), 'old');
+
+		const failed = await backupNow(target, () => Promise.reject(new Error('disk full'))).catch(
+			String
+		);
+
+		expect(failed).toContain('disk full');
+		expect(readdirSync(target.dir)).toHaveLength(2);
+	});
+
+	test('a write that is cancelled leaves nothing in the folder', async () => {
+		const { dataDir, database, storeInFolder } = await fresh();
+		database();
+		const target = config();
+		const source = join(dataDir, 'app.sqlite');
+		const cancelled = new AbortController();
+		cancelled.abort(new Error('too late'));
+
+		const failed = await storeInFolder(
+			target,
+			'app-20261203T221039Z.sqlite',
+			source,
+			cancelled.signal
+		).catch(String);
+
+		expect(failed).toContain('too late');
+		expect(readdirSync(target.dir)).toEqual([]);
+	});
+
+	test('a link where the backup is written is replaced, not written through', async () => {
+		const { dataDir, database, backupNow } = await fresh();
+		database();
+		const target = config();
+		const victim = join(dataDir, 'victim');
+		writeFileSync(victim, 'untouched');
+		symlinkSync(victim, join(target.dir, 'app-20261203T221039Z.sqlite.part'));
+
+		await backupNow(target, undefined, new Date('2026-12-03T22:10:39Z'));
+
+		expect(readFileSync(victim, 'utf8')).toBe('untouched');
+		expect(readdirSync(target.dir)).toEqual(['app-20261203T221039Z.sqlite']);
+	});
+
+	test('the copy handed on is readable by this user only', async () => {
+		const { database, backupNow } = await fresh();
+		database();
+		const seen: { name: string; mode: number }[] = [];
 
 		await backupNow(
-			{ ...config('https://storage.example.com'), prefix: '' },
-			(_config, key, file) => {
-				seen.push({ key, mode: statSync(file).mode & 0o777 });
+			config(),
+			(_config, name, file) => {
+				seen.push({ name, mode: statSync(file).mode & 0o777 });
 				return Promise.resolve();
 			},
 			new Date('2026-01-02T03:04:05Z')
 		);
 
-		expect(seen).toEqual([{ key: 'app-20260102T030405Z.sqlite', mode: 0o600 }]);
+		expect(seen).toEqual([{ name: 'app-20260102T030405Z.sqlite', mode: 0o600 }]);
 	});
 
 	test('the schedule backs up at the start, logs a failure and tries again after the interval', async () => {
@@ -313,71 +250,46 @@ describe('backup', () => {
 		const info = vi.spyOn(console, 'info').mockImplementation(quiet);
 		const error = vi.spyOn(console, 'error').mockImplementation(quiet);
 		vi.useFakeTimers();
-		const upload = vi
-			.fn<Upload>()
-			.mockRejectedValueOnce(new Error('the bucket said no'))
+		const target = { ...config(), everyHours: 6 };
+		const store = vi
+			.fn<Store>()
+			.mockRejectedValueOnce(new Error('the share said no'))
 			.mockImplementation(() => Promise.resolve());
 
-		startBackups({ ...config('https://storage.example.com'), everyHours: 6 }, upload);
+		startBackups(target, store);
 		await vi.advanceTimersByTimeAsync(0);
 
-		expect(upload).toHaveBeenCalledTimes(1);
+		expect(store).toHaveBeenCalledTimes(1);
 		expect(error).toHaveBeenCalledWith(
-			expect.stringContaining('backup to bucket "backups" failed'),
-			expect.objectContaining({ message: 'the bucket said no' })
+			`The database backup to "${target.dir}" failed:`,
+			expect.objectContaining({ message: 'the share said no' })
 		);
 		expect(info).not.toHaveBeenCalled();
 		expect(readdirSync(join(dataDir, 'backup'))).toEqual([]);
 
 		// Not before the interval is over, and then again.
 		await vi.advanceTimersByTimeAsync(6 * 60 * 60 * 1000 - 1);
-		expect(upload).toHaveBeenCalledTimes(1);
+		expect(store).toHaveBeenCalledTimes(1);
 		await vi.advanceTimersByTimeAsync(1);
-		expect(upload).toHaveBeenCalledTimes(2);
+		expect(store).toHaveBeenCalledTimes(2);
 		expect(info).toHaveBeenCalledWith(
-			expect.stringMatching(/^Database backup written to backups\/lab\/app-\d{8}T\d{6}Z\.sqlite$/)
+			expect.stringMatching(/^Database backup written to .+\/app-\d{8}T\d{6}Z\.sqlite$/)
 		);
+		expect(info).toHaveBeenCalledWith(expect.stringContaining(target.dir));
 		expect(error).toHaveBeenCalledTimes(1);
 	});
 
-	test('a stalled upload is cancelled at the limit: its connection ends and the copy is removed', async () => {
-		const bucket = await bucketServer('never');
-		server = bucket.server;
-		const { dataDir, database, backupNow, BACKUP_LIMIT_MS } = await fresh();
-		database();
-		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-
-		const failed = backupNow(config(bucket.endpoint)).catch(String);
-		await bucket.arrived;
-		expect(readdirSync(join(dataDir, 'backup'))).toHaveLength(1);
-		// The whole file has arrived; just before the limit the connection is still there.
-		await bucket.received;
-		await vi.advanceTimersByTimeAsync(BACKUP_LIMIT_MS - 1);
-		expect(bucket.open()).toBe(true);
-		await vi.advanceTimersByTimeAsync(1);
-
-		expect(await failed).toContain('The upload did not finish within 30 minutes.');
-		// Cancelled, not left running.
-		await vi.waitFor(() => {
-			expect(bucket.open()).toBe(false);
-		});
-		expect(readdirSync(join(dataDir, 'backup'))).toEqual([]);
-	});
-
-	test('an upload that does not end when cancelled is waited for briefly, then the backup fails', async () => {
+	test('a write that does not end when cancelled is waited for briefly, then the backup fails', async () => {
 		const { dataDir, database, backupNow, BACKUP_LIMIT_MS, BACKUP_GRACE_MS } = await fresh();
 		database();
 		vi.useFakeTimers();
 
-		const failed = backupNow(
-			config('https://storage.example.com'),
-			() => new Promise<void>(quiet)
-		).catch(String);
+		const failed = backupNow(config(), () => new Promise<void>(quiet)).catch(String);
 		await vi.advanceTimersByTimeAsync(BACKUP_LIMIT_MS + BACKUP_GRACE_MS - 1);
 		expect(readdirSync(join(dataDir, 'backup'))).toHaveLength(1);
 		await vi.advanceTimersByTimeAsync(1);
 
-		expect(await failed).toContain('The upload did not finish within 30 minutes.');
+		expect(await failed).toContain('did not finish within 30 minutes.');
 		expect(readdirSync(join(dataDir, 'backup'))).toEqual([]);
 	});
 
@@ -387,38 +299,50 @@ describe('backup', () => {
 		const elsewhere = mkdtempSync(join(tmpdir(), 'backup-elsewhere-'));
 		writeFileSync(join(elsewhere, 'app-20200101T000000Z.sqlite'), "not the app's");
 		symlinkSync(elsewhere, join(dataDir, 'backup'));
-		const upload = vi.fn<Upload>();
+		const store = vi.fn<Store>();
 
-		const failed = await backupNow(config('https://storage.example.com'), upload).catch(String);
+		const failed = await backupNow(config(), store).catch(String);
 
 		expect(failed).toContain('must be a folder of its own');
-		expect(upload).not.toHaveBeenCalled();
+		expect(store).not.toHaveBeenCalled();
 		expect(readdirSync(elsewhere)).toEqual(['app-20200101T000000Z.sqlite']);
 	});
 
-	test('an upload that never finishes is given up, and the next backup still runs', async () => {
+	test('the folder the copy is made in cannot be the backup folder', async () => {
+		const { dataDir, backupFromEnv: settings } = await fresh();
+		mkdirSync(join(dataDir, 'backup'));
+
+		const refused = settings({ TEST_APP_BACKUP_DIR: join(dataDir, 'backup') });
+
+		expect(refused).toHaveProperty(
+			'problem',
+			expect.stringContaining('the app makes its copy there')
+		);
+	});
+
+	test('a write that never finishes is given up, and the next backup still runs', async () => {
 		const { dataDir, database, startBackups, BACKUP_LIMIT_MS } = await fresh();
 		database();
 		vi.spyOn(console, 'info').mockImplementation(quiet);
 		const error = vi.spyOn(console, 'error').mockImplementation(quiet);
 		vi.useFakeTimers();
 		let attempts = 0;
+		const target = { ...config(), everyHours: 1 };
 
-		startBackups(
-			{ ...config('https://storage.example.com'), everyHours: 1 },
-			(_config, _key, _file, signal) => {
-				attempts += 1;
-				return untilCancelled(signal);
-			}
-		);
+		startBackups(target, (_config, _name, _file, signal) => {
+			attempts += 1;
+			return untilCancelled(signal);
+		});
 		await vi.advanceTimersByTimeAsync(BACKUP_LIMIT_MS - 1);
 		expect(error).not.toHaveBeenCalled();
 		expect(readdirSync(join(dataDir, 'backup'))).toHaveLength(1);
 
 		await vi.advanceTimersByTimeAsync(1);
 		expect(error).toHaveBeenCalledWith(
-			expect.stringContaining('backup to bucket "backups" failed'),
-			expect.objectContaining({ message: 'The upload did not finish within 30 minutes.' })
+			`The database backup to "${target.dir}" failed:`,
+			expect.objectContaining({
+				message: 'Writing the backup to its folder did not finish within 30 minutes.'
+			})
 		);
 		expect(readdirSync(join(dataDir, 'backup'))).toEqual([]);
 
