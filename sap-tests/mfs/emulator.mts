@@ -8,8 +8,9 @@ import {
 	type Server as HttpServer,
 	type ServerResponse
 } from 'node:http';
-import { createServer, type Server } from 'node:net';
 import { z } from 'zod';
+import { tcpNetwork, type Connection, type Listener, type Network } from './network.mts';
+import { realClock, type Clock, type Timer } from './clock.mts';
 import { authorize, fail, json, readBody, requestTarget, UserError } from './http.mts';
 import {
 	Channel,
@@ -189,7 +190,7 @@ interface DeviceState {
 
 interface PlcState {
 	id: string;
-	server: Server;
+	listener: Listener | undefined;
 	port: number;
 	channel: Channel | undefined;
 	/** Telegrams for when EWM connects again. `ruled`: it went through the fault rules before, so not again. */
@@ -205,6 +206,9 @@ export interface EmulatorOptions {
 	/** Divides every travel time: 10 runs the warehouse ten times faster. */
 	speed?: number;
 	timing?: Partial<ChannelTiming>;
+	/** Tests can run on a virtual clock and in-memory connections (clock.mts, network.mts). */
+	clock?: Clock;
+	network?: Network;
 	logSize?: number;
 	/**
 	 * The addresses that may connect to the PLC ports (EWM's application servers), exactly as written. MFS has
@@ -246,6 +250,9 @@ export class Emulator {
 	readonly setup: LoadedSetup;
 	#host: string;
 	#basePort: number;
+	/** Where everything that waits takes its time from, also the scenarios that run on this Mock PLC. */
+	readonly clock: Clock;
+	#network: Network;
 	#speed: number;
 	#timing: ChannelTiming;
 	#logSize: number;
@@ -256,7 +263,7 @@ export class Emulator {
 	#log: LogEntry[] = [];
 	#events: EmulatorEvent[] = [];
 	#eventCounter = 0;
-	#timers = new Set<NodeJS.Timeout>();
+	#timers = new Set<Timer>();
 	#control: HttpServer | undefined;
 	#logListeners = new Set<(entry: LogEntry) => void>();
 	#eventListeners = new Set<(event: EmulatorEvent) => void>();
@@ -265,6 +272,8 @@ export class Emulator {
 		this.setup = options.setup;
 		this.#host = options.host ?? '127.0.0.1';
 		this.#basePort = options.basePort ?? 0;
+		this.clock = options.clock ?? realClock;
+		this.#network = options.network ?? tcpNetwork;
 		this.#speed = options.speed ?? 1;
 		this.#timing = { ...defaultTiming, ...options.timing };
 		this.#logSize = options.logSize ?? 5000;
@@ -281,13 +290,13 @@ export class Emulator {
 			const port = this.#basePort === 0 ? 0 : this.#basePort + offset++;
 			const state: PlcState = {
 				id: plc.id,
-				server: createServer(),
+				listener: undefined,
 				port,
 				channel: undefined,
 				outbox: [],
 				faults: {}
 			};
-			state.server.on('connection', (socket) => {
+			const onConnection = (socket: Connection) => {
 				// An IPv4 peer on a dual-stack port shows as ::ffff:10.0.0.5.
 				const peer = (socket.remoteAddress ?? '').replace(/^::ffff:/, '');
 				if (this.#allowedPeers && !this.#allowedPeers.has(peer)) {
@@ -303,7 +312,7 @@ export class Emulator {
 					// EWM can vanish without closing its connection (a pod or the network goes away). The
 					// old channel then looks open for good, and EWM could never connect again. A channel
 					// that has been silent for several life intervals makes way for the new connection.
-					const silent = Date.now() - state.channel.lastHeardAt;
+					const silent = this.clock.now() - state.channel.lastHeardAt;
 					if (silent <= SILENT_INTERVALS * this.#timing.lifeIntervalMs) {
 						this.#event(
 							'connection-refused',
@@ -326,6 +335,7 @@ export class Emulator {
 					remote: this.setup.ewm,
 					layout: this.setup.layout,
 					socket,
+					clock: this.clock,
 					timing: this.#timing,
 					log: (entry) => this.#record(entry),
 					onTelegram: (telegram) => this.#onTelegram(plc.id, telegram),
@@ -348,24 +358,20 @@ export class Emulator {
 				this.#event('ewm-connected', `${plc.id}: EWM connected`, { plc: plc.id });
 				for (const { type, fields, ruled } of state.outbox.splice(0))
 					this.#sendOn(state.channel, plc.id, type, fields, { rules: !ruled });
-			});
-			await new Promise<void>((resolve, reject) => {
-				state.server.once('error', reject);
-				state.server.listen(port, this.#host, () => resolve());
-			});
-			const address = state.server.address();
-			state.port = typeof address === 'object' && address ? address.port : port;
+			};
+			state.listener = await this.#network.listen(port, this.#host, onConnection);
+			state.port = state.listener.port;
 			this.#plcs.set(plc.id, state);
 		}
 		return Object.fromEntries([...this.#plcs.values()].map((plc) => [plc.id, plc.port]));
 	}
 
 	async stop(): Promise<void> {
-		for (const timer of this.#timers) clearTimeout(timer);
+		for (const timer of this.#timers) this.clock.clear(timer);
 		this.#timers.clear();
 		for (const plc of this.#plcs.values()) {
 			plc.channel?.close();
-			await new Promise<void>((resolve) => plc.server.close(() => resolve()));
+			await plc.listener?.close();
 		}
 		if (this.#control) await new Promise<void>((resolve) => this.#control?.close(() => resolve()));
 	}
@@ -419,7 +425,7 @@ export class Emulator {
 	 * all faults. For demo scenarios, which start from a known state; a real EWM would still hold its stock.
 	 */
 	reset(): void {
-		for (const timer of this.#timers) clearTimeout(timer);
+		for (const timer of this.#timers) this.clock.clear(timer);
 		this.#timers.clear();
 		this.#hus.clear();
 		// First, so that the "up again" reports below are not forgotten with the rest.
@@ -775,7 +781,7 @@ export class Emulator {
 	}
 
 	#later(ms: number, action: () => void) {
-		const timer = setTimeout(() => {
+		const timer = this.clock.setTimeout(() => {
 			this.#timers.delete(timer);
 			action();
 		}, ms);
@@ -793,7 +799,13 @@ export class Emulator {
 		const known = Object.fromEntries(
 			Object.entries(facts).filter(([, value]) => value !== undefined && value !== '')
 		) as EventFacts;
-		const event: EmulatorEvent = { ...known, n: ++this.#eventCounter, at: Date.now(), kind, text };
+		const event: EmulatorEvent = {
+			...known,
+			n: ++this.#eventCounter,
+			at: this.clock.now(),
+			kind,
+			text
+		};
 		this.#events.push(event);
 		if (this.#events.length > this.#logSize)
 			this.#events.splice(0, this.#events.length - this.#logSize);

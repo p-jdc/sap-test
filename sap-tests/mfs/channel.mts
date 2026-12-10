@@ -9,7 +9,8 @@
 // - life telegrams go out at a fixed interval.
 // Faults for tests act on top: withheld acknowledgements, no life telegrams, and rules that drop, delay, double
 // or change the telegrams this side sends.
-import type { Socket } from 'node:net';
+import { realClock, type Clock, type Timer } from './clock.mts';
+import type { Connection } from './network.mts';
 import { z } from 'zod';
 import {
 	decode,
@@ -139,21 +140,22 @@ export class Channel {
 	faults: ChannelFaults = {};
 	lastLifeAt = 0;
 	/** When the other side was last heard from at all. A healthy one sends at least life telegrams. */
-	lastHeardAt = Date.now();
+	lastHeardAt: number;
 	#layout: TelegramLayout;
-	#socket: Socket;
+	#socket: Connection;
+	#clock: Clock;
 	#timing: ChannelTiming;
 	#framer: Framer;
 	#seq = 0;
 	#seqLength: number;
 	/** The largest number the sequence field holds. */
 	#seqMax: number;
-	#pending = new Map<string, { timer: NodeJS.Timeout } & Unacknowledged>();
+	#pending = new Map<string, { timer: Timer } & Unacknowledged>();
 	/** Telegrams held back by a delay rule. */
-	#delayed = new Set<{ timer: NodeJS.Timeout } & Unacknowledged>();
+	#delayed = new Set<{ timer: Timer } & Unacknowledged>();
 	#unacknowledged: Unacknowledged[] = [];
 	#seenIn = new Set<string>();
-	#lifeTimer: NodeJS.Timeout | undefined;
+	#lifeTimer: Timer | undefined;
 	#closed = false;
 	#log: (entry: LogEntry) => void;
 	#onTelegram: (telegram: Telegram) => void;
@@ -163,7 +165,9 @@ export class Channel {
 		local: string;
 		remote: string;
 		layout: TelegramLayout;
-		socket: Socket;
+		socket: Connection;
+		/** Where timeouts and life telegrams take their time from; the real clock unless a test says otherwise. */
+		clock?: Clock;
 		timing: ChannelTiming;
 		log: (entry: LogEntry) => void;
 		onTelegram: (telegram: Telegram) => void;
@@ -175,6 +179,8 @@ export class Channel {
 		this.remote = options.remote;
 		this.#layout = options.layout;
 		this.#socket = options.socket;
+		this.#clock = options.clock ?? realClock;
+		this.lastHeardAt = this.#clock.now();
 		this.#timing = options.timing;
 		this.#framer = new Framer(options.layout);
 		const { seqField } = options.layout.roles;
@@ -190,8 +196,8 @@ export class Channel {
 			options.onClose?.(this.#unacknowledged);
 		});
 		// Lets the operating system notice a peer that vanished without closing the connection.
-		this.#socket.setKeepAlive(true, this.#timing.lifeIntervalMs);
-		this.#lifeTimer = setInterval(() => {
+		this.#socket.setKeepAlive?.(true, this.#timing.lifeIntervalMs);
+		this.#lifeTimer = this.#clock.setInterval(() => {
 			if (this.faults.stopLife) return;
 			// Runs from a timer: a telegram that cannot be built must not end the program.
 			try {
@@ -233,7 +239,7 @@ export class Channel {
 			const held = {
 				type,
 				fields,
-				timer: setTimeout(() => {
+				timer: this.#clock.setTimeout(() => {
 					this.#delayed.delete(held);
 					// Runs from a timer: a telegram that cannot be built must not end the program.
 					try {
@@ -293,13 +299,13 @@ export class Channel {
 	 */
 	dropOutstanding(reason: string): void {
 		for (const { timer, type, fields } of this.#delayed) {
-			clearTimeout(timer);
+			this.#clock.clear(timer);
 			this.#entry(this.local, this.remote, type, '', fields, `dropped while delayed: ${reason}`, {
 				notSent: true
 			});
 		}
 		this.#delayed.clear();
-		for (const { timer } of this.#pending.values()) clearTimeout(timer);
+		for (const { timer } of this.#pending.values()) this.#clock.clear(timer);
 		this.#pending.clear();
 	}
 
@@ -336,15 +342,15 @@ export class Channel {
 	#stop() {
 		if (this.#closed) return;
 		this.#closed = true;
-		clearInterval(this.#lifeTimer);
+		this.#clock.clear(this.#lifeTimer);
 		for (const { timer, type, fields } of this.#pending.values()) {
-			clearTimeout(timer);
+			this.#clock.clear(timer);
 			this.#unacknowledged.push({ type, fields });
 		}
 		this.#pending.clear();
 		// Held back by a delay rule, so never sent: they go out after a reconnect like unacknowledged ones.
 		for (const { timer, type, fields } of this.#delayed) {
-			clearTimeout(timer);
+			this.#clock.clear(timer);
 			this.#unacknowledged.push({ type, fields });
 		}
 		this.#delayed.clear();
@@ -402,7 +408,7 @@ export class Channel {
 			return;
 		}
 		const key = bare(seq);
-		const timer = setTimeout(() => {
+		const timer = this.#clock.setTimeout(() => {
 			this.#pending.delete(key);
 			if (this.#closed) return;
 			if (tries > this.#timing.maxResends) {
@@ -488,11 +494,11 @@ export class Channel {
 			return;
 		}
 		// Only a telegram of this channel shows the other side is alive; any other bytes do not.
-		this.lastHeardAt = Date.now();
+		this.lastHeardAt = this.#clock.now();
 		if (isAck) {
 			const acked =
 				handshake.mode === 'telegram' ? bare(telegram.fields[handshake.seqField] ?? '') : seq;
-			clearTimeout(this.#pending.get(acked)?.timer);
+			this.#clock.clear(this.#pending.get(acked)?.timer);
 			this.#pending.delete(acked);
 			this.#entry(
 				this.remote,
@@ -511,7 +517,7 @@ export class Channel {
 				? telegram.type !== roles.life
 				: telegram.header[handshake.field] === handshake.request;
 		if (telegram.type === roles.life) {
-			this.lastLifeAt = Date.now();
+			this.lastLifeAt = this.#clock.now();
 			this.#entry(this.remote, this.local, telegram.type, seq, telegram.fields, undefined, {
 				technical: true
 			});
@@ -596,7 +602,7 @@ export class Channel {
 	) {
 		this.#log({
 			n: ++logCounter,
-			at: Date.now(),
+			at: this.#clock.now(),
 			channel: this.name,
 			from,
 			to,

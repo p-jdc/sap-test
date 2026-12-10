@@ -91,10 +91,25 @@ different fields, and binary fields.
 - `emulator.mts`: one TCP port per PLC; runs the devices (conveyor, identification point, transfer car, stacker
   crane); HTTP control API.
 - `fake-ewm.mts`, `demo.mts`, `server.mts`: the EWM stand-in, the demo and the standalone emulator.
+- `clock.mts`, `network.mts`: where waiting takes its time from, and how channels are connected. The Mock PLC that
+  people and EWM use runs on the real clock and TCP. Its own tests can run on a virtual clock with connections in
+  memory (see below).
 
 EWM decides the routes. The emulator only checks each task against the layout: a task between two places with no
 physical connection is refused (`NORT`). In a real system this flags a routing Customizing error before it reaches
 a real warehouse.
+
+### Tests of the Mock PLC itself: virtual time
+
+The emulator and scenario tests (`tests/_mfs/emulator.spec.mts`, `scenario.spec.mts`) give the emulator and the
+fake EWM a `VirtualClock` and a `MemoryNetwork`. Time then stands still until the test moves it:
+`clock.until(condition)`, `clock.advance(ms)` or `clock.during(promise)` run the timers in order, and everything a
+timer sets off has happened before the next one runs. A putaway takes no real time, and no acknowledgement
+timeout fires because the computer was busy.
+
+This only works where everything that waits is on that clock and inside the process. So it is for these tests
+only: against a real EWM, and in the Mock PLC the app starts, time is real. `channel.spec.mts` checks the protocol
+over real TCP, and `fixture.spec.mts` the whole Mock PLC over TCP and HTTP.
 
 ## Things a test or tester can do
 

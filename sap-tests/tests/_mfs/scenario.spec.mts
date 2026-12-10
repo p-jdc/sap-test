@@ -1,7 +1,9 @@
 // KI-generiert, geprüft von: <Name>
 // Mock scenarios (mfs/scenarios): every file is valid and passes in demo mode against the fake EWM; the runner
-// reports failures, and can be paused and stopped. No SAP system involved.
+// reports failures, and can be paused and stopped. No SAP system involved. Time is virtual and connections are in
+// memory: a run takes no real time and is the same every time.
 import { test as base, expect } from '../../sap-plugin';
+import { VirtualClock } from '../../mfs/clock.mts';
 import { Emulator } from '../../mfs/emulator.mts';
 import { FakeEwm } from '../../mfs/fake-ewm.mts';
 import {
@@ -13,28 +15,33 @@ import {
 	type Scenario,
 	type ScenarioInput
 } from '../../mfs/scenario.mts';
+import { MemoryNetwork } from '../../mfs/network.mts';
 import { loadSetup } from '../../mfs/setup.mts';
 
 const timing = { ackTimeoutMs: 150, maxResends: 3, lifeIntervalMs: 200 };
 const speed = 50;
 const setup = loadSetup('sap-example');
 
-const test = base.extend<{ runner: ScenarioRunner; realEwm: ScenarioRunner }>({
+const test = base.extend<{ clock: VirtualClock; runner: ScenarioRunner; realEwm: ScenarioRunner }>({
+	// oxlint-disable-next-line no-empty-pattern -- Playwright requires the destructuring form
+	clock: async ({}, use) => {
+		await use(new VirtualClock());
+	},
 	// The Mock PLC as it runs against a real EWM: it has no simulated EWM of its own. An EWM is connected all
 	// the same (the same stand-in, from outside), so that tasks arrive.
-	// oxlint-disable-next-line no-empty-pattern -- Playwright requires the destructuring form
-	realEwm: async ({}, use) => {
-		const emulator = new Emulator({ setup, speed, timing });
-		const ewm = new FakeEwm({ setup, timing, reconnectMs: 100 });
+	realEwm: async ({ clock }, use) => {
+		const network = new MemoryNetwork();
+		const emulator = new Emulator({ setup, speed, timing, clock, network });
+		const ewm = new FakeEwm({ setup, timing, reconnectMs: 100, clock, network });
 		await ewm.connect(await emulator.start());
 		await use(new ScenarioRunner({ emulator, speed, waitTimeoutMs: 20_000 }));
 		ewm.close();
 		await emulator.stop();
 	},
-	// oxlint-disable-next-line no-empty-pattern -- Playwright requires the destructuring form
-	runner: async ({}, use) => {
-		const emulator = new Emulator({ setup, speed, timing });
-		const ewm = new FakeEwm({ setup, timing, reconnectMs: 100 });
+	runner: async ({ clock }, use) => {
+		const network = new MemoryNetwork();
+		const emulator = new Emulator({ setup, speed, timing, clock, network });
+		const ewm = new FakeEwm({ setup, timing, reconnectMs: 100, clock, network });
 		await ewm.connect(await emulator.start());
 		await use(new ScenarioRunner({ emulator, ewm, speed, waitTimeoutMs: 20_000 }));
 		ewm.close();
@@ -42,11 +49,9 @@ const test = base.extend<{ runner: ScenarioRunner; realEwm: ScenarioRunner }>({
 	}
 });
 
-/** Waits for the run to end and returns its final state. */
-async function finished(runner: ScenarioRunner) {
-	await expect
-		.poll(() => runner.state()?.status, { timeout: 30_000 })
-		.not.toMatch(/^(running|paused)$/);
+/** Lets time pass until the run has ended, and returns its final state. */
+async function finished(clock: VirtualClock, runner: ScenarioRunner) {
+	await clock.until(() => !/^(running|paused)$/.test(runner.state()?.status ?? ''));
 	return runner.state();
 }
 
@@ -84,26 +89,30 @@ test('every scenario file is valid and fits its setup', () => {
 });
 
 for (const { name, title } of listScenarios().filter((s) => s.modes.includes('demo'))) {
-	test(`scenario passes in demo mode: ${title}`, async ({ runner }) => {
+	test(`scenario passes in demo mode: ${title}`, async ({ clock, runner }) => {
 		runner.start(name);
-		const run = await finished(runner);
+		const run = await finished(clock, runner);
 		// The whole run state on failure: which step failed and why, and every check.
 		expect(run?.status, JSON.stringify(run, null, 2)).toBe('passed');
 	});
 }
 
-test('against a real EWM a scenario runs with the HU numbers it is given', async ({ realEwm }) => {
+test('against a real EWM a scenario runs with the HU numbers it is given', async ({
+	clock,
+	realEwm
+}) => {
 	expect(realEwm.available()).toMatchObject([
 		{ name: 'putaway-ewm', hus: ['A'], needsHuNumbers: true, problems: [] }
 	]);
 	realEwm.start('putaway-ewm', { A: '112345678000004711' });
 
-	const run = await finished(realEwm);
+	const run = await finished(clock, realEwm);
 	expect(run?.status, JSON.stringify(run, null, 2)).toBe('passed');
 	expect(run?.hus).toEqual({ A: '112345678000004711' });
 });
 
 test('against a real EWM a scenario without HU numbers, or with wrong ones, does not start', async ({
+	clock,
 	realEwm
 }) => {
 	expect(() => realEwm.start('putaway-ewm')).toThrow(
@@ -119,13 +128,16 @@ test('against a real EWM a scenario without HU numbers, or with wrong ones, does
 	expect(() => realEwm.start('putaway')).toThrow('needs the demo (simulated EWM)');
 	// An HU still standing in the warehouse cannot arrive again: a real EWM is not reset.
 	realEwm.start('putaway-ewm', { A: '4711' });
-	await finished(realEwm);
+	await finished(clock, realEwm);
 	expect(() => realEwm.start('putaway-ewm', { A: '4711' })).toThrow(
 		/HU 4711 \(A\) is already in the layout, at A1-01-01/
 	);
 });
 
-test('a scenario whose expectation is not met fails and says which check', async ({ runner }) => {
+test('a scenario whose expectation is not met fails and says which check', async ({
+	clock,
+	runner
+}) => {
 	runner.start(
 		scenario(
 			[{ enter: 'A', idPoint: 'CONT' }, { wait: { hu: 'A', at: 'CLEAR' } }],
@@ -133,7 +145,7 @@ test('a scenario whose expectation is not met fails and says which check', async
 		)
 	);
 
-	const run = await finished(runner);
+	const run = await finished(clock, runner);
 	expect(run?.status).toBe('failed');
 	expect(run?.checks).toEqual([
 		{ title: 'A is in a bin', ok: false, detail: `A (${run?.hus.A}) is at CLEAR` }
@@ -141,6 +153,7 @@ test('a scenario whose expectation is not met fails and says which check', async
 });
 
 test('event conditions match the kind and fields of an event, and can count', async ({
+	clock,
 	runner
 }) => {
 	runner.start(
@@ -162,7 +175,7 @@ test('event conditions match the kind and fields of an event, and can count', as
 		)
 	);
 
-	const run = await finished(runner);
+	const run = await finished(clock, runner);
 	expect(run?.steps[2]).toMatchObject({
 		title: 'Wait until event delivered with hu=B device=SRM1 to=bin',
 		status: 'done'
@@ -192,12 +205,15 @@ const waitForTakenAfterPause = (since?: 'last-step'): ScenarioInput['steps'] => 
 	{ wait: { event: { kind: 'task-taken', hu: 'A', device: 'TCAR' } }, since, timeout: '1s' }
 ];
 
-test('a wait can count only what happened since the step before it began', async ({ runner }) => {
+test('a wait can count only what happened since the step before it began', async ({
+	clock,
+	runner
+}) => {
 	runner.start(scenario(waitForTakenAfterPause()));
-	expect((await finished(runner))?.status).toBe('passed');
+	expect((await finished(clock, runner))?.status).toBe('passed');
 
 	runner.start(scenario(waitForTakenAfterPause('last-step')));
-	const run = await finished(runner);
+	const run = await finished(clock, runner);
 	expect(run?.status).toBe('failed');
 	expect(run?.steps[3]).toMatchObject({
 		status: 'failed',
@@ -205,7 +221,7 @@ test('a wait can count only what happened since the step before it began', async
 	});
 });
 
-test('a PLC can send a telegram no device reported, built or raw', async ({ runner }) => {
+test('a PLC can send a telegram no device reported, built or raw', async ({ clock, runner }) => {
 	runner.start(
 		scenario(
 			[
@@ -228,7 +244,7 @@ test('a PLC can send a telegram no device reported, built or raw', async ({ runn
 		)
 	);
 
-	const run = await finished(runner);
+	const run = await finished(clock, runner);
 	expect(run?.status, JSON.stringify(run, null, 2)).toBe('passed');
 	expect(run?.steps.slice(2).map((step) => step.title)).toEqual([
 		'CONS sends WTCO with hu={A} src=IP dst=A1-IN tanum=999 result=OK',
@@ -236,7 +252,7 @@ test('a PLC can send a telegram no device reported, built or raw', async ({ runn
 	]);
 });
 
-test('fault steps say what their rules do', async ({ runner }) => {
+test('fault steps say what their rules do', async ({ clock, runner }) => {
 	runner.start(
 		scenario([
 			{
@@ -252,7 +268,7 @@ test('fault steps say what their rules do', async ({ runner }) => {
 		])
 	);
 
-	const run = await finished(runner);
+	const run = await finished(clock, runner);
 	expect(run?.steps.map((step) => step.title)).toEqual([
 		'CONS drops the next WTCO with hu={A}, delays the next 2 SCAN by 3000 ms, sends the next WTCO twice (same sequence number), sends the next WTCO with result=ERR',
 		'CONS clears its fault rules'
@@ -260,19 +276,19 @@ test('fault steps say what their rules do', async ({ runner }) => {
 	expect(run?.status).toBe('passed');
 });
 
-test('a failing check step stops the run and skips the rest', async ({ runner }) => {
+test('a failing check step stops the run and skips the rest', async ({ clock, runner }) => {
 	runner.start(scenario([{ enter: 'A' }, { check: { hu: 'A', at: 'CLEAR' } }, { pause: '1s' }]));
 
-	const run = await finished(runner);
+	const run = await finished(clock, runner);
 	expect(run?.status).toBe('failed');
 	expect(run?.steps.map((step) => step.status)).toEqual(['done', 'failed', 'skipped']);
 	// A starts on the goods receipt conveyor, so it is not at the clearing point.
 	expect(run?.error).toMatch(/^check failed: A \(\d+\) is on CV-GR/);
 });
 
-test('a run can be paused, resumed and stopped', async ({ runner }) => {
+test('a run can be paused, resumed and stopped', async ({ clock, runner }) => {
 	runner.start(scenario([{ enter: 'A' }, { pause: '1000s' }, { enter: 'B' }]));
-	await expect.poll(() => runner.state()?.steps[1]?.status).toBe('running');
+	await clock.until(() => runner.state()?.steps[1]?.status === 'running');
 
 	runner.pause();
 	expect(runner.state()?.status).toBe('paused');
@@ -280,7 +296,7 @@ test('a run can be paused, resumed and stopped', async ({ runner }) => {
 	runner.resume();
 	runner.stop();
 
-	const run = await finished(runner);
+	const run = await finished(clock, runner);
 	expect(run?.status).toBe('stopped');
 	expect(run?.steps.map((step) => step.status)).toEqual(['done', 'skipped', 'skipped']);
 });
