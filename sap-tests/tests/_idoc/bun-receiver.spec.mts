@@ -27,6 +27,7 @@ interface Started {
 	controlUrl: string;
 	/** Every line the process printed so far. */
 	lines: string[];
+	proc: ChildProcess;
 }
 
 let processes: ChildProcess[] = [];
@@ -36,7 +37,10 @@ test.afterEach(() => {
 });
 
 /** Starts idoc/server.mts under Bun with these settings and no others, and waits for its ready line. */
-function start(settings: Record<string, string>): Promise<Started> {
+function start(
+	settings: Record<string, string>,
+	stdin: 'ignore' | 'pipe' = 'ignore'
+): Promise<Started> {
 	// Nothing of a developer's own receiver settings (playwright.config.ts loads .env into this process).
 	const env = Object.fromEntries(
 		Object.entries(process.env).filter(([name]) => !name.startsWith('IDOC_'))
@@ -51,7 +55,7 @@ function start(settings: Record<string, string>): Promise<Started> {
 			IDOC_CONTROL_PORT: '0',
 			...settings
 		},
-		stdio: ['ignore', 'pipe', 'pipe']
+		stdio: [stdin, 'pipe', 'pipe']
 	});
 	processes.push(proc);
 	const lines: string[] = [];
@@ -66,7 +70,7 @@ function start(settings: Record<string, string>): Promise<Started> {
 				const ready = z
 					.object({ idocUrl: z.string(), controlUrl: z.string() })
 					.safeParse(JSON.parse(line.slice(READY.length)));
-				if (ready.success) resolve({ ...ready.data, lines });
+				if (ready.success) resolve({ ...ready.data, lines, proc });
 			}
 		};
 		proc.stdout.setEncoding('utf8').on('data', onData);
@@ -159,4 +163,11 @@ test('a line break in an IDoc field starts no line of its own in the log the app
 		.poll(() => started.lines.find((line) => line.includes('#1 ')))
 		.toMatch(/#1 ORDERS05 X\?IDOC_READY \{ for PWMOCK$/);
 	expect(started.lines.filter((line) => line.startsWith(READY))).toHaveLength(1);
+});
+
+test('with IDOC_STOP_WITH_PARENT=1 it stops when its input closes, as when the app that started it is gone', async () => {
+	const { proc } = await start({ IDOC_STOP_WITH_PARENT: '1' }, 'pipe');
+	const exited = new Promise<number | null>((done) => proc.once('exit', done));
+	proc.stdin?.end();
+	expect(await exited).toBe(0);
 });
