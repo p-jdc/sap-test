@@ -1,9 +1,11 @@
 import { Database } from 'bun:sqlite';
 import {
+	chmodSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
+	realpathSync,
 	statSync,
 	symlinkSync,
 	utimesSync,
@@ -14,8 +16,8 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { backupFromEnv, type BackupConfig, type Store } from './backup.js';
 
-/** A folder of its own for the backups, as a mounted volume would be. */
-const backupDir = () => mkdtempSync(join(tmpdir(), 'backup-target-'));
+/** A folder of its own for the backups, as a mounted volume would be, by its resolved path. */
+const backupDir = () => realpathSync(mkdtempSync(join(tmpdir(), 'backup-target-')));
 
 /** The problem in what the settings came to, or '' when there is none. */
 function problemOf(settings: ReturnType<typeof backupFromEnv>): string {
@@ -42,6 +44,13 @@ describe('backup settings', () => {
 				TEST_APP_BACKUP_KEEP: '28'
 			})
 		).toEqual({ dir, everyHours: 6, keep: 28 });
+	});
+
+	test('the folder is taken as the system resolves it', () => {
+		const dir = backupDir();
+		symlinkSync(dir, join(dir, 'link'));
+
+		expect(backupFromEnv({ TEST_APP_BACKUP_DIR: join(dir, 'link') })).toMatchObject({ dir });
 	});
 
 	test('a backup that is set up but cannot work is a problem, not a silent off', () => {
@@ -359,6 +368,55 @@ describe('backup', () => {
 		// Open to tests nobody has read.
 		expect(said(TESTS_ROOT)).toContain('the test project');
 		expect(said(PACKAGES_DIR)).toContain('the installed packages');
+	});
+
+	test('a data directory that does not exist yet is still kept apart from the backup folder', async () => {
+		// A first start: the data directory is made later, and its path goes through a link.
+		const base = backupDir();
+		symlinkSync(base, join(base, 'link'));
+		vi.stubEnv('TEST_APP_DATA_DIR', join(base, 'link', 'data'));
+		vi.resetModules();
+		const { backupFromEnv: settings } = await import('./backup.js');
+
+		expect(problemOf(settings({ TEST_APP_BACKUP_DIR: base }))).toContain(
+			'in or around the data directory'
+		);
+	});
+
+	test('a backup that is written counts, also when older ones cannot be cleared', async () => {
+		const { database, backupNow } = await fresh();
+		database();
+		const error = vi.spyOn(console, 'error').mockImplementation(quiet);
+		const target = { ...config(), keep: 1 };
+		// In an old backup's place, something that cannot be deleted like a file.
+		mkdirSync(join(target.dir, 'app-20200101T000000Z.sqlite'));
+
+		const file = await backupNow(target, undefined, new Date('2026-12-03T08:00:00Z'));
+
+		expect(statSync(file).size).toBeGreaterThan(1000);
+		expect(error).toHaveBeenCalledWith(
+			expect.stringContaining('is written, but older backups'),
+			expect.anything()
+		);
+	});
+
+	test('the schedule says so when others may write to the backup folder', async () => {
+		const { database, startBackups } = await fresh();
+		database();
+		vi.spyOn(console, 'info').mockImplementation(quiet);
+		const warn = vi.spyOn(console, 'warn').mockImplementation(quiet);
+		const closed = config();
+		const open = config();
+		chmodSync(open.dir, 0o777);
+
+		startBackups(closed, () => Promise.resolve());
+		startBackups(open, () => Promise.resolve());
+
+		await vi.waitFor(() => {
+			expect(warn).toHaveBeenCalledWith(expect.stringContaining('(mode 777)'));
+		});
+		expect(warn).toHaveBeenCalledTimes(1);
+		expect(warn).toHaveBeenCalledWith(expect.stringContaining(open.dir));
 	});
 
 	test('a write that never finishes is given up, and the next backup still runs', async () => {

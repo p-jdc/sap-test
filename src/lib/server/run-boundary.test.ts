@@ -4,7 +4,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { createServer, type Server } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
+import { useBackupFolder } from './db/backup-folder.js';
 import { playwrightCommand } from './node-cli.js';
 import { APP_ROOT, TESTS_ROOT } from './paths.js';
 import { boundaryOn, profile, real, runBoundary, type Boundary } from './run-boundary.js';
@@ -195,13 +196,12 @@ function readOpened(output: string, node: string, env: NodeJS.ProcessEnv = {}): 
 	return lines.find((line) => line.startsWith('(allow file-read* (subpath')) ?? '';
 }
 
-/** What a session's profile hides from reading, for a Node and settings. */
-function readHidden(output: string, node: string, env: NodeJS.ProcessEnv = {}): string {
+/** A session's profile, for a Node and settings. */
+function profileOf(output: string, node: string, env: NodeJS.ProcessEnv = {}): string {
 	const run = made(
 		runBoundary({ output, shared: [], proxy: 'http://127.0.0.1:1', node }, env)
 	).wrap('x', []);
-	const lines = (run.args[1] ?? '').split('\n');
-	return lines.find((line) => line.startsWith('(deny file-read* (subpath')) ?? '';
+	return run.args[1] ?? '';
 }
 
 /** Waits for the answer with an id among the lines a JSON-RPC server prints. */
@@ -245,11 +245,20 @@ describe.skipIf(!boundaryOn())('inside the boundary', () => {
 		rmSync(output, { recursive: true, force: true });
 	});
 
-	it('hides the folder of the database backups, which lies outside the data directory', () => {
-		expect(readHidden(output, node, { TEST_APP_BACKUP_DIR: '/opt/test-lab-backups' })).toContain(
-			'(subpath "/opt/test-lab-backups")'
-		);
-		expect(readHidden(output, node)).not.toContain('backups');
+	it('seals the folder of the database backups, also inside a folder opened for the browser', () => {
+		const browsers = real(join(output, 'browsers'));
+		useBackupFolder(join(browsers, 'backups'));
+		onTestFinished(() => {
+			useBackupFolder(null);
+		});
+
+		const text = profileOf(output, node, { PLAYWRIGHT_BROWSERS_PATH: browsers });
+
+		// Denied after everything that is opened, so no opened folder brings it back.
+		const sealed = text.lastIndexOf(`(subpath "${join(browsers, 'backups')}")`);
+		expect(sealed).toBeGreaterThan(text.lastIndexOf('(allow file-read* (subpath'));
+		expect(text.slice(text.lastIndexOf('\n', sealed), sealed)).toContain('(deny file-read*');
+		expect(text.slice(sealed)).not.toContain('(allow file-read* (subpath');
 	});
 
 	it('lets a program reach the proxy, the test project and its own folder, and nothing else', async () => {

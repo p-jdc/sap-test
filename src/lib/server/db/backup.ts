@@ -20,10 +20,12 @@ import { open, readdir, rename, rm, stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { DATA_DIR, PACKAGES_DIR, TESTS_ROOT } from '../paths.js';
+import { real } from '../run-boundary.js';
+import { useBackupFolder } from './backup-folder.js';
 import { database } from './database.js';
 
 export type BackupConfig = {
-	/** The folder that gets the backups. It exists when the app starts. */
+	/** The folder that gets the backups, as the system resolves it. It exists when the app starts. */
 	dir: string;
 	everyHours: number;
 	/** How many backups stay in the folder; older ones are deleted after a new one is written. */
@@ -39,10 +41,6 @@ export const BACKUP_GRACE_MS = 10 * 1000;
 
 /** Where the copy is made before it goes to the backup folder: on the data directory's own disk. */
 const stagingFolder = () => join(DATA_DIR, 'backup');
-
-/** A path as the system resolves it, where it exists. */
-const resolved = (path: string) =>
-	statSync(path, { throwIfNoEntry: false }) ? realpathSync(path) : path;
 
 /** Whether `folder` is `path` or a folder above it. */
 const holds = (folder: string, path: string) =>
@@ -83,10 +81,11 @@ export function backupFromEnv(
 		return {
 			problem: `TEST_APP_BACKUP_DIR is "${dir}", which is not a folder. Create it, or mount the volume it lies on.`
 		};
-	const real = realpathSync(dir);
+	const target = realpathSync(dir);
+	// The app's folders as they will resolve: the data directory may not exist yet at a first start.
 	const mixed = APP_FOLDERS.find(({ path }) => {
-		const folder = resolved(path);
-		return holds(folder, real) || holds(real, folder);
+		const folder = real(path);
+		return holds(folder, target) || holds(target, folder);
 	});
 	if (mixed)
 		return {
@@ -105,7 +104,7 @@ export function backupFromEnv(
 		return {
 			problem: `TEST_APP_BACKUP_KEEP must be a whole number of backups, 1 or more, not "${kept}".`
 		};
-	return { dir, everyHours, keep };
+	return { dir: target, everyHours, keep };
 }
 
 /**
@@ -272,14 +271,39 @@ export async function backupNow(
 		database().$client.exec(`VACUUM INTO '${file.replaceAll("'", "''")}'`);
 		chmodSync(file, 0o600);
 		removeSessions(file);
-		await within(BACKUP_LIMIT_MS, async (signal) => {
-			await store(config, name, file, signal);
-			await removeOld(config.dir, config.keep, name, Date.now());
-		});
+		// Once the backup is in the folder it counts as made, whatever becomes of clearing older ones.
+		const backup = { written: false };
+		try {
+			await within(BACKUP_LIMIT_MS, async (signal) => {
+				await store(config, name, file, signal);
+				backup.written = true;
+				await removeOld(config.dir, config.keep, name, Date.now());
+			});
+		} catch (e) {
+			if (!backup.written) throw e;
+			console.error(
+				`The database backup ${name} is written, but older backups in "${config.dir}" could not be cleared:`,
+				e
+			);
+		}
 		return join(config.dir, name);
 	} finally {
 		removeCopies(dir);
 	}
+}
+
+/**
+ * Says so when others on this computer may write to the backup folder: they could put a database
+ * of their own in a backup's place, to be restored later. Not refused: a share often reports
+ * permissions that are not the ones it applies.
+ */
+async function warnIfOpen(dir: string): Promise<void> {
+	const folder = await stat(dir).catch(() => null);
+	// Writable by the group or by everybody.
+	if (folder && (folder.mode & 0o022) !== 0)
+		console.warn(
+			`The backup folder "${dir}" can be written by other users of this computer (mode ${(folder.mode & 0o777).toString(8)}). Restrict it to the app's user.`
+		);
 }
 
 /**
@@ -289,6 +313,8 @@ export async function backupNow(
 export function startBackups(config: BackupConfig, store: Store = storeInFolder): void {
 	// One backup is over before the next begins: its write is cancelled after BACKUP_LIMIT_MS and
 	// given up BACKUP_GRACE_MS later, well within the shortest interval (one hour).
+	useBackupFolder(config.dir);
+	void warnIfOpen(config.dir);
 	const run = async () => {
 		try {
 			console.info(`Database backup written to ${await backupNow(config, store)}`);

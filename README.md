@@ -611,11 +611,13 @@ The folder is yours to provide:
   share one folder would count each other's backups as their own and delete them.
 - **Restricted and, where it leaves the machine, encrypted.** The backup holds everything the run
   history shows of SAP, and the people with their passkeys' public keys. The app writes each backup
-  readable by its own user only; who may read the folder is up to the volume. Tests nobody has read
+  readable by its own user only; who may read the folder is up to the volume. When the folder can be
+  written by other users of the computer, the app says so in its log at the start: they could put a
+  database of their own in a backup's place. Tests nobody has read
   run inside a boundary that hides the folder from them (macOS; see the run boundary).
 
 The app keeps the newest `TEST_APP_BACKUP_KEEP` backups and deletes its older ones after each new
-backup. A backup also keeps what the app has deleted since (runs past their retention, a removed
+backup. When that fails, the log says so and the backup itself still counts. A backup also keeps what the app has deleted since (runs past their retention, a removed
 person), so keep no more than your retention allows. Other files in the folder are left alone. A backup
 is written beside its final name (`.part`) and renamed when all of it is on the disk, so every
 `app-<UTC time>.sqlite` in the folder is a whole one. A `.part` file left by a backup that was cut off
