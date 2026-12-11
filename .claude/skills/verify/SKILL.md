@@ -22,17 +22,30 @@ restart a server you did not start.
 1. **Take a free port; do not reuse the defaults.** Dev is 5180, preview and e2e are 4180/4181,
    `start` is 3000. Both dev and preview fail when their port is taken (`strictPort`), they do not
    move on. Check first: `lsof -nP -iTCP:<port> -sTCP:LISTEN`.
-2. **Give it its own data directory** in the scratchpad, so the run history of the user's app
+2. **One `dev`, one `preview` and one `build` per checkout at a time.** Vite refuses a second
+   run of the same command in the same checkout while the first is alive: "Found another Vite
+   preview process for this project … (PID …)". It keeps the lock in `node_modules/.vite/lock`,
+   so this concerns only the checkout you are in; a `dev` and a `preview` do not block each
+   other, and the lock of a process that has ended goes away by itself. `bun run test:e2e`
+   builds and previews too, so it is refused while a `build` or `preview` runs in that checkout.
+   - **Only a second `preview` may bypass the lock** (`bun run preview --bypass-lock`, on its
+     own port and data directory, as the second e2e server in `playwright.config.ts`): it only
+     reads the built app.
+   - **Never bypass it for `build` or `dev`.** Two builds write the same `.svelte-kit/output`
+     and `build/`, and two dev servers rewrite the same dependency cache in `node_modules/.vite`;
+     each can break the other without a clear error. Wait until it has ended, or work in your own
+     worktree. If the PID in the message is not yours, leave that process alone.
+3. **Give it its own data directory** in the scratchpad, so the run history of the user's app
    stays untouched: `TEST_APP_DATA_DIR=<scratchpad>/data`.
-3. **Plain HTTP:** `DEV_HTTP=1`. Without it a checkout with `cert/` serves HTTPS.
-4. Start it in the background from the checkout under test and keep the PID:
+4. **Plain HTTP:** `DEV_HTTP=1`. Without it a checkout with `cert/` serves HTTPS.
+5. Start it in the background from the checkout under test and keep the PID:
    - Dev: `DEV_HTTP=1 DEV_PORT=<port> TEST_APP_DATA_DIR=<dir> bun run dev`
    - Built, as in production: `bun run build`, then
      `PORT=<port> ORIGIN=http://127.0.0.1:<port> TEST_APP_DATA_DIR=<dir> bun run start`.
      **Without `ORIGIN` every command (remote function that changes something) answers
      "Forbidden"**, while pages and queries work. That looks like a bug in the change; it is not.
-5. A new worktree needs `bun run setup` first.
-6. **Stop it by PID when done** (`kill <pid>`). Never `pkill` by name: it takes the user's and
+6. A new worktree needs `bun run setup` first.
+7. **Stop it by PID when done** (`kill <pid>`). Never `pkill` by name: it takes the user's and
    other sessions' servers with it.
 
 Sign-in is off unless `TEST_APP_AUTH=passkey` is set. With it on, a fresh data directory logs a
