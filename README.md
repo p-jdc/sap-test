@@ -1008,12 +1008,25 @@ report (the cause, test or application, what it changed) and a diff of every fil
   from the runs: a file someone changed since, or put back as it was, no longer counts. The runs of
   unread repairs are left alone by `TEST_APP_KEEP_RUNS` and the retention rules. This holds for the
   app only: a run from the command line or the editor runs whatever is in the files.
+- **It repairs how a test finds a control, never what it expects** (`src/lib/server/healer-assertions.ts`).
+  Before each change to a file, the app works out what the file would hold and compares its
+  assertions with the file before the healer (before its first session, for a repair it goes on
+  with). The change is refused, with the assertions it would lose, when one is removed, commented
+  out or changed in what it checks: its matcher, `.not`, `expect.soft` or `expect.poll`, its
+  arguments (the expected value, a timeout), or a text or number its locator looks for
+  (`{ text: 'Jack Smith' }`, `getByText`, `filter({ hasText })`, `getByRole`'s `name`). A constant
+  of the file counts by its value. What may change is what says which control it is: the control
+  type of `getByRoleUI5` and `getByRoleSID`, their `key`, `id`, `icon`, `bindingPath`, `name`,
+  `pos`, `wnd`, `sub` and `type`, `nth()`, the address of `locateSID` and `locateUI5`, and the
+  shape of the locator. An assertion added is fine. Not caught: a constant the test imports from a
+  helper, changed there, and the arguments of a helper call that checks something (the `expect`s
+  inside a helper are checked when the helper's file changes).
 - **For people who do not read code:** the run page shows what the repair did to the test's steps
   as sentences ("Step 4 now: …"); the diff, and "Run the repaired test", show with "Technical
   details". "Ask for a review" records who asked and when; the repair then shows under **Waiting for
   a review** on Home for the admins, with that name.
-- Its changes stay in the working tree of the app's checkout. Nothing is committed: a person checks
-  that no assertion was removed or loosened and commits, or presses "Discard the repair", which puts
+- Its changes stay in the working tree of the app's checkout. Nothing is committed: a person reads
+  the repair (the app keeps the assertions, not the rest of the test) and commits, or presses "Discard the repair", which puts
   back the files as they were before (a file someone changed since is left alone). With sign-in on,
   the app puts the name of whoever ran the repair in the line `KI-generiert, geprüft von:`;
   without it, the person does. "Diagnose again" on a repair that was run and not discarded goes on

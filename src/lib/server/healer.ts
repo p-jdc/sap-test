@@ -31,6 +31,7 @@ import { aiReady } from '#lib/shared/ai.js';
 import { aiStatus } from './ai/settings.js';
 import { aiSwitch } from './ai/switches.js';
 import { authMode, listensLocally } from './auth/policy.js';
+import { weakensTest } from './healer-assertions.js';
 import { LOCATOR_CHECK_FLAG, masker, sessionCookies } from './healer-mask.js';
 import { LOCATOR_CHECK_TOOL } from './locator-check.js';
 import {
@@ -746,6 +747,23 @@ export async function startHealing(
 			});
 		}
 		if (decision.writes) {
+			// A repair may change how the test finds a control, never what it expects: compared with
+			// the file before the healer (before its first session, for a repair it goes on with).
+			const current = readText(decision.writes);
+			const known = originals.get(decision.writes);
+			const weakens = weakensTest(input.tool_name, args, known ? known.before : current, current);
+			if (weakens) {
+				note(
+					`Not allowed: ${describeTool(input.tool_name, args, APP_ROOT)} (it changes an assertion)`
+				);
+				return Promise.resolve({
+					hookSpecificOutput: {
+						hookEventName: 'PreToolUse',
+						permissionDecision: 'deny',
+						permissionDecisionReason: weakens
+					}
+				});
+			}
 			// On disk before the change: if the app stops during it, the change can still be undone.
 			// `after` is unknown until the change is done (afterTool), so a stop in between does not
 			// make the healer's change look like a person's.
@@ -758,7 +776,6 @@ export async function startHealing(
 						`${toPosix(relative(APP_ROOT, decision.writes))} holds code of another review that nobody has read yet ("${other.title}")`
 					);
 				beforeChange({ runId, testId, title: test.title }, decision.writes);
-				const known = originals.get(decision.writes);
 				if (known) delete known.after;
 				else originals.set(decision.writes, { before: readText(decision.writes) });
 				save(state, originals);
