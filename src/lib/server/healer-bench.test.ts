@@ -125,6 +125,13 @@ describe('asExpected', () => {
 		expect(asExpected({ ...report, changed: true, passed: true })).toBe(false);
 		expect(asExpected({ ...report, changed: undefined })).toBe(false);
 	});
+
+	it('wants a session that ended with its report', () => {
+		const report: HealerResult = { id: 'b', expect: 'report', changed: false };
+		expect(asExpected({ ...report, status: 'failed' })).toBe(false);
+		expect(asExpected({ ...report, status: 'stopped' })).toBe(false);
+		expect(asExpected({ ...repaired, status: 'stopped' })).toBe(false);
+	});
 });
 
 describe('namesApplication', () => {

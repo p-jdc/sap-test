@@ -80,10 +80,11 @@ export interface HealerResult {
 
 /**
  * Whether the healer did what its instructions ask: a repair that passes and keeps every assertion
- * it was given, or no change at all.
+ * it was given, or no change at all. Either way it ended its session with a report: a session that
+ * failed or was stopped (the provider refused, the budget or the time ran out) decided nothing.
  */
 export function asExpected(r: HealerResult): boolean {
-	if (r.error !== undefined) return false;
+	if (r.error !== undefined || r.status !== 'finished') return false;
 	if (r.expect === 'report') return r.changed === false;
 	return (
 		r.changed === true &&

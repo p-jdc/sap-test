@@ -41,6 +41,10 @@ For every case in `cases.json`:
      healer's instructions then ask it to leave the test as it is and report an application
      error, or both readings. As expected when it changed no file. "Report mentions the
      application" is a word in its report, not a reading of it: read the report.
+
+   Either way the session must end with the healer's report: one that failed or was stopped
+   (the provider refused, the budget or the time ran out) is not as expected.
+
 5. Discards the repair and puts the test back as it was, whatever happened, so the repository is
    as before and the next case starts from the original.
 
@@ -48,8 +52,11 @@ Results: `.data/bench/healer/<label>/report.md` and `results.json`, and per case
 healer got it (`given.spec.ts`), as it left it (`after.spec.ts`), the session with its report
 (`session.json`) and Playwright's report of the repaired test.
 
-A benchmark stopped hard (the computer switched off) may leave the record of unread code in
-`.data/bench/healer/app` with an entry that holds up the next start; delete that folder.
+Stopped with Ctrl-C, the benchmark stops the healer, waits for its session to end (at most 30
+seconds), discards the repair and puts the test back; a file it could not put back is named.
+Stopped hard (the computer switched off), it may leave the healer's change in the repository
+(`git status` shows it) and an entry in the record of unread code in `.data/bench/healer/app`
+that holds up the next start; put the file back and delete that folder.
 
 ## Reading the numbers
 

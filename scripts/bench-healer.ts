@@ -23,6 +23,8 @@ const TESTS = join(root, 'sap-tests/tests');
 const RESULTS = join(root, '.data/bench/healer');
 const SESSION_LIMIT_MS = 20 * 60_000;
 const RUN_LIMIT_MS = 10 * 60_000;
+/** How long a stopped session may take to end before its repair is discarded anyway. */
+const STOP_LIMIT_MS = 30_000;
 
 process.chdir(root);
 // A data directory of its own: the runs, the record of unread code and the healer's sessions of
@@ -46,20 +48,35 @@ const exactly = (title: string) => `${title.replaceAll(/[.*+?^${}()|[\]\\]/g, St
 let restore: { abs: string; code: string } | undefined;
 let healing: { runId: string; testId: string } | undefined;
 
-/** Undoes the repair and puts the test back as it was before its breakage. */
-function putBack() {
+/**
+ * Undoes the repair and puts the test back as it was before its breakage. A session still at work
+ * is stopped first and waited for: its repair cannot be discarded while it runs. What cannot be put
+ * back is named.
+ */
+async function putBack() {
 	if (healing) {
-		healer.stopHealing(healing.runId, healing.testId);
-		healer.discardRepair(healing.runId, healing.testId);
+		const { runId, testId } = healing;
 		healing = undefined;
+		healer.stopHealing(runId, testId);
+		const limit = Date.now() + STOP_LIMIT_MS;
+		while (healer.healingState(runId, testId)?.status === 'running' && Date.now() < limit)
+			// oxlint-disable-next-line no-await-in-loop -- waiting is the point
+			await sleep(500);
+		const discarded = healer.discardRepair(runId, testId);
+		const left = healer.healingState(runId, testId)?.changes.map((change) => change.file) ?? [];
+		if (!discarded.ok)
+			console.error(
+				`The repair could not be discarded (${discarded.error})${left.length > 0 ? `; check ${left.join(', ')}` : ''}.`
+			);
+		else if (discarded.kept.length > 0)
+			console.error(`Changed since the repair, so left as they are: ${discarded.kept.join(', ')}.`);
 	}
 	if (restore) writeFileSync(restore.abs, restore.code);
 	restore = undefined;
 }
 
 function stopped() {
-	putBack();
-	process.exit(130);
+	void putBack().finally(() => process.exit(130));
 }
 process.on('SIGINT', stopped);
 process.on('SIGTERM', stopped);
@@ -111,7 +128,10 @@ async function oneCase(c: HealerCase, out: string, attempt?: number): Promise<He
 		// says nothing about the healer: no result, and no further cases that would end the same way.
 		if (!started.ok) throw new Error(`The run for ${c.id} did not start: ${started.error}`);
 		const ran = await runEnded(started.id);
-		const failed = ran?.tests.find((t) => t.title === c.test && t.status !== 'passed');
+		// Failed, not interrupted: the healer works on tests that failed.
+		const failed = ran?.tests.find(
+			(t) => t.title === c.test && (t.status === 'failed' || t.status === 'timedOut')
+		);
 		if (!failed)
 			return {
 				...result,
@@ -149,7 +169,7 @@ async function oneCase(c: HealerCase, out: string, attempt?: number): Promise<He
 		}
 		return result;
 	} finally {
-		putBack();
+		await putBack();
 	}
 }
 
@@ -191,7 +211,7 @@ await refuseWithPasswords('bench/healer/README.md');
 try {
 	await benchmark();
 } finally {
-	putBack();
+	await putBack();
 }
 // The app's modules keep timers and servers that would hold the process open.
 process.exit(0);
