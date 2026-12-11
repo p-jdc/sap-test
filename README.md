@@ -209,9 +209,10 @@ starts on for admins and off for members; without sign-in it is remembered per b
 
 The language box in the top bar switches between English and German (Deutsch). It is remembered
 like the switch: per person with sign-in on, per browser without. The app starts in English. So far
-German covers Home, Tests, Results, a run and its summary, the steps view, and the sentences for
-steps, failures and skipped tests; the recorder, the AI assistants, the imports, Settings and
-messages from the server are still in English. Names that people gave (tests, groups, systems) stay
+German covers Home, Tests, Results, a run and its summary, the steps view, Record a test with the
+AI planner and generator, the healer, and the sentences for steps, failures and skipped tests; the
+imports, Settings and messages from the server (such as why an AI assistant is off, and what it
+reports) are still in English. Names that people gave (tests, groups, systems) stay
 as written. The texts are in `src/lib/shared/i18n/` (`en.ts`, `de.ts`); a unit test fails and
 names every English text that has no German one, and the app shows the English text until then.
 

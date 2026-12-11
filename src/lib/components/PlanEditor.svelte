@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { errorMessage } from '#lib/client/run-actions.js';
+	import { t } from '#lib/client/view.svelte.js';
 	import { getPlan, savePlan } from '#lib/remote/planner.remote.js';
 
 	/**
@@ -45,7 +46,9 @@
 		{#if draft === null}
 			<pre class="plan">{current.text}</pre>
 			<div class="row">
-				<ui5-button design="Transparent" icon="edit" onclick={edit}>Correct the plan</ui5-button>
+				<ui5-button design="Transparent" icon="edit" onclick={edit}>
+					{t().planEditor.correct}
+				</ui5-button>
 			</div>
 		{:else}
 			<ui5-textarea
@@ -53,20 +56,20 @@
 				value={draft}
 				rows={20}
 				maxlength={200000}
-				accessible-name="The plan {name}"
+				accessible-name={t().planEditor.named(name)}
 				oninput={(e: Event & { currentTarget: HTMLTextAreaElement }) =>
 					(draft = e.currentTarget.value)}
 			></ui5-textarea>
 			<div class="row">
 				<ui5-button design="Emphasized" disabled={saving || undefined} onclick={save}>
-					Save the plan
+					{t().planEditor.save}
 				</ui5-button>
 				<ui5-button
 					design="Transparent"
 					disabled={saving || undefined}
 					onclick={() => (draft = null)}
 				>
-					Cancel
+					{t().common.cancel}
 				</ui5-button>
 			</div>
 		{/if}

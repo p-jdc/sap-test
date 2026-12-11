@@ -354,6 +354,22 @@ test('the recorder says before a recording that a test needs a check', async ({ 
 	).toBeVisible();
 });
 
+test('the recorder and the AI assistants speak German once it is chosen', async ({ page }) => {
+	await page.addInitScript(() => {
+		localStorage.setItem('sap-test-lab.language', 'de');
+	});
+	await page.goto('/recorder');
+	await expect(page.getByRole('heading', { name: 'Test aufzeichnen' })).toBeVisible();
+	await expect(page.getByText('Zeichne mindestens eine Prüfung auf.')).toBeVisible();
+	await expect(page.locator('ui5-button', { hasText: 'Aufzeichnung starten' })).toBeVisible();
+	await page.goto('/recorder?way=plan');
+	await expect(page.getByRole('heading', { name: 'Einen Test planen' })).toBeVisible();
+	await expect(page.locator('ui5-button', { hasText: 'Tests planen' })).toBeVisible();
+	await page.goto('/recorder?way=write');
+	await expect(page.getByRole('heading', { name: 'Tests aus einem Plan schreiben' })).toBeVisible();
+	await expect(page.locator('ui5-button', { hasText: 'Tests schreiben' })).toBeVisible();
+});
+
 test('running a demo test streams to a finished, passed run', async ({ page }) => {
 	await page.goto(
 		'/flow?key=' + encodeURIComponent('_demo/order-form.spec.ts::demo: create sales order')

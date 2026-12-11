@@ -58,7 +58,7 @@ import { findTest, stepChanges } from '#lib/shared/step-changes.js';
 import type { Boundary } from './run-boundary.js';
 import { activeRunId, getLiveState } from './runner.js';
 import { readRunState } from './runs-store.js';
-import type { HealerState, RunTest } from '#lib/shared/types.js';
+import type { HealerState, RunTest, StepChange, StepWords } from '#lib/shared/types.js';
 
 /** The healer's definition, the same file Claude Code uses for its subagent. */
 const HEALER_AGENT = resolve(APP_ROOT, '.claude/agents/playwright-test-healer.md');
@@ -207,6 +207,45 @@ const originalSchema = z.object({
 	after: z.string().nullable().optional()
 });
 const originalsSchema = z.record(z.string(), originalSchema);
+
+/** The words of a step in a saved repair (types.ts), from which the page writes its sentence. */
+const stepWordsSchema = z.object({
+	kind: z.enum(['navigate', 'login', 'action', 'assert', 'wait', 'helper', 'group', 'other']),
+	action: z.string(),
+	locator: z
+		.object({
+			kind: z.enum([
+				'ui5',
+				'ui5-xpath',
+				'sid',
+				'sid-path',
+				'role',
+				'label',
+				'text',
+				'testid',
+				'placeholder',
+				'css',
+				'xpath',
+				'other'
+			]),
+			display: z.string(),
+			helper: z.string().optional(),
+			shown: z.string().optional()
+		})
+		.optional(),
+	value: z.string().optional()
+}) satisfies z.ZodType<StepWords>;
+
+const stepChangeSchema = z.discriminatedUnion('change', [
+	z.object({
+		change: z.literal('changed'),
+		n: z.number(),
+		now: stepWordsSchema,
+		was: stepWordsSchema
+	}),
+	z.object({ change: z.literal('added'), n: z.number(), now: stepWordsSchema }),
+	z.object({ change: z.literal('removed'), was: stepWordsSchema })
+]) satisfies z.ZodType<StepChange>;
 const stateSchema = z.object({
 	runId: z.string(),
 	testId: z.string(),
@@ -222,7 +261,7 @@ const stateSchema = z.object({
 	discarded: z.boolean().optional(),
 	discardKept: z.array(z.string()).optional(),
 	reviewedBy: z.string().optional(),
-	stepChanges: z.array(z.string()).optional(),
+	stepChanges: z.array(z.union([z.string(), stepChangeSchema])).optional(),
 	costUsd: z.number().optional()
 }) satisfies z.ZodType<HealerState>;
 
@@ -288,7 +327,7 @@ function stepChangesOf(
 	originals: Map<string, Original>,
 	file: string,
 	title: string
-): string[] | undefined {
+): StepChange[] | undefined {
 	const abs = resolve(TESTS_DIR, file);
 	const original = [...originals].find(([path]) => resolve(path) === abs)?.[1];
 	if (!original || original.after === undefined || original.after === original.before)

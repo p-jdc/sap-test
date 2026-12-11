@@ -2,7 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { runHref } from '#lib/client/links.js';
 	import { errorMessage } from '#lib/client/run-actions.js';
-	import { view } from '#lib/client/view.svelte.js';
+	import { lang, t, view } from '#lib/client/view.svelte.js';
 	import { duration } from '#lib/shared/format.js';
 	import {
 		discardHealerRepair,
@@ -14,6 +14,7 @@
 	} from '#lib/remote/healer.remote.js';
 	import { askForReview } from '#lib/remote/review.remote.js';
 	import { askedText } from '#lib/shared/review-text.js';
+	import { stepChangeText } from '#lib/shared/step-changes.js';
 
 	/**
 	 * The healer for one failed test of a finished run: a button that starts it, what it is doing,
@@ -41,21 +42,21 @@
 	const elsewhere = $derived(!!healer.current?.active && !working && busy && !runActive);
 	$effect(() => {
 		if (!elsewhere) return;
-		const t = setInterval(() => {
+		const timer = setInterval(() => {
 			void healer.refresh();
 		}, 5000);
 		return () => {
-			clearInterval(t);
+			clearInterval(timer);
 		};
 	});
 
 	$effect(() => {
 		if (!working) return;
-		const t = setInterval(() => {
+		const timer = setInterval(() => {
 			void healing.refresh();
 		}, 2000);
 		return () => {
-			clearInterval(t);
+			clearInterval(timer);
 			// It has just finished: the button elsewhere may start again.
 			void healer.refresh();
 		};
@@ -119,12 +120,9 @@
 					icon="stethoscope"
 					onclick={start}
 					disabled={!!startProblem || busy || undefined}
-					title={startProblem ??
-						(busy
-							? 'Another test or a run is using the browser; wait until it has finished.'
-							: 'The AI healer runs this test, names the cause and repairs the test if the cause lies in it')}
+					title={startProblem ?? (busy ? t().healer.busy : t().healer.what)}
 				>
-					Diagnose with healer
+					{t().healer.diagnose}
 				</ui5-button>
 				{#if startProblem}
 					<span class="muted">{startProblem}</span>
@@ -140,21 +138,17 @@
 
 		{#if heal}
 			<div class="head">
-				<ui5-title level="H6">Healer</ui5-title>
+				<ui5-title level="H6">{t().healer.title}</ui5-title>
 				{#if working}
 					<ui5-busy-indicator active size="S"></ui5-busy-indicator>
-					<span class="muted">working · {duration(elapsed)}</span>
+					<span class="muted">{t().ai.working(duration(elapsed, lang()))}</span>
 					<span class="spacer"></span>
-					<ui5-button design="Transparent" icon="stop" onclick={stop}>Stop the healer</ui5-button>
+					<ui5-button design="Transparent" icon="stop" onclick={stop}>
+						{t().healer.stop}
+					</ui5-button>
 				{:else}
 					<span class="muted">
-						{heal.status === 'finished'
-							? 'finished'
-							: heal.status === 'stopped'
-								? 'stopped'
-								: 'did not finish'} after {duration(elapsed)}{heal.costUsd !== undefined
-							? ` · about $${heal.costUsd.toFixed(2)}`
-							: ''}
+						{t().ai.after(t().ai.status[heal.status], duration(elapsed, lang()), heal.costUsd)}
 					</span>
 				{/if}
 			</div>
@@ -170,56 +164,37 @@
 			{#if heal.changes.length}
 				{#if heal.discarded}
 					<ui5-message-strip design="Information" hide-close-button>
-						{#if heal.discardKept?.length}
-							These changes were discarded, except in the files someone changed since, which are
-							left as they are: {heal.discardKept.join(', ')}.
-						{:else}
-							These changes were discarded: the files are as they were before the healer.
-						{/if}
+						{heal.discardKept?.length
+							? t().healer.discardedExcept(heal.discardKept.join(', '))
+							: t().healer.discarded}
 					</ui5-message-strip>
 				{:else if !working && unread.length}
 					<ui5-message-strip design="Critical" hide-close-button>
-						{#if view.technical}
-							Not run yet. Code the healer writes runs only after a person has read it, because it
-							would run with the test users' passwords: until this repair is run or discarded, the
-							files it changed run nowhere in this app. Read the whole diff: no assertion removed or
-							loosened, and nothing that reaches beyond the test (other hosts, files, the
-							environment). “Run the repaired test” counts as your review.
-						{:else}
-							The healer changed the test; what changed in its steps is listed below. Before the
-							repaired test runs, someone who reads test code has to check the change, because tests
-							run with the test users' passwords. Until then this test does not run; the others do.
-						{/if}
+						{view.technical ? t().healer.unreadTechnical : t().healer.unreadPlain}
 					</ui5-message-strip>
 					{#if heal.asked}
 						<ui5-message-strip design="Information" hide-close-button data-review-asked>
-							{askedText(heal.asked)}
-							{#if !view.technical}
-								Someone who reads code opens this run with “Technical details” on.
-							{/if}
+							{askedText(heal.asked, lang())}
+							{#if !view.technical}{t().healer.codeReaderOpens}{/if}
 						</ui5-message-strip>
 					{/if}
 				{:else if !working}
 					<ui5-message-strip design="Critical" hide-close-button>
 						{#if view.technical}
-							{heal.reviewedBy
-								? `${heal.reviewedBy} read the repair and ran it; the app put the name in the line “KI-generiert, geprüft von:”.`
-								: 'Put your name in the line “KI-generiert, geprüft von:”.'}
-							The healer changed {heal.changes.length === 1 ? 'this file' : 'these files'} in the working
-							tree and nothing is committed: check that no assertion was removed or loosened and commit
-							it, or discard the repair.
+							{t().healer.signed(heal.reviewedBy)}
+							{t().healer.notCommitted(heal.changes.length)}
 						{:else}
-							{heal.reviewedBy ? `${heal.reviewedBy} read the repair and ran it. ` : ''}The change
-							is not final yet: someone who works with the test files keeps it for good. If the
-							repair is not wanted, discard it.
+							{t().healer.notFinal(heal.reviewedBy)}
 						{/if}
 					</ui5-message-strip>
 				{/if}
 				{#if heal.stepChanges?.length}
 					<div class="step-changes" data-step-changes>
-						<span>What changed in the test's steps:</span>
+						<span>{t().healer.stepChanges}</span>
 						<ul>
-							{#each heal.stepChanges as line, n (n)}<li>{line}</li>{/each}
+							{#each heal.stepChanges as change, n (n)}<li>
+									{typeof change === 'string' ? change : stepChangeText(change, lang())}
+								</li>{/each}
 						</ul>
 					</div>
 				{/if}
@@ -238,7 +213,7 @@
 					<div class="row">
 						{#if unread.length && view.technical}
 							<ui5-button design="Emphasized" icon="media-play" onclick={runRepaired}>
-								Run the repaired test
+								{t().healer.runRepaired}
 							</ui5-button>
 						{/if}
 						{#if unread.length && !heal.asked}
@@ -247,11 +222,11 @@
 								icon="paper-plane"
 								onclick={ask}
 							>
-								Ask for a review
+								{t().ai.askReview}
 							</ui5-button>
 						{/if}
 						<ui5-button design="Transparent" icon="undo" onclick={discard}>
-							Discard the repair
+							{t().healer.discardRepair}
 						</ui5-button>
 					</div>
 				{/if}
@@ -259,7 +234,7 @@
 
 			{#if heal.activity.length}
 				<details open={working || undefined}>
-					<summary>What the healer did ({heal.activity.length} steps)</summary>
+					<summary>{t().healer.did(heal.activity.length)}</summary>
 					<ol class="activity">
 						{#each heal.activity as line, n (n)}<li>{line}</li>{/each}
 					</ol>
@@ -273,11 +248,9 @@
 						icon="stethoscope"
 						onclick={start}
 						disabled={!!startProblem || busy || undefined}
-						title={unread.length
-							? 'Run or discard this repair first: its test does not run before it has been read.'
-							: undefined}
+						title={unread.length ? t().healer.readFirst : undefined}
 					>
-						Diagnose again
+						{t().healer.again}
 					</ui5-button>
 				</div>
 			{/if}

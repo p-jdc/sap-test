@@ -1,6 +1,6 @@
 import { texts } from './i18n/catalogue.js';
 import { locale, type Lang } from './i18n/lang.js';
-import type { LocatorKind, Recorder, Surface } from './types';
+import type { LocatorKind, Surface } from './types';
 
 export function duration(ms: number | undefined, lang: Lang = 'en'): string {
 	if (ms === undefined) return '–';
@@ -99,12 +99,6 @@ export function kindLabel(surface: Surface, systemTitle?: string, lang: Lang = '
 }
 
 /** What the recorder records: the app's kind of page. */
-export const RECORDER_LABEL: Record<Recorder, string> = {
-	ui5: 'Fiori / UI5',
-	webgui: 'WebGUI',
-	web: 'Web pages'
-};
-
 export const LOCATOR_LABEL: Record<LocatorKind, string> = {
 	ui5: 'UI5',
 	'ui5-xpath': 'UI5 XPath',

@@ -1,7 +1,7 @@
 import { texts } from './i18n/catalogue.js';
 import { targetDe, targetEn, type Target, type Value } from './i18n/grammar.js';
 import type { Lang } from './i18n/lang.js';
-import type { FlowStep, LocatorInfo } from './types';
+import type { LocatorInfo, StepWords } from './types';
 
 /** `GenericTile`, `reviewsTile`, `SAP_USERNAME` → `generic tile`, `reviews tile`, `sap username`. */
 function words(name: string): string {
@@ -135,7 +135,7 @@ export function targetText(
 
 const ELEMENT: Target = { some: 'element' };
 
-function navigateText(step: FlowStep, lang: Lang): string {
+function navigateText(step: StepWords, lang: Lang): string {
 	const t = texts(lang).step;
 	switch (step.action) {
 		case 'setContent':
@@ -159,7 +159,7 @@ function navigateText(step: FlowStep, lang: Lang): string {
 	}
 }
 
-function waitText(step: FlowStep, lang: Lang): string {
+function waitText(step: StepWords, lang: Lang): string {
 	const t = texts(lang).step;
 	const ms = Number(step.value);
 	if (step.action === 'waitForTimeout' && Number.isFinite(ms) && ms > 0)
@@ -167,7 +167,7 @@ function waitText(step: FlowStep, lang: Lang): string {
 	return t.waitReady;
 }
 
-function actionText(step: FlowStep, lang: Lang): string {
+function actionText(step: StepWords, lang: Lang): string {
 	const t = texts(lang).step;
 	const target = targetOf(step.locator) ?? ELEMENT;
 	const value = valueOf(step.value);
@@ -218,7 +218,7 @@ function valueSubject(display: string): Target {
 	return name ? { words: words(name) } : { some: 'result' };
 }
 
-function assertText(step: FlowStep, lang: Lang): string {
+function assertText(step: StepWords, lang: Lang): string {
 	const t = texts(lang).step;
 	const negated = step.action.startsWith('not.');
 	const matcher = negated ? step.action.slice(4) : step.action;
@@ -243,7 +243,7 @@ function assertText(step: FlowStep, lang: Lang): string {
 	return t.checkThis(target);
 }
 
-function otherText(step: FlowStep, lang: Lang): string {
+function otherText(step: StepWords, lang: Lang): string {
 	const t = texts(lang).step;
 	const call = t.service[step.action];
 	if (call) return step.value ? t.serviceOn(call, words(step.value)) : call;
@@ -268,7 +268,7 @@ function otherText(step: FlowStep, lang: Lang): string {
 	}
 }
 
-const TEXT: Record<FlowStep['kind'], (step: FlowStep, lang: Lang) => string> = {
+const TEXT: Record<StepWords['kind'], (step: StepWords, lang: Lang) => string> = {
 	navigate: navigateText,
 	login: (_, lang) => texts(lang).step.login,
 	wait: waitText,
@@ -281,6 +281,6 @@ const TEXT: Record<FlowStep['kind'], (step: FlowStep, lang: Lang) => string> = {
 };
 
 /** One test step as a sentence a person who does not read code can follow. */
-export function describeStep(step: FlowStep, lang: Lang = 'en'): string {
+export function describeStep(step: StepWords, lang: Lang = 'en'): string {
 	return TEXT[step.kind](step, lang);
 }
