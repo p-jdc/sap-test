@@ -21,7 +21,7 @@ export function planScenarios(plan: string): PlanScenario[] {
 	const scenarios: PlanScenario[] = [];
 	let current: PlanScenario | undefined;
 	for (const line of plan.split('\n')) {
-		const heading = /^####\s+(\d+(?:\.\d+)*)\.?\s+(\S.*)$/.exec(line);
+		const heading = /^####\s+(\d+(?:\.\d+)*)\.?\s+(\S[^\n]*)$/.exec(line);
 		if (heading) {
 			current = { number: heading[1]!, title: heading[2]!.trimEnd(), steps: 0, expectations: 0 };
 			scenarios.push(current);
