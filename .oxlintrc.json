@@ -135,7 +135,10 @@
 		"secure-coding/no-xxe-injection": "error",
 		"secure-coding/no-xpath-injection": "error",
 		"secure-coding/no-ldap-injection": "error",
-		"secure-coding/detect-non-literal-regexp": "warn",
+		// Off since eslint-plugin-secure-coding 6.5: it flags every RegExp built at run time. Its two risks
+		// have rules of their own: backtracking (no-redos-vulnerable-regex) and outside input in the pattern
+		// (no-unsafe-regex-construction).
+		"secure-coding/detect-non-literal-regexp": "off",
 		"secure-coding/no-redos-vulnerable-regex": "error",
 		"secure-coding/no-unsafe-regex-construction": "warn",
 		"secure-coding/no-improper-sanitization": "error",

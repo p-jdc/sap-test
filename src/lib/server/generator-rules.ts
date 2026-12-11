@@ -48,7 +48,10 @@ export type GeneratorDecision =
 
 /** Where a test may import from, from the repository root: code a person has read. */
 const IMPORT_FROM = ['sap-tests/sap-plugin', 'sap-tests/helpers', 'sap-tests/test-data'];
-const IMPORTS = /\b(?:import|export)\s+(?:[^'";]*?\sfrom\s+)?['"]([^'"]+)['"]/g;
+// The clause before `from` stops at the next import or export, so no text is scanned twice.
+const IMPORTS =
+	// oxlint-disable-next-line secure-coding/no-redos-vulnerable-regex -- linear: the clause stops at the next import or export
+	/\b(?:import|export)\s+(?:(?:(?!\b(?:import|export)\b)[^'";])*?\bfrom\s+)?['"]([^'"]+)['"]/g;
 /** What a test of the generator does not need, and what would take it out of its limits. */
 const NOT_IN_A_TEST: readonly (readonly [RegExp, string])[] = [
 	[/\brequire\s*\(/, '`require(...)`'],

@@ -361,6 +361,7 @@ const SID_ROLES: Record<string, string> = {
 	lbl: 'label',
 	menu: 'menu',
 	okcd: 'okCode',
+	// oxlint-disable-next-line secure-coding/no-hardcoded-credentials -- UFT's abbreviation for the role of a password field, not a password
 	pwd: 'password',
 	rad: 'radioButton',
 	ssub: 'scrollContainer',
@@ -396,6 +397,7 @@ export function sidLocator(sid: string): string {
 	let role: string | undefined;
 	let name: string | undefined;
 	let pos: number | undefined;
+	// oxlint-disable-next-line secure-coding/no-redos-vulnerable-regex -- (.*)$ takes the rest whatever comes before it: one pass
 	const split = /^([^A-Z]*)(.*)$/.exec(type);
 	if (split && !type.includes(':') && own(SID_ROLES, split[1] ?? '') && split[2]) {
 		role = own(SID_ROLES, split[1] ?? '');
@@ -1162,7 +1164,7 @@ function translateStatement(
 			const name = literal(args[0]);
 			if (!name)
 				return { item: open(line, 'RunAction with an action name that is not a plain string') };
-			const ref = /^(.*?)\s*\[(.+)\]\s*$/.exec(name);
+			const ref = /^([^[]*)\[(.+)\]$/.exec(name.trimEnd());
 			const item: Item = {
 				kind: 'runAction',
 				line: line.line,

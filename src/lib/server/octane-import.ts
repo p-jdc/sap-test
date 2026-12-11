@@ -60,6 +60,7 @@ function importedFiles(): Map<string, { plan?: string; spec?: string }> {
 		const id = /(?:^|\/)octane-(\d+)-[^/]*$/.exec(file)?.[1];
 		if (!id) return;
 		const entry = found.get(id) ?? {};
+		// oxlint-disable-next-line secure-coding/detect-object-injection -- kind is 'plan' or 'spec'
 		entry[kind] ??= file;
 		found.set(id, entry);
 	};

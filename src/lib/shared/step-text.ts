@@ -282,5 +282,6 @@ const TEXT: Record<StepWords['kind'], (step: StepWords, lang: Lang) => string> =
 
 /** One test step as a sentence a person who does not read code can follow. */
 export function describeStep(step: StepWords, lang: Lang = 'en'): string {
+	// oxlint-disable-next-line secure-coding/detect-object-injection -- step.kind is one of the step kinds this file lists
 	return TEXT[step.kind](step, lang);
 }

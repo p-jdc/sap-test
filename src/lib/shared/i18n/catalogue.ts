@@ -27,6 +27,7 @@ function merge(base: Text, over: Text | undefined): Text {
 	if (!isGroup(base) || !isGroup(over)) return over;
 	const merged: Record<string, Text> = {};
 	for (const [key, value] of Object.entries(base))
+		// oxlint-disable-next-line secure-coding/detect-object-injection -- the keys are those of the app's own English texts
 		if (value !== undefined) merged[key] = merge(value, over[key]);
 	return merged;
 }
