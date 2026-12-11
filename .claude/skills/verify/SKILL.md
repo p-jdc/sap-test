@@ -26,11 +26,15 @@ restart a server you did not start.
    run of the same command in the same checkout while the first is alive: "Found another Vite
    preview process for this project … (PID …)". It keeps the lock in `node_modules/.vite/lock`,
    so this concerns only the checkout you are in; a `dev` and a `preview` do not block each
-   other, and the lock of a process that has ended goes away by itself. A second server of the
-   same kind needs `--bypass-lock` (`bun run preview --bypass-lock`, as the second e2e server in
-   `playwright.config.ts`). `bun run test:e2e` builds and previews too, so it is refused while
-   your own `build` or `preview` runs in that checkout. If the PID in the message is not yours,
-   leave that process alone: use `--bypass-lock` with your own port and data directory.
+   other, and the lock of a process that has ended goes away by itself. `bun run test:e2e`
+   builds and previews too, so it is refused while a `build` or `preview` runs in that checkout.
+   - **Only a second `preview` may bypass the lock** (`bun run preview --bypass-lock`, on its
+     own port and data directory, as the second e2e server in `playwright.config.ts`): it only
+     reads the built app.
+   - **Never bypass it for `build` or `dev`.** Two builds write the same `.svelte-kit/output`
+     and `build/`, and two dev servers rewrite the same dependency cache in `node_modules/.vite`;
+     each can break the other without a clear error. Wait until it has ended, or work in your own
+     worktree. If the PID in the message is not yours, leave that process alone.
 3. **Give it its own data directory** in the scratchpad, so the run history of the user's app
    stays untouched: `TEST_APP_DATA_DIR=<scratchpad>/data`.
 4. **Plain HTTP:** `DEV_HTTP=1`. Without it a checkout with `cert/` serves HTTPS.
