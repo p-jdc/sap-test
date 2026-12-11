@@ -261,12 +261,18 @@ test('model reads: unsaved changes show as pending', async ({ page }) => {
 	await page.waitForUI5();
 	const table = page.getByRoleUI5('Table');
 	expect(await page.ui5HasPendingChanges(table)).toBe(false);
-	// Stands in for a user editing a field: the demo app has no editable form.
-	await page.evaluate(`(() => {
-		const row = document.querySelector('.sapMListTblRow');
-		const model = sap.ui.require('sap/ui/core/Element').closestTo(row).getModel();
-		model.setProperty('/' + Object.keys(model.getProperty('/'))[0] + '/UnitsInStock', 1);
+	// Stands in for a user editing a field: the demo app has no editable form. The product in the
+	// first row gets a value it does not hold, so there is a change for certain, and the model says
+	// whether it took it: a change that did not happen fails here, not as "nothing pending" below.
+	const rowId = await page.getByRoleUI5('ColumnListItem').first().getAttribute('id');
+	const changed: unknown = await page.evaluate(`(() => {
+		const row = document.getElementById(${JSON.stringify(rowId)});
+		const context = sap.ui.require('sap/ui/core/Element').closestTo(row).getBindingContext();
+		const stock = context.getProperty('UnitsInStock');
+		const taken = context.getModel().setProperty('UnitsInStock', stock + 1, context);
+		return (taken ? 'changed ' : 'not changed ') + context.getPath();
 	})()`);
+	expect(changed).toMatch(/^changed \/Products\(\d+\)$/);
 	expect(await page.ui5HasPendingChanges(table)).toBe(true);
 });
 
