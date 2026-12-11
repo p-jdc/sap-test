@@ -4,10 +4,42 @@
 			"id": "sap",
 			"title": "SAP test system",
 			"description": "For Fiori and WebGUI tests",
-			"signIn": { "method": "sapLogin" },
-			"env": { "url": "SAP_URL", "user": "SAP_USERNAME", "password": "SAP_PASSWORD" },
+			"signIn": {
+				"method": "sapLogin"
+			},
+			"env": {
+				"url": "SAP_URL",
+				"user": "SAP_USERNAME",
+				"password": "SAP_PASSWORD"
+			},
 			"tests": ["fiori", "webgui", "_reference"],
-			"exclude": ["fiori/demokit"]
+			"exclude": ["fiori/demokit"],
+			"users": [
+				{
+					"id": "sales-1",
+					"roles": ["sales"],
+					"env": {
+						"user": "SAP_SALES_1_USERNAME",
+						"password": "SAP_SALES_1_PASSWORD"
+					}
+				},
+				{
+					"id": "sales-2",
+					"roles": ["sales"],
+					"env": {
+						"user": "SAP_SALES_2_USERNAME",
+						"password": "SAP_SALES_2_PASSWORD"
+					}
+				},
+				{
+					"id": "no-role",
+					"roles": [],
+					"env": {
+						"user": "SAP_NO_ROLE_USERNAME",
+						"password": "SAP_NO_ROLE_PASSWORD"
+					}
+				}
+			]
 		},
 		{
 			"id": "ariba",
@@ -20,7 +52,11 @@
 				"password": "Password",
 				"submit": "Login"
 			},
-			"env": { "url": "ARIBA_URL", "user": "ARIBA_USER", "password": "ARIBA_PASS" },
+			"env": {
+				"url": "ARIBA_URL",
+				"user": "ARIBA_USER",
+				"password": "ARIBA_PASS"
+			},
 			"tests": ["ariba"]
 		}
 	]

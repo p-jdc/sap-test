@@ -7,7 +7,7 @@
 // additions; the fork has no counterpart.
 import { existsSync } from 'node:fs';
 import { test as base, expect, selectors } from '@playwright/test';
-import type { BrowserContext, Locator, Page, Response } from '@playwright/test';
+import type { BrowserContext, Locator, Page, Response, TestInfo } from '@playwright/test';
 import { agentLimited, agentProxy, limitHosts } from './agent-hosts';
 import { ENGINES, ENGINE_NAMES, engineSource } from './engines';
 import { sapLogin } from './login';
@@ -15,7 +15,8 @@ import type { LoginRules } from './login';
 import { fillSecret } from './secret';
 import { sessionFile } from './session';
 import { forgetBroker } from './sign-in-broker';
-import { signInProject, signInSystems } from './systems';
+import { signInProject, signInSystem, signInSystems } from './systems';
+import { signInAccounts } from './systems-schema';
 import { withClient } from './target';
 import {
 	UI5_CHART_POINT_ENGINE,
@@ -29,6 +30,7 @@ import { ui5BoundData, ui5HasPendingChanges, ui5ModelProperty, waitForUI5 } from
 import type { WaitForUI5Options } from './ui5';
 import { sidPrefixMapping } from './vendor/playwright-sap/isomorphic/sidPrefixMapping';
 import { currentTestData, lookup, type TestDataKey, type TestDataValue } from './test-data';
+import { chooseUser, testUser, userSessionKey, type TestUser, type UserChoice } from './users';
 import { attachWebGUIState } from './webgui';
 
 export type ByRoleUI5Properties = Record<string, string>;
@@ -223,6 +225,12 @@ export type SapOptions = {
 	 * holds the typed password. Only for tests against a stand-in login page with a made-up password.
 	 */
 	allowPasswordInTrace: boolean;
+	/**
+	 * The test user the page starts as, by role: `test.use({ user: { role: 'sales' } })`, or
+	 * `{ role: 'sales', without: true }` for one that lacks it. A user of the system's "users" in
+	 * systems.json (README, "Test users per role"). Without it: the system's own user.
+	 */
+	user: UserChoice | undefined;
 };
 
 /** Registers an undo step for data the test created. */
@@ -244,9 +252,44 @@ export type SapFixtures = {
 	 * still cleans up.
 	 */
 	cleanup: Cleanup;
+	/** The test user the page runs as (`user` option), or undefined for the system's own user. */
+	sapUser: TestUser | undefined;
+	/**
+	 * Opens a page as another test user of the system, signed in with the session the sign-in
+	 * setup saved: one with the role, or (`without: true`) one that lacks it. Never the user of
+	 * `page` or of an earlier `userPage`, so a lock test gets a second user with the same role.
+	 * Skips the test when no such user is set up; fails it when systems.json declares none or its
+	 * sign-in failed.
+	 */
+	userPage: (choice: UserChoice) => Promise<{ page: Page; user: TestUser }>;
 };
 
 type CleanupStep = { label: string; undo: () => Promise<unknown> };
+
+/**
+ * The test user for a choice (users.ts), not one in `taken`. Skips the test when none is set up,
+ * fails it when systems.json declares none or the sign-in of each failed.
+ */
+function pickUser(
+	system: string | undefined,
+	choice: UserChoice,
+	taken: string[],
+	testInfo: TestInfo,
+	offset = 0
+): TestUser {
+	if (!system)
+		throw new Error(
+			`A test user ${choice.without ? 'without' : 'with'} the role "${choice.role}" needs a test in a folder of a system in systems.json: only those start signed in.`
+		);
+	const chosen = chooseUser(signInSystem(system), choice, {
+		exclude: taken,
+		spread: testInfo.parallelIndex + offset
+	});
+	if ('skip' in chosen) testInfo.skip(true, chosen.skip);
+	if ('fail' in chosen) throw new Error(chosen.fail);
+	if (!('user' in chosen)) throw new Error('unreachable: the test was skipped');
+	return testUser(chosen.user);
+}
 
 /**
  * Runs and removes the undo steps in their order, each as a step of the report. Every step runs,
@@ -274,6 +317,7 @@ export const test = base.extend<
 >({
 	system: [undefined, { option: true }],
 	allowPasswordInTrace: [false, { option: true }],
+	user: [undefined, { option: true }],
 	sapLoginRules: [
 		async ({ system, trace, allowPasswordInTrace }, use) => {
 			currentTest = { system, rules: rulesFor(system, trace, allowPasswordInTrace) };
@@ -288,7 +332,8 @@ export const test = base.extend<
 		// oxlint-disable-next-line no-empty-pattern -- Playwright requires the destructuring form
 		async ({}, use, workerInfo) => {
 			const systems = signInSystems();
-			if (!systems.some((s) => signInProject(s) === workerInfo.project.name)) forgetBroker(systems);
+			if (!systems.some((s) => signInProject(s) === workerInfo.project.name))
+				forgetBroker(signInAccounts(systems));
 			await use();
 		},
 		{ scope: 'worker', auto: true }
@@ -317,11 +362,45 @@ export const test = base.extend<
 		});
 		await runCleanup(sapCleanupSteps);
 	},
-	// Read when the test starts, after the setup project has saved the session. Without the file
-	// (the setup was left out, e.g. with --no-deps), the test starts signed out.
-	storageState: async ({ system, storageState }, use) => {
-		const file = system ? sessionFile(system) : undefined;
+	sapUser: async ({ system, user }, use, testInfo) => {
+		await use(user ? pickUser(system, user, [], testInfo) : undefined);
+	},
+	// Read when the test starts, after the setup project has saved the session: the system's own,
+	// or that of the test user the test asked for. Without the file (the setup was left out, e.g.
+	// with --no-deps), the test starts signed out.
+	storageState: async ({ system, storageState, sapUser }, use) => {
+		const key = system && sapUser ? userSessionKey(system, sapUser.id) : system;
+		const file = key ? sessionFile(key) : undefined;
 		await use(file && existsSync(file) ? file : storageState);
+	},
+	// Each page in a browser context of its own, with the options the test's page has that matter
+	// here. The undo steps run before the contexts close, as in `page`, so a step can use them.
+	userPage: async (
+		{ browser, system, sapUser, sapCleanupSteps, baseURL, ignoreHTTPSErrors, proxy, viewport },
+		use,
+		testInfo
+	) => {
+		const contexts: BrowserContext[] = [];
+		const taken = sapUser ? [sapUser.id] : [];
+		await use(async (choice) => {
+			const user = pickUser(system, choice, taken, testInfo, contexts.length);
+			taken.push(user.id);
+			const context = await browser.newContext({
+				baseURL,
+				ignoreHTTPSErrors,
+				proxy,
+				viewport,
+				storageState: sessionFile(userSessionKey(system!, user.id))
+			});
+			contexts.push(context);
+			if (agentLimited(testInfo.project.testDir)) await limitHosts(context);
+			return { page: await context.newPage(), user };
+		});
+		try {
+			await runCleanup(sapCleanupSteps);
+		} finally {
+			for (const context of contexts) await context.close();
+		}
 	},
 	// A test agent's session that limits its hosts (SAP_AGENT_HOSTS, agent-hosts.ts): every test
 	// of it goes through the session's proxy and reaches no other host, not only the agents' seeds.
@@ -384,6 +463,7 @@ export {
 } from './systems';
 export type { Locator, Page } from '@playwright/test';
 export type { TestDataKey, TestDataValue } from './test-data';
+export type { TestUser, UserChoice } from './users';
 export type { WaitForUI5Options } from './ui5';
 export type { UI5ChartPoint, UI5ControlSelector } from './ui5control';
 export { ui5ChartPointSelector, ui5ControlSelector } from './ui5control';

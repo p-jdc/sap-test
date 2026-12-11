@@ -417,6 +417,7 @@ describe('systems from sap-tests/systems.json', () => {
 				title: 'SuccessFactors',
 				method: 'ias',
 				env: { url: 'SF_URL', user: 'SF_USERNAME', password: 'SF_PASSWORD' },
+				users: [],
 				record: [{ folder: 'successfactors', recorder: 'web' }]
 			}
 		]);

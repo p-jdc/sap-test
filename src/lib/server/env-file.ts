@@ -16,7 +16,8 @@ import {
 	settingNames,
 	SIGNAVIO_SYSTEM,
 	signInSystems,
-	UFT_GIT_SYSTEM
+	UFT_GIT_SYSTEM,
+	userSettings
 } from './systems.js';
 import { IDOC_SAP_SETTINGS } from '#lib/shared/idoc.js';
 import { OCTANE_SETTINGS } from '#lib/shared/octane.js';
@@ -46,16 +47,14 @@ type Resolved = {
 /** The URL setting of each system (systems.json, the OData system, the IDoc targets, Octane, the UFT repository and Signavio) and the credentials that belong to it. */
 function credentialGroups(): { url: SettingName; credentials: SettingName[] }[] {
 	return [
-		...signInSystems().map((s) => s.env),
-		API_SYSTEM,
-		...IDOC_SYSTEMS,
-		OCTANE_SYSTEM,
-		UFT_GIT_SYSTEM,
-		SIGNAVIO_SYSTEM
-	].map(({ url, user, password }) => ({
-		url,
-		credentials: [user, password]
-	}));
+		...signInSystems().map((s) => ({
+			url: s.env.url,
+			credentials: [s.env.user, s.env.password, ...userSettings(s)]
+		})),
+		...[API_SYSTEM, ...IDOC_SYSTEMS, OCTANE_SYSTEM, UFT_GIT_SYSTEM, SIGNAVIO_SYSTEM].map(
+			({ url, user, password }) => ({ url, credentials: [user, password] })
+		)
+	];
 }
 
 /**

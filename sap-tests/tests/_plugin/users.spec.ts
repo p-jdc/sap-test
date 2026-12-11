@@ -1,0 +1,192 @@
+// Checks test users per role (sap-plugin/users.ts): their rows in systems.json, which user a test
+// gets for a role, and the notes the sign-in leaves beside a user's session (session.ts).
+import { randomUUID } from 'node:crypto';
+import { test, expect } from '../../sap-plugin';
+import {
+	clearSession,
+	hasSession,
+	noteSignInFailure,
+	removeSession,
+	sessionFile,
+	signInFailure
+} from '../../sap-plugin/session';
+import { parseSystems } from '../../sap-plugin/systems';
+import { signInAccounts, type SystemUser } from '../../sap-plugin/systems-schema';
+import { chooseUser, testUser, userSessionKey, type UserStatus } from '../../sap-plugin/users';
+import { writeFileSync } from 'node:fs';
+
+const user = (id: string, roles: string[]): SystemUser => ({
+	id,
+	roles,
+	env: {
+		user: `SAP_${id.toUpperCase().replaceAll('-', '_')}_USERNAME`,
+		password: `SAP_${id.toUpperCase().replaceAll('-', '_')}_PASSWORD`
+	}
+});
+
+const row = (users: unknown) =>
+	JSON.stringify({
+		systems: [
+			{
+				id: 'sap',
+				title: 'SAP',
+				signIn: { method: 'sapLogin' },
+				env: { url: 'SAP_URL', user: 'SAP_USERNAME', password: 'SAP_PASSWORD' },
+				tests: ['fiori'],
+				users
+			}
+		]
+	});
+
+test('systems.json: test users with their roles and settings', () => {
+	const users = [user('sales-1', ['sales']), user('no-role', [])];
+	const [system] = parseSystems(row(users));
+	expect(system.users).toEqual(users);
+	// Their passwords are held away from the workers like the system's own.
+	expect(signInAccounts([system]).map((a) => a.env.password)).toEqual([
+		'SAP_PASSWORD',
+		'SAP_SALES_1_PASSWORD',
+		'SAP_NO_ROLE_PASSWORD'
+	]);
+	expect(parseSystems(row(undefined))[0].users).toBeUndefined();
+});
+
+test('systems.json: refuses test users that would sign in as someone else or not at all', () => {
+	const env = { user: 'SAP_A_USERNAME', password: 'SAP_A_PASSWORD' };
+	const bad: [unknown, RegExp][] = [
+		[{ id: 'a' }, /users must be a list/],
+		[[{ id: 'Sales 1', roles: [], env }], /users\[0\]\.id must be lower case/],
+		[[{ id: 'a', roles: ['Sales'], env }], /users\[0\]\.roles must be a list of role keys/],
+		[[{ id: 'a', env }], /users\[0\]\.roles must be a list/],
+		[[{ id: 'a', roles: [], env, role: 'x' }], /users\[0\]: unknown key "role"/],
+		[[{ id: 'a', roles: [], env: { ...env, url: 'X_URL' } }], /users\[0\]\.env: unknown key "url"/],
+		// A name of another shape could be any variable of the run, typed into a login page.
+		[
+			[{ id: 'a', roles: [], env: { ...env, password: 'AWS_SECRET_ACCESS_KEY' } }],
+			/users\[0\]\.env\.password must be a name that ends with _PASS or _PASSWORD/
+		],
+		[
+			[{ id: 'a', roles: [], env: { ...env, user: 'NODE_USER' } }],
+			/"NODE_USER" is a variable other programs read/
+		],
+		[
+			[
+				{ id: 'a', roles: [], env },
+				{ id: 'a', roles: [], env: { user: 'SAP_B_USER', password: 'SAP_B_PASS' } }
+			],
+			/the id "a" is used twice/
+		],
+		// One name for two values would sign in one user with another's password.
+		[
+			[{ id: 'a', roles: [], env: { user: 'SAP_A_USER', password: 'SAP_PASSWORD' } }],
+			/the setting SAP_PASSWORD is used twice/
+		],
+		[
+			[
+				{ id: 'a', roles: [], env },
+				{ id: 'b', roles: [], env: { user: 'SAP_B_USER', password: 'SAP_A_PASSWORD' } }
+			],
+			/the setting SAP_A_PASSWORD is used twice/
+		]
+	];
+	for (const [users, message] of bad)
+		expect(() => parseSystems(row(users)), JSON.stringify(users)).toThrow(message);
+});
+
+const system = {
+	id: 'sap',
+	title: 'SAP test system',
+	users: [user('sales-1', ['sales']), user('sales-2', ['sales', 'billing']), user('no-role', [])]
+};
+const all = (status: UserStatus) => () => status;
+const signedIn = all({ signedIn: true });
+
+test('chooseUser: a signed-in user with the role, or without it', () => {
+	expect(chooseUser(system, { role: 'billing' }, { status: signedIn })).toEqual({
+		user: system.users[1]
+	});
+	expect(chooseUser(system, { role: 'billing', without: true }, { status: signedIn })).toEqual({
+		user: system.users[0]
+	});
+	// Tests side by side get different users of the role, by their worker's index.
+	const picked = [0, 1, 2, 3].map((spread) =>
+		chooseUser(system, { role: 'sales' }, { spread, status: signedIn })
+	);
+	expect(picked.map((p) => ('user' in p ? p.user.id : p))).toEqual([
+		'sales-1',
+		'sales-2',
+		'sales-1',
+		'sales-2'
+	]);
+	// Never the user the test already runs as: a lock test gets a second one.
+	expect(chooseUser(system, { role: 'sales' }, { exclude: ['sales-1'], status: signedIn })).toEqual(
+		{ user: system.users[1] }
+	);
+	// One whose sign-in failed is passed over while another is signed in.
+	expect(
+		chooseUser(
+			system,
+			{ role: 'sales' },
+			{
+				status: (u) =>
+					u.id === 'sales-1' ? { signedIn: false, failure: 'wrong password' } : { signedIn: true }
+			}
+		)
+	).toEqual({ user: system.users[1] });
+});
+
+test('chooseUser: fails without a declared user or a working sign-in, skips one not set up', () => {
+	expect(chooseUser(system, { role: 'admin' }, { status: signedIn })).toEqual({
+		fail: expect.stringContaining('systems.json declares no user of "sap" with the role "admin"')
+	});
+	expect(
+		chooseUser(system, { role: 'billing' }, { exclude: ['sales-2'], status: signedIn })
+	).toEqual({ fail: expect.stringContaining('with the role "billing" besides sales-2') });
+	expect(
+		chooseUser(
+			system,
+			{ role: 'sales' },
+			{ status: all({ signedIn: false, failure: 'Still on the login page' }) }
+		)
+	).toEqual({
+		fail: expect.stringContaining('the sign-in of sales-1 failed (Still on the login page)')
+	});
+	expect(chooseUser(system, { role: 'sales' }, { status: all({ signedIn: false }) })).toEqual({
+		skip: expect.stringContaining(
+			'set SAP_SALES_1_USERNAME and SAP_SALES_1_PASSWORD, or SAP_SALES_2_USERNAME and SAP_SALES_2_PASSWORD'
+		)
+	});
+});
+
+test('testUser: the user name from its setting, never the password', () => {
+	const sales = user('sales-1', ['sales']);
+	process.env[sales.env.user] = 'TESTER1';
+	process.env[sales.env.password] = 'secret';
+	try {
+		const seen = testUser(sales);
+		expect(seen).toEqual({ id: 'sales-1', roles: ['sales'], name: 'TESTER1' });
+		expect(JSON.stringify(seen)).not.toContain('secret');
+	} finally {
+		delete process.env[sales.env.user];
+		delete process.env[sales.env.password];
+	}
+});
+
+test("a test user's session: empty after clearing, a note when its sign-in failed", () => {
+	const key = userSessionKey(`plugin-test-${randomUUID().slice(0, 8)}`, 'sales-1');
+	try {
+		clearSession(key);
+		expect(hasSession(key)).toBe(false);
+		noteSignInFailure(key, 'Still on the login page: check SAP_SALES_1_USERNAME');
+		expect(signInFailure(key)).toBe('Still on the login page: check SAP_SALES_1_USERNAME');
+		// A new sign-in starts without the note of the last one.
+		clearSession(key);
+		expect(signInFailure(key)).toBeUndefined();
+		writeFileSync(sessionFile(key), JSON.stringify({ cookies: [{ name: 'SAP' }], origins: [] }));
+		expect(hasSession(key)).toBe(true);
+	} finally {
+		removeSession(key);
+	}
+	expect(hasSession(key)).toBe(false);
+	expect(signInFailure(key)).toBeUndefined();
+});

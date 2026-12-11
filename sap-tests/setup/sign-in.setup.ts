@@ -12,7 +12,9 @@ import {
 	signInSystems,
 	signInTag
 } from '../sap-plugin';
-import { signInPassword } from '../sap-plugin/sign-in-broker';
+import { isHeld, signInPassword } from '../sap-plugin/sign-in-broker';
+import { noteSignInFailure } from '../sap-plugin/session';
+import { userSessionKey } from '../sap-plugin/users';
 import { targetProblem, targetWarning } from '../sap-plugin/target';
 import { requireEnv } from '../helpers/env';
 
@@ -38,4 +40,35 @@ for (const system of signInSystems()) {
 		await signingIn(page, () => signIn(page, system, password));
 		await saveSession(page, system.id);
 	});
+
+	// The system's test users (systems.json, "users"; sap-plugin/users.ts), each in a browser of its
+	// own. One that is not set up is skipped. One whose sign-in fails does not stop the run: the
+	// note of why fails only the tests that need that user.
+	for (const user of system.users ?? []) {
+		setup(
+			`sign in to ${system.title} as ${user.id}`,
+			{ tag: signInTag(system) },
+			async ({ page }) => {
+				const key = userSessionKey(system.id, user.id);
+				clearSession(key);
+				const settings = [user.env.user, user.env.password];
+				const missing = settings.filter((name) => !process.env[name] && !isHeld(name));
+				setup.skip(missing.length > 0, `${user.id} is not set up: ${missing.join(', ')}`);
+				// The system's address was checked by its own sign-in, which runs in this project too; again
+				// here, as this one may run first.
+				const problem = targetProblem(system, process.env[system.env.url]);
+				if (problem) throw new Error(problem);
+				try {
+					const password = await signInPassword(user);
+					await signingIn(page, () => signIn(page, system, password, user.env));
+					await saveSession(page, key);
+				} catch (error) {
+					const reason = (error instanceof Error ? error.message : String(error)).split('\n')[0];
+					noteSignInFailure(key, reason);
+					console.warn(`Sign-in to ${system.title} as ${user.id} failed: ${reason}`);
+					setup.info().annotations.push({ type: 'warning', description: `${user.id}: ${reason}` });
+				}
+			}
+		);
+	}
 }

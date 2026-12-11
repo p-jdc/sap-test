@@ -24,7 +24,20 @@
 				label: 'User name',
 				hint: 'A test user that logs in with just a password'
 			},
-			{ name: system.env.password, label: 'Password', secret: true }
+			{ name: system.env.password, label: 'Password', secret: true },
+			// The test users tests pick by role (systems.json, "users"). Optional: a test that needs
+			// one that is not set up is skipped.
+			...system.users.flatMap((user): Field[] => {
+				const roles = user.roles.length > 0 ? `role ${user.roles.join(', ')}` : 'no test role';
+				return [
+					{
+						name: user.env.user,
+						label: `Test user ${user.id}`,
+						hint: `Optional: a user with ${roles}`
+					},
+					{ name: user.env.password, label: `Password of ${user.id}`, secret: true }
+				];
+			})
 		]
 	});
 

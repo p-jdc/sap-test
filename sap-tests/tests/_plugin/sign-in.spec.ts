@@ -126,6 +126,32 @@ test('signIn: a wrong password names the variables to check and leaves no passwo
 	await expect(page.locator('input[name="j_password"]')).toHaveValue('');
 });
 
+test("signIn as a test user: types that user's name and names its settings", async ({ page }) => {
+	const account = { user: 'STANDIN_SALES_USER', password: 'STANDIN_SALES_PASS' };
+	process.env[account.user] = 'sales-tester';
+	let typedUser: string | null = null;
+	try {
+		await standIns(page, 'ias');
+		page.on('request', (request) => {
+			if (request.method() === 'POST' && request.url().startsWith(IAS))
+				typedUser = new URLSearchParams(request.postData() ?? '').get('j_username');
+		});
+		await signIn(page, system({ method: 'ias' }), PASSWORD, account);
+		await expectSignedIn(page);
+		expect(typedUser).toBe('sales-tester');
+
+		await page.context().clearCookies();
+		await expect(
+			signingIn(page, () => signIn(page, system({ method: 'ias' }), 'wrong', account))
+		).rejects.toThrow('Still on the login page: check STANDIN_SALES_USER and STANDIN_SALES_PASS');
+		await expect(signIn(page, system({ method: 'ias' }), undefined, account)).rejects.toThrow(
+			'STANDIN_SALES_PASS is not set.'
+		);
+	} finally {
+		delete process.env[account.user];
+	}
+});
+
 const table = (systems: unknown[]) => JSON.stringify({ systems });
 const row = (extra: Record<string, unknown> = {}) => ({
 	id: 'sap',
