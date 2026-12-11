@@ -7,7 +7,44 @@
 //   The create answer therefore holds the header only; read the parts with $expand.
 // - Deleting an order deletes its parts. An order with a delivery cannot be deleted, and a delete
 //   without If-Match is refused (428), as S/4HANA refuses it.
+// - An order for a sold-to party with an order block in its sales area is refused (400).
 // The mock loads this file with `require` when it starts or is reset.
+
+/**
+ * Customers with an order block in one sales area, as the customer master would hold it. The same
+ * values are the entry 'customer-blocked' of odata/mock/test-data.json, which the API tests read
+ * against the mock: change both together.
+ */
+const ORDER_BLOCKS = [
+	{ customer: '10100009', salesOrganization: '1010', distributionChannel: '10', division: '00' }
+];
+
+/** The message code of the mock's refusal; S/4HANA sends its own message class and number. */
+const BLOCKED_CODE = 'MOCK/010';
+
+/** Refuses the order as SAP Gateway does: status 400, the message also in errordetails. */
+function refuseIfBlocked(contributor, data) {
+	const block = ORDER_BLOCKS.find(
+		(entry) =>
+			entry.customer === data.SoldToParty &&
+			entry.salesOrganization === data.SalesOrganization &&
+			entry.distributionChannel === data.DistributionChannel &&
+			entry.division === data.OrganizationDivision
+	);
+	if (!block) return;
+	const message = `Sold-to party ${block.customer} is blocked for orders in sales area ${block.salesOrganization}/${block.distributionChannel}/${block.division}`;
+	contributor.throwError(message, 400, {
+		error: {
+			code: BLOCKED_CODE,
+			message: { lang: 'en', value: message },
+			innererror: {
+				errordetails: [
+					{ code: BLOCKED_CODE, message, propertyref: '', severity: 'error', target: '' }
+				]
+			}
+		}
+	});
+}
 
 /** Stands in for the number until it is given, just before the entry is stored. */
 const NEW = '$new';
@@ -102,6 +139,7 @@ export default {
 	},
 
 	async onBeforeAddEntry(_keys, data, odataRequest) {
+		refuseIfBlocked(this, data);
 		if (data.SalesOrder === NEW) data.SalesOrder = await nextNumber(this.base, odataRequest);
 	},
 
