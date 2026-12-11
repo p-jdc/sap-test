@@ -188,13 +188,18 @@
 						{/if}
 					</ui5-message-strip>
 				{/if}
-				{#if heal.stepChanges?.length}
+				{#if heal.changedSteps?.length || heal.stepChanges?.length}
 					<div class="step-changes" data-step-changes>
 						<span>{t().healer.stepChanges}</span>
 						<ul>
-							{#each heal.stepChanges as change, n (n)}<li>
-									{typeof change === 'string' ? change : stepChangeText(change, lang())}
-								</li>{/each}
+							{#if heal.changedSteps?.length}
+								{#each heal.changedSteps as change, n (n)}<li>
+										{stepChangeText(change, lang())}
+									</li>{/each}
+							{:else}
+								<!-- A repair saved before the steps were kept as data: in English. -->
+								{#each heal.stepChanges ?? [] as line, n (n)}<li>{line}</li>{/each}
+							{/if}
 						</ul>
 					</div>
 				{/if}

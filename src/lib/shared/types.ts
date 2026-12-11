@@ -4,21 +4,35 @@
  */
 export type Surface = 'fiori' | 'webgui' | 'api' | 'demo' | 'other';
 
-export type LocatorKind =
-	| 'ui5'
-	| 'ui5-xpath'
-	| 'sid'
-	| 'sid-path'
-	| 'role'
-	| 'label'
-	| 'text'
-	| 'testid'
-	| 'placeholder'
-	| 'css'
-	| 'xpath'
-	| 'other';
+/** The kinds of locator the spec parser tells apart; the healer's saved state checks them too. */
+export const LOCATOR_KINDS = [
+	'ui5',
+	'ui5-xpath',
+	'sid',
+	'sid-path',
+	'role',
+	'label',
+	'text',
+	'testid',
+	'placeholder',
+	'css',
+	'xpath',
+	'other'
+] as const;
+export type LocatorKind = (typeof LOCATOR_KINDS)[number];
 
-type StepKind = 'navigate' | 'login' | 'action' | 'assert' | 'wait' | 'helper' | 'group' | 'other';
+/** The kinds of step; the healer's saved state checks them too. */
+export const STEP_KINDS = [
+	'navigate',
+	'login',
+	'action',
+	'assert',
+	'wait',
+	'helper',
+	'group',
+	'other'
+] as const;
+type StepKind = (typeof STEP_KINDS)[number];
 
 type Severity = 'error' | 'warning' | 'info';
 
@@ -412,10 +426,12 @@ export interface HealerState {
 	/** Who read the repair and ran it, with sign-in on. */
 	reviewedBy?: string;
 	/**
-	 * What the repair changed in the test's steps, each shown as a sentence (`Step 4 now: …`). A
-	 * string is a sentence a repair before the app spoke German saved, in English.
+	 * What the repair changed in the test's steps, as English sentences (`Step 4 now: …`): what a
+	 * repair saved before `changedSteps`, and what an older version of the app reads.
 	 */
-	stepChanges?: (StepChange | string)[];
+	stepChanges?: string[];
+	/** The same changes as data, from which the page writes each sentence in the person's language. */
+	changedSteps?: StepChange[];
 	/** The estimated cost of the model calls, in US dollars. */
 	costUsd?: number;
 }
