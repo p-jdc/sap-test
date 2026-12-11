@@ -4,7 +4,7 @@
  */
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -426,6 +426,36 @@ describe('Mock PLC elsewhere', () => {
 	});
 });
 
+/**
+ * Stands in front of a Mock PLC and passes every request on. Only the answer to a scenario's start never comes
+ * back: the start is carried out, and its caller runs into the time limit.
+ */
+function losingStartAnswers(target: string): Server {
+	const forward = async (request: IncomingMessage, body: Buffer, response: ServerResponse) => {
+		const passedOn = new Headers();
+		for (const name of ['authorization', 'content-type', 'x-mfs-run']) {
+			const value = request.headers[name];
+			if (typeof value === 'string') passedOn.set(name, value);
+		}
+		const answer = await fetch(target + (request.url ?? ''), {
+			method: request.method,
+			headers: passedOn,
+			body: body.length > 0 ? new Uint8Array(body) : undefined
+		});
+		const text = await answer.text();
+		if (request.url === '/scenario/start') return;
+		response.writeHead(answer.status, { 'content-type': 'application/json' }).end(text);
+	};
+	return createServer((request, response) => {
+		const chunks: Buffer[] = [];
+		request.on('data', (chunk: Buffer) => {
+			chunks.push(chunk);
+		});
+		request.on('end', () => {
+			void forward(request, Buffer.concat(chunks), response);
+		});
+	});
+}
 /** The port a server listens on. */
 function portOf(server: Server): number {
 	const address = server.address();
@@ -463,11 +493,37 @@ describe('a Mock PLC elsewhere that does not answer', () => {
 		}
 	});
 
-	test('a time limit that is no whole number above zero is not used', async () => {
+	test("a scenario whose start was carried out but not answered is still the app's to stop", async () => {
+		const { proc, port } = await externalMockPlc();
+		const proxy = losingStartAnswers(`http://127.0.0.1:${port}`);
+		await new Promise<void>((done) => {
+			proxy.listen(0, '127.0.0.1', done);
+		});
+		try {
+			process.env.MFS_EMULATOR_URL = `http://127.0.0.1:${portOf(proxy)}`;
+			process.env.MFS_EMULATOR_TIMEOUT_MS = '1000';
+
+			await expect(mfsAction('/scenario/start', { name: 'crane-down' })).rejects.toThrow(
+				'The emulator did not answer within 1 s (/scenario/start).'
+			);
+
+			// It runs, and it is the app's own: the app chose its run token and sent it with the start.
+			const started = await waitFor((snapshot) => snapshot.run?.status === 'running');
+			expect(started.run?.own).toBe(true);
+			await mfsAction('/scenario/stop', {});
+			await waitFor((snapshot) => snapshot.run?.status === 'stopped');
+		} finally {
+			proxy.closeAllConnections();
+			proxy.close();
+			proc.kill('SIGTERM');
+		}
+	});
+
+	test('a time limit that is no whole number from 1 to 600000 is not used', async () => {
 		const { proc, port } = await externalMockPlc();
 		try {
 			process.env.MFS_EMULATOR_URL = `http://127.0.0.1:${port}`;
-			for (const limit of ['0', '-5', 'soon', '1.5']) {
+			for (const limit of ['0', '-5', 'soon', '1.5', '600001', '3000000000', '5000000000']) {
 				process.env.MFS_EMULATOR_TIMEOUT_MS = limit;
 				// oxlint-disable-next-line no-await-in-loop -- one setting after the other
 				const snapshot = await waitFor(answered);

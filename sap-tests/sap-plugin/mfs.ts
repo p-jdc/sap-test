@@ -5,6 +5,7 @@
 // The fixture reaches a running Mock PLC through its control API: MFS_EMULATOR_URL (and
 // MFS_EMULATOR_TOKEN when it needs one), the same settings the app uses for a Mock PLC that runs
 // elsewhere. With MFS_MOCK=1, playwright.config.ts starts a local one with the simulated EWM.
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { ScenarioInput } from '../mfs/scenario.mts';
 import { test as base, expect } from './index';
@@ -80,9 +81,13 @@ class MockPlcError extends Error {
 	}
 }
 const TAKEN = 423;
+/** The Mock PLC did not answer in time. What was asked of it may have been done all the same. */
+class NoAnswerError extends Error {}
 /** How long the teardown waits for a stopped run to end. */
 const SETTLE_MS = 5000;
 
+/** The longest limit that can be set: ten minutes. Far above it, a timer would fire at once or not start. */
+const MAX_CALL_TIMEOUT_MS = 600_000;
 /**
  * How long one call to the Mock PLC may take: MFS_EMULATOR_TIMEOUT_MS, 10 s without it. Every call is
  * answered at once (none waits for something to happen), so this only ends calls that hang. The app
@@ -90,7 +95,7 @@ const SETTLE_MS = 5000;
  */
 function callTimeoutMs(): number {
 	const given = Number(process.env.MFS_EMULATOR_TIMEOUT_MS);
-	return Number.isInteger(given) && given > 0 ? given : 10_000;
+	return Number.isInteger(given) && given > 0 && given <= MAX_CALL_TIMEOUT_MS ? given : 10_000;
 }
 
 /** `run` is the run token of the scenario this test started: only with it may the run be stopped. */
@@ -120,7 +125,7 @@ async function call(
 		data = await response.json();
 	} catch (error) {
 		if (error instanceof Error && error.name === 'TimeoutError')
-			throw new Error(
+			throw new NoAnswerError(
 				`Mock PLC: no answer within ${limit / 1000} s (${method} ${path} at ${to.url}). Is it still running and reachable? MFS_EMULATOR_TIMEOUT_MS sets another limit.`,
 				{ cause: error }
 			);
@@ -185,17 +190,31 @@ export const test = base.extend<{ mfs: MockPlc }>({
 			// is refused with 423: wait for it within this run's timeout instead of failing.
 			const start = async () => {
 				if (over) throw new Error('Mock PLC: the test ended before the scenario could start');
+				// The run token is chosen here and sent with the start, so it is known before the answer.
+				const mine = randomUUID();
 				try {
-					const answer = await call(to, 'POST', '/scenario/start', body);
+					const answer = await call(to, 'POST', '/scenario/start', body, mine);
 					// Noted at once, not after the wait below: should that time out while this start is
 					// on its way, the run is still stopped when the test ends.
 					running = true;
-					token = z.object({ token: z.string().optional() }).parse(answer).token;
+					// An older Mock PLC makes up the token itself and says it in the answer.
+					token = z.object({ token: z.string().optional() }).parse(answer).token ?? mine;
 					// Started just as the test ended: the teardown no longer sees it, so it is stopped here.
 					if (over) await call(to, 'POST', '/scenario/stop', {}, token).catch(() => undefined);
 					return answer;
 				} catch (error) {
 					if (error instanceof MockPlcError && error.status === TAKEN) return error;
+					if (error instanceof NoAnswerError) {
+						// The Mock PLC may have started the scenario and only the answer is missing. Nobody
+						// else has its token, so it is stopped here, and once more when the test ends.
+						running = true;
+						token = mine;
+						await call(to, 'POST', '/scenario/stop', {}, mine).catch(() => undefined);
+						throw new NoAnswerError(
+							`${error.message} The scenario may have started all the same; a stop was sent for it.`,
+							{ cause: error }
+						);
+					}
 					throw error;
 				}
 			};

@@ -42,7 +42,8 @@ only: a request that names another host, or comes from a web page of another sit
 
 The app and the test fixture give every call to the control API 10 seconds. A Mock PLC that takes the connection
 and does not answer then shows as an error that names the call ("no answer within 10 s"), not as a test that runs
-into its own timeout or a page that stands still. `MFS_EMULATOR_TIMEOUT_MS` sets another limit, for a slow network.
+into its own timeout or a page that stands still. `MFS_EMULATOR_TIMEOUT_MS` sets another limit, for a slow network
+(up to 600000, ten minutes; anything else is ignored).
 
 MFS has no sign-in: whoever reaches a PLC port is taken for EWM. `MFS_ALLOWED_PEERS` lists the addresses that may
 connect (EWM's application servers, comma-separated, exact addresses); on the cluster, restrict the PLC ports
@@ -259,6 +260,9 @@ A Mock PLC runs one scenario at a time, and the run belongs to whoever started i
 share one Mock PLC (one per EWM system on the cluster):
 
 - `POST /scenario/start` answers with the run and a `token`. Only this answer carries it; `GET /scenario` does not.
+  A caller may choose the token itself and send it with the start as `x-mfs-run` (16 to 128 letters, digits, `-`
+  or `_`; a random one, like a UUID). It then knows the token before the answer, and can stop a run whose start
+  was carried out but not answered in time. The fixture and the app do this.
 - While the run goes on (running or paused), every request that changes something needs the header
   `x-mfs-run: <token>`: pause, resume, stop, and also HUs, device states, faults, telegrams and the fake EWM's
   actions. Without it the answer is `423`, also for a second `POST /scenario/start`. Reading is open to all.
