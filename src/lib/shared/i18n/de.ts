@@ -18,6 +18,19 @@ const nom = (t: Target) => targetDe(t, 'nom');
 const acc = (t: Target) => targetDe(t, 'acc');
 const Nom = (t: Target) => cap(nom(t));
 
+/** Wie ein Lauf ausging, nach seinem Status. */
+const STATUS: Record<string, string> = {
+	passed: 'Bestanden',
+	failed: 'Fehlgeschlagen',
+	timedOut: 'Zu lange gedauert',
+	error: 'Konnte nicht laufen',
+	interrupted: 'Gestoppt',
+	running: 'Läuft',
+	skipped: 'Übersprungen',
+	pending: 'Wartet',
+	notRun: 'Noch nicht ausgeführt'
+};
+
 const CODEGEN_CHECK =
 	'Wähle in der Werkzeugleiste des Recorders oben im Browserfenster einen der „Assert“-Knöpfe (Text, Wert oder Sichtbarkeit) und klicke dann auf das, was der Test prüfen soll.';
 
@@ -54,17 +67,7 @@ export const de: Translation<Catalogue> = {
 		line: (line) => `Zeile ${line}: `
 	},
 
-	status: {
-		passed: 'Bestanden',
-		failed: 'Fehlgeschlagen',
-		timedOut: 'Zu lange gedauert',
-		error: 'Konnte nicht laufen',
-		interrupted: 'Gestoppt',
-		running: 'Läuft',
-		skipped: 'Übersprungen',
-		pending: 'Wartet',
-		notRun: 'Noch nicht ausgeführt'
-	},
+	status: STATUS,
 
 	format: {
 		ms: (ms) => `${ms} ms`,
@@ -796,5 +799,125 @@ export const de: Translation<Catalogue> = {
 		readFirst:
 			'Führe diese Reparatur zuerst aus oder verwirf sie: Ihr Test läuft erst, wenn sie gelesen wurde.',
 		again: 'Erneut untersuchen'
+	},
+
+	imports: {
+		outcome: {
+			written: 'geschrieben',
+			replaced: 'ersetzt',
+			kept: 'unverändert behalten'
+		},
+		select: (name) => `${name} auswählen`,
+		import: 'Importieren',
+		importCount: (n) => (n === 1 ? 'Einen Test importieren' : `${n} Tests importieren`),
+		selectFirst: 'Wähle oben zuerst Tests aus.',
+		plansBefore: 'Früher importierte Pläne',
+		imported: 'Importiert',
+		openTests: 'Tests öffnen'
+	},
+
+	importedNext: {
+		viewSteps: 'Schritte ansehen',
+		write: 'Die KI die Schritte aus diesem Plan schreiben lassen',
+		record: 'Die Schritte selbst aufzeichnen'
+	},
+
+	uft: {
+		technical: (retireAfter) =>
+			`Liest UFT-GUI-Tests (Action<n>/Script.mts und als XML exportierte Objekt-Repositories) aus einem hochgeladenen Ordner oder einem Git-Repository und übersetzt jeden in einen Playwright-Test: SAP GUI für Windows in SAP WebGUI mit SID-Lokatoren (den IDs aus SAP GUI Scripting, die UFT aufgezeichnet hat), Web- und SAPUI5-Objekte in UI5-Lokatoren. Was kein sicheres Gegenstück hat, bleibt als Kommentar mit der Markierung \`TODO UFT\` im Test, und der Test bleibt \`test.fixme\`, bis keiner mehr übrig ist. Jeder Test bekommt außerdem einen Plan in \`sap-tests/specs/uft-<name>.plan.md\`. Ein UFT-Test kann weg, sobald seine Übersetzung geprüft wurde und er ${retireAfter}-mal hintereinander bestanden hat.`,
+		plain:
+			'Bring deine UFT-Tests in diese App. SAP-GUI-Tests werden zu WebGUI-Tests im Browser, Fiori-Tests bleiben Fiori-Tests. Schritte, die der Import nicht übersetzen kann, werden für einen Menschen markiert, und die Liste unten zeigt, wann ein UFT-Test abgelöst werden kann.',
+		where: 'Wo die UFT-Tests liegen',
+		upload: 'Ordner auf diesem Computer',
+		git: 'Git-Repository',
+		uploadHint:
+			'Wähle den Ordner eines UFT-Tests oder einen Ordner mit mehreren. Gesendet werden nur die Skripte und die als XML exportierten Objekt-Repositories, nicht die Binärdateien von UFT.',
+		folder: 'Ordner mit UFT-Tests',
+		chooseFolder: 'Ordner wählen…',
+		gitNotSetUp: 'Das Git-Repository ist noch nicht eingerichtet.',
+		read: 'Tests lesen',
+		working: 'In Arbeit',
+		notRead: 'Noch nicht gelesen: Lies zuerst die Tests aus dem Repository.',
+		noScripts:
+			'Der Ordner enthält keine UFT-Skripte (Script.mts). Wähle den Ordner eines UFT-Tests oder einen Ordner mit mehreren.',
+		tooManyFiles: (n) => `Der Ordner enthält mehr als ${n} UFT-Dateien. Wähle einen Teil davon.`,
+		reading: (n, of) => `Datei ${n} von ${of} wird gelesen`,
+		readingRepository: 'Das Repository wird gelesen',
+		tests: 'UFT-Tests',
+		found: (n) =>
+			`${n.found} gefunden${n.origin ? ` (${n.origin})` : ''} · ${n.imported} importiert · ${n.retired} ${n.retired === 1 ? 'kann' : 'können'} abgelöst werden`,
+		none: 'Kein UFT-Test in dieser Quelle.',
+		selectAll: 'Alle auswählen',
+		drives: 'Steuert',
+		translated: 'Übersetzt',
+		status: 'Status',
+		share: (translated, statements) => `${translated} von ${statements}`,
+		shareName: (translated, statements) => `${translated} von ${statements} Anweisungen übersetzt`,
+		target: {
+			sapgui: 'SAP GUI → WebGUI',
+			fiori: 'Fiori',
+			mixed: 'SAP GUI → WebGUI und Fiori',
+			other: 'Keins von beiden'
+		},
+		stage: {
+			notImported: 'Nicht importiert',
+			open: (n) => `${n} offen`,
+			openHint:
+				'Anweisungen, die noch nicht übersetzt sind; in der Testdatei mit TODO UFT markiert',
+			ready: 'Bereit zum Ausführen',
+			readyHint: 'Nichts mehr zu übersetzen: Ändere test.fixme in test und führe ihn aus',
+			review: 'Review nötig',
+			reviewHint: 'Wer den Test geprüft hat, schreibt den eigenen Namen in seine erste Zeile',
+			done: 'UFT-Test kann weg',
+			doneHint: (streak, reviewer) =>
+				`${streak}-mal hintereinander bestanden, geprüft von ${reviewer}`,
+			lastRun: (status) => `Letzter Lauf: ${STATUS[status] ?? status}`,
+			lastRunHint: 'Siehe Ergebnisse',
+			streak: (streak, target) => `${streak} von ${target} bestanden`,
+			streakHint: 'So oft muss der Test hintereinander bestehen, bevor der UFT-Test abgelöst wird'
+		},
+		folders: (webgui, fiori) =>
+			`SAP-GUI-Tests nach tests/${webgui}, Fiori-Tests nach tests/${fiori}`,
+		replace: 'Durch den UFT-Test ersetzen, wie er jetzt ist',
+		neverReplaced:
+			'Eine Testdatei, die schon da ist, wird nie ersetzt: Vielleicht wird schon an ihr gearbeitet.',
+		importedTechnical:
+			'Erledige die mit TODO UFT markierten Schritte, führe jeden Test aus und prüfe einmal jede Zeile, die mit check markiert ist',
+		importedPlain:
+			'Jemand, der die Tests schreibt, ergänzt die Schritte, die der Import nicht übersetzen konnte',
+		importedLine: (r) =>
+			`{name}: ${r.translated} von ${r.statements} Anweisungen übersetzt; Test${r.technical ? 'datei' : ''} ${r.spec}, Plan ${r.plan}`
+	},
+
+	octane: {
+		technical:
+			'Liest manuelle und Gherkin-Tests über die REST-API aus OpenText Octane, angemeldet mit dem API-Zugriffsschlüssel aus den {settings}. Jeder Test wird zu einem Plan in `sap-tests/specs/octane-<id>-<name>.plan.md` (im Format des Planner-Agenten) und zu einer Testdatei im gewählten Ordner mit einem leeren `test.step` je Schritt, markiert als `test.fixme` und mit dem Tag `@octane-<id>`. Ein Mensch prüft den Plan; der Generator-Agent oder ein Mensch füllt die Schritte aus. Ein erneuter Import ersetzt nie eine Testdatei und einen Plan nur auf Wunsch.',
+		plain:
+			'Bring Testfälle aus OpenText Octane in die App. Jeder wird zu einem Plan mit seinen Schritten und einem leeren Test mit denselben Schritten, bereit, ausgefüllt und von einem Menschen geprüft zu werden.',
+		notSetUp: (missing) =>
+			`Die Verbindung zu Octane ist noch nicht eingerichtet${missing ? `: ${missing}` : ''}.`,
+		tests: 'Tests in Octane',
+		on: (server) => `Manuelle und Gherkin-Tests auf ${server}`,
+		searchPlaceholder: 'Teil des Namens oder die ID',
+		searchName: 'Tests nach Name oder ID suchen',
+		search: 'Suchen',
+		none: 'Kein manueller oder Gherkin-Test passt.',
+		selectAll: 'Alle auf dieser Seite auswählen',
+		kind: 'Art',
+		phase: 'Phase',
+		open: 'In Octane öffnen',
+		gherkin: 'Gherkin',
+		manual: 'Manuell',
+		range: (from, to, total) => `${from}–${to} von ${total}`,
+		previous: 'Zurück',
+		next: 'Weiter',
+		saveIn: 'Tests speichern in',
+		replace: 'Durch den Test ersetzen, wie er jetzt in Octane ist',
+		tooMany: (n) => `Höchstens ${n} Tests auf einmal: Wähle einige ab.`,
+		importedTechnical: 'Prüfe jeden Plan, bevor Code daraus geschrieben wird',
+		importedPlain:
+			'Ein neuer Test hat seine Schritte als Überschriften, und in ihnen passiert noch nichts',
+		importedLine: (r) =>
+			`{name} (${r.id}): Plan ${r.plan}, Test${r.technical ? 'datei' : ''} ${r.spec}`
 	}
 };
