@@ -2,7 +2,7 @@
 // its own service on the cluster later, and reached only through its HTTP control API. The browser never talks to
 // the emulator or its PLC ports; the page goes through the remote functions in mfs.remote.ts.
 import { spawn, type ChildProcess } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { z } from 'zod';
@@ -286,14 +286,43 @@ function baseUrl(): string {
 	return url;
 }
 
+/** The longest limit that can be set: ten minutes. Far above it, a timer would fire at once or not start. */
+const MAX_CALL_TIMEOUT_MS = 600_000;
+/**
+ * How long one call to the emulator may take: MFS_EMULATOR_TIMEOUT_MS, 10 s without it. Every call is
+ * answered at once (none waits for something to happen), so this only ends calls that hang. The `mfs`
+ * fixture applies the same rule (sap-tests/sap-plugin/mfs.ts).
+ */
+function callTimeoutMs(): number {
+	const given = Number(process.env.MFS_EMULATOR_TIMEOUT_MS);
+	return Number.isInteger(given) && given > 0 && given <= MAX_CALL_TIMEOUT_MS ? given : 10_000;
+}
+
 async function call<T>(path: string, schema: z.ZodType<T>, init?: RequestInit): Promise<T> {
 	// The token of the emulator this app started, or the one set for an emulator run elsewhere.
 	const token = externalUrl() ? process.env.MFS_EMULATOR_TOKEN : running?.token;
 	const headers = new Headers(init?.headers);
 	if (token) headers.set('authorization', `Bearer ${token}`);
 	if (runToken) headers.set('x-mfs-run', runToken);
-	const response = await fetch(baseUrl() + path, { ...init, headers });
-	const body: unknown = await response.json();
+	const limit = callTimeoutMs();
+	let response: Response;
+	let body: unknown;
+	try {
+		// The limit covers the answer's body too: an emulator that accepts the connection and then says
+		// nothing would otherwise hold the page's live view, or a command, for good.
+		response = await fetch(baseUrl() + path, {
+			...init,
+			headers,
+			signal: AbortSignal.timeout(limit)
+		});
+		body = await response.json();
+	} catch (error) {
+		if (error instanceof Error && error.name === 'TimeoutError')
+			throw new Error(`The emulator did not answer within ${limit / 1000} s (${path}).`, {
+				cause: error
+			});
+		throw error;
+	}
 	if (!response.ok) {
 		const message = z.object({ error: z.string() }).safeParse(body);
 		throw new Error(
@@ -305,13 +334,18 @@ async function call<T>(path: string, schema: z.ZodType<T>, init?: RequestInit): 
 
 /** Sends an action to the emulator (or, under /ewm, to its fake EWM). Throws with the emulator's message. */
 export async function mfsAction(path: string, body: unknown): Promise<void> {
+	// The app chooses its run token and sends it with the start (`call` adds it to every request). It so
+	// holds the token before the answer: a scenario whose start was carried out, but not answered in time,
+	// is still the app's to pause and stop. Sent again with a later start, it becomes that run's token.
+	if (path === '/scenario/start') runToken ??= randomUUID();
 	const answer = await call(path, z.unknown(), {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },
 		body: JSON.stringify(body)
 	});
+	// An older Mock PLC makes up the token itself and says it in the answer.
 	if (path === '/scenario/start')
-		runToken = z.object({ token: z.string() }).safeParse(answer).data?.token;
+		runToken = z.object({ token: z.string() }).safeParse(answer).data?.token ?? runToken;
 }
 
 const faultsOf = (plc: string) => `/plcs/${encodeURIComponent(plc)}/faults`;
