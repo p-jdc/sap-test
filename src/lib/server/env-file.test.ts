@@ -87,6 +87,21 @@ describe('runSettings', () => {
 			'from-shell'
 		]);
 	});
+
+	test("masks a test user's HTTP Basic login, with that user's own password", async () => {
+		const env = await withEnvFile(null);
+		const { store } = fakeStore({
+			SAP_USERNAME: 'U',
+			SAP_PASSWORD: 'P',
+			SAP_SALES_1_USERNAME: 'SALES1',
+			SAP_SALES_1_PASSWORD: 'sales-secret'
+		});
+		const { logins, secrets } = await env.runSettings(store);
+		expect(logins).toContainEqual({ user: 'U', password: 'P' });
+		expect(logins).toContainEqual({ user: 'SALES1', password: 'sales-secret' });
+		expect(logins).not.toContainEqual({ user: 'SALES1', password: 'P' });
+		expect(secrets).toContain('sales-secret');
+	});
 });
 
 describe('envStatus', () => {

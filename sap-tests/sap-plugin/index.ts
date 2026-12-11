@@ -211,7 +211,13 @@ export function withSapMethods(page: Page): Page {
 	return Object.assign(page, methods, inSystemClient);
 }
 
-const onContext = (context: BrowserContext) => context.on('page', withSapMethods);
+/** The open browser contexts of this worker: those of the running test, one test at a time. */
+const liveContexts = new Set<BrowserContext>();
+const onContext = (context: BrowserContext) => {
+	liveContexts.add(context);
+	context.once('close', () => liveContexts.delete(context));
+	context.on('page', withSapMethods);
+};
 
 /** Options of the projects in playwright.config.ts. */
 export type SapOptions = {
@@ -265,6 +271,28 @@ export type SapFixtures = {
 };
 
 type CleanupStep = { label: string; undo: () => Promise<unknown> };
+
+/** The attachment name of a page's screen: the test's page and those of `userPage` have one. */
+const stateNames = new WeakMap<Page, string>();
+const statesAttached = new WeakSet<TestInfo>();
+
+/**
+ * For a failed test: the WebGUI screen of each of its open pages (webgui.ts), once, before the
+ * first undo step changes it. Every fixture that runs undo steps calls this first, as Playwright
+ * ends them in an order that depends on how the test lists them.
+ */
+async function attachFailureStates(testInfo: TestInfo) {
+	if (testInfo.status === testInfo.expectedStatus || statesAttached.has(testInfo)) return;
+	statesAttached.add(testInfo);
+	let other = 0;
+	for (const context of liveContexts)
+		for (const page of context.pages())
+			await attachWebGUIState(
+				page,
+				testInfo,
+				stateNames.get(page) ?? `webgui-state page ${++other}`
+			);
+}
 
 /**
  * The test user for a choice (users.ts), not one in `taken`. Skips the test when none is set up,
@@ -355,11 +383,12 @@ export const test = base.extend<
 	sapCleanupSteps: async ({}, use) => {
 		await use([]);
 	},
-	cleanup: async ({ sapCleanupSteps }, use) => {
+	cleanup: async ({ sapCleanupSteps }, use, testInfo) => {
 		// Newest first, so an order is deleted before the product it uses.
 		await use((label, undo) => {
 			sapCleanupSteps.unshift({ label, undo });
 		});
+		await attachFailureStates(testInfo);
 		await runCleanup(sapCleanupSteps);
 	},
 	sapUser: async ({ system, user }, use, testInfo) => {
@@ -374,13 +403,13 @@ export const test = base.extend<
 		await use(file && existsSync(file) ? file : storageState);
 	},
 	// Each page in a browser context of its own, with the options the test's page has that matter
-	// here. The undo steps run before the contexts close, as in `page`, so a step can use them.
+	// here. The undo steps run before these contexts close, as in `page`, so a step can use them.
 	userPage: async (
 		{ browser, system, sapUser, sapCleanupSteps, baseURL, ignoreHTTPSErrors, proxy, viewport },
 		use,
 		testInfo
 	) => {
-		const contexts: BrowserContext[] = [];
+		const contexts: { context: BrowserContext; user: string }[] = [];
 		const taken = sapUser ? [sapUser.id] : [];
 		await use(async (choice) => {
 			const user = pickUser(system, choice, taken, testInfo, contexts.length);
@@ -392,14 +421,17 @@ export const test = base.extend<
 				viewport,
 				storageState: sessionFile(userSessionKey(system!, user.id))
 			});
-			contexts.push(context);
+			contexts.push({ context, user: user.id });
 			if (agentLimited(testInfo.project.testDir)) await limitHosts(context);
-			return { page: await context.newPage(), user };
+			const page = await context.newPage();
+			stateNames.set(page, `webgui-state ${user.id}`);
+			return { page, user };
 		});
 		try {
+			await attachFailureStates(testInfo);
 			await runCleanup(sapCleanupSteps);
 		} finally {
-			for (const context of contexts) await context.close();
+			for (const { context } of contexts) await context.close();
 		}
 	},
 	// A test agent's session that limits its hosts (SAP_AGENT_HOSTS, agent-hosts.ts): every test
@@ -427,13 +459,14 @@ export const test = base.extend<
 		{ scope: 'worker', auto: true }
 	],
 	// A failed test that ends on a WebGUI screen gets the status bar and open popups attached
-	// (webgui.ts). Only tests that use a page pay for it, and only when they fail.
-	// The undo steps run here, while the page is still open, so a step can undo in the UI (VF11)
-	// however the test lists its fixtures: Playwright closes the page before `cleanup` ends when
-	// the test asks for `cleanup` first.
+	// (webgui.ts), before any undo step. Only tests that use a page pay for it, and only when they
+	// fail. The undo steps run here, while the page is still open, so a step can undo in the UI
+	// (VF11) however the test lists its fixtures: Playwright closes the page before `cleanup` ends
+	// when the test asks for `cleanup` first.
 	page: async ({ page, sapCleanupSteps }, use, testInfo) => {
+		stateNames.set(page, 'webgui-state');
 		await use(page);
-		if (testInfo.status !== testInfo.expectedStatus) await attachWebGUIState(page, testInfo);
+		await attachFailureStates(testInfo);
 		await runCleanup(sapCleanupSteps);
 	},
 	// Every page of every context of this worker's browser gets the methods: the test's own page,

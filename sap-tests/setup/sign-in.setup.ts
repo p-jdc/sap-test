@@ -51,7 +51,8 @@ for (const system of signInSystems()) {
 			async ({ page }) => {
 				const key = userSessionKey(system.id, user.id);
 				clearSession(key);
-				const settings = [user.env.user, user.env.password];
+				// The system's address too: without it the system's own sign-in is skipped, and so is this.
+				const settings = [system.env.url, user.env.user, user.env.password];
 				const missing = settings.filter((name) => !process.env[name] && !isHeld(name));
 				setup.skip(missing.length > 0, `${user.id} is not set up: ${missing.join(', ')}`);
 				// The system's address was checked by its own sign-in, which runs in this project too; again

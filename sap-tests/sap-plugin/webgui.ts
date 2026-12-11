@@ -217,9 +217,14 @@ const ATTACH_TIMEOUT_MS = 3_000;
 /**
  * For a failed test on a WebGUI screen: attaches what the screen showed at the end (status bar,
  * open popups) as webgui-state.txt, so a report shows at once when an error message or a popup
- * stopped the test. Never fails the test itself.
+ * stopped the test. Never fails the test itself. `name` tells apart the pages of other test users
+ * (`userPage`): webgui-state sales-2.
  */
-export async function attachWebGUIState(page: Page, testInfo: TestInfo): Promise<void> {
+export async function attachWebGUIState(
+	page: Page,
+	testInfo: TestInfo,
+	name = 'webgui-state'
+): Promise<void> {
 	let timer: NodeJS.Timeout | number | undefined;
 	try {
 		if (page.isClosed()) return;
@@ -232,9 +237,9 @@ export async function attachWebGUIState(page: Page, testInfo: TestInfo): Promise
 			})
 		]);
 		if (!state) return;
-		const path = testInfo.outputPath('webgui-state.txt');
+		const path = testInfo.outputPath(`${name.replaceAll(' ', '-')}.txt`);
 		await writeFile(path, describeWebGUIState(state));
-		await testInfo.attach('webgui-state', { path, contentType: 'text/plain' });
+		await testInfo.attach(name, { path, contentType: 'text/plain' });
 	} catch {
 		// The page navigated away or closed while it was read: nothing to report.
 	} finally {

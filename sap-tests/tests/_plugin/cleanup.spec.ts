@@ -2,7 +2,7 @@
 // in every way a test can end, including a run stopped with the app's Stop button (SIGINT), and
 // can still use the page. Runs tests/_plugin/fixtures/cleanup/cleanup.run.ts in runs of their own.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '../../sap-plugin';
@@ -20,6 +20,8 @@ interface Run {
 	exited: Promise<number | null>;
 	stop: () => void;
 	output: () => string;
+	/** The run's output folder, with each test's attachments. */
+	results: string;
 }
 
 /** Starts a run of the tests in cleanup.run.ts whose full title (file, then test) matches `grep`. */
@@ -50,7 +52,8 @@ function startRun(grep: string): Run {
 		log: () => (existsSync(logFile) ? readFileSync(logFile, 'utf8').trim().split('\n') : []),
 		exited: new Promise((done) => child.on('close', done)),
 		stop: () => child.kill('SIGINT'),
-		output: () => output
+		output: () => output,
+		results: join(dir, 'results')
 	};
 }
 
@@ -80,4 +83,17 @@ test('undo steps run when the run is stopped, as the Stop button does', async ()
 	run.stop();
 	await run.exited;
 	expect(run.log(), run.output()).toEqual(['stopped: waiting', 'stopped: ran']);
+});
+
+test('a failed test gets its WebGUI screen as it failed, not as an undo step left it', async () => {
+	const run = startRun('on a WebGUI screen');
+	expect(await run.exited).toBe(1);
+	// One webgui-state.txt for each of the two tests, whichever fixture each asks for first.
+	const states = readdirSync(run.results, { recursive: true, encoding: 'utf8' })
+		.filter((file) => file.endsWith('webgui-state.txt'))
+		.map((file) => readFileSync(join(run.results, file), 'utf8'));
+	expect(states, run.output()).toEqual([
+		'Status bar: E "Order type is not allowed"\n',
+		'Status bar: E "Order type is not allowed"\n'
+	]);
 });
