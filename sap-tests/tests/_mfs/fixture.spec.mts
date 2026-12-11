@@ -234,3 +234,68 @@ test('a run stays readable by its token after the next caller has started', asyn
 	expect((await get('/scenario/own', 'not-a-token')).status).toBe(404);
 	expect((await get('/scenario/own')).status).toBe(404);
 });
+
+test('a scenario started without await runs while the test does something else', async ({
+	mfs
+}) => {
+	// As a test against a real EWM does with a scenario that waits for EWM (retrieval-ewm): start it, act
+	// elsewhere while it runs, then wait for its end.
+	const hu = '112345678000004799';
+	const run = mfs.runScenario(
+		{ ...contourError, steps: [{ enter: 'A' }, { wait: { hu: 'A', at: 'bin' } }] },
+		{ hus: { A: hu } }
+	);
+
+	// Meanwhile the test looks at the Mock PLC, where the HU is on its way.
+	await expect
+		.poll(async () => JSON.stringify(await (await get('/state')).json()), {
+			message: 'the HU of the running scenario in the Mock PLC'
+		})
+		.toContain(hu);
+
+	const result = await run;
+	expect(result).toMatchObject({ status: 'passed', hus: { A: hu } });
+	expect(result.steps.map((step) => step.status)).toEqual(['done', 'done']);
+});
+
+// A test that starts a scenario without `await` and fails before it waits for it: the run is stopped
+// at teardown and ends with an error nobody waits for. That error belongs to this test alone.
+test.describe('a scenario nobody waited for', () => {
+	test.describe.configure({ mode: 'serial' });
+
+	test('the test fails with its own error', async ({ mfs }) => {
+		test.fail();
+		const run = mfs.runScenario(waiting('1000s').scenario);
+		await expect.poll(currentStatus).toBe('running');
+
+		// Stands for a check in EWM that fails before the test waits for the run.
+		expect(await currentStatus(), 'a check that fails').toBe('passed');
+		await run;
+	});
+
+	test('a test that never waits for its scenario fails, although nothing in it failed', async ({
+		mfs
+	}) => {
+		// Expected to fail: without the fixture's error at the end this test would pass, with its scenario
+		// stopped half-way.
+		test.fail();
+		const run = mfs.runScenario(waiting('1000s').scenario);
+		await expect.poll(currentStatus).toBe('running');
+
+		expect(run).toBeInstanceOf(Promise);
+	});
+
+	test('the next test finds the Mock PLC free and gets no error of the run before', async ({
+		mfs
+	}) => {
+		expect(await currentStatus()).toBe('stopped');
+		// Longer than the run before takes to notice that it was stopped.
+		const result = await mfs.runScenario({
+			...contourError,
+			steps: [{ enter: 'A', idPoint: 'CONT' }, { wait: { hu: 'A', at: 'CLEAR' } }, { pause: '2s' }]
+		});
+
+		expect(result.status).toBe('passed');
+		expect(test.info().errors).toEqual([]);
+	});
+});

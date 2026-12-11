@@ -49,7 +49,8 @@ Auf SAP-Bildschirmen nie CSS-Selektoren, XPath oder generierte IDs. .nth() nur, 
 - Erzeugte Daten sofort nach dem Anlegen mit `cleanup(label, undo)` zum Löschen anmelden.
 - Testdaten bevorzugt über die API anlegen und prüfen, den Geschäftsablauf selbst in der UI.
 - Die Clients unter odata/clients nie von Hand ändern und nicht einchecken. Sie werden bei jedem `bun install` (oder mit `bun run odata:generate`) aus odata/metadata erzeugt.
-- Neue API-Tests müssen auch gegen den lokalen Mock laufen (`bun run test:api:mock`). Fehlende Testdaten unter odata/mock/data ergänzen.
+- Neue API-Tests müssen auch gegen den lokalen Mock laufen (`bun run test:api:mock`). Fehlende Testdaten unter odata/mock/data ergänzen; Werte aus dem Katalog, die der Mock kennen soll, in odata/mock/test-data.json.
+- Negativfälle: den Aufruf mit `.then(…, (error: unknown) => odataError(error))` auffangen, nicht mit try/catch, und Status, Schweregrad der Meldungen (`details`) und dass nichts gespeichert wurde prüfen. Vorbild: tests/api/sales-order-negative.spec.ts, das denselben Beleg mit gültigen Daten gegenprüft, damit die Ablehnung vom geprüften Wert kommt, und die Meldungsnummer prüft, wenn der Katalogeintrag sie nennt (`message`).
 
 ## Lagerautomatik (Mock PLC, MFS)
 
@@ -60,6 +61,7 @@ Auf SAP-Bildschirmen nie CSS-Selektoren, XPath oder generierte IDs. .nth() nur, 
 - Szenarien mit `"modes": ["demo"]` laufen nur mit dem simulierten EWM. Gegen ein echtes EWM nur Szenarien mit "ewm" in `modes`.
 - Gegen ein echtes EWM braucht jede HU des Szenarios eine Nummer, die EWM kennt: die HU zuerst im Test in EWM anlegen und mit `mfs.runScenario(name, { hus: { A: nummer } })` übergeben. Keine erfundenen HU-Nummern.
 - Negativfälle mit `{ expectPass: false }` und dem zurückgegebenen Ergebnis prüfen, nicht mit try/catch.
+- Wartet ein Szenario darauf, dass in EWM etwas geschieht (`retrieval-ewm`: die Auslagerung), wird es ohne `await` gestartet (`const run = mfs.runScenario(…)`), der Test handelt in EWM und wartet danach mit `await run`. Ohne dieses `await` endet der Test, bevor das Szenario fertig ist; die Fixture stoppt es dann und lässt den Test fehlschlagen. Beide Zeitgrenzen müssen für das Warten auf EWM reichen, sonst bricht der Test nach 120 s ab: die des Szenarios (`mfs.runScenario(name, { timeout: 540_000 })`, über der Summe der Wartezeiten seiner Schritte (bei `retrieval-ewm` 480 s)) und darüber die des Tests (`test.setTimeout(600_000)`). Schlägt der Test vor `await run` fehl, stoppt die Fixture das Szenario; ein `try … finally` ist dafür nicht nötig. Beispiel in mfs/README.md.
 
 ## IDoc-Tests
 

@@ -210,10 +210,10 @@ starts on for admins and off for members; without sign-in it is remembered per b
 The language box in the top bar switches between English and German (Deutsch). It is remembered
 like the switch: per person with sign-in on, per browser without. The app starts in English. So far
 German covers Home, Tests, Results, a run and its summary, the steps view, Record a test with the
-AI planner and generator, the healer, and the sentences for steps, failures and skipped tests; the
-imports, Settings and messages from the server (such as why an AI assistant is off, and what it
-reports) are still in English. Names that people gave (tests, groups, systems) stay
-as written. The texts are in `src/lib/shared/i18n/` (`en.ts`, `de.ts`); a unit test fails and
+AI planner and generator, the healer, Move from UFT, Import from Octane, and the sentences for
+steps, failures and skipped tests; Processes and the Signavio import, Settings and messages from the
+server (such as why an AI assistant is off, what it reports, and notes from an import) are still in
+English. Names that people gave (tests, groups, systems) stay as written. The texts are in `src/lib/shared/i18n/` (`en.ts`, `de.ts`); a unit test fails and
 names every English text that has no German one, and the app shows the English text until then.
 
 The navigation is grouped by job: Home, Tests, Results, Processes and Record a test at the top, the
@@ -445,6 +445,19 @@ has no such entry, so the catalog can grow before every system has the data. It 
 named cannot be read, or when the file has a key the catalog does not know or a value of the wrong
 shape. A new entry goes into `catalog.ts`, with a description someone can set the data up from, and
 into `example.json`; a plugin test checks that the two match.
+
+`bun run test:api:mock` chooses `sap-tests/odata/mock/test-data.json`: values the OData mock acts on,
+such as a customer whose orders it refuses. An entry the mock should know goes there and into the
+mock's data (`odata/mock/data/API_SALES_ORDER_SRV/A_SalesOrder.js` for the order block).
+
+`tests/api/sales-order-negative.spec.ts` is the first negative test with the catalog: it sends an
+order for the `customer-blocked` customer and expects SAP to refuse it with status 400 and a message
+of severity error, and to save nothing. Beforehand it saves the same order for another customer of
+the sales area, so the refusal comes from the customer and not from the order type or material.
+That alone does not show it is the order block: a customer that does not exist in the sales area is
+refused too. The report notes SAP's message code (`sap-message`); once a person has checked it is
+the order block's, it goes into the entry as `message`, and from then on the test checks it.
+`odataError(error)` from `sap-plugin/odata` reads what SAP Gateway answered.
 
 #### Cleaning up
 

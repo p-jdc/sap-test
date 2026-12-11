@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { choose } from './choose.js';
 
@@ -368,6 +369,35 @@ test('the recorder and the AI assistants speak German once it is chosen', async 
 	await page.goto('/recorder?way=write');
 	await expect(page.getByRole('heading', { name: 'Tests aus einem Plan schreiben' })).toBeVisible();
 	await expect(page.locator('ui5-button', { hasText: 'Tests schreiben' })).toBeVisible();
+});
+
+// Not /octane: with Octane set up on this computer its page searches the real server.
+test('Move from UFT speaks German once it is chosen', async ({ page }) => {
+	await page.addInitScript(() => {
+		localStorage.setItem('sap-test-lab.language', 'de');
+	});
+
+	// A UFT test from a folder on this computer: read, listed, and nothing imported yet.
+	const folder = mkdtempSync(join(tmpdir(), 'uft-'));
+	try {
+		mkdirSync(join(folder, 'Auftrag', 'Action1'), { recursive: true });
+		writeFileSync(
+			join(folder, 'Auftrag', 'Action1', 'Script.mts'),
+			'SAPGuiSession("Session").SAPGuiWindow("SAP Easy Access").SAPGuiOKCode("OKCode").Set "/nVA01"\n'
+		);
+		await page.goto('/uft');
+		await expect(page.getByRole('heading', { name: 'Von UFT umziehen' })).toBeVisible();
+		await expect(page.locator('ui5-button', { hasText: 'Ordner wählen…' })).toBeVisible();
+		await page.locator('input[type="file"]').setInputFiles(folder);
+		const table = page.locator('ui5-table[accessible-name="UFT-Tests"]');
+		await expect(table).toBeVisible();
+		await expect(table.locator('ui5-tag', { hasText: 'Nicht importiert' })).toBeVisible();
+		await expect(table.getByText('SAP GUI → WebGUI')).toBeVisible();
+		await expect(page.locator('ui5-button', { hasText: '0 Tests importieren' })).toBeVisible();
+		await expect(page.getByText('Wähle oben zuerst Tests aus.')).toBeVisible();
+	} finally {
+		rmSync(folder, { recursive: true, force: true });
+	}
 });
 
 test('running a demo test streams to a finished, passed run', async ({ page }) => {

@@ -1,0 +1,129 @@
+{
+	"title": "Three HUs wait for the one transfer car",
+	"description": "Three HUs arrive together and all need the transfer car. It can carry one at a time: the others must wait at the identification point with their tasks already sent, and be carried in turn. No task may be lost, refused or confirmed twice.",
+	"setup": "sap-example",
+	"modes": ["demo"],
+	"steps": [
+		{
+			"enter": "A"
+		},
+		{
+			"enter": "B"
+		},
+		{
+			"enter": "C"
+		},
+		{
+			"title": "Wait until the transfer car has the task for C as well",
+			"wait": {
+				"event": {
+					"kind": "task-taken",
+					"hu": "C",
+					"device": "TCAR",
+					"from": "IP"
+				}
+			}
+		},
+		{
+			"title": "Check: the transfer car carries A",
+			"check": {
+				"hu": "A",
+				"movingOn": "TCAR"
+			}
+		},
+		{
+			"title": "Check: B waits at the identification point",
+			"check": {
+				"hu": "B",
+				"at": "IP"
+			}
+		},
+		{
+			"title": "Check: C waits at the identification point",
+			"check": {
+				"hu": "C",
+				"at": "IP"
+			}
+		},
+		{
+			"wait": {
+				"hu": "A",
+				"at": "bin",
+				"ewm": "stored"
+			}
+		},
+		{
+			"wait": {
+				"hu": "B",
+				"at": "bin",
+				"ewm": "stored"
+			}
+		},
+		{
+			"wait": {
+				"hu": "C",
+				"at": "bin",
+				"ewm": "stored"
+			}
+		}
+	],
+	"expect": [
+		{
+			"hu": "A",
+			"at": "A1-*",
+			"ewm": "stored"
+		},
+		{
+			"hu": "B",
+			"at": "A2-*",
+			"ewm": "stored"
+		},
+		{
+			"hu": "C",
+			"at": "A3-*",
+			"ewm": "stored"
+		},
+		{
+			"event": {
+				"kind": "task-refused"
+			},
+			"count": 0
+		},
+		{
+			"telegram": {
+				"type": "WTCO",
+				"from": "CONS",
+				"fields": {
+					"hu": "{A}",
+					"src": "IP",
+					"result": "OK"
+				}
+			},
+			"count": 1
+		},
+		{
+			"telegram": {
+				"type": "WTCO",
+				"from": "CONS",
+				"fields": {
+					"hu": "{B}",
+					"src": "IP",
+					"result": "OK"
+				}
+			},
+			"count": 1
+		},
+		{
+			"telegram": {
+				"type": "WTCO",
+				"from": "CONS",
+				"fields": {
+					"hu": "{C}",
+					"src": "IP",
+					"result": "OK"
+				}
+			},
+			"count": 1
+		}
+	]
+}

@@ -3,6 +3,7 @@
 // joined in code, so that a language can order them its own way. `{name}` in a text marks where a
 // page puts a link (segments in catalogue.ts).
 import type { Recorder } from '../types.js';
+import type { ImportedFile, UftTarget } from '../uft.js';
 import { cap, ended, targetEn, valueEn, type Target, type Value } from './grammar.js';
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -762,5 +763,132 @@ export const en = {
 		did: (n: number) => `What the healer did (${n} steps)`,
 		readFirst: 'Run or discard this repair first: its test does not run before it has been read.',
 		again: 'Diagnose again'
+	},
+
+	/** What the UFT and Octane imports share. */
+	imports: {
+		outcome: {
+			written: 'written',
+			replaced: 'replaced',
+			kept: 'kept as it was'
+		} satisfies Record<ImportedFile, string>,
+		select: (name: string) => `Select ${name}`,
+		import: 'Import',
+		importCount: (n: number) => `Import ${n === 1 ? 'one test' : `${n} tests`}`,
+		selectFirst: 'Select tests above first.',
+		plansBefore: 'Plans imported before',
+		imported: 'Imported',
+		openTests: 'Open the tests'
+	},
+
+	importedNext: {
+		viewSteps: 'View its steps',
+		write: 'Let the AI write the steps from this plan',
+		record: 'Record the steps yourself'
+	},
+
+	uft: {
+		technical: (retireAfter: number | string) =>
+			`Reads UFT GUI tests (Action<n>/Script.mts and object repositories exported as XML) from an uploaded folder or a Git repository and translates each into a Playwright test: SAP GUI for Windows into SAP WebGUI with SID locators (the IDs of SAP GUI Scripting that UFT recorded), web and SAPUI5 objects into UI5 locators. What has no certain counterpart stays in the test as a comment marked \`TODO UFT\`, and the test stays \`test.fixme\` until none is left. Each test also gets a plan in \`sap-tests/specs/uft-<name>.plan.md\`. A UFT test can go once its translation was checked and it has passed ${retireAfter} times in a row.`,
+		plain:
+			'Bring your UFT tests into this app. SAP GUI tests become WebGUI tests in the browser, Fiori tests stay Fiori tests. Steps the import cannot translate are marked for a person, and the list below shows when a UFT test can be retired.',
+		where: 'Where the UFT tests are',
+		upload: 'Folder on this computer',
+		git: 'Git repository',
+		uploadHint:
+			'Choose the folder of a UFT test, or a folder with several. Only the scripts and the object repositories exported as XML are sent, not the binary files of UFT.',
+		folder: 'Folder with UFT tests',
+		chooseFolder: 'Choose folder…',
+		gitNotSetUp: 'The Git repository is not set up yet.',
+		read: 'Read the tests',
+		working: 'Working',
+		notRead: 'Not read yet: read the tests from the repository first.',
+		noScripts:
+			'The folder holds no UFT scripts (Script.mts). Choose the folder of a UFT test, or a folder with several.',
+		tooManyFiles: (n: number) => `The folder holds more than ${n} UFT files. Choose a part of it.`,
+		reading: (n: number, of: number) => `Reading ${n} of ${of} files`,
+		readingRepository: 'Reading the repository',
+		tests: 'UFT tests',
+		found: (n: { found: number; origin?: string; imported: number; retired: number }) =>
+			`${n.found} found${n.origin ? ` (${n.origin})` : ''} · ${n.imported} imported · ${n.retired} can be retired`,
+		none: 'No UFT test in this source.',
+		selectAll: 'Select all',
+		drives: 'Drives',
+		translated: 'Translated',
+		status: 'Status',
+		share: (translated: number, statements: number) => `${translated} of ${statements}`,
+		shareName: (translated: number, statements: number) =>
+			`${translated} of ${statements} statements translated`,
+		target: {
+			sapgui: 'SAP GUI → WebGUI',
+			fiori: 'Fiori',
+			mixed: 'SAP GUI → WebGUI and Fiori',
+			other: 'Neither'
+		} satisfies Record<UftTarget, string>,
+		stage: {
+			notImported: 'Not imported',
+			open: (n: number) => `${n} to do`,
+			openHint: 'Statements not translated yet, marked TODO UFT in the test file',
+			ready: 'Ready to run',
+			readyHint: 'Nothing left to translate: change test.fixme to test and run it',
+			review: 'Needs review',
+			reviewHint: 'Whoever checked the test puts their name in its first line',
+			done: 'UFT test can go',
+			doneHint: (streak: number, reviewer: string) =>
+				`Passed ${streak} times in a row, checked by ${reviewer}`,
+			lastRun: (status: string) => `Last run ${status}`,
+			lastRunHint: 'See Results',
+			streak: (streak: number, target: number) => `${streak} of ${target} passes`,
+			streakHint: 'Passes in a row needed before the UFT test is retired'
+		},
+		folders: (webgui: string, fiori: string) =>
+			`SAP GUI tests into tests/${webgui}, Fiori tests into tests/${fiori}`,
+		replace: 'Replace them with the UFT test as it is now',
+		neverReplaced:
+			'A test file that is already there is never replaced: it may be worked on by now.',
+		importedTechnical:
+			'Do the steps marked TODO UFT, run each test, and check every line marked check once',
+		importedPlain: 'Someone who writes the tests finishes the steps the import could not translate',
+		/** `{name}` is where the page puts the test's name. */
+		importedLine: (r: {
+			translated: number;
+			statements: number;
+			spec: string;
+			plan: string;
+			technical: boolean;
+		}) =>
+			`{name}: ${r.translated} of ${r.statements} statements translated; test ${r.technical ? 'file ' : ''}${r.spec}, plan ${r.plan}`
+	},
+
+	octane: {
+		technical:
+			"Reads manual and Gherkin tests from OpenText Octane through its REST API, signed in with the API access key from {settings}. Each test becomes a plan in `sap-tests/specs/octane-<id>-<name>.plan.md` (the planner agent's format) and a test file in the chosen folder with one empty `test.step` per step, marked `test.fixme` and tagged `@octane-<id>`. A person checks the plan; the generator agent or a person fills in the steps. Importing again never replaces a test file, and a plan only when asked to.",
+		plain:
+			'Bring test cases written in OpenText Octane into the app. Each one becomes a plan with its steps and an empty test with the same steps, ready to be filled in and checked by a person.',
+		notSetUp: (missing: string) =>
+			`The connection to Octane is not set up yet${missing ? `: ${missing}` : ''}.`,
+		tests: 'Tests in Octane',
+		on: (server: string) => `Manual and Gherkin tests on ${server}`,
+		searchPlaceholder: 'Part of the name, or the ID',
+		searchName: 'Search tests by name or ID',
+		search: 'Search',
+		none: 'No manual or Gherkin test matches.',
+		selectAll: 'Select all on this page',
+		kind: 'Kind',
+		phase: 'Phase',
+		open: 'Open in Octane',
+		gherkin: 'Gherkin',
+		manual: 'Manual',
+		range: (from: number, to: number, total: number) => `${from}–${to} of ${total}`,
+		previous: 'Previous',
+		next: 'Next',
+		saveIn: 'Save the tests in',
+		replace: 'Replace them with the test as it is in Octane now',
+		tooMany: (n: number) => `At most ${n} tests at a time: unselect some.`,
+		importedTechnical: 'Check each plan before code is written from it',
+		importedPlain: 'A new test has its steps as headings, and nothing happens in them yet',
+		/** `{name}` is where the page puts the test's name. */
+		importedLine: (r: { id: string; spec: string; plan: string; technical: boolean }) =>
+			`{name} (${r.id}): plan ${r.plan}, test ${r.technical ? 'file ' : ''}${r.spec}`
 	}
 };
