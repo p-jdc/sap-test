@@ -753,14 +753,12 @@ export async function startHealing(
 			const known = originals.get(decision.writes);
 			const weakens = weakensTest(input.tool_name, args, known ? known.before : current, current);
 			if (weakens) {
-				note(
-					`Not allowed: ${describeTool(input.tool_name, args, APP_ROOT)} (it changes an assertion)`
-				);
+				note(`Not allowed: ${describeTool(input.tool_name, args, APP_ROOT)} (it ${weakens.why})`);
 				return Promise.resolve({
 					hookSpecificOutput: {
 						hookEventName: 'PreToolUse',
 						permissionDecision: 'deny',
-						permissionDecisionReason: weakens
+						permissionDecisionReason: weakens.reason
 					}
 				});
 			}

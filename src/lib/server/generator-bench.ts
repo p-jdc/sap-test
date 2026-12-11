@@ -21,9 +21,9 @@ export function planScenarios(plan: string): PlanScenario[] {
 	const scenarios: PlanScenario[] = [];
 	let current: PlanScenario | undefined;
 	for (const line of plan.split('\n')) {
-		const heading = /^####\s+(\d+(?:\.\d+)*)\.?\s+(.+?)\s*$/.exec(line);
+		const heading = /^####\s+(\d+(?:\.\d+)*)\.?\s+(\S[^\n]*)$/.exec(line);
 		if (heading) {
-			current = { number: heading[1]!, title: heading[2]!, steps: 0, expectations: 0 };
+			current = { number: heading[1]!, title: heading[2]!.trimEnd(), steps: 0, expectations: 0 };
 			scenarios.push(current);
 			continue;
 		}
@@ -72,15 +72,6 @@ function walk(node: ts.Node, visit: (node: ts.Node) => void) {
 	});
 }
 
-/** The `expect` statements of a test file, in their order, parsed with their file. */
-export function expectStatements(code: string): ts.ExpressionStatement[] {
-	const found: ts.ExpressionStatement[] = [];
-	walk(source(code), (node) => {
-		if (isExpect(node)) found.push(node);
-	});
-	return found;
-}
-
 /** Counts tests, assertions and steps in a test file's code. */
 export function testShape(code: string): TestShape {
 	const shape: TestShape = { tests: 0, assertions: 0, steps: 0 };
@@ -111,12 +102,17 @@ export function testShape(code: string): TestShape {
  * two versions of a file hold the same assertion when its text is the same after formatting.
  */
 export function assertionTexts(code: string): string[] {
-	return expectStatements(code).map((node) =>
-		node
-			.getText()
-			.replaceAll(/\s+/g, '')
-			.replaceAll(/,([)\]}])/g, '$1')
-	);
+	const found: string[] = [];
+	walk(source(code), (node) => {
+		if (isExpect(node))
+			found.push(
+				node
+					.getText()
+					.replaceAll(/\s+/g, '')
+					.replaceAll(/,([)\]}])/g, '$1')
+			);
+	});
+	return found;
 }
 
 /**

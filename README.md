@@ -1011,11 +1011,14 @@ report (the cause, test or application, what it changed) and a diff of every fil
 - **It repairs how a test finds a control, never what it expects** (`src/lib/server/healer-assertions.ts`).
   Before each change to a file, the app works out what the file would hold and compares its
   assertions with the file before the healer (before its first session, for a repair it goes on
-  with). The change is refused, with the assertions it would lose, when one is removed, commented
-  out or changed in what it checks: its matcher, `.not`, `expect.soft` or `expect.poll`, its
-  arguments (the expected value, a timeout), or a text or number its locator looks for
-  (`{ text: 'Jack Smith' }`, `getByText`, `filter({ hasText })`, `getByRole`'s `name`). A constant
-  of the file counts by its value. What may change is what says which control it is: the control
+  with). Every `expect(...)` counts, also one inside `test.step`, `Promise.all` or a `return`. The
+  change is refused, with the assertions it would lose, when one is removed, commented out or
+  changed in what it checks: its matcher, `.not`, `expect.soft` or `expect.poll`, its arguments
+  (the expected value, a timeout), or a text or number its locator looks for
+  (`{ text: 'Jack Smith' }`, `getByText`, `filter({ hasText })`, `getByRole`'s `name`), also where
+  the locator was kept in a constant first (`const row = page.getByRoleUI5(...)`, then
+  `expect(row)`). Constants of the file count by their value: a literal, a property of an object
+  constant (`INVOICE.street`), one inside a template string. What may change is what says which control it is: the control
   type of `getByRoleUI5` and `getByRoleSID`, their `key`, `id`, `icon`, `bindingPath`, `name`,
   `pos`, `wnd`, `sub` and `type`, `nth()`, the address of `locateSID` and `locateUI5`, and the
   shape of the locator. An assertion added is fine. Not caught: a constant the test imports from a

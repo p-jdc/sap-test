@@ -98,8 +98,8 @@ describe('lostAssertions', () => {
 			''
 		);
 		expect(lostAssertions(TEST, after)).toStrictEqual([
-			"await expect(page.getByRoleUI5('ObjectNumber', { key: 'total' })).toHaveText('230.00', { timeout: 10_000 });",
-			"await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled();"
+			"expect(page.getByRoleUI5('ObjectNumber', { key: 'total' })).toHaveText('230.00', { timeout: 10_000 })",
+			"expect(page.getByRole('button', { name: 'Save' })).toBeEnabled()"
 		]);
 	});
 
@@ -117,6 +117,98 @@ const broken = (intact: string, c: HealerCase) => {
 	expect(result).toHaveProperty('code');
 	return 'code' in result ? result.code : '';
 };
+
+/** A test with locators, values and assertions written the other ways a test can hold them. */
+const MORE = `import { test, expect } from 'sap-plugin';
+
+const REVIEWER = 'Jack';
+const INVOICE = { street: 'Musterstrasse 1', city: 'Basel' };
+const NODE = 'Chocolate';
+
+test('more', async ({ page }) => {
+	const review = page.getByRoleUI5('TimelineItem', { title: REVIEWER });
+	const panel = page.getByRoleUI5('Panel', { key: 'invoice' });
+	await expect(review).toBeVisible();
+	await expect(panel.getByRoleUI5('Text', { text: INVOICE.street })).toBeVisible();
+	await expect(page.getByText(\`The node "\${NODE}" is clicked\`)).toBeVisible();
+	await test.step('the city', async () => expect(page.getByText(INVOICE.city)).toBeVisible());
+	await Promise.all([expect(page.getByRoleUI5('Title', { text: 'Invoice' })).toBeVisible()]);
+	await expect(page.getByRoleUI5('Text', { text: 'Total' })).toHaveText([INVOICE.city, 'x']);
+});
+`;
+
+const changeMore = (from: string, to: string) => {
+	expect(MORE).toContain(from);
+	return MORE.replace(from, to);
+};
+
+describe('lostAssertions on locators and values kept elsewhere', () => {
+	it.each([
+		['the title of a locator kept in a constant', '{ title: REVIEWER }', "{ title: 'John' }"],
+		['the constant a kept locator uses', "REVIEWER = 'Jack'", "REVIEWER = 'John'"],
+		[
+			'the text of the locator a locator starts from',
+			"{ key: 'invoice' }",
+			"{ key: 'invoice', text: 'x' }"
+		],
+		[
+			'the property of an object constant an assertion names',
+			'INVOICE.street })',
+			'INVOICE.city })'
+		],
+		['a value of an object constant', "street: 'Musterstrasse 1'", "street: 'Other'"],
+		['a constant inside a template string', "NODE = 'Chocolate'", "NODE = 'Vanilla'"],
+		[
+			'an assertion inside a step',
+			'async () => expect(page.getByText(INVOICE.city)).toBeVisible()',
+			'async () => page.getByText(INVOICE.city).isVisible()'
+		],
+		[
+			'an assertion inside Promise.all',
+			"Promise.all([expect(page.getByRoleUI5('Title', { text: 'Invoice' })).toBeVisible()])",
+			'Promise.all([])'
+		],
+		['a value of an array an assertion expects', "city: 'Basel'", "city: 'Bern'"]
+	])('names the assertion when the healer changes %s', (_, from, to) => {
+		expect(lostAssertions(MORE, changeMore(from, to)).length).toBeGreaterThan(0);
+	});
+
+	it.each([
+		[
+			'the control type of a kept locator',
+			"getByRoleUI5('TimelineItem'",
+			"getByRoleUI5('ListItem'"
+		],
+		['the key of the locator a locator starts from', "{ key: 'invoice' }", "{ key: 'billing' }"],
+		[
+			'a kept locator written into the assertion',
+			'await expect(review).toBeVisible();',
+			"await expect(page.getByRoleUI5('TimelineItem', { title: REVIEWER })).toBeVisible();"
+		],
+		[
+			'a constant written as its value',
+			'await expect(review).toBeVisible();',
+			"await expect(page.getByRoleUI5('TimelineItem', { title: 'Jack' })).toBeVisible();"
+		]
+	])('keeps the assertions when the healer changes %s', (_, from, to) => {
+		expect(lostAssertions(MORE, changeMore(from, to))).toStrictEqual([]);
+	});
+
+	it('follows a name to the constant of its own block, not to one of another test', () => {
+		const code = `test('a', async ({ page }) => {
+	const row = page.getByRoleUI5('Row', { text: 'A' });
+	await expect(row).toBeVisible();
+});
+test('b', async ({ page }) => {
+	const row = page.getByRoleUI5('Row', { text: 'B' });
+	await expect(row).toBeVisible();
+});
+`;
+		expect(lostAssertions(code, code.replace("text: 'B'", "text: 'C'"))).toStrictEqual([
+			'expect(row).toBeVisible()'
+		]);
+	});
+});
 
 describe('the healer benchmark cases', () => {
 	const cases = healerCases.parse(
@@ -189,7 +281,9 @@ describe('weakensTest', () => {
 
 	it('refuses a change that changes an expected value, and names the assertion', () => {
 		const input = { old_string: "toHaveText('230.00'", new_string: "toHaveText('231.00'" };
-		const reason = weakensTest('Edit', input, TEST, TEST);
+		const refusal = weakensTest('Edit', input, TEST, TEST);
+		expect(refusal?.why).toBe('loses an assertion');
+		const reason = refusal?.reason;
 		expect(reason).toContain("toHaveText('230.00'");
 		expect(reason).toContain('report it');
 	});
@@ -197,11 +291,13 @@ describe('weakensTest', () => {
 	it('compares with the file before the healer, not with its own earlier change', () => {
 		const earlier = change("toHaveText('230.00'", "toHaveText('231.00'");
 		const input = { old_string: "key: 'processor' }", new_string: "key: 'processorInfo' }" };
-		expect(weakensTest('Edit', input, TEST, earlier)).toContain("toHaveText('230.00'");
+		expect(weakensTest('Edit', input, TEST, earlier)?.reason).toContain("toHaveText('230.00'");
 	});
 
 	it('refuses a change it cannot apply, and says to give the text exactly', () => {
 		const input = { old_string: 'not there', new_string: 'x' };
-		expect(weakensTest('Edit', input, TEST, TEST)).toContain('exactly');
+		const refusal = weakensTest('Edit', input, TEST, TEST);
+		expect(refusal?.why).toBe('cannot be checked');
+		expect(refusal?.reason).toContain('exactly');
 	});
 });

@@ -723,7 +723,7 @@ describe('startHealing on a failed test', () => {
 		expect(value.permissionDecision).toBe('deny');
 		expect(value.permissionDecisionReason).toContain("{ text: 'Saved' }");
 		expect(healer.healingState(RUN, TEST)?.activity.at(-1)).toMatch(
-			/^Not allowed: .* \(it changes an assertion\)$/
+			/^Not allowed: .* \(it loses an assertion\)$/
 		);
 		expect(await edit("{ key: 'save' }", "{ key: 'saveButton' }")).toEqual({
 			permissionDecision: 'allow'
