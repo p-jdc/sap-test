@@ -2,10 +2,10 @@
 // falls back to (catalogue.ts). Sentences are whole templates with named values, never pieces
 // joined in code, so that a language can order them its own way. `{name}` in a text marks where a
 // page puts a link (segments in catalogue.ts).
-import type { Recorder } from '../types.js';
 import type { StepState } from '../process-view.js';
 import type { ProcessStepKind, StepDifference } from '../signavio.js';
 import type { ImportedFile, UftTarget } from '../uft.js';
+import type { AiSwitch, Recorder, SettingSource } from '../types.js';
 import { cap, ended, targetEn, valueEn, type Target, type Value } from './grammar.js';
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -1094,5 +1094,214 @@ export const en = {
 		copyHint: 'Copy the line that links a test to this step',
 		copy: 'Copy link',
 		notLinkable: 'Cannot be linked: its ID has characters a link does not take'
+	},
+
+	settings: {
+		/** `sap-tests/.env` in backticks shows as code. */
+		technical:
+			"Values saved here go into this computer's credential store (Keychain on macOS, Credential Manager on Windows, the keyring on Linux), not into a file in the project. They are used for runs and recordings started from this app and are never shown again. A value saved here wins over `sap-tests/.env`.",
+		plain:
+			"Tell the app where your SAP test system is and which user it should log in with. Everything is kept in this computer's password store and is never shown again, not even here. Use a test system and a test user, never your personal login.",
+		systemsError:
+			'The list of systems the tests sign in to cannot be read, so no test can run until it is fixed.',
+		noStoreTechnical:
+			'No credential store is available on this machine, so nothing can be saved here. Put the values in `sap-tests/.env` instead.',
+		noStorePlain:
+			'This computer has no password store, so nothing can be saved here. Ask the person who installed this app to enter the connection for you.',
+		adminOnly: 'Only an admin can change these settings.',
+		hostChangedTechnical: (names: string) =>
+			`The URL now points at another host, so the saved ${names} were removed. Enter the credentials for the new system.`,
+		hostChangedPlain:
+			'The address now points at a different system, so the saved user name and password were removed. Enter them again for the new system.',
+		and: ' and ',
+		source: {
+			keychain: 'Saved here',
+			file: 'From .env',
+			process: 'From environment'
+		} satisfies Record<SettingSource, string>,
+		saved: 'Saved',
+		byAdmin: 'Set by your admin',
+		notUsed: 'Not used',
+		notSet: 'Not set',
+		alreadySet: 'Already set. Type here to replace it',
+		remove: 'Remove',
+		withheldKeychain:
+			'This was saved for a different address than the one this system has now, so it is not used. Enter it again for this address.',
+		withheldTechnical: (name: string, where: 'file' | 'process') =>
+			`${name} is set ${where === 'file' ? 'in sap-tests/.env' : 'in the environment'}, but not used: it belongs to the URL set there, and the URL saved here points at another host. Save it here for this host.`,
+		withheldPlain:
+			'Your admin set this for a different address than the one saved here, so it is not used. Enter it here for this address.',
+		field: {
+			url: 'Web address',
+			user: 'User name',
+			password: 'Password',
+			client: 'Client',
+			clientHint: 'Three digits, for example 100'
+		},
+		system: {
+			urlHint: 'https://your-test-system.example.com',
+			userHint: 'A test user that logs in with just a password'
+		},
+		api: {
+			title: 'SAP services (API)',
+			subtitle:
+				'Optional: only for tests that call SAP services directly. They create and change data, so use a development system',
+			urlHint: 'https://your-dev-system.example.com (no path)'
+		},
+		idoc: {
+			title: (system: string) => `IDocs into ${system}`,
+			subtitle: (system: string) =>
+				`Optional: where the Mock IDoc receiver sends IDocs into ${system}, over HTTPS as SAP Cloud Integration does. Start the receiver again after a change`,
+			urlHint: 'https://your-dev-system.example.com:44300 (no path)',
+			userHint: 'A user allowed to post IDocs (inbound)'
+		},
+		octane: {
+			title: 'OpenText Octane',
+			subtitle:
+				'Optional: only to import test cases from Octane (Import from Octane). Only this app uses these, never a test run',
+			urlHint: 'https://octane.example.com (without /ui)',
+			sharedSpace: 'Shared space',
+			sharedSpaceHint: 'The first number after ?p= in a link to Octane',
+			workspace: 'Workspace',
+			workspaceHint: 'The second number after ?p= in a link to Octane',
+			clientId: 'API client ID',
+			clientIdHint: 'An API access key of the workspace that can read tests',
+			clientSecret: 'API client secret'
+		},
+		uft: {
+			title: 'UFT tests in Git',
+			subtitle:
+				'Optional: only to move UFT tests into this app from a Git repository (Move from UFT). Only this app uses these, never a test run',
+			repository: 'Repository',
+			repositoryHint: 'https://git.example.com/org/uft-tests.git',
+			branch: 'Branch',
+			branchHint: "Empty: the repository's default branch",
+			userHint: 'For the token; empty: git (GitHub: x-access-token)',
+			token: 'Access token',
+			tokenHint: 'A token that can read the repository'
+		},
+		signavio: {
+			title: 'SAP Signavio',
+			subtitle:
+				'Optional: only to read process models from SAP Signavio Process Manager (Processes from Signavio). Only this app uses these, never a test run',
+			urlHint: 'The host you open Signavio on, for example https://editor.signavio.com',
+			tenant: 'Workspace ID',
+			tenantHint: 'In Signavio: Help > Workspace information',
+			user: 'Technical user',
+			userHint:
+				'The e-mail address of a user with the API Edition licence, not a single sign-on user'
+		},
+		browser: {
+			title: 'Browser',
+			subtitle: 'Optional',
+			chromium: 'Chromium path',
+			chromiumHint: 'Only where playwright install cannot download',
+			selfSigned: 'Accept the self-signed certificate of',
+			selfSignedHint:
+				'Host or IP of a trial SAP system, e.g. 203.0.113.10. Its browser then skips all certificate checks (README)'
+		}
+	},
+
+	aiProvider: {
+		title: 'AI provider',
+		off: 'Off',
+		/** Names in backticks show as code. */
+		offTechnical:
+			"The AI features are off. They work only through the company's Vertex AI or Microsoft Foundry: set `TEST_APP_AI` to `vertex` or `foundry`.",
+		offPlain:
+			"The AI features are off. They work only through the company's Vertex AI or Microsoft Foundry; your admin can switch them on.",
+		model: 'Model:',
+		anthropic:
+			"For local tests with the demo tests only. With the company's systems, the AI goes through Vertex AI or Microsoft Foundry.",
+		missing: 'Still needed:',
+		check: 'Check connection',
+		checkHint: 'Sends one short test message, nothing from a test or a system.',
+		answered: (r: {
+			model: string;
+			reply: string;
+			seconds: string;
+			tokens?: { in: number | string; out: number | string };
+		}) =>
+			`${r.model} answered "${r.reply}" in ${r.seconds}${r.tokens ? ` (${r.tokens.in} tokens in, ${r.tokens.out} out)` : ''}.`,
+		noAnswer: (error: string) => `No answer: ${error}`
+	},
+
+	aiAssistants: {
+		title: 'AI assistants',
+		subtitle:
+			'Off until an admin turns them on: they send what the SAP screens show to the AI provider. Turning one off stops what it is working on',
+		assistant: {
+			planner: {
+				title: 'Planner',
+				what: 'Under "Record a test": clicks through an application on its own, with a test user\'s rights, and writes a test plan.'
+			},
+			generator: {
+				title: 'Generator',
+				what: 'Under "Record a test": walks through a plan in the application and writes its tests, which a person reads before they run.'
+			},
+			healer: {
+				title: 'Healer',
+				what: 'On a failed test of a run: looks for the cause and proposes a repair of the test, which a person reads before it runs.'
+			}
+		} satisfies Record<AiSwitch, { title: string; what: string }>,
+		/** The setting in backticks shows as code. */
+		fixedTechnical: (on: boolean, setting: string) =>
+			`Fixed ${on ? 'on' : 'off'} by \`${setting}\`, set where the app is started.`,
+		fixedPlain: 'Set by the person who installed this app; it cannot be changed here.'
+	},
+
+	people: {
+		title: 'People',
+		subtitle: 'Who can sign in. Admins change these settings and invite others.',
+		name: 'Name',
+		role: 'Role',
+		passkeys: 'Passkeys',
+		lastSignIn: 'Last sign-in',
+		never: 'never',
+		blocked: (name: string) => `${name} (blocked)`,
+		roles: { admin: 'admin', member: 'member' },
+		makeMember: 'Make member',
+		makeAdmin: 'Make admin',
+		block: 'Block',
+		unblock: 'Unblock',
+		remove: 'Remove',
+		removeConfirm: (who: string) =>
+			`Remove ${who}? Their passkeys and unused invites stop working at once.`,
+		invite: 'Invite',
+		theirName: 'Their name',
+		member: 'Member',
+		admin: 'Admin',
+		createInvite: 'Create invite link',
+		sendLink: (name: string, until: string) =>
+			`Send this link to ${name}. It works once, until ${until}, and is not shown again:`,
+		openInvite: 'Open invite',
+		from: 'From',
+		worksUntil: 'Works until',
+		revoke: 'Revoke',
+		activity: 'Activity',
+		activitySub: 'Sign-ins, runs, recordings and changes, newest first. Kept on this computer.',
+		when: 'When',
+		who: 'Who',
+		what: 'What'
+	},
+
+	signin: {
+		title: 'Sign in',
+		byAddress: 'A passkey belongs to a name, not an address, so open the app as localhost.',
+		openLocalhost: 'Open as localhost',
+		failed: 'That did not work.',
+		setup: 'Nobody is registered yet. Create the first account: it becomes the admin.',
+		recover:
+			'Recover admin access: this creates a new admin account with a new passkey. Remove the old account afterwards under Settings → People.',
+		yourName: 'Your name',
+		create: 'Create a passkey',
+		welcome: (name: string) => `Welcome, ${name}. Create a passkey to sign in to SAP Test Lab.`,
+		inviteInvalid: 'This invite link is not valid any more. Ask an admin for a new one.',
+		recoverInvalid:
+			'This recovery link is not valid any more. Restart the app with TEST_APP_RECOVERY=on for a new one, or with TEST_APP_RECOVERY=force while an admin still exists.',
+		needsSetup:
+			"Nobody is registered yet. The server's log shows a link to create the first account.",
+		signIn: 'Sign in with a passkey',
+		noPasskey: 'No passkey yet? Ask an admin for an invite link.'
 	}
 };

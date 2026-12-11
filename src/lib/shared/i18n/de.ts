@@ -1129,5 +1129,210 @@ export const de: Translation<Catalogue> = {
 		copyHint: 'Die Zeile kopieren, die einen Test mit diesem Schritt verknüpft',
 		copy: 'Link kopieren',
 		notLinkable: 'Nicht verknüpfbar: Seine ID enthält Zeichen, die ein Link nicht aufnimmt'
+	},
+
+	settings: {
+		technical:
+			'Hier gespeicherte Werte kommen in den Anmeldedatenspeicher dieses Computers (Schlüsselbund unter macOS, Anmeldeinformationsverwaltung unter Windows, der Schlüsselring unter Linux), nicht in eine Datei im Projekt. Sie gelten für Läufe und Aufzeichnungen, die aus dieser App gestartet werden, und werden nie wieder angezeigt. Ein hier gespeicherter Wert hat Vorrang vor `sap-tests/.env`.',
+		plain:
+			'Sag der App, wo dein SAP-Testsystem ist und mit welchem Benutzer sie sich anmelden soll. Alles liegt im Passwortspeicher dieses Computers und wird nie wieder angezeigt, auch hier nicht. Nimm ein Testsystem und einen Testbenutzer, nie deine persönliche Anmeldung.',
+		systemsError:
+			'Die Liste der Systeme, bei denen sich die Tests anmelden, lässt sich nicht lesen; bis sie korrigiert ist, kann kein Test laufen.',
+		noStoreTechnical:
+			'Auf diesem Rechner gibt es keinen Anmeldedatenspeicher, daher lässt sich hier nichts speichern. Trag die Werte stattdessen in `sap-tests/.env` ein.',
+		noStorePlain:
+			'Dieser Computer hat keinen Passwortspeicher, daher lässt sich hier nichts speichern. Bitte die Person, die diese App installiert hat, die Verbindung für dich einzutragen.',
+		adminOnly: 'Nur ein Admin kann diese Einstellungen ändern.',
+		hostChangedTechnical: (names) =>
+			`Die URL zeigt jetzt auf einen anderen Host, daher wurden die gespeicherten Werte ${names} entfernt. Gib die Anmeldedaten für das neue System ein.`,
+		hostChangedPlain:
+			'Die Adresse zeigt jetzt auf ein anderes System, daher wurden der gespeicherte Benutzername und das Passwort entfernt. Gib sie für das neue System erneut ein.',
+		and: ' und ',
+		source: {
+			keychain: 'Hier gespeichert',
+			file: 'Aus .env',
+			process: 'Aus der Umgebung'
+		},
+		saved: 'Gespeichert',
+		byAdmin: 'Von deinem Admin gesetzt',
+		notUsed: 'Nicht verwendet',
+		notSet: 'Nicht gesetzt',
+		alreadySet: 'Schon gesetzt. Tipp hier, um es zu ersetzen',
+		remove: 'Entfernen',
+		withheldKeychain:
+			'Das wurde für eine andere Adresse gespeichert als die, die dieses System jetzt hat, und wird daher nicht verwendet. Gib es für diese Adresse erneut ein.',
+		withheldTechnical: (name, where) =>
+			`${name} ist ${where === 'file' ? 'in sap-tests/.env' : 'in der Umgebung'} gesetzt, wird aber nicht verwendet: Es gehört zu der dort gesetzten URL, und die hier gespeicherte URL zeigt auf einen anderen Host. Speichere es hier für diesen Host.`,
+		withheldPlain:
+			'Dein Admin hat das für eine andere Adresse gesetzt als die hier gespeicherte, daher wird es nicht verwendet. Gib es hier für diese Adresse ein.',
+		field: {
+			url: 'Webadresse',
+			user: 'Benutzername',
+			password: 'Passwort',
+			client: 'Mandant',
+			clientHint: 'Drei Ziffern, zum Beispiel 100'
+		},
+		system: {
+			urlHint: 'https://dein-testsystem.example.com',
+			userHint: 'Ein Testbenutzer, der sich nur mit einem Passwort anmeldet'
+		},
+		api: {
+			title: 'SAP-Services (API)',
+			subtitle:
+				'Optional: nur für Tests, die SAP-Services direkt aufrufen. Sie legen Daten an und ändern sie, nimm also ein Entwicklungssystem',
+			urlHint: 'https://dein-entwicklungssystem.example.com (ohne Pfad)'
+		},
+		idoc: {
+			title: (system) => `IDocs nach ${system}`,
+			subtitle: (system) =>
+				`Optional: wohin der Mock-IDoc-Empfänger IDocs nach ${system} schickt, über HTTPS wie SAP Cloud Integration. Starte den Empfänger nach einer Änderung neu`,
+			urlHint: 'https://dein-entwicklungssystem.example.com:44300 (ohne Pfad)',
+			userHint: 'Ein Benutzer, der IDocs buchen darf (eingehend)'
+		},
+		octane: {
+			title: 'OpenText Octane',
+			subtitle:
+				'Optional: nur um Testfälle aus Octane zu importieren (Aus Octane importieren). Nur diese App verwendet sie, nie ein Testlauf',
+			urlHint: 'https://octane.example.com (ohne /ui)',
+			sharedSpace: 'Shared Space',
+			sharedSpaceHint: 'Die erste Zahl nach ?p= in einem Link zu Octane',
+			workspace: 'Workspace',
+			workspaceHint: 'Die zweite Zahl nach ?p= in einem Link zu Octane',
+			clientId: 'API-Client-ID',
+			clientIdHint: 'Ein API-Zugriffsschlüssel des Workspace, der Tests lesen darf',
+			clientSecret: 'API-Client-Secret'
+		},
+		uft: {
+			title: 'UFT-Tests in Git',
+			subtitle:
+				'Optional: nur um UFT-Tests aus einem Git-Repository in diese App zu holen (Von UFT umziehen). Nur diese App verwendet sie, nie ein Testlauf',
+			repository: 'Repository',
+			repositoryHint: 'https://git.example.com/org/uft-tests.git',
+			branch: 'Branch',
+			branchHint: 'Leer: der Standard-Branch des Repositorys',
+			userHint: 'Für das Token; leer: git (GitHub: x-access-token)',
+			token: 'Zugriffstoken',
+			tokenHint: 'Ein Token, das das Repository lesen darf'
+		},
+		signavio: {
+			title: 'SAP Signavio',
+			subtitle:
+				'Optional: nur um Prozessmodelle aus SAP Signavio Process Manager zu lesen (Prozesse aus Signavio). Nur diese App verwendet sie, nie ein Testlauf',
+			urlHint: 'Der Host, auf dem du Signavio öffnest, zum Beispiel https://editor.signavio.com',
+			tenant: 'Workspace-ID',
+			tenantHint: 'In Signavio: Hilfe > Workspace-Informationen',
+			user: 'Technischer Benutzer',
+			userHint:
+				'Die E-Mail-Adresse eines Benutzers mit der Lizenz „API Edition“, kein Single-Sign-on-Benutzer'
+		},
+		browser: {
+			title: 'Browser',
+			subtitle: 'Optional',
+			chromium: 'Chromium-Pfad',
+			chromiumHint: 'Nur wo playwright install nicht herunterladen kann',
+			selfSigned: 'Das selbstsignierte Zertifikat akzeptieren von',
+			selfSignedHint:
+				'Host oder IP eines SAP-Testsystems (Trial), z. B. 203.0.113.10. Sein Browser überspringt dann alle Zertifikatsprüfungen (README)'
+		}
+	},
+
+	aiProvider: {
+		title: 'KI-Anbieter',
+		off: 'Aus',
+		offTechnical:
+			'Die KI-Funktionen sind aus. Sie laufen nur über Vertex AI oder Microsoft Foundry der Firma: Setz `TEST_APP_AI` auf `vertex` oder `foundry`.',
+		offPlain:
+			'Die KI-Funktionen sind aus. Sie laufen nur über Vertex AI oder Microsoft Foundry der Firma; dein Admin kann sie einschalten.',
+		model: 'Modell:',
+		anthropic:
+			'Nur für lokale Tests mit den Demo-Tests. Mit den Systemen der Firma läuft die KI über Vertex AI oder Microsoft Foundry.',
+		missing: 'Es fehlt noch:',
+		check: 'Verbindung prüfen',
+		checkHint: 'Schickt eine kurze Testnachricht, nichts aus einem Test oder einem System.',
+		answered: (r) =>
+			`${r.model} hat in ${r.seconds} „${r.reply}“ geantwortet${r.tokens ? ` (${r.tokens.in} Tokens hinein, ${r.tokens.out} heraus)` : ''}.`,
+		noAnswer: (error) => `Keine Antwort: ${error}`
+	},
+
+	aiAssistants: {
+		title: 'KI-Assistenten',
+		subtitle:
+			'Aus, bis ein Admin sie einschaltet: Sie schicken, was die SAP-Masken zeigen, an den KI-Anbieter. Wer einen ausschaltet, stoppt, woran er gerade arbeitet',
+		assistant: {
+			planner: {
+				title: 'Planner',
+				what: 'Unter „Test aufzeichnen“: klickt sich selbst durch eine Anwendung, mit den Rechten eines Testbenutzers, und schreibt einen Testplan.'
+			},
+			generator: {
+				title: 'Generator',
+				what: 'Unter „Test aufzeichnen“: geht einen Plan in der Anwendung durch und schreibt seine Tests, die ein Mensch liest, bevor sie laufen.'
+			},
+			healer: {
+				title: 'Healer',
+				what: 'Bei einem fehlgeschlagenen Test eines Laufs: sucht die Ursache und schlägt eine Reparatur des Tests vor, die ein Mensch liest, bevor sie läuft.'
+			}
+		},
+		fixedTechnical: (on, setting) =>
+			`Durch \`${setting}\` fest ${on ? 'eingeschaltet' : 'ausgeschaltet'}, gesetzt dort, wo die App gestartet wird.`,
+		fixedPlain:
+			'Festgelegt von der Person, die diese App installiert hat; hier lässt es sich nicht ändern.'
+	},
+
+	people: {
+		title: 'Personen',
+		subtitle: 'Wer sich anmelden kann. Admins ändern diese Einstellungen und laden andere ein.',
+		name: 'Name',
+		role: 'Rolle',
+		passkeys: 'Passkeys',
+		lastSignIn: 'Letzte Anmeldung',
+		never: 'nie',
+		blocked: (name) => `${name} (gesperrt)`,
+		roles: { admin: 'Admin', member: 'Mitglied' },
+		makeMember: 'Zum Mitglied machen',
+		makeAdmin: 'Zum Admin machen',
+		block: 'Sperren',
+		unblock: 'Entsperren',
+		remove: 'Entfernen',
+		removeConfirm: (who) =>
+			`${who} entfernen? Die Passkeys und offenen Einladungen dieser Person funktionieren sofort nicht mehr.`,
+		invite: 'Einladen',
+		theirName: 'Name der Person',
+		member: 'Mitglied',
+		admin: 'Admin',
+		createInvite: 'Einladungslink erstellen',
+		sendLink: (name, until) =>
+			`Schick diesen Link an ${name}. Er funktioniert einmal, bis ${until}, und wird nicht wieder angezeigt:`,
+		openInvite: 'Offene Einladung',
+		from: 'Von',
+		worksUntil: 'Gültig bis',
+		revoke: 'Zurückziehen',
+		activity: 'Aktivität',
+		activitySub:
+			'Anmeldungen, Läufe, Aufzeichnungen und Änderungen, die neuesten zuerst. Bleibt auf diesem Computer.',
+		when: 'Wann',
+		who: 'Wer',
+		what: 'Was'
+	},
+
+	signin: {
+		title: 'Anmelden',
+		byAddress:
+			'Ein Passkey gehört zu einem Namen, nicht zu einer Adresse, also öffne die App als localhost.',
+		openLocalhost: 'Als localhost öffnen',
+		failed: 'Das hat nicht geklappt.',
+		setup: 'Noch ist niemand registriert. Leg das erste Konto an: Es wird das Admin-Konto.',
+		recover:
+			'Admin-Zugang wiederherstellen: Das legt ein neues Admin-Konto mit einem neuen Passkey an. Entferne das alte Konto danach unter Einstellungen → Personen.',
+		yourName: 'Dein Name',
+		create: 'Passkey anlegen',
+		welcome: (name) =>
+			`Willkommen, ${name}. Leg einen Passkey an, um dich bei SAP Test Lab anzumelden.`,
+		inviteInvalid: 'Dieser Einladungslink gilt nicht mehr. Bitte einen Admin um einen neuen.',
+		recoverInvalid:
+			'Dieser Wiederherstellungslink gilt nicht mehr. Starte die App mit TEST_APP_RECOVERY=on neu, um einen neuen zu bekommen, oder mit TEST_APP_RECOVERY=force, solange es noch einen Admin gibt.',
+		needsSetup:
+			'Noch ist niemand registriert. Das Log des Servers zeigt einen Link, um das erste Konto anzulegen.',
+		signIn: 'Mit einem Passkey anmelden',
+		noPasskey: 'Noch keinen Passkey? Bitte einen Admin um einen Einladungslink.'
 	}
 };

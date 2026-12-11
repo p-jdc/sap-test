@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { errorMessage } from '#lib/client/run-actions.js';
-	import { view } from '#lib/client/view.svelte.js';
+	import { lang, t, view } from '#lib/client/view.svelte.js';
+	import Sentence from '#lib/components/Sentence.svelte';
+	import { locale } from '#lib/shared/i18n/lang.js';
 	import { checkAiConnection, getAiStatus } from '#lib/remote/ai.remote.js';
 	import { aiReady } from '#lib/shared/ai.js';
 	import type { AiCheck } from '#lib/shared/types.js';
@@ -25,14 +27,20 @@
 		}
 	}
 
-	const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+	const seconds = (ms: number) =>
+		t().format.seconds(
+			(ms / 1000).toLocaleString(locale(lang()), {
+				minimumFractionDigits: 1,
+				maximumFractionDigits: 1
+			})
+		);
 </script>
 
 <ui5-card>
 	<ui5-card-header
 		slot="header"
-		title-text="AI provider"
-		subtitle-text={status.current?.where ?? 'Off'}
+		title-text={t().aiProvider.title}
+		subtitle-text={status.current?.where ?? t().aiProvider.off}
 	></ui5-card-header>
 	<div class="card-body ai">
 		{#if status.current}
@@ -42,42 +50,46 @@
 			{/if}
 			{#if current.provider === 'off'}
 				<p>
-					The AI features are off. They work only through the company's Vertex AI or Microsoft
-					Foundry{#if view.technical}: set <span class="mono">TEST_APP_AI</span> to
-						<span class="mono">vertex</span>
-						or <span class="mono">foundry</span>{:else}; your admin can switch them on{/if}.
+					{#if view.technical}
+						<Sentence text={t().aiProvider.offTechnical} />
+					{:else}
+						{t().aiProvider.offPlain}
+					{/if}
 				</p>
 			{:else}
-				<p>Model: <span class="mono">{current.model}</span></p>
+				<p>{t().aiProvider.model} <span class="mono">{current.model}</span></p>
 				{#if current.provider === 'anthropic'}
 					<ui5-message-strip design="Information" hide-close-button>
-						For local tests with the demo tests only. With the company's systems, the AI goes
-						through Vertex AI or Microsoft Foundry.
+						{t().aiProvider.anthropic}
 					</ui5-message-strip>
 				{/if}
 				{#if current.missing.length > 0}
 					<ui5-message-strip design="Critical" hide-close-button>
-						Still needed: <span class="mono">{current.missing.join(', ')}</span>
+						{t().aiProvider.missing} <span class="mono">{current.missing.join(', ')}</span>
 					</ui5-message-strip>
 				{/if}
 				{#if admin}
 					<div class="row">
 						<ui5-button design="Default" disabled={!ready || checking || undefined} onclick={check}>
-							Check connection
+							{t().aiProvider.check}
 						</ui5-button>
-						<span class="muted">
-							Sends one short test message, nothing from a test or a system.
-						</span>
+						<span class="muted">{t().aiProvider.checkHint}</span>
 					</div>
 				{/if}
 				{#if result?.ok}
 					<ui5-message-strip design="Positive" hide-close-button>
-						{result.model} answered "{result.reply}" in {seconds(result.ms)}{#if view.technical}
-							({result.inputTokens ?? '?'} tokens in, {result.outputTokens ?? '?'} out){/if}.
+						{t().aiProvider.answered({
+							model: result.model,
+							reply: result.reply,
+							seconds: seconds(result.ms),
+							tokens: view.technical
+								? { in: result.inputTokens ?? '?', out: result.outputTokens ?? '?' }
+								: undefined
+						})}
 					</ui5-message-strip>
 				{:else if result}
 					<ui5-message-strip design="Negative" hide-close-button>
-						No answer: {result.error}
+						{t().aiProvider.noAnswer(result.error)}
 					</ui5-message-strip>
 				{/if}
 			{/if}
