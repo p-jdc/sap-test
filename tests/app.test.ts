@@ -577,26 +577,22 @@ test('Mock PLC: a telegram fault added on the page acts on the next telegram and
 }) => {
 	await page.goto('/mfs');
 	await expect(page.getByText('Start the Mock PLC')).toBeVisible();
-	await page.locator('#mode').click();
-	await page.locator('ui5-option[data-value="demo"]').click();
-	await page.locator('#speed').click();
-	await page.locator('ui5-option[data-value="10"]').click();
+	await choose(page.locator('#mode'), page.locator('ui5-option[data-value="demo"]'));
+	await choose(page.locator('#speed'), page.locator('ui5-option[data-value="10"]'));
 	await page.locator('ui5-button[icon="play"]').click();
 	await expect(page.getByText('Demo running')).toBeVisible({ timeout: 20_000 });
 
 	const faults = page.locator('ui5-card.faults');
 	await expect(faults.getByText('No telegram faults waiting')).toBeVisible();
-	const choose = async (select: string, value: string) => {
-		await faults.locator(select).click();
-		await faults.locator(`${select} ui5-option[data-value="${value}"]`).click();
-	};
+	const set = (select: string, value: string) =>
+		choose(faults.locator(select), faults.locator(`${select} ui5-option[data-value="${value}"]`));
 
 	// The identification point reads the HU fine, but the PLC reports a contour error.
-	await choose('#rule-type', 'SCAN');
-	await choose('#rule-action', 'change');
+	await set('#rule-type', 'SCAN');
+	await set('#rule-action', 'change');
 	// Nothing to send instead yet: the fault cannot be added.
 	await expect(faults.locator('#rule-add')).toHaveAttribute('disabled');
-	await choose('#rule-set', 'result');
+	await set('#rule-set', 'result');
 	await expect(
 		faults.getByText('Codes of the telegram layout for result: OK, ERR, NORD, CONT, WGHT')
 	).toBeVisible();
@@ -617,10 +613,10 @@ test('Mock PLC: a telegram fault added on the page acts on the next telegram and
 	await expect(faults.getByText('No telegram faults waiting')).toBeVisible();
 
 	// A fault on another PLC, limited to one HU and taken back before it acts.
-	await choose('#rule-plc', 'SRM1');
-	await choose('#rule-type', 'WTCO');
-	await choose('#rule-action', 'drop');
-	await choose('#rule-only', 'hu');
+	await set('#rule-plc', 'SRM1');
+	await set('#rule-type', 'WTCO');
+	await set('#rule-action', 'drop');
+	await set('#rule-only', 'hu');
 	await faults.locator('#rule-only-value input').fill('900009');
 	await faults.locator('#rule-times input').fill('2');
 	await faults.locator('#rule-add').click();
