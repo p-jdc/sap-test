@@ -84,11 +84,13 @@ const madeByTest = (purchaseOrderByCustomer: string | null | undefined) =>
  *
  * With `salesArea`, only orders of that sales area count, so its material can be sold there: a
  * test for a customer from the test data catalog takes the codes from the customer's sales area.
+ * Orders for `notFor` are skipped too, such as the catalog's blocked customer, whose orders from
+ * before the block may still be the newest.
  */
 export async function findOrderTemplate(
 	client: SalesOrderClient,
 	sapApi: HttpDestination,
-	salesArea?: SalesArea
+	{ salesArea, notFor }: { salesArea?: SalesArea; notFor?: string } = {}
 ): Promise<OrderTemplate> {
 	const { salesOrderApi: orders, salesOrderItemApi: items } = client;
 	const candidates = await orders
@@ -124,14 +126,22 @@ export async function findOrderTemplate(
 		.orderBy(desc(orders.schema.SALES_ORDER))
 		.top(TEMPLATE_CANDIDATES)
 		.execute(sapApi);
-	const template = candidates.find((order) => !madeByTest(order.purchaseOrderByCustomer));
+	const template = candidates.find(
+		(order) =>
+			!madeByTest(order.purchaseOrderByCustomer) &&
+			(notFor === undefined || order.soldToParty !== notFor)
+	);
 	const where = salesArea
 		? ` in sales area ${salesArea.salesOrganization}/${salesArea.distributionChannel}/${salesArea.division}`
 		: '';
+	const skipped =
+		notFor === undefined
+			? 'made by tests (reference PW-…)'
+			: `made by tests (reference PW-…) or for customer ${notFor}`;
 	if (!template)
 		throw new Error(
 			candidates.length > 0
-				? `the ${candidates.length} newest unblocked sales orders${where} were all made by tests (reference PW-…): no order to copy codes from`
+				? `the ${candidates.length} newest unblocked sales orders${where} were all ${skipped}: no order to copy codes from`
 				: `the service returned no unblocked sales order${where} to copy codes from`
 		);
 	const templateItem = template.toItem.find(

@@ -453,9 +453,11 @@ mock's data (`odata/mock/data/API_SALES_ORDER_SRV/A_SalesOrder.js` for the order
 `tests/api/sales-order-negative.spec.ts` is the first negative test with the catalog: it sends an
 order for the `customer-blocked` customer and expects SAP to refuse it with status 400 and a message
 of severity error, and to save nothing. Beforehand it saves the same order for another customer of
-the sales area, so the refusal can only come from the customer. `odataError(error)` from
-`sap-plugin/odata` reads what SAP Gateway answered; the report notes SAP's message code
-(`sap-message`), so the test can check the exact message number once it is known for the system.
+the sales area, so the refusal comes from the customer and not from the order type or material.
+That alone does not show it is the order block: a customer that does not exist in the sales area is
+refused too. The report notes SAP's message code (`sap-message`); once a person has checked it is
+the order block's, it goes into the entry as `message`, and from then on the test checks it.
+`odataError(error)` from `sap-plugin/odata` reads what SAP Gateway answered.
 
 #### Cleaning up
 

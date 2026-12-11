@@ -1,9 +1,10 @@
 {
-	"$comment": "Test data catalog values for the OData mock (test-data/catalog.ts), which `bun run test:api:mock` chooses. Only entries the mock acts on: the blocked customer is in ORDER_BLOCKS of data/API_SALES_ORDER_SRV/A_SalesOrder.js; change both together.",
+	"$comment": "Test data catalog values for the OData mock (test-data/catalog.ts), which `bun run test:api:mock` chooses. Only entries the mock acts on: data/API_SALES_ORDER_SRV/A_SalesOrder.js has the blocked customer in ORDER_BLOCKS and its message in BLOCKED_CODE; change both together.",
 	"customer-blocked": {
 		"customer": "10100009",
 		"salesOrganization": "1010",
 		"distributionChannel": "10",
-		"division": "00"
+		"division": "00",
+		"message": "MOCK/010"
 	}
 }

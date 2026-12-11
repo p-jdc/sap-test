@@ -17,6 +17,14 @@ const customerInSalesArea = z.strictObject({
 	division: required
 });
 
+/**
+ * A customer in one sales area that SAP refuses, with the message it refuses it with once known:
+ * message class and number as the OData answer gives them (V1/045). A run without it records the
+ * code it got in the report (`sap-message`); with it, the test checks that the refusal is that one,
+ * not another one such as an unknown customer.
+ */
+const customerRefused = customerInSalesArea.extend({ message: required.optional() });
+
 /** A material in one plant. */
 const materialInPlant = z.strictObject({
 	material: required,
@@ -27,8 +35,8 @@ const entry = <S extends z.ZodType>(schema: S, description: string) => ({ schema
 
 export const catalog = {
 	'customer-blocked': entry(
-		customerInSalesArea,
-		'A customer with an order block in this sales area (business partner, sales area data: Order Block), so SAP refuses a new sales order for it.'
+		customerRefused,
+		'A customer with an order block in this sales area (business partner, sales area data: Order Block), so SAP refuses a new sales order for it. Optional message: the code SAP refuses the order with (message class/number, such as V1/045), from the sap-message note of a first run.'
 	),
 	'customer-credit-limit-exceeded': entry(
 		customerInSalesArea,
