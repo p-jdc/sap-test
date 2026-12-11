@@ -75,8 +75,25 @@ async function putBack() {
 	restore = undefined;
 }
 
+/** Ctrl-C or SIGTERM: no further case, no run of a repair. Set by the signal handler alone. */
+const stop: { asked: boolean } = { asked: false };
+/** Read where the main flow runs on after an `await`: the handler may have set it meanwhile. */
+const stopAsked = () => stop.asked;
+
+/**
+ * Stops what is at work; the case's own cleanup (putBack in its `finally`) then discards the
+ * repair and puts the test back, and no further case starts. Should the case not get there in
+ * time, the cleanup runs from here.
+ */
 function stopped() {
-	void putBack().finally(() => process.exit(130));
+	if (stop.asked) return;
+	stop.asked = true;
+	if (healing) healer.stopHealing(healing.runId, healing.testId);
+	const going = runner.activeRunId();
+	if (going) runner.stopRun(going);
+	setTimeout(() => {
+		void putBack().finally(() => process.exit(130));
+	}, STOP_LIMIT_MS + 5000).unref();
 }
 process.on('SIGINT', stopped);
 process.on('SIGTERM', stopped);
@@ -128,6 +145,7 @@ async function oneCase(c: HealerCase, out: string, attempt?: number): Promise<He
 		// says nothing about the healer: no result, and no further cases that would end the same way.
 		if (!started.ok) throw new Error(`The run for ${c.id} did not start: ${started.error}`);
 		const ran = await runEnded(started.id);
+		if (stopAsked()) return { ...result, error: 'stopped' };
 		// Failed, not interrupted: the healer works on tests that failed.
 		const failed = ran?.tests.find(
 			(t) => t.title === c.test && (t.status === 'failed' || t.status === 'timedOut')
@@ -140,7 +158,11 @@ async function oneCase(c: HealerCase, out: string, attempt?: number): Promise<He
 		const begun = await healer.startHealing(started.id, failed.testId);
 		if (!begun.ok) throw new Error(`The healer did not start for ${c.id}: ${begun.error}`);
 		healing = { runId: started.id, testId: failed.testId };
+		// A stop that came while the session started found nothing to stop.
+		if (stopAsked()) healer.stopHealing(started.id, failed.testId);
 		const state = await healerEnded(started.id, failed.testId);
+		// Stopped: what the healer left is discarded unread, not run.
+		if (stopAsked()) return { ...result, error: 'stopped' };
 		writeFileSync(join(out, 'session.json'), JSON.stringify(state, null, '\t'));
 		result.status = state.status;
 		result.costUsd = state.costUsd;
@@ -190,7 +212,7 @@ async function benchmark() {
 	const results: HealerResult[] = [];
 	for (const c of cases) {
 		if (only && !only.some((part) => c.id.includes(part))) continue;
-		for (let attempt = 1; attempt <= repeats; attempt++) {
+		for (let attempt = 1; attempt <= repeats && !stopAsked(); attempt++) {
 			const out = join(dir, repeats > 1 ? `${c.id}-${attempt}` : c.id);
 			console.log(`${c.id}${repeats > 1 ? ` (${attempt})` : ''}: ${c.why}`);
 			// oxlint-disable-next-line no-await-in-loop -- one AI session at a time
@@ -214,4 +236,4 @@ try {
 	await putBack();
 }
 // The app's modules keep timers and servers that would hold the process open.
-process.exit(0);
+process.exit(stopAsked() ? 130 : 0);

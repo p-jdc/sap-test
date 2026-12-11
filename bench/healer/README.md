@@ -53,7 +53,8 @@ healer got it (`given.spec.ts`), as it left it (`after.spec.ts`), the session wi
 (`session.json`) and Playwright's report of the repaired test.
 
 Stopped with Ctrl-C, the benchmark stops the healer, waits for its session to end (at most 30
-seconds), discards the repair and puts the test back; a file it could not put back is named.
+seconds), discards the repair unrun, puts the test back and starts no further case; a file it
+could not put back is named.
 Stopped hard (the computer switched off), it may leave the healer's change in the repository
 (`git status` shows it) and an entry in the record of unread code in `.data/bench/healer/app`
 that holds up the next start; put the file back and delete that folder.
