@@ -594,6 +594,21 @@ test('settings page lists the settings without showing values', async ({ page })
 	);
 });
 
+// Only texts that are the same whatever is set on this computer: the e2e server reads its settings.
+test('Settings speaks German once it is chosen', async ({ page }) => {
+	await page.addInitScript(() => {
+		localStorage.setItem('sap-test-lab.language', 'de');
+	});
+	await page.goto('/settings');
+	await expect(page.getByRole('heading', { name: 'Einstellungen', exact: true })).toBeVisible();
+	await expect(page.getByText('Sag der App, wo dein SAP-Testsystem ist')).toBeVisible();
+	await expect(page.locator('ui5-card-header[title-text="SAP-Services (API)"]')).toBeVisible();
+	await expect(page.locator('ui5-card-header[title-text="KI-Anbieter"]')).toBeVisible();
+	await expect(page.locator('ui5-card-header[title-text="KI-Assistenten"]')).toBeVisible();
+	await expect(page.locator('[data-setting="SAP_API_URL"] ui5-label')).toHaveText('Webadresse');
+	await expect(page.locator('ui5-switch[accessible-name="Healer"]')).toBeVisible();
+});
+
 test('settings page shows the setting names and the browser settings with technical details', async ({
 	page
 }) => {

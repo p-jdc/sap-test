@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { errorMessage } from '#lib/client/run-actions.js';
-	import { view } from '#lib/client/view.svelte.js';
+	import { t, view } from '#lib/client/view.svelte.js';
+	import Sentence from '#lib/components/Sentence.svelte';
 	import AiAssistants from '#lib/components/AiAssistants.svelte';
 	import AiProvider from '#lib/components/AiProvider.svelte';
 	import People from '#lib/components/People.svelte';
@@ -14,161 +15,127 @@
 	type Group = { title: string; subtitle: string; technical?: boolean; fields: Field[] };
 
 	/** One group per system of sap-tests/systems.json, then the settings of no system. */
-	const systemGroup = (system: SignInSystemInfo): Group => ({
-		title: system.title,
-		subtitle: system.description ?? '',
-		fields: [
-			{ name: system.env.url, label: 'Web address', hint: 'https://your-test-system.example.com' },
+	function systemGroup(system: SignInSystemInfo): Group {
+		const words = t().settings;
+		return {
+			title: system.title,
+			subtitle: system.description ?? '',
+			fields: [
+				{ name: system.env.url, label: words.field.url, hint: words.system.urlHint },
+				{ name: system.env.user, label: words.field.user, hint: words.system.userHint },
+				{ name: system.env.password, label: words.field.password, secret: true }
+			]
+		};
+	}
+
+	function otherGroups(): Group[] {
+		const words = t().settings;
+		const { field } = words;
+		return [
 			{
-				name: system.env.user,
-				label: 'User name',
-				hint: 'A test user that logs in with just a password'
+				title: words.api.title,
+				subtitle: words.api.subtitle,
+				fields: [
+					{ name: 'SAP_API_URL', label: field.url, hint: words.api.urlHint },
+					{ name: 'SAP_API_USERNAME', label: field.user },
+					{ name: 'SAP_API_PASSWORD', label: field.password, secret: true },
+					{ name: 'SAP_CLIENT', label: field.client, hint: field.clientHint }
+				]
 			},
-			{ name: system.env.password, label: 'Password', secret: true }
-		]
-	});
+			...(
+				[
+					['S4', 'S/4HANA'],
+					['EWM', 'EWM']
+				] as const
+			).map(([id, system]): Group => ({
+				title: words.idoc.title(system),
+				subtitle: words.idoc.subtitle(system),
+				fields: [
+					{ name: `IDOC_${id}_URL`, label: field.url, hint: words.idoc.urlHint },
+					{ name: `IDOC_${id}_CLIENT`, label: field.client, hint: field.clientHint },
+					{ name: `IDOC_${id}_USER`, label: field.user, hint: words.idoc.userHint },
+					{ name: `IDOC_${id}_PASSWORD`, label: field.password, secret: true }
+				]
+			})),
+			{
+				title: words.octane.title,
+				subtitle: words.octane.subtitle,
+				fields: [
+					{ name: 'OCTANE_URL', label: field.url, hint: words.octane.urlHint },
+					{
+						name: 'OCTANE_SHARED_SPACE',
+						label: words.octane.sharedSpace,
+						hint: words.octane.sharedSpaceHint
+					},
+					{
+						name: 'OCTANE_WORKSPACE',
+						label: words.octane.workspace,
+						hint: words.octane.workspaceHint
+					},
+					{
+						name: 'OCTANE_CLIENT_ID',
+						label: words.octane.clientId,
+						hint: words.octane.clientIdHint
+					},
+					{ name: 'OCTANE_CLIENT_SECRET', label: words.octane.clientSecret, secret: true }
+				]
+			},
+			{
+				title: words.uft.title,
+				subtitle: words.uft.subtitle,
+				fields: [
+					{ name: 'UFT_GIT_URL', label: words.uft.repository, hint: words.uft.repositoryHint },
+					{ name: 'UFT_GIT_BRANCH', label: words.uft.branch, hint: words.uft.branchHint },
+					{ name: 'UFT_GIT_USER', label: field.user, hint: words.uft.userHint },
+					{
+						name: 'UFT_GIT_TOKEN',
+						label: words.uft.token,
+						secret: true,
+						hint: words.uft.tokenHint
+					}
+				]
+			},
+			{
+				title: words.signavio.title,
+				subtitle: words.signavio.subtitle,
+				fields: [
+					{ name: 'SIGNAVIO_URL', label: field.url, hint: words.signavio.urlHint },
+					{
+						name: 'SIGNAVIO_TENANT',
+						label: words.signavio.tenant,
+						hint: words.signavio.tenantHint
+					},
+					{ name: 'SIGNAVIO_USER', label: words.signavio.user, hint: words.signavio.userHint },
+					{ name: 'SIGNAVIO_PASSWORD', label: field.password, secret: true }
+				]
+			},
+			{
+				title: words.browser.title,
+				subtitle: words.browser.subtitle,
+				technical: true,
+				fields: [
+					{
+						name: 'CHROMIUM_PATH',
+						label: words.browser.chromium,
+						hint: words.browser.chromiumHint
+					},
+					{
+						name: 'SAP_SELF_SIGNED_HOST',
+						label: words.browser.selfSigned,
+						hint: words.browser.selfSignedHint
+					}
+				]
+			}
+		];
+	}
 
-	const OTHER_GROUPS: Group[] = [
-		{
-			title: 'SAP services (API)',
-			subtitle:
-				'Optional: only for tests that call SAP services directly. They create and change data, so use a development system',
-			fields: [
-				{
-					name: 'SAP_API_URL',
-					label: 'Web address',
-					hint: 'https://your-dev-system.example.com (no path)'
-				},
-				{ name: 'SAP_API_USERNAME', label: 'User name' },
-				{ name: 'SAP_API_PASSWORD', label: 'Password', secret: true },
-				{ name: 'SAP_CLIENT', label: 'Client', hint: 'Three digits, for example 100' }
-			]
-		},
-		...(
-			[
-				['S4', 'S/4HANA'],
-				['EWM', 'EWM']
-			] as const
-		).map(([id, title]): Group => ({
-			title: `IDocs into ${title}`,
-			subtitle: `Optional: where the Mock IDoc receiver sends IDocs into ${title}, over HTTPS as SAP Cloud Integration does. Start the receiver again after a change`,
-			fields: [
-				{
-					name: `IDOC_${id}_URL`,
-					label: 'Web address',
-					hint: 'https://your-dev-system.example.com:44300 (no path)'
-				},
-				{ name: `IDOC_${id}_CLIENT`, label: 'Client', hint: 'Three digits, for example 100' },
-				{
-					name: `IDOC_${id}_USER`,
-					label: 'User name',
-					hint: 'A user allowed to post IDocs (inbound)'
-				},
-				{ name: `IDOC_${id}_PASSWORD`, label: 'Password', secret: true }
-			]
-		})),
-		{
-			title: 'OpenText Octane',
-			subtitle:
-				'Optional: only to import test cases from Octane (Import from Octane). Only this app uses these, never a test run',
-			fields: [
-				{
-					name: 'OCTANE_URL',
-					label: 'Web address',
-					hint: 'https://octane.example.com (without /ui)'
-				},
-				{
-					name: 'OCTANE_SHARED_SPACE',
-					label: 'Shared space',
-					hint: 'The first number after ?p= in a link to Octane'
-				},
-				{
-					name: 'OCTANE_WORKSPACE',
-					label: 'Workspace',
-					hint: 'The second number after ?p= in a link to Octane'
-				},
-				{
-					name: 'OCTANE_CLIENT_ID',
-					label: 'API client ID',
-					hint: 'An API access key of the workspace that can read tests'
-				},
-				{ name: 'OCTANE_CLIENT_SECRET', label: 'API client secret', secret: true }
-			]
-		},
-		{
-			title: 'UFT tests in Git',
-			subtitle:
-				'Optional: only to move UFT tests into this app from a Git repository (Move from UFT). Only this app uses these, never a test run',
-			fields: [
-				{
-					name: 'UFT_GIT_URL',
-					label: 'Repository',
-					hint: 'https://git.example.com/org/uft-tests.git'
-				},
-				{ name: 'UFT_GIT_BRANCH', label: 'Branch', hint: "Empty: the repository's default branch" },
-				{
-					name: 'UFT_GIT_USER',
-					label: 'User name',
-					hint: 'For the token; empty: git (GitHub: x-access-token)'
-				},
-				{
-					name: 'UFT_GIT_TOKEN',
-					label: 'Access token',
-					secret: true,
-					hint: 'A token that can read the repository'
-				}
-			]
-		},
-		{
-			title: 'SAP Signavio',
-			subtitle:
-				'Optional: only to read process models from SAP Signavio Process Manager (Processes from Signavio). Only this app uses these, never a test run',
-			fields: [
-				{
-					name: 'SIGNAVIO_URL',
-					label: 'Web address',
-					hint: 'The host you open Signavio on, for example https://editor.signavio.com'
-				},
-				{
-					name: 'SIGNAVIO_TENANT',
-					label: 'Workspace ID',
-					hint: 'In Signavio: Help > Workspace information'
-				},
-				{
-					name: 'SIGNAVIO_USER',
-					label: 'Technical user',
-					hint: 'The e-mail address of a user with the API Edition licence, not a single sign-on user'
-				},
-				{ name: 'SIGNAVIO_PASSWORD', label: 'Password', secret: true }
-			]
-		},
-		{
-			title: 'Browser',
-			subtitle: 'Optional',
-			technical: true,
-			fields: [
-				{
-					name: 'CHROMIUM_PATH',
-					label: 'Chromium path',
-					hint: 'Only where playwright install cannot download'
-				},
-				{
-					name: 'SAP_SELF_SIGNED_HOST',
-					label: 'Accept the self-signed certificate of',
-					hint: 'Host or IP of a trial SAP system, e.g. 203.0.113.10. Its browser then skips all certificate checks (README)'
-				}
-			]
-		}
-	];
-
-	const SOURCE_LABEL: Record<SettingSource, string> = {
-		keychain: 'Saved here',
-		file: 'From .env',
-		process: 'From environment'
-	};
 	/** Without technical details, where a value comes from matters only if it can be removed here. */
 	const sourceLabel = (source: SettingSource) =>
-		view.technical ? SOURCE_LABEL[source] : source === 'keychain' ? 'Saved' : 'Set by your admin';
+		view.technical
+			? t().settings.source[source]
+			: source === 'keychain'
+				? t().settings.saved
+				: t().settings.byAdmin;
 
 	const env = getEnvStatus();
 	const me = getMe();
@@ -176,7 +143,7 @@
 	const admin = $derived(!me.current?.auth || me.current.user?.role === 'admin');
 	const groups = $derived([
 		...(env.current?.systems ?? []).map((s) => systemGroup(s)),
-		...OTHER_GROUPS
+		...otherGroups()
 	]);
 	const drafts = $state<Partial<Record<SettingName, string>>>({});
 	let busy = $state<SettingName | null>(null);
@@ -197,8 +164,8 @@
 			drafts[name] = '';
 			if (cleared.length > 0) {
 				notice = view.technical
-					? `The URL now points at another host, so the saved ${cleared.join(' and ')} were removed. Enter the credentials for the new system.`
-					: 'The address now points at a different system, so the saved user name and password were removed. Enter them again for the new system.';
+					? t().settings.hostChangedTechnical(cleared.join(t().settings.and))
+					: t().settings.hostChangedPlain;
 			}
 		} catch (e) {
 			error = errorMessage(e);
@@ -213,26 +180,20 @@
 </script>
 
 <div class="page-head">
-	<ui5-title level="H2">Settings</ui5-title>
+	<ui5-title level="H2">{t().nav.settings}</ui5-title>
 </div>
 
 <ui5-message-strip design="Information" hide-close-button>
 	{#if view.technical}
-		Values saved here go into this computer's credential store (Keychain on macOS, Credential
-		Manager on Windows, the keyring on Linux), not into a file in the project. They are used for
-		runs and recordings started from this app and are never shown again. A value saved here wins
-		over
-		<span class="mono">sap-tests/.env</span>.
+		<Sentence text={t().settings.technical} />
 	{:else}
-		Tell the app where your SAP test system is and which user it should log in with. Everything is
-		kept in this computer's password store and is never shown again, not even here. Use a test
-		system and a test user, never your personal login.
+		{t().settings.plain}
 	{/if}
 </ui5-message-strip>
 
 {#if env.current?.systemsError}
 	<ui5-message-strip design="Negative" hide-close-button>
-		The list of systems the tests sign in to cannot be read, so no test can run until it is fixed.
+		{t().settings.systemsError}
 		<span class="mono">{env.current.systemsError}</span>
 	</ui5-message-strip>
 {/if}
@@ -240,11 +201,9 @@
 {#if env.current && !env.current.keychain}
 	<ui5-message-strip design="Critical" hide-close-button>
 		{#if view.technical}
-			No credential store is available on this machine, so nothing can be saved here. Put the values
-			in <span class="mono">sap-tests/.env</span> instead.
+			<Sentence text={t().settings.noStoreTechnical} />
 		{:else}
-			This computer has no password store, so nothing can be saved here. Ask the person who
-			installed this app to enter the connection for you.
+			{t().settings.noStorePlain}
 		{/if}
 	</ui5-message-strip>
 {/if}
@@ -257,7 +216,7 @@
 
 {#if me.current && !admin}
 	<ui5-message-strip design="Information" hide-close-button>
-		Only an admin can change these settings.
+		{t().settings.adminOnly}
 	</ui5-message-strip>
 {/if}
 
@@ -282,7 +241,7 @@
 								id={field.name}
 								type={field.secret ? 'Password' : 'Text'}
 								value={draft}
-								placeholder={source ? 'Already set. Type here to replace it' : (field.hint ?? '')}
+								placeholder={source ? t().settings.alreadySet : (field.hint ?? '')}
 								disabled={locked || undefined}
 								oninput={(e: Event) => (drafts[field.name] = (e.target as HTMLInputElement).value)}
 								onkeydown={(e: KeyboardEvent) => {
@@ -293,7 +252,11 @@
 								design={source ? 'Positive' : withheld ? 'Critical' : 'Neutral'}
 								hide-state-icon
 							>
-								{source ? sourceLabel(source) : withheld ? 'Not used' : 'Not set'}
+								{source
+									? sourceLabel(source)
+									: withheld
+										? t().settings.notUsed
+										: t().settings.notSet}
 							</ui5-tag>
 							<div class="row">
 								<ui5-button
@@ -301,29 +264,24 @@
 									disabled={locked || !draft || busy !== null || undefined}
 									onclick={() => save(field.name)}
 								>
-									Save
+									{t().common.save}
 								</ui5-button>
 								<ui5-button
 									design="Transparent"
 									disabled={source !== 'keychain' || busy !== null || undefined}
 									onclick={() => remove(field.name)}
 								>
-									Remove
+									{t().settings.remove}
 								</ui5-button>
 							</div>
 							{#if withheld && !source}
 								<p class="withheld">
 									{#if withheld === 'keychain'}
-										This was saved for a different address than the one this system has now, so it
-										is not used. Enter it again for this address.
+										{t().settings.withheldKeychain}
 									{:else if view.technical}
-										{field.name} is set {withheld === 'file'
-											? 'in sap-tests/.env'
-											: 'in the environment'}, but not used: it belongs to the URL set there, and
-										the URL saved here points at another host. Save it here for this host.
+										{t().settings.withheldTechnical(field.name, withheld)}
 									{:else}
-										Your admin set this for a different address than the one saved here, so it is
-										not used. Enter it here for this address.
+										{t().settings.withheldPlain}
 									{/if}
 								</p>
 							{/if}
