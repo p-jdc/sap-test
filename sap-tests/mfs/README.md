@@ -311,6 +311,9 @@ test('retrieval against EWM Dev', async ({ mfs, page }) => {
   refused at the start when one is missing or does not fit the telegram's HU field.
 - `timeout` (default 120 s) is for the whole run. A wait step's own `timeout` in the scenario should fit within
   it, and the test's timeout (`test.setTimeout`) must leave room for both.
+- A run started without `await` needs no `try … finally`: when the test fails before `await run`, the fixture
+  stops the scenario at the end of the test and waits until the run has ended, and the test fails with its own
+  error only.
 - Each scenario step is a step in the Playwright report. The run is attached to the test.
 - The test fails with the failed step or the unmet expectation. `{ expectPass: false }` returns the failed run
   instead.
