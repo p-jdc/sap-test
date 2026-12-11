@@ -15,6 +15,7 @@ import {
 	MfsStateSchema,
 	MfsTelegramSchema,
 	type MfsEvent,
+	type MfsFaultRule,
 	type MfsMode,
 	type MfsScenarioInfo,
 	type MfsSetup,
@@ -311,6 +312,30 @@ export async function mfsAction(path: string, body: unknown): Promise<void> {
 	});
 	if (path === '/scenario/start')
 		runToken = z.object({ token: z.string() }).safeParse(answer).data?.token;
+}
+
+const faultsOf = (plc: string) => `/plcs/${encodeURIComponent(plc)}/faults`;
+
+/**
+ * Adds one fault rule to those a PLC has. The Mock PLC does this in one step and gives the rule its id, so rules
+ * that act, or that someone else changes, at the same moment are not touched.
+ */
+export async function addFaultRule(plc: string, rule: MfsFaultRule): Promise<void> {
+	await mfsAction(`${faultsOf(plc)}/rules`, rule);
+}
+
+/** Takes one fault rule out by the id the Mock PLC gave it. One that is used up already is fine. */
+export async function removeFaultRule(plc: string, id: number): Promise<void> {
+	await call(`${faultsOf(plc)}/rules/${id}`, z.unknown(), {
+		method: 'DELETE',
+		// The Mock PLC takes changing requests as JSON only, also one without a body.
+		headers: { 'content-type': 'application/json' }
+	});
+}
+
+/** Removes all fault rules of one PLC. */
+export async function clearFaultRules(plc: string): Promise<void> {
+	await mfsAction(faultsOf(plc), { rules: [] });
 }
 
 /** The number of the newest entry, for asking only for newer ones. */

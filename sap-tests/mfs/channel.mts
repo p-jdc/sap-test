@@ -51,7 +51,12 @@ const RuleBase = {
 	/** Only telegrams whose fields have these values (field names as in the layout). */
 	fields: z.record(z.string(), z.string()).optional(),
 	/** How many matching telegrams the rule acts on before it is used up. */
-	times: z.number().int().positive().max(10_000).default(1)
+	times: z.number().int().positive().max(10_000).default(1),
+	/**
+	 * Names the rule among the rules of all PLCs. The Mock PLC gives one to every rule set without; a rule sent
+	 * back to its PLC with its id stays that rule, so two rules that say the same can be told apart.
+	 */
+	id: z.number().int().positive().optional()
 };
 /**
  * What happens to the next telegram(s) of a type that this side sends:

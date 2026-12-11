@@ -151,11 +151,21 @@ how EWM copes when a PLC misbehaves:
   that does not fit the layout is refused.
 - A rule acts on `times` telegrams (default 1), then it is used up. Several rules: the first that matches acts.
   Setting `rules` replaces the PLC's rules; `[]` clears them, and so does a fresh demo run.
+- `GET /state` lists each PLC's rules that are not used up, with what is left of `times` and an `id` the Mock PLC
+  gave the rule; no two rules share one, also not across PLCs. In a list that is set, a rule with the id of a rule
+  that PLC has stays that rule; any other gets a new id.
+- One rule at a time, without touching the others: `POST /plcs/CONS/faults/rules` with the rule adds it after
+  those there and answers `{ "id": … }`; `DELETE /plcs/CONS/faults/rules/<id>` takes it out and answers
+  `{ "removed": true }`, or `false` when it is used up already. Prefer these to reading the list and setting it
+  again: a rule that acted in between would come back.
 - Rules only act on telegrams the PLC sends. What EWM sends is untouched; `dropAcks` withholds acknowledgements.
 - A dropped telegram appears in the log marked `notSent`, and telegram conditions do not count it. A delayed one
   that was not sent when the connection ends goes out after the reconnect, without further delay. A fresh demo
   run drops the delayed ones still held, and stops sending again what EWM has not acknowledged yet.
 - A telegram goes through the rules once. Sent again after a reconnect, it goes out as it was first sent.
+- The app's Mock PLC page sets rules in its card "Telegram faults": PLC, telegram, what happens and how often.
+  It offers what `GET /setup` lists under `sends`: the telegrams a PLC sends, with their fields and the codes of
+  their result field, each kind of message apart. The page adds one rule and removes one by its `id`.
 - `sendTelegram` makes a PLC send what no device reported: a telegram built from type and fields (it goes through
   the rules and waits for its acknowledgement), or `raw` text exactly as given, start and end characters included,
   broken on purpose if need be.

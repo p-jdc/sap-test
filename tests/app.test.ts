@@ -574,6 +574,69 @@ test('Mock PLC: the demo stores an HU, sends one with a contour error to clearin
 	await expect(page.getByText('Start the Mock PLC')).toBeVisible();
 });
 
+test('Mock PLC: a telegram fault added on the page acts on the next telegram and is gone; another is removed', async ({
+	page
+}) => {
+	await page.goto('/mfs');
+	await expect(page.getByText('Start the Mock PLC')).toBeVisible();
+	await page.locator('#mode').click();
+	await page.locator('ui5-option[data-value="demo"]').click();
+	await page.locator('#speed').click();
+	await page.locator('ui5-option[data-value="10"]').click();
+	await page.locator('ui5-button[icon="play"]').click();
+	await expect(page.getByText('Demo running')).toBeVisible({ timeout: 20_000 });
+
+	const faults = page.locator('ui5-card.faults');
+	await expect(faults.getByText('No telegram faults waiting')).toBeVisible();
+	const choose = async (select: string, value: string) => {
+		await faults.locator(select).click();
+		await faults.locator(`${select} ui5-option[data-value="${value}"]`).click();
+	};
+
+	// The identification point reads the HU fine, but the PLC reports a contour error.
+	await choose('#rule-type', 'SCAN');
+	await choose('#rule-action', 'change');
+	// Nothing to send instead yet: the fault cannot be added.
+	await expect(faults.locator('#rule-add')).toHaveAttribute('disabled');
+	await choose('#rule-set', 'result');
+	await expect(
+		faults.getByText('Codes of the telegram layout for result: OK, ERR, NORD, CONT, WGHT')
+	).toBeVisible();
+	await faults.locator('#rule-set-value input').fill('CONT');
+	await faults.locator('#rule-add').click();
+	const waiting = faults.locator('.rule', {
+		hasText: 'The next SCAN telegram is sent with result = CONT'
+	});
+	await expect(waiting).toContainText('CONS');
+
+	await page.locator('#hu').locator('input').fill('900003');
+	await page.locator('ui5-button[icon="add"]').click();
+	await expect(page.locator('.line', { hasText: '900003' }).getByText('In clearing')).toBeVisible({
+		timeout: 20_000
+	});
+	await expect(page.getByText('result changed (fault rule)')).toBeVisible();
+	await expect(waiting).toHaveCount(0);
+	await expect(faults.getByText('No telegram faults waiting')).toBeVisible();
+
+	// A fault on another PLC, limited to one HU and taken back before it acts.
+	await choose('#rule-plc', 'SRM1');
+	await choose('#rule-type', 'WTCO');
+	await choose('#rule-action', 'drop');
+	await choose('#rule-only', 'hu');
+	await faults.locator('#rule-only-value input').fill('900009');
+	await faults.locator('#rule-times input').fill('2');
+	await faults.locator('#rule-add').click();
+	const dropped = faults.locator('.rule', {
+		hasText: 'The next 2 WTCO telegrams with hu = 900009 are not sent'
+	});
+	await expect(dropped).toContainText('SRM1');
+	await dropped.locator('ui5-button').click();
+	await expect(dropped).toHaveCount(0);
+
+	await page.locator('ui5-button[icon="stop"]').click();
+	await expect(page.getByText('Start the Mock PLC')).toBeVisible();
+});
+
 test('Mock PLC: a scenario chosen at the start runs and passes, step by step', async ({ page }) => {
 	await page.goto('/mfs');
 	await expect(page.getByText('Start the Mock PLC')).toBeVisible();

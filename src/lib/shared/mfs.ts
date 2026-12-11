@@ -4,6 +4,63 @@ import { z } from 'zod';
 
 const Position = z.object({ x: z.number(), y: z.number() });
 
+/**
+ * What happens to the next telegram(s) of a type that a PLC sends (sap-tests/mfs/channel.mts, FaultRuleSchema).
+ * `name` checks a telegram's type and its field names, `value` a field's value.
+ */
+const faultRule = (name: z.ZodString, value: z.ZodString) => {
+	const values = z.record(name, value);
+	const base = {
+		type: name,
+		/** Only telegrams whose fields have these values. */
+		fields: values.optional(),
+		/** How many matching telegrams the rule still acts on. */
+		times: z.number().int().positive().max(10_000).optional(),
+		/** Given by the Mock PLC: names the rule among its rules. */
+		id: z.number().optional()
+	};
+	return z.discriminatedUnion('action', [
+		z.object({ ...base, action: z.literal('drop') }),
+		z.object({
+			...base,
+			action: z.literal('delay'),
+			delayMs: z.number().int().positive().max(600_000)
+		}),
+		z.object({ ...base, action: z.literal('duplicate'), sameSeq: z.boolean().optional() }),
+		z.object({ ...base, action: z.literal('change'), set: values })
+	]);
+};
+/**
+ * A rule as the Mock PLC reports it. No limits on its texts: the Mock PLC has none, and a rule set elsewhere (a
+ * scenario, a test) that this refused would fail the whole state, and with it the page.
+ */
+const MfsFaultRuleSchema = faultRule(z.string(), z.string());
+/**
+ * A rule entered in the app. The Mock PLC checks it against its telegram layout; the limits here only keep it
+ * small. It gets its id from the Mock PLC.
+ */
+export const NewFaultRuleSchema = faultRule(z.string().min(1).max(40), z.string().max(200));
+export type MfsFaultRule = z.infer<typeof MfsFaultRuleSchema>;
+
+/** A rule in words: "The next 3 WTCO telegrams with hu = 300001 are sent with result = ERR". */
+export function describeFaultRule(rule: MfsFaultRule): string {
+	const times = rule.times ?? 1;
+	const only = Object.entries(rule.fields ?? {})
+		.map(([name, value]) => `${name} = ${value}`)
+		.join(', ');
+	const which = `${times === 1 ? 'The next' : `The next ${times}`} ${rule.type} ${times === 1 ? 'telegram' : 'telegrams'}${only ? ` with ${only}` : ''}`;
+	const one = times === 1;
+	if (rule.action === 'drop') return `${which} ${one ? 'is' : 'are'} not sent`;
+	if (rule.action === 'delay')
+		return `${which} ${one ? 'is' : 'are'} sent ${rule.delayMs / 1000} s late`;
+	if (rule.action === 'duplicate')
+		return `${which} ${one ? 'is' : 'are'} sent twice${rule.sameSeq ? ', as a repeat' : ''}`;
+	const set = Object.entries(rule.set)
+		.map(([name, value]) => `${name} = ${value}`)
+		.join(', ');
+	return `${which} ${one ? 'is' : 'are'} sent with ${set}`;
+}
+
 export const MfsSetupSchema = z.object({
 	name: z.string(),
 	description: z.string(),
@@ -36,8 +93,55 @@ export const MfsSetupSchema = z.object({
 			racks: z.record(z.string(), Position),
 			rails: z.record(z.string(), z.object({ y: z.number() })).optional()
 		})
+		.optional(),
+	/**
+	 * The telegrams a PLC sends to EWM, which fault rules can act on: type and field names as in the telegram
+	 * layout, and the field that carries the result with the codes the layout knows. Missing on an older Mock PLC.
+	 */
+	sends: z
+		.array(
+			z.object({
+				kind: z.enum(['confirmation', 'scan', 'status']),
+				type: z.string(),
+				fields: z.array(z.string()),
+				codeField: z.string().optional(),
+				codes: z.array(z.string())
+			})
+		)
 		.optional()
 });
+
+/** A telegram type a PLC sends, as a fault rule can name it, with every kind of message the layout sends with it. */
+export type TelegramChoice = {
+	type: string;
+	kinds: ('confirmation' | 'scan' | 'status')[];
+	fields: string[];
+	/** The codes the layout knows, by the field that carries them. */
+	codes: Record<string, string[]>;
+};
+
+/**
+ * The telegram types a fault rule can name, one entry each. A rule names a type, not a kind of message: where a
+ * layout sends two kinds with one type, a rule acts on both, so they are one choice.
+ */
+export function telegramChoices(sends: NonNullable<MfsSetup['sends']>): TelegramChoice[] {
+	const choices = new Map<string, TelegramChoice>();
+	for (const sent of sends) {
+		const choice = choices.get(sent.type) ?? {
+			type: sent.type,
+			kinds: [],
+			fields: sent.fields,
+			codes: {}
+		};
+		choice.kinds.push(sent.kind);
+		if (sent.codeField)
+			choice.codes[sent.codeField] = [
+				...new Set([...(choice.codes[sent.codeField] ?? []), ...sent.codes])
+			];
+		choices.set(sent.type, choice);
+	}
+	return [...choices.values()];
+}
 
 const MfsHuSchema = z.object({
 	hu: z.string(),
@@ -56,7 +160,12 @@ export const MfsStateSchema = z.object({
 			port: z.number(),
 			connected: z.boolean(),
 			lastLifeAt: z.number(),
-			faults: z.object({ dropAcks: z.number().optional(), stopLife: z.boolean().optional() })
+			faults: z.object({
+				dropAcks: z.number().optional(),
+				stopLife: z.boolean().optional(),
+				/** Fault rules not used up yet, in the order they are tried. */
+				rules: z.array(MfsFaultRuleSchema).optional()
+			})
 		})
 	),
 	devices: z.array(
