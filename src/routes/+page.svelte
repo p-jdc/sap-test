@@ -33,6 +33,7 @@
 		listed
 			.flatMap((f) => f.tests.map((test) => kindLabel(test.surface, f.systemTitle, lang())))
 			.reduce<Record<string, number>>((acc, label) => {
+				// oxlint-disable-next-line secure-coding/detect-object-injection -- the value is a number, which cannot replace a prototype
 				acc[label] = (acc[label] ?? 0) + 1;
 				return acc;
 			}, {})

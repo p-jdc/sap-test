@@ -193,6 +193,7 @@
 		notice = null;
 		try {
 			const { cleared } = await action();
+			// oxlint-disable-next-line secure-coding/detect-object-injection -- the value is a string, which cannot replace a prototype
 			drafts[name] = '';
 			if (cleared.length > 0) {
 				notice = view.technical

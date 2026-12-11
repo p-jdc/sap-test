@@ -192,6 +192,9 @@ function passwordForms(secret: string): string[] {
 	];
 }
 
+/** `user:password`: printable ASCII only, with a colon after at least one character. */
+const userAndPassword = (text: string) => /^[\u0020-\u007E]*$/.test(text) && text.includes(':', 1);
+
 /**
  * A login after its scheme. `Basic` only when the text is base64 of `user:password`, `Bearer`
  * only when it is long: a screen that says "Basic settings" keeps its words.
@@ -200,7 +203,7 @@ const schemes = (s: string) =>
 	s.replaceAll(AUTH_SCHEME, (found, scheme: string, gap: string, value: string) => {
 		const login =
 			scheme.toLowerCase() === 'basic'
-				? value.length >= 12 && /^[\u0020-\u007E]+:[\u0020-\u007E]*$/.test(decoded(value))
+				? value.length >= 12 && userAndPassword(decoded(value))
 				: value.length >= 20;
 		return login ? `${scheme}${gap}${MASK}` : found;
 	});

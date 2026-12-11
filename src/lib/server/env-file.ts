@@ -178,7 +178,9 @@ export async function keychainEnv(
 
 function childVars({ values, withheld }: Resolved): Record<string, string> {
 	const vars: Record<string, string> = {};
+	// oxlint-disable-next-line secure-coding/detect-object-injection -- the value is a string, which cannot replace a prototype
 	for (const [name, { value, source }] of values) if (source === 'keychain') vars[name] = value;
+	// oxlint-disable-next-line secure-coding/detect-object-injection -- the value is a string, which cannot replace a prototype
 	for (const name of withheld.keys()) vars[name] = '';
 	// The IDoc receiver's SAP systems and logins: tests send through the receiver and never get them. childEnv
 	// empties them for every child process.

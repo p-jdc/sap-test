@@ -40,6 +40,7 @@
 			.join(', ');
 
 	const setField = (item: EditedSegment, name: string) => (e: Event) => {
+		// oxlint-disable-next-line secure-coding/detect-object-injection -- the value is a string, which cannot replace a prototype
 		item.fields[name] = (e.target as HTMLInputElement).value;
 	};
 </script>

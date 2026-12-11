@@ -154,7 +154,7 @@ function sampleFile(name: string): string {
 }
 
 const leadingComment = (xml: string) =>
-	/^\s*(?:<\?xml[^>]*\?>\s*)?<!--\s*([^]*?)\s*-->/.exec(xml)?.[1]?.replaceAll(/\s+/g, ' ').trim();
+	/^\s*(?:<\?xml[^>]*\?>\s*)?<!--([^]*?)-->/.exec(xml)?.[1]?.replaceAll(/\s+/g, ' ').trim();
 
 /** A sample to edit: its one IDoc, its description, whether it is in a SOAP envelope, and where it doesn't fit
  * its type. */

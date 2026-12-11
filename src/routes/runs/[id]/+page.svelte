@@ -86,10 +86,12 @@
 	const fetched: Record<string, ReturnType<typeof getRunTestSteps> | undefined> = {};
 	function stepsOf(t: RunTest): RunStep[] {
 		if (!t.stepsOmitted) {
+			// oxlint-disable-next-line secure-coding/detect-object-injection -- the key is Playwright's test id
 			seen[t.testId] = t.steps;
 			return t.steps;
 		}
 		const retry = t.retry ?? 0;
+		// oxlint-disable-next-line secure-coding/detect-object-injection -- the key ends in :<retry>, never __proto__
 		const steps = (fetched[`${t.testId}:${retry}`] ??= getRunTestSteps({
 			id,
 			testId: t.testId,

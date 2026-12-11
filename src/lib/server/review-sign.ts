@@ -6,7 +6,7 @@ import { APP_ROOT, TESTS_DIR, within } from './paths.js';
  * The comment AI-written tests carry for the person who read them (sap-tests/CLAUDE.md), while it
  * still waits for a name: `<Name>` as the agents write it, or nothing.
  */
-const UNSIGNED = /^([ \t]*\/\/[ \t]*KI-generiert,[ \t]*geprüft von:)[ \t]*(?:<name>)?[ \t]*$/im;
+const UNSIGNED = /^([ \t]*\/\/[ \t]*KI-generiert,[ \t]*geprüft von:)[ \t]*(?:<name>[ \t]*)?$/im;
 
 /**
  * A name as it may stand in a line comment: letters, digits, spaces and the marks names use. Nothing
