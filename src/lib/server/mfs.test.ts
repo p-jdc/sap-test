@@ -452,7 +452,11 @@ function losingStartAnswers(target: string): Server {
 			chunks.push(chunk);
 		});
 		request.on('end', () => {
-			void forward(request, Buffer.concat(chunks), response);
+			// The Mock PLC behind it is gone: say so to the caller instead of leaving it without an answer.
+			forward(request, Buffer.concat(chunks), response).catch((error: unknown) => {
+				response.writeHead(502, { 'content-type': 'application/json' });
+				response.end(JSON.stringify({ error: String(error) }));
+			});
 		});
 	});
 }

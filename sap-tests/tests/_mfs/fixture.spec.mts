@@ -121,10 +121,16 @@ function losingStartAnswers(target: string): Server {
 			chunks.push(chunk);
 		});
 		request.on('end', () => {
-			void forward(request, Buffer.concat(chunks), response);
+			// The Mock PLC behind it is gone: say so to the caller instead of leaving it without an answer.
+			forward(request, Buffer.concat(chunks), response).catch((error: unknown) => {
+				response.writeHead(502, { 'content-type': 'application/json' });
+				response.end(JSON.stringify({ error: String(error) }));
+			});
 		});
 	});
 }
+const NO_MOCK_PLC =
+	'MFS_EMULATOR_URL is not set: these tests need a Mock PLC, like the others here';
 /** Puts an environment variable back to what it was, also when it was not set. */
 const restore = (name: string, value: string | undefined) => {
 	if (value === undefined) delete process.env[name];
@@ -193,6 +199,8 @@ test('while a scenario runs, only its run token may change anything', async ({ m
 // A Mock PLC that takes the connection and never answers: a hung process, or a proxy in front of one that is
 // gone. The fixture reads the address when a test starts, so it is set before that and put back afterwards.
 test.describe('a Mock PLC that does not answer', () => {
+	// These set the address themselves, which would undo the fixture's skip: said here instead.
+	test.skip(!api, NO_MOCK_PLC);
 	const before = { url: process.env.MFS_EMULATOR_URL, limit: process.env.MFS_EMULATOR_TIMEOUT_MS };
 	let silent: Server;
 
@@ -229,6 +237,8 @@ test.describe('a Mock PLC that does not answer', () => {
 // The start reaches the Mock PLC and is carried out, but its answer is lost on the way back. The fixture chose
 // the run token itself, so the scenario is still its own to stop.
 test.describe('a start that was carried out but not answered', () => {
+	// These set the address themselves, which would undo the fixture's skip: said here instead.
+	test.skip(!api, NO_MOCK_PLC);
 	const before = { url: process.env.MFS_EMULATOR_URL, limit: process.env.MFS_EMULATOR_TIMEOUT_MS };
 	let proxy: Server;
 
