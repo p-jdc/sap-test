@@ -3,10 +3,21 @@
 // joined in code, so that a language can order them its own way. `{name}` in a text marks where a
 // page puts a link (segments in catalogue.ts).
 import type { Recorder } from '../types.js';
+import type { StepState } from '../process-view.js';
+import type { ProcessStepKind, StepDifference } from '../signavio.js';
 import type { ImportedFile, UftTarget } from '../uft.js';
 import { cap, ended, targetEn, valueEn, type Target, type Value } from './grammar.js';
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+const PROCESS_KIND = {
+	task: 'Task',
+	subprocess: 'Sub-process',
+	gateway: 'Decision',
+	start: 'Start',
+	end: 'End',
+	event: 'Event'
+} satisfies Record<ProcessStepKind, string>;
 
 const CODEGEN_CHECK =
 	'In the recorder’s toolbar at the top of the browser window, pick one of the “Assert” buttons (text, value or visibility), then click what the test should verify.';
@@ -36,7 +47,11 @@ export const en = {
 		allTests: 'all tests',
 		playwrightResult: 'Playwright result',
 		playwrightResultTitle: "This test case in Playwright's HTML report",
-		line: (line: number) => `Line ${line}: `
+		line: (line: number) => `Line ${line}: `,
+		range: (from: number, to: number, total: number) => `${from}–${to} of ${total}`,
+		previous: 'Previous',
+		next: 'Next',
+		search: 'Search'
 	},
 
 	status: {
@@ -871,7 +886,6 @@ export const en = {
 		on: (server: string) => `Manual and Gherkin tests on ${server}`,
 		searchPlaceholder: 'Part of the name, or the ID',
 		searchName: 'Search tests by name or ID',
-		search: 'Search',
 		none: 'No manual or Gherkin test matches.',
 		selectAll: 'Select all on this page',
 		kind: 'Kind',
@@ -879,9 +893,6 @@ export const en = {
 		open: 'Open in Octane',
 		gherkin: 'Gherkin',
 		manual: 'Manual',
-		range: (from: number, to: number, total: number) => `${from}–${to} of ${total}`,
-		previous: 'Previous',
-		next: 'Next',
 		saveIn: 'Save the tests in',
 		replace: 'Replace them with the test as it is in Octane now',
 		tooMany: (n: number) => `At most ${n} tests at a time: unselect some.`,
@@ -890,5 +901,198 @@ export const en = {
 		/** `{name}` is where the page puts the test's name. */
 		importedLine: (r: { id: string; spec: string; plan: string; technical: boolean }) =>
 			`{name} (${r.id}): plan ${r.plan}, test ${r.technical ? 'file ' : ''}${r.spec}`
+	},
+
+	/** A process from Signavio and its steps: what Processes and the Signavio page share. */
+	process: {
+		kind: PROCESS_KIND,
+		unnamed: (kind: ProcessStepKind) => `(${PROCESS_KIND[kind].toLowerCase()} without a label)`,
+		/** A step without a label where the flow goes on to it: "the decision". */
+		theKind: (kind: ProcessStepKind) => `the ${PROCESS_KIND[kind].toLowerCase()}`,
+		nextStep: 'the next step',
+		facts: {
+			system: 'IT system',
+			reads: 'Reads',
+			writes: 'Writes',
+			data: 'Data',
+			note: 'Note',
+			calls: 'Calls the process'
+		},
+		note: {
+			passed: 'Passed',
+			failed: 'Failed',
+			open: 'Not run yet',
+			gap: 'No test',
+			plain: ''
+		} satisfies Record<StepState, string>,
+		nodeTests: (n: number) => `${n} tests`,
+		open: 'Open in Signavio',
+		imported: 'Imported processes',
+		process: 'Process',
+		whole: 'Tests for the process as a whole'
+	},
+
+	processes: {
+		/** `{signavio}` is the link to the Signavio page, named by its title. */
+		technical:
+			'The processes imported from Signavio, drawn by the app from their steps and connections (not with the positions of Signavio\'s editor). A step shows the tests whose annotation of type "signavio" names its BPMN ID, with each test\'s latest result. The line to copy for a step is on the {signavio} page.',
+		/** `{signavio}` is the link to the Signavio page, named "Signavio". */
+		plain:
+			'Which steps of a process have a test, and how those tests went last time. The processes come from {signavio}; a task marked "No test" is a gap.',
+		emptyTitle: 'No process imported yet',
+		emptyText: 'Import the processes you test from Signavio; they show up here with their steps.',
+		openSignavio: 'Open Processes from Signavio',
+		withTest: 'Tasks with a test',
+		latest: 'Latest results',
+		show: (name: string) => `Show ${name}`,
+		tasksOf: (n: number, of: number) => `${n} of ${of}`,
+		gaps: (n: number) => plural(n, 'gap'),
+		noTest: 'No test linked',
+		failed: (n: number) => `${plural(n, 'test')} failed`,
+		notRun: (n: number) => `${plural(n, 'test')} not run yet`,
+		allPassed: 'All passed',
+		revision: (revision: string, when: string) => `Revision ${revision}, ${when}`,
+		legend: 'What the colours mean',
+		runNone: 'No test is linked to this process yet',
+		runAll: 'Runs every test linked to this process or to one of its steps',
+		run: (n: number) => `Run its ${plural(n, 'test')}`,
+		plan: 'Plan:',
+		completePlan: 'Let the planner complete this plan',
+		writeTests: 'Write tests from this plan',
+		rewriteHint:
+			'For admins: replaces the plan with one written from the diagram as it is imported now',
+		rewrite: 'Write plan again',
+		write: 'Write plan',
+		writeHint: (scenarios: number) =>
+			`A plan to start from in sap-tests/specs: ${plural(scenarios, 'scenario')}, one per path through the diagram, with the tasks as steps. Screens, data and expected results are added by exploring the system.`,
+		rewriteConfirm:
+			'Write the plan again from the diagram? What was added to it by hand or by the planner is lost.',
+		kept: (file: string) => `The plan is there already and was kept: sap-tests/${file}.`,
+		wrote: (r: { replaced: boolean; file: string; scenarios: number }) =>
+			`${r.replaced ? 'Replaced' : 'Wrote'} sap-tests/${r.file} with ${plural(r.scenarios, 'scenario')}. Its steps are the diagram's tasks: read it and add what the system shows before tests are written from it.`,
+		state: {
+			passed: 'Every test linked to this step passed in its latest run.',
+			failed: 'A test linked to this step did not pass in its latest run.',
+			open: 'A test linked to this step has not run yet.',
+			gap: 'No test is linked to this task.',
+			plain: 'No test is linked to this step.'
+		} satisfies Record<StepState, string>,
+		runStep: (n: number): string => (n === 1 ? 'Run this test' : 'Run these tests'),
+		/** `{signavio}` is the link to the Signavio page, named by its title. */
+		toLink: "To link a test, copy the step's line on the {signavio} page into the test.",
+		steps: 'Steps',
+		selectStep: (tasks: number, withTest: number) =>
+			`Select a step to see its tests. ${plural(tasks, 'task')}, ${withTest} with a test.`,
+		lost: 'Links to steps the process does not have',
+		elsewhere: 'Tests are linked to a process that is not imported, so they show on no drawing:',
+		/** `{signavio}` is the link to the Signavio page, named by its title. */
+		elsewhereFix: 'Import the process on the {signavio} page, or correct the link in the test.',
+		unlinked: (n: number) => `${n === 1 ? '1 test names' : `${n} tests name`} no process`
+	},
+
+	signavio: {
+		/** `{settings}` is the link to Settings. */
+		technical:
+			'Reads process models from SAP Signavio Process Manager through its API, signed in as the technical user from {settings}. A BPMN diagram is read from its BPMN 2.0 export into a list of steps, each with its BPMN ID, lane and connections. "Import" stores the export and the steps in the app\'s database; importing again replaces them and compares the steps by their BPMN ID. A test is linked to a step by a Playwright annotation of type "signavio" with the model ID, "#" and the step\'s BPMN ID; "Copy link" on an imported step gives that line. Nothing is written to Signavio.',
+		plain:
+			'Look up the processes modelled in SAP Signavio, see the steps of each one, and import those you test into the app. An imported process shows per step the tests linked to it and their latest result. Signavio stays the place where processes are changed: nothing is written back.',
+		notSetUp: (missing: string) =>
+			`The connection to Signavio is not set up yet${missing ? `: ${missing}` : ''}.`,
+		elsewhere:
+			'Tests are linked to a process that is not imported. Import it again, or correct the link in the test:',
+		importedSub: 'As they were in Signavio when they were imported',
+		revision: 'Revision',
+		steps: 'Steps',
+		lastChange: 'Last change',
+		actions: 'Actions',
+		by: (name: string) => `by ${name}`,
+		stepsTasks: (steps: number, tasks: number) =>
+			`${plural(steps, 'step')}, ${plural(tasks, 'task')}`,
+		tasksWithTest: (n: number, tasks: number) => `${n} of ${plural(tasks, 'task')} with a test`,
+		lostLinks: (n: number) => `${plural(n, 'link')} to a missing step`,
+		importedOnce: 'Imported once',
+		showImported: (name: string) => `Show the imported steps of ${name}`,
+		showSteps: 'Show steps',
+		removeName: (name: string) => `Remove ${name} from the app`,
+		remove: 'Remove',
+		removeConfirm: (name: string) => `Remove "${name}" from the app? Nothing changes in Signavio.`,
+		/** What an import changed, in one line; empty when it changed nothing. */
+		changeSummary: (n: { added: number; removed: number; changed: number }) =>
+			[
+				n.added > 0 && `${plural(n.added, 'step')} added`,
+				n.removed > 0 && `${n.removed} removed`,
+				n.changed > 0 && `${n.changed} changed`
+			]
+				.filter(Boolean)
+				.join(', '),
+		/** The two revisions an import lies between: "revision 5 to 7". */
+		revisions: (from: number | string, to: number | string) =>
+			from === to ? `revision ${to}` : `revision ${from} to ${to}`,
+		differs: {
+			name: 'name',
+			kind: 'kind',
+			lane: 'lane',
+			flow: 'connections',
+			details: 'description, attributes or data'
+		} satisfies Record<StepDifference, string>,
+		models: 'Models in Signavio',
+		workspaceOn: (server: string) => `The workspace on ${server}`,
+		searchPlaceholder: 'Part of the name',
+		searchName: 'Search models by name',
+		backToFolders: 'Back to the folders',
+		matching: (text: string) => `Models that match "${text}"`,
+		folder: 'Folder',
+		workspace: 'Workspace',
+		folders: 'Folders',
+		noMatch: 'No model matches.',
+		openFolder: 'Open a folder to see its models.',
+		empty: 'This folder is empty.',
+		noModels: 'No models directly in this folder.',
+		model: 'Model',
+		type: 'Type',
+		changed: 'Changed',
+		importedAt: (revision: number | string) => `Imported at revision ${revision}`,
+		notBpmn: 'Not a BPMN diagram',
+		showStepsOf: (name: string) => `Show the steps of ${name}`,
+		importedFirst: (r: { name: string; revision?: number | string; steps: number }) =>
+			`Imported "${r.name}"${r.revision === undefined ? '' : ` at revision ${r.revision}`}: ${plural(r.steps, 'step')}.`,
+		/** `revisions` is "revision 5 to 7", or empty when Signavio gave no revision numbers. */
+		importedAgain: (name: string, revisions: string, summary: string) =>
+			`Imported "${name}" again${revisions ? ` (${revisions})` : ''}: ${summary}.`,
+		noChange: (name: string) => `Imported "${name}" again: no step changed.`,
+		added: 'Added:',
+		removed: 'Removed:',
+		changedStep: 'Changed:',
+		isNow: (was: string, now: string) => `${was} is now ${now}`,
+		toCheck: 'Tests to check:',
+		stepsOf: (name: string) => `Steps of ${name}`,
+		asImported: 'As imported',
+		inSignavio: 'In Signavio now',
+		tasks: (n: number) => plural(n, 'task'),
+		factsApp: (r: { revision: number | string; when: string; by?: string }) =>
+			`Revision ${r.revision}, imported ${r.when}${r.by ? ` by ${r.by}` : ''}.`,
+		factsSignavio: (revision: number | string, when: string) =>
+			`Revision ${revision}, changed ${when}.`,
+		inApp: (revision: number | string, when: string) =>
+			`In the app: revision ${revision}, imported ${when}.`,
+		importAgain: 'Import again',
+		/** `revisions` is "revision 5 to 7", or empty. */
+		lastChangeBrought: (revisions: string) =>
+			`What the last change brought${revisions ? ` (${revisions})` : ''}:`,
+		lostSteps:
+			'Tests are linked to steps this process does not have, for example because they were removed in Signavio:',
+		copied: (onClipboard: boolean, name: string) =>
+			`${onClipboard ? 'Copied the link' : 'The link'} for "${name}". It goes into the test between the title and the function:`,
+		number: 'No.',
+		step: 'Step',
+		kind: 'Kind',
+		lane: 'Lane',
+		goesOn: 'Goes on to',
+		inside: (name: string) => `in ${name}`,
+		aSubprocess: 'a sub-process',
+		copyName: (title: string) => `Copy the link for ${title}`,
+		copyHint: 'Copy the line that links a test to this step',
+		copy: 'Copy link',
+		notLinkable: 'Cannot be linked: its ID has characters a link does not take'
 	}
 };
