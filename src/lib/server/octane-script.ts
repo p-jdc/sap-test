@@ -35,6 +35,7 @@ export function parseManualScript(name: string, script: string): ParsedScript {
 	for (const raw of script.split(/\r?\n/)) {
 		const line = raw.trim();
 		if (!line) continue;
+		// oxlint-disable-next-line secure-coding/no-redos-vulnerable-regex -- (.*)$ takes the rest of the line whatever comes before it: one pass
 		const step = /^-\s*(\?|@)?\s*(.*)$/.exec(line);
 		const last = steps.at(-1);
 		if (!step) {
@@ -62,7 +63,9 @@ export function parseManualScript(name: string, script: string): ParsedScript {
 	return { scenarios: [{ name, steps, examples: [] }], calls };
 }
 
+// oxlint-disable-next-line secure-coding/no-redos-vulnerable-regex -- (.*)$ takes the rest of the line whatever comes before it: one pass
 const SCENARIO = /^(Scenario Outline|Scenario Template|Scenario|Example):\s*(.*)$/;
+// oxlint-disable-next-line secure-coding/no-redos-vulnerable-regex -- (.*)$ takes the rest of the line whatever comes before it: one pass
 const STEP = /^(Given|When|Then|And|But|\*)\s+(.*)$/;
 
 /**

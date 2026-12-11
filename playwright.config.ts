@@ -59,14 +59,19 @@ export default defineConfig({
 				DEV_HTTP: '1',
 				PREVIEW_PORT: '4181',
 				TEST_APP_AUTH: 'passkey',
+				// oxlint-disable-next-line secure-coding/no-hardcoded-credentials -- fixed token of the local e2e server, not a secret
 				TEST_APP_SETUP_TOKEN: 'e2e-setup-token-0123456789abcdef',
 				TEST_APP_RECOVERY: 'on',
+				// oxlint-disable-next-line secure-coding/no-hardcoded-credentials -- fixed token of the local e2e server, not a secret
 				TEST_APP_RECOVERY_TOKEN: 'e2e-recovery-token-0123456789abcdef'
 			}
 		}
 	],
 	use: {
 		baseURL: 'http://localhost:4180',
+		// A failed test leaves a trace (the page at each step, its requests and console) under test-results/,
+		// which CI uploads: a failure that happens once can then be explained without happening again.
+		trace: 'retain-on-failure',
 		launchOptions: executablePath ? { executablePath } : {}
 	}
 });

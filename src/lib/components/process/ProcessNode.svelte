@@ -1,17 +1,12 @@
 <script lang="ts">
 	import { Handle, Position, type NodeProps } from '@xyflow/svelte';
+	import { t } from '#lib/client/view.svelte.js';
 	import { STEP_HEIGHT, STEP_WIDTH } from '#lib/shared/process-view.js';
 	import type { ProcessNodeData } from './types';
 
 	let { data, selected }: NodeProps & { data: ProcessNodeData } = $props();
 
-	const NOTE = {
-		passed: 'Passed',
-		failed: 'Failed',
-		open: 'Not run yet',
-		gap: 'No test',
-		plain: ''
-	} as const;
+	const note = $derived(t().process.note[data.state]);
 </script>
 
 <Handle type="target" position={Position.Left} />
@@ -21,9 +16,9 @@
 	style:--height="{STEP_HEIGHT}px"
 >
 	<span class={['name', !data.step.name && 'unnamed']}>{data.title}</span>
-	{#if NOTE[data.state]}
+	{#if note}
 		<span class="note">
-			{NOTE[data.state]}{data.tests > 1 ? ` · ${data.tests} tests` : ''}
+			{note}{data.tests > 1 ? ` · ${t().process.nodeTests(data.tests)}` : ''}
 		</span>
 	{/if}
 </div>

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { z } from 'zod';
-import type { HealerState, RunState } from '#lib/shared/types.js';
+import type { HealerState, RunState, StepChange } from '#lib/shared/types.js';
 import type { ToolInput } from './healer-rules.js';
 
 // paths.ts reads TEST_APP_DATA_DIR and SAP_TESTS_DIR when it is first imported, so each test gets
@@ -32,7 +32,12 @@ const file = (name: string) => join(tests, 'tests', name);
 
 type Original = { before: string | null; after?: string | null };
 
-function saved(state: Partial<HealerState>, originals?: Record<string, Original>) {
+/** A saved state; `raw` is written as it is, for changed steps this version would not write. */
+function saved(
+	state: Partial<HealerState>,
+	originals?: Record<string, Original>,
+	raw: { changedSteps?: object[] } = {}
+) {
 	const full: HealerState = {
 		runId: RUN,
 		testId: TEST,
@@ -44,7 +49,7 @@ function saved(state: Partial<HealerState>, originals?: Record<string, Original>
 		changes: [{ file: 'x', diff: 'd' }],
 		...state
 	};
-	writeFileSync(join(runDir, 'healer', `${TEST}.json`), JSON.stringify(full));
+	writeFileSync(join(runDir, 'healer', `${TEST}.json`), JSON.stringify({ ...full, ...raw }));
 	if (originals)
 		writeFileSync(join(runDir, 'healer', `${TEST}.originals.json`), JSON.stringify(originals));
 }
@@ -123,6 +128,37 @@ describe('continuedRepair', () => {
 	test('starts afresh after a discard', () => {
 		saved({ discarded: true }, { [file('a.ts')]: { before: 'B0', after: 'H1' } });
 		expect(healer.continuedRepair(RUN, TEST).size).toBe(0);
+	});
+});
+
+describe('what a repair changed in the steps', () => {
+	const save: StepChange = {
+		change: 'added',
+		n: 2,
+		now: {
+			kind: 'action',
+			action: 'click',
+			locator: { kind: 'role', display: "getByRole('button', { name: 'Save' })" }
+		}
+	};
+
+	test('is read back as data and in English, and an entry that cannot be read is left out', () => {
+		const unknown = { change: 'added', n: 3, now: { kind: 'teleport', action: 'beam' } };
+		saved({ stepChanges: ['New step 2: Click the “Save” button', 'New step 3: Beam'] }, undefined, {
+			changedSteps: [save, unknown]
+		});
+		const state = healer.healingState(RUN, TEST);
+		expect(state?.changedSteps).toEqual([save]);
+		expect(state?.stepChanges).toEqual(['New step 2: Click the “Save” button', 'New step 3: Beam']);
+		// The rest of the repair is there to discard or run.
+		expect(state?.changes).toEqual([{ file: 'x', diff: 'd' }]);
+	});
+
+	test('of a repair saved before the steps were kept as data, shows its English sentences', () => {
+		saved({ stepChanges: ['Step removed: Wait for the list'] });
+		const state = healer.healingState(RUN, TEST);
+		expect(state?.stepChanges).toEqual(['Step removed: Wait for the list']);
+		expect(state?.changedSteps).toBeUndefined();
 	});
 });
 

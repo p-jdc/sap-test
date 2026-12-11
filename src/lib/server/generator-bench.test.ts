@@ -60,6 +60,14 @@ describe('planScenarios', () => {
 			{ number: '1.2', title: 'demo kit: remove a product', steps: 1, expectations: 1 }
 		]);
 	});
+
+	test('reads the scenarios of a plan saved with Windows line endings', () => {
+		const titles = planScenarios(PLAN.replaceAll('\n', '\r\n')).map((s) => [s.number, s.title]);
+		expect(titles).toEqual([
+			['1.1', 'demo kit: add a product'],
+			['1.2', 'demo kit: remove a product']
+		]);
+	});
 });
 
 const TEST = `import { expect, test } from '../../../sap-plugin';

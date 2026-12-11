@@ -2,12 +2,13 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import PlannerPanel from '#lib/components/PlannerPanel.svelte';
+	import Sentence from '#lib/components/Sentence.svelte';
 	import SettingsLink from '#lib/components/SettingsLink.svelte';
 	import { flowHref, recorderHref, settingsHref, testsHref } from '#lib/client/links.js';
 	import { errorMessage } from '#lib/client/run-actions.js';
-	import { view } from '#lib/client/view.svelte.js';
-	import { RECORDER_LABEL, specName } from '#lib/shared/format.js';
-	import { HOW_TO_CHECK, nextName } from '#lib/shared/recording.js';
+	import { t, view } from '#lib/client/view.svelte.js';
+	import { specName } from '#lib/shared/format.js';
+	import { nextName } from '#lib/shared/recording.js';
 	import { getEnvStatus, getSpecs } from '#lib/remote/specs.remote.js';
 	import { getRecorder, startRecorder, stopRecorder } from '#lib/remote/recorder.remote.js';
 
@@ -36,9 +37,10 @@
 			.toSorted((a, b) => Number(!!a.optional) - Number(!!b.optional))
 			.flatMap((system) =>
 				system.record.map((target) => {
-					const kind = target.recorder === 'web' ? '' : ` · ${RECORDER_LABEL[target.recorder]}`;
+					const kind = target.recorder === 'web' ? '' : ` · ${t().recorder.kinds[target.recorder]}`;
 					// Two folders with the same recorder are told apart by the folder.
-					const shared = system.record.filter((t) => t.recorder === target.recorder).length > 1;
+					const shared =
+						system.record.filter((other) => other.recorder === target.recorder).length > 1;
 					return {
 						system,
 						target,
@@ -49,7 +51,7 @@
 			)
 	);
 	let chosen = $state<string | null>(null);
-	const current = $derived(targets.find((t) => t.target.folder === chosen) ?? targets[0]);
+	const current = $derived(targets.find((option) => option.target.folder === chosen) ?? targets[0]);
 
 	let name = $state('');
 	let url = $state('');
@@ -68,8 +70,8 @@
 	);
 	$effect(() => {
 		if (!recording) return;
-		const t = setInterval(() => void rec.refresh(), 1000);
-		return () => clearInterval(t);
+		const timer = setInterval(() => void rec.refresh(), 1000);
+		return () => clearInterval(timer);
 	});
 
 	const has = (n: string) => env.current?.vars.find((v) => v.name === n)?.set ?? false;
@@ -102,7 +104,7 @@
 		const folder = savedFolder;
 		name = againName;
 		const same = targets.find(
-			(t) => t.target.folder === folder || t.target.noLoginFolder === folder
+			(option) => option.target.folder === folder || option.target.noLoginFolder === folder
 		);
 		if (same) {
 			chosen = same.target.folder;
@@ -137,19 +139,25 @@
 	}
 </script>
 
+{#snippet settings()}<a href={settingsHref()}>{t().recorder.settings}</a>{/snippet}
+{#snippet stepsLink()}{#if savedKey}<a href={flowHref(savedKey)}>
+			{t().recorder.stepsLink}
+		</a>{/if}{/snippet}
+{#snippet testsLink()}<a href={testsHref(saved ? { q: specName(saved) } : {})}>
+		{t().recorder.testsLink}
+	</a>{/snippet}
+
 <div class="page-head">
-	<ui5-title level="H2">
-		{way === 'plan' ? 'Plan a test' : way === 'write' ? 'Write tests from a plan' : 'Record a test'}
-	</ui5-title>
-	<ui5-segmented-button onselection-change={onWay} accessible-name="How to create the test">
+	<ui5-title level="H2">{t().recorder.title(way)}</ui5-title>
+	<ui5-segmented-button onselection-change={onWay} accessible-name={t().recorder.how}>
 		<ui5-segmented-button-item data-value="record" selected={way === 'record' || undefined}>
-			Record it yourself
+			{t().recorder.wayRecord}
 		</ui5-segmented-button-item>
 		<ui5-segmented-button-item data-value="plan" selected={way === 'plan' || undefined}>
-			Let the AI plan it
+			{t().recorder.wayPlan}
 		</ui5-segmented-button-item>
 		<ui5-segmented-button-item data-value="write" selected={way === 'write' || undefined}>
-			Let the AI write tests
+			{t().recorder.wayWrite}
 		</ui5-segmented-button-item>
 	</ui5-segmented-button>
 </div>
@@ -165,102 +173,80 @@
 {:else}
 	<ui5-message-strip design="Information" hide-close-button>
 		{#if view.technical}
-			The systems and their folders come from <span class="mono">sap-tests/systems.json</span>.
-			Fiori / UI5 records with the recorder in <span class="mono">sap-tests/sap-plugin</span> on
-			stock Playwright: UI5 itself describes each control, so the test names a row by its data and
-			not by its position. WebGUI (a folder named <span class="mono">webgui</span>) records with
-			<span class="mono">codegen</span> from the Playwright-SAP recorder (guide §4.4); the systems
-			that do not sign in with SAP's login, such as Ariba, with Playwright's own
-			<span class="mono">codegen</span>. Either way the recorded test runs on stock Playwright. The
-			browser opens on the machine that runs this app, so record from a local install. Fiori and
-			WebGUI log in automatically with the system's credentials from
-			<a href={settingsHref()}>Settings</a> or <span class="mono">sap-tests/.env</span>. Other
-			systems start with the session the last test run saved for them; without one you sign in by
-			hand, and then delete the sign-in steps from the test.
+			<Sentence text={t().recorder.technical} parts={{ settings }} />
 		{:else}
-			Show the app once what to do, and it can repeat it as a test. How it works:
+			{t().recorder.intro}
 			<ol class="how">
-				<li>Pick the system and give the test a name.</li>
-				<li>
-					Press “Start recording”. A browser window opens on this computer and logs in to SAP for
-					you (other systems, such as Ariba, start signed in once a test run has signed in to them;
-					until then you sign in yourself).
-				</li>
-				<li>
-					Do the task as you normally would. Every click and entry is written down; for Fiori a red
-					“Recording” mark at the top of the page counts them.
-				</li>
-				<li>Have the test check at least one result; the note below says how.</li>
-				<li>Close the browser window when you are done. The test is saved.</li>
+				{#each t().recorder.steps as step, n (n)}<li>{step}</li>{/each}
 			</ol>
 		{/if}
 	</ui5-message-strip>
 	{#if !recording}
 		<ui5-message-strip design="Critical" hide-close-button class="check-first">
-			<strong>Record at least one check.</strong>
-			A test without a check only shows that the clicks went through. It proves nothing about the result,
-			such as the order number or the message SAP showed. {HOW_TO_CHECK[
-				current?.target.recorder ?? 'ui5'
-			]}
+			<strong>{t().recorder.checkFirstTitle}</strong>
+			{t().recorder.checkFirst}
+			{t().recorder.howToCheck[current?.target.recorder ?? 'ui5']}
 		</ui5-message-strip>
 	{/if}
 
 	<ui5-card class="form-card">
 		<div class="form">
-			<ui5-label for="target" show-colon>System</ui5-label>
+			<ui5-label for="target" show-colon>{t().recorder.system}</ui5-label>
 			<ui5-select
 				id="target"
 				onchange={(e: CustomEvent<{ selectedOption: HTMLElement }>) =>
 					(chosen = e.detail.selectedOption.dataset.value ?? null)}
 			>
-				{#each targets as t (t.target.folder)}
+				{#each targets as option (option.target.folder)}
 					<ui5-option
-						data-value={t.target.folder}
-						selected={t.target.folder === current?.target.folder || undefined}
+						data-value={option.target.folder}
+						selected={option.target.folder === current?.target.folder || undefined}
 					>
-						{t.label}{view.technical && !t.shared ? ` (tests/${t.target.folder})` : ''}
+						{option.label}{view.technical && !option.shared
+							? ` (tests/${option.target.folder})`
+							: ''}
 					</ui5-option>
 				{/each}
 			</ui5-select>
 
-			<ui5-label for="name" required show-colon>Name of the test</ui5-label>
+			<ui5-label for="name" required show-colon>{t().recorder.name}</ui5-label>
 			<ui5-input
 				id="name"
 				value={name}
-				placeholder="create sales order"
+				placeholder={t().recorder.namePlaceholder}
 				oninput={(e: Event) => (name = (e.target as HTMLInputElement).value)}
 			></ui5-input>
 
 			{#if canSkipLogin}
-				<ui5-label for="nologin" show-colon>Without login</ui5-label>
+				<ui5-label for="nologin" show-colon>{t().recorder.withoutLogin}</ui5-label>
 				<div class="row">
 					<ui5-switch
 						id="nologin"
 						checked={noLogin || undefined}
 						onchange={(e: Event) => (noLogin = (e.target as HTMLInputElement).checked)}
 					></ui5-switch>
-					<span class="muted">For a page that needs no SAP login, such as a demo app</span>
+					<span class="muted">{t().recorder.withoutLoginHint}</span>
 				</div>
 			{/if}
 
-			<ui5-label for="url" show-colon>Start page</ui5-label>
+			<ui5-label for="url" show-colon>{t().recorder.startPage}</ui5-label>
 			<ui5-input
 				id="url"
 				value={url}
 				placeholder={withoutLogin
-					? 'https://… the page to record'
+					? t().recorder.pageToRecord
 					: view.technical
-						? signsIn
-							? `defaults to ${current?.system.env.url} (same host only)`
-							: `defaults to ${current?.system.env.url}`
-						: 'Optional: leave empty to start on the usual start page'}
+						? t().recorder.defaultsTo(current?.system.env.url, signsIn)
+						: t().recorder.usualStart}
 				oninput={(e: Event) => (url = (e.target as HTMLInputElement).value)}
 			></ui5-input>
 
 			<span></span>
 			<div class="row">
 				{#if recording}
-					<ui5-button icon="stop" design="Negative" onclick={stop}> Stop recording </ui5-button>
+					<ui5-button icon="stop" design="Negative" onclick={stop}>
+						{t().recorder.stop}
+					</ui5-button>
 				{:else}
 					<ui5-button
 						icon="record"
@@ -268,20 +254,20 @@
 						onclick={start}
 						disabled={!name.trim() || !ready || undefined}
 					>
-						Start recording
+						{t().recorder.start}
 					</ui5-button>
 				{/if}
 				{#if !ready && env.current}
 					<span class="muted">
 						{#if withoutLogin}
-							Enter the start page to record.
+							{t().recorder.enterStartPage}
 						{:else}
-							The connection to this system is not set up yet.
+							{t().recorder.notSetUp}
 							<SettingsLink />
 						{/if}
 					</span>
 				{:else if !name.trim() && !recording}
-					<span class="muted">Give the test a name first.</span>
+					<span class="muted">{t().recorder.nameFirst}</span>
 				{/if}
 			</div>
 		</div>
@@ -295,56 +281,44 @@
 		{@const status = rec.current.status}
 		{#if status === 'recording'}
 			<ui5-message-strip design="Information" hide-close-button>
-				Recording. Do your task in the browser window that opened, then close that window to save
-				the test. Before you close it, check at least one result. {HOW_TO_CHECK[
-					rec.current.recorder ?? 'ui5'
-				]}
+				{t().recorder.recording}
+				{t().recorder.howToCheck[rec.current.recorder ?? 'ui5']}
 			</ui5-message-strip>
 		{:else if status === 'saved'}
 			<ui5-message-strip design="Positive" hide-close-button>
-				Your test is saved.
+				{t().recorder.saved}
 				{#if savedKey}
-					<a href={flowHref(savedKey)}>Open its steps</a> to look at them and run it.
+					<Sentence text={t().recorder.openSteps} parts={{ steps: stepsLink }} />
 				{:else}
-					<a href={testsHref(saved ? { q: specName(saved) } : {})}>Find it under Tests</a> to look at
-					its steps and run it.
+					<Sentence text={t().recorder.findIt} parts={{ tests: testsLink }} />
 				{/if}
-				{#if view.technical}Clean it up with the AI assistant first (guide §4.7).{/if}
+				{#if view.technical}{t().recorder.cleanUp}{/if}
 			</ui5-message-strip>
 			{#if rec.current.checks === 0}
 				<ui5-message-strip design="Critical" hide-close-button class="no-check">
-					<strong>This recording has no check.</strong>
-					The test repeats your clicks and entries, but it does not look at any result, so it passes even
-					when SAP answers with something else. Record it again and check at least one result.
-					{HOW_TO_CHECK[rec.current.recorder ?? 'ui5']}
+					<strong>{t().recorder.noCheckTitle}</strong>
+					{t().recorder.noCheck}
+					{t().recorder.howToCheck[rec.current.recorder ?? 'ui5']}
 					<div class="row again">
 						<ui5-button icon="record" design="Emphasized" onclick={again}>
-							Record it again
+							{t().recorder.again}
 						</ui5-button>
-						<span class="muted">
-							The new recording is saved as “{againName}”; the one without a check stays under
-							Tests.
-						</span>
+						<span class="muted">{t().recorder.againAs(againName)}</span>
 					</div>
 				</ui5-message-strip>
 			{:else if rec.current.checks !== undefined}
 				<span class="muted checks">
-					{rec.current.checks === 1
-						? 'One check was recorded.'
-						: `${rec.current.checks} checks were recorded.`}
+					{t().recorder.checks(rec.current.checks)}
 				</span>
 			{/if}
 		{:else}
 			<ui5-message-strip design="Negative" hide-close-button>
-				The recording was not saved. This happens when the browser is closed before anything was
-				done; otherwise the details below say what went wrong.
+				{t().recorder.notSaved}
 			</ui5-message-strip>
 		{/if}
 		{#if view.technical || status === 'error'}
 			<ui5-panel
-				header-text="Technical log{view.technical && rec.current.file
-					? ` · ${rec.current.file}`
-					: ''}"
+				header-text={t().recorder.log(view.technical ? rec.current.file : undefined)}
 				collapsed={!view.technical || undefined}
 			>
 				<pre class="log">{rec.current.log.join('\n')}</pre>

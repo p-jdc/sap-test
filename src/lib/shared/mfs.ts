@@ -134,10 +134,13 @@ export function telegramChoices(sends: NonNullable<MfsSetup['sends']>): Telegram
 			codes: {}
 		};
 		choice.kinds.push(sent.kind);
-		if (sent.codeField)
-			choice.codes[sent.codeField] = [
-				...new Set([...(choice.codes[sent.codeField] ?? []), ...sent.codes])
-			];
+		const field = sent.codeField;
+		if (field) {
+			// The field name comes from the PLC's layout: a computed key in a literal stays an own property,
+			// even `__proto__`.
+			const before = Object.hasOwn(choice.codes, field) ? choice.codes[field] : undefined;
+			choice.codes = { ...choice.codes, [field]: [...new Set([...(before ?? []), ...sent.codes])] };
+		}
 		choices.set(sent.type, choice);
 	}
 	return [...choices.values()];

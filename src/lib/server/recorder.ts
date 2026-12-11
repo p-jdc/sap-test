@@ -200,7 +200,7 @@ const QUOTED = String.raw`'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"`;
  * the formatter (sap-plugin/record.mjs runs it). The locator part never crosses a statement's end.
  */
 const TYPED = new RegExp(
-	String.raw`^([ \t]*)await ((?:(?!;[ \t]*\n)[\s\S])*?)\.(?:fill|type|pressSequentially)\(\s*(${QUOTED})\s*,?\s*\);[ \t]*$`,
+	String.raw`^([ \t]*)await ((?:(?!;[ \t]*\n)[\s\S])*?)\.(?:fill|type|pressSequentially)\(\s*(${QUOTED})\s*(?:,\s*)?\);[ \t]*$`,
 	'gm'
 );
 /** Any step that types a text. */

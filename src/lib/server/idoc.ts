@@ -328,7 +328,7 @@ export function listSamples(): IdocSample[] {
 		.filter((file) => SAMPLE_NAME.test(file))
 		.map((name) => {
 			const xml = readFileSync(resolve(SAMPLES_DIR, name), 'utf8');
-			const comment = /<!--\s*([^]*?)-->/.exec(xml)?.[1];
+			const comment = /<!--([^]*?)-->/.exec(xml)?.[1]?.trimStart();
 			const first = comment
 				?.split(/(?<=\.)\s|:\s/)[0]
 				?.replaceAll(/\s+/g, ' ')

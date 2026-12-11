@@ -112,6 +112,9 @@ this file disagree, `sap-tests/CLAUDE.md` wins.
       catalog does not have. You cannot edit the catalog, so where `sap-tests/CLAUDE.md` says to add the missing
       entry, do this instead: do not write the test, and say in your report which entry is missing, with a
       description someone can set the data up from.
+    - A negative test (SAP refuses something) also does the same step once with valid data, so the refusal comes
+      from the value under test, and checks SAP's message number when the catalog entry gives it (`message`);
+      `tests/api/sales-order-negative.spec.ts` shows it for the API, with `odataError` instead of try/catch.
     - Other values the test types (quantities, texts) go into constants at the top of the file.
   - The test stands on its own: it opens the application itself. A test behind the SAP login calls
     `page.SAPLogin(…)` with the values from the environment, as tests/_reference/gold-standard.spec.ts does; under

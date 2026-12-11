@@ -319,6 +319,16 @@ describe('unfitToRun', () => {
 		["import '../../../../src/lib/server/paths';", /imports from/],
 		["import { x } from '../../_agents/seed.spec';", /imports from/],
 		["export * from 'child_process';", /imports from/],
+		["import {readFileSync}from 'node:fs';", /imports from 'node:fs'/],
+		[
+			"import fs, {\n  // re-export, import-free\n  readFileSync } from 'node:fs';",
+			/imports from 'node:fs'/
+		],
+		["import {/*import*/ readFileSync} from 'node:fs';", /imports from 'node:fs'/],
+		["import { a, // import.\n readFileSync } from 'node:fs';", /imports from 'node:fs'/],
+		["import fs /*export*/ from 'node:fs';", /imports from 'node:fs'/],
+		["import { readFileSync as export$ } from 'node:fs';", /imports from 'node:fs'/],
+		["import { readFileSync as importé } from 'node:fs';", /imports from 'node:fs'/],
 		["const fs = require('node:fs');", /require/],
 		["const m = await import('node:fs');", /dynamic/],
 		['const home = process.env.HOME;', /`process`/],
@@ -336,6 +346,13 @@ describe('unfitToRun', () => {
 		["test.describe.only('x', () => {});", /without its checks/]
 	])('will not run %s', (code, reason) => {
 		expect(unfitToRun(`${plugin}${code}`, at)).toMatch(reason);
+	});
+
+	test('reads a long file without an import source in one pass', () => {
+		// Before, each `import` scanned to the end of the file: 21 s for this one.
+		const started = performance.now();
+		expect(unfitToRun(`${plugin}${'import '.repeat(100_000)}`, at)).toBeUndefined();
+		expect(performance.now() - started).toBeLessThan(1000);
 	});
 });
 

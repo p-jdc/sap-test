@@ -79,6 +79,7 @@ function properties(node: XmlNode): { properties: Properties; patterns: string[]
 		const name = attribute(p, 'Name').toLowerCase();
 		if (!name) continue;
 		const value = children(p, 'Value')[0];
+		// oxlint-disable-next-line secure-coding/detect-object-injection -- the value is a string, which cannot replace a prototype
 		props[name] = text(value);
 		if (value && attribute(value, 'RegularExpression') === '1') patterns.push(name);
 	}
@@ -127,6 +128,7 @@ export function descriptive(
 		// are plain text; anything else that is special makes it a pattern.
 		const raw = arg.slice(at + 2);
 		const plain = raw.replaceAll(/\\([[\].()])/g, '$1');
+		// oxlint-disable-next-line secure-coding/detect-object-injection -- the value is a string, which cannot replace a prototype
 		props[name] = plain;
 		if (/[*+?^$|{}]/.test(raw.replaceAll(/\\./g, ''))) patterns.push(name);
 	}

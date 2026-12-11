@@ -1,10 +1,11 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import PlanEditor from '#lib/components/PlanEditor.svelte';
+	import Sentence from '#lib/components/Sentence.svelte';
 	import SettingsLink from '#lib/components/SettingsLink.svelte';
 	import { recorderHref, runHref } from '#lib/client/links.js';
 	import { errorMessage } from '#lib/client/run-actions.js';
-	import { view } from '#lib/client/view.svelte.js';
+	import { lang, t, view } from '#lib/client/view.svelte.js';
 	import { duration, when } from '#lib/shared/format.js';
 	import {
 		discardGeneratedTests,
@@ -20,6 +21,7 @@
 	import { askForReview } from '#lib/remote/review.remote.js';
 	import { getEnvStatus } from '#lib/remote/specs.remote.js';
 	import { askedText } from '#lib/shared/review-text.js';
+	import { describeStep } from '#lib/shared/step-text.js';
 	import type { GeneratorRuns } from '#lib/shared/types.js';
 
 	/**
@@ -36,7 +38,6 @@
 		session: wantedSession = null
 	}: { kind: 'plan' | 'write'; plan?: string | null; session?: string | null } = $props();
 	const writing = $derived(kind === 'write');
-	const who = $derived(writing ? 'generator' : 'planner');
 
 	const planner = getPlanner();
 	const env = getEnvStatus();
@@ -92,34 +93,32 @@
 	const ready = $derived(
 		(plan ? readPlan : !writing && !!flow.trim()) && (system !== NO_SIGN_IN || !!address.trim())
 	);
-	/** Which assistant holds the one session there can be. */
-	const busyWho = $derived(
+	/** Whether the generator holds the one session there can be, else the planner. */
+	const busyGenerator = $derived(
 		(planner.current?.sessions ?? []).find((s) => s.id === planner.current?.active)?.kind ===
 			'write'
-			? 'generator'
-			: 'planner'
 	);
 
 	// The session shown, while it works.
 	$effect(() => {
 		if (!working || !planning) return;
 		const watched = planning;
-		const t = setInterval(() => {
+		const timer = setInterval(() => {
 			void watched.refresh();
 		}, 2000);
 		return () => {
-			clearInterval(t);
+			clearInterval(timer);
 			void planner.refresh();
 		};
 	});
 	// The start button and the list, while any session works: also one that is not shown.
 	$effect(() => {
 		if (!busy) return;
-		const t = setInterval(() => {
+		const timer = setInterval(() => {
 			void planner.refresh();
 		}, 3000);
 		return () => {
-			clearInterval(t);
+			clearInterval(timer);
 		};
 	});
 
@@ -162,7 +161,7 @@
 
 	// The tests a generator session wrote, and what a person does with them after reading.
 	const tests = $derived(planning?.current?.tests ?? []);
-	const unread = $derived(tests.filter((t) => t.unread && t.code !== null));
+	const unread = $derived(tests.filter((one) => one.unread && one.code !== null));
 	let reviewing = $state(false);
 	let notice = $state<string | null>(null);
 
@@ -173,15 +172,16 @@
 		notice = null;
 		try {
 			// What counts as read is the code this page shows, by its hash.
-			const read = Object.fromEntries(tests.flatMap((t) => (t.hash ? [[t.file, t.hash]] : [])));
+			const read = Object.fromEntries(
+				tests.flatMap((one) => (one.hash ? [[one.file, one.hash]] : []))
+			);
 			if (action === 'run') {
 				const { id } = await runGeneratedTests({ id: session.id, read });
 				await goto(runHref(id));
 			} else if (action === 'keep') await keepGeneratedTests({ id: session.id, read });
 			else {
 				const { kept } = await discardGeneratedTests(session.id);
-				if (kept.length > 0)
-					notice = `Kept, because changed since the generator wrote it: ${kept.join(', ')}`;
+				if (kept.length > 0) notice = t().planner.kept(kept.join(', '));
 			}
 		} catch (e) {
 			error = errorMessage(e);
@@ -194,24 +194,13 @@
 	/** Whether a test that passed failed with its last expected value changed (can-fail.ts). */
 	function canFailText(ran: GeneratorRuns) {
 		if (ran.canFail === undefined) return '';
-		return ran.canFail
-			? ', and failed when its last expected value was changed'
-			: `, but it passed with the expected value in line ${ran.canFailLine} changed too: that assertion checks nothing`;
+		return ran.canFail ? t().planner.canFail : t().planner.checksNothing(ran.canFailLine);
 	}
 	/** What the generator's own runs of a test showed, beside its file name. */
 	function ranText(ran: GeneratorRuns | undefined) {
 		if (ran === undefined) return '';
-		if (ran.changed) return ' · written again after the generator ran it: this code has not run';
-		const runs = ran.runs > 1 ? ` (${ran.runs} runs)` : '';
-		return ` · ${ran.last ?? 'not finished'} in the generator's own run${runs}${canFailText(ran)}`;
-	}
-	/** What became of the tests once they were read, and who read them, with sign-in on. */
-	function reviewText(outcome: 'run' | 'kept' | 'discarded', by: string | undefined) {
-		if (outcome === 'discarded') return 'These tests were discarded.';
-		const reader = by ?? 'You';
-		return outcome === 'run'
-			? `${reader} read these tests and ran them.`
-			: `${reader} read these tests and kept them.`;
+		if (ran.changed) return t().planner.rewritten;
+		return t().planner.ran(ran.last, ran.runs) + canFailText(ran);
 	}
 	/** Who asked for a review of the tests while they are unread. */
 	const asked = $derived(planning?.current?.asked ?? null);
@@ -234,13 +223,10 @@
 			? Date.parse(session.finishedAt ?? new Date().toISOString()) - Date.parse(session.startedAt)
 			: 0
 	);
-	const statusText = {
-		running: 'working',
-		finished: 'finished',
-		failed: 'did not finish',
-		stopped: 'stopped'
-	};
 </script>
+
+{#snippet fromName()}<span class="mono">{session?.from}</span>{/snippet}
+{#snippet planName()}<span class="mono">{session?.plan}</span>{/snippet}
 
 {#snippet planToRead(confirmation: string)}
 	{#if planRead}
@@ -248,8 +234,7 @@
 		<div class="to-read">
 			{#if planRead.imported}
 				<ui5-message-strip design="Critical" hide-close-button>
-					This plan was imported (from Octane, UFT or Signavio): its text is what the source held,
-					not what a planner session or you wrote. Read it for lines that are no test steps.
+					{t().planner.imported}
 				</ui5-message-strip>
 			{/if}
 			<PlanEditor name={plan} mark={plan} />
@@ -267,35 +252,16 @@
 {/snippet}
 
 <ui5-message-strip design="Information" hide-close-button>
-	{#if writing}
-		Choose a plan you have read and corrected, and the AI generator walks through its scenarios in
-		the application, in a browser of its own, and writes one test for each. Where the app can keep a
-		test inside a boundary of the operating system (on macOS, for an application without sign-in),
-		the generator runs each test there and corrects it, and the app checks that a test which passed
-		fails when its last expected value is changed; elsewhere nothing runs. Either way someone who
-		reads test code reads them first, and until then they do not run in this app.
-		{#if view.technical}
-			The generator is the agent of
-			<span class="mono">.claude/agents/playwright-test-generator.md</span>; its tests go to
-			<span class="mono">sap-tests/tests</span>.
-		{/if}
-	{:else}
-		Describe a business process, and the AI planner clicks through the application in a browser of
-		its own and writes a test plan: the scenarios, their steps and what to check. It writes no test
-		code. You read the plan and correct it before a test is written from it. It can also start from
-		a plan that is there, for example one written from a Signavio process, and complete it.
-		{#if view.technical}
-			The planner is the agent of
-			<span class="mono">.claude/agents/playwright-test-planner.md</span>; its plans go to
-			<span class="mono">sap-tests/specs</span>.
-		{/if}
+	{writing ? t().planner.introWrite : t().planner.introPlan}
+	{#if view.technical}
+		<Sentence text={writing ? t().planner.introWriteTechnical : t().planner.introPlanTechnical} />
 	{/if}
 </ui5-message-strip>
 
 {#if problem}
 	<ui5-message-strip design="Critical" hide-close-button>
 		{problem}
-		{#if !on}<SettingsLink ask="Ask an admin to turn it on." />{/if}
+		{#if !on}<SettingsLink ask={t().planner.askAdmin} />{/if}
 	</ui5-message-strip>
 {/if}
 
@@ -307,7 +273,7 @@ either way, and the e2e test waits for this before it checks that no "off" messa
 >
 	<div class="form">
 		{#if writing}
-			<ui5-label for="write-plan" show-colon required>Plan</ui5-label>
+			<ui5-label for="write-plan" show-colon required>{t().planner.plan}</ui5-label>
 			{#if plans.length > 0}
 				<ui5-select
 					id="write-plan"
@@ -322,12 +288,12 @@ either way, and the e2e test waits for this before it checks that no "off" messa
 				</ui5-select>
 			{:else}
 				<span class="muted">
-					There is no plan in sap-tests/specs yet.
-					<a href={recorderHref('plan')}>Let the AI plan one</a>
+					{t().planner.noPlan}
+					<a href={recorderHref('plan')}>{t().planner.letAiPlan}</a>
 				</span>
 			{/if}
 		{:else if plans.length > 0}
-			<ui5-label for="plan-from" show-colon>Start from</ui5-label>
+			<ui5-label for="plan-from" show-colon>{t().planner.startFrom}</ui5-label>
 			<ui5-select
 				id="plan-from"
 				onchange={(e: CustomEvent<{ selectedOption: HTMLElement }>) => {
@@ -336,79 +302,71 @@ either way, and the e2e test waits for this before it checks that no "off" messa
 				}}
 			>
 				<ui5-option data-value={NO_PLAN} selected={plan === NO_PLAN || undefined}>
-					A description of the business process
+					{t().planner.fromDescription}
 				</ui5-option>
 				{#each plans as name (name)}
 					<ui5-option data-value={name} selected={plan === name || undefined}>
-						The plan {name}
+						{t().planner.fromPlan(name)}
 					</ui5-option>
 				{/each}
 			</ui5-select>
 		{/if}
 
-		<ui5-label for="plan-system" show-colon>Application</ui5-label>
+		<ui5-label for="plan-system" show-colon>{t().planner.application}</ui5-label>
 		<ui5-select
 			id="plan-system"
 			onchange={(e: CustomEvent<{ selectedOption: HTMLElement }>) =>
 				(system = e.detail.selectedOption.dataset.value ?? NO_SIGN_IN)}
 		>
 			<ui5-option data-value={NO_SIGN_IN} selected={system === NO_SIGN_IN || undefined}>
-				A page without sign-in
+				{t().planner.noSignIn}
 			</ui5-option>
 			{#each systems as s (s.id)}
 				<ui5-option data-value={s.id} selected={system === s.id || undefined}>
-					{s.title} (signed in)
+					{t().planner.signedIn(s.title)}
 				</ui5-option>
 			{/each}
 		</ui5-select>
 
 		<ui5-label for="plan-address" show-colon required={system === NO_SIGN_IN || undefined}>
-			Address
+			{t().planner.address}
 		</ui5-label>
 		<ui5-input
 			id="plan-address"
 			value={address}
-			placeholder={system === NO_SIGN_IN
-				? 'https://…'
-				: 'Optional: the page of the system to start from'}
+			placeholder={system === NO_SIGN_IN ? 'https://…' : t().planner.addressOptional}
 			oninput={(e: Event & { currentTarget: HTMLInputElement }) =>
 				(address = e.currentTarget.value)}
 		></ui5-input>
 
 		{#if writing}
-			<ui5-label for="write-scenarios" show-colon>Scenarios</ui5-label>
+			<ui5-label for="write-scenarios" show-colon>{t().planner.scenarios}</ui5-label>
 			<ui5-textarea
 				id="write-scenarios"
 				value={scenarios}
 				rows={2}
 				maxlength={2000}
-				placeholder="Optional: which scenarios of the plan, for example 1.1 and 1.3. Empty: all of them"
+				placeholder={t().planner.scenariosPlaceholder}
 				oninput={(e: Event & { currentTarget: HTMLTextAreaElement }) =>
 					(scenarios = e.currentTarget.value)}
 			></ui5-textarea>
 
-			{@render planToRead(
-				'I have read this plan, as shown here, and corrected what was wrong or missing'
-			)}
+			{@render planToRead(t().planner.readToWrite)}
 		{:else}
 			<ui5-label for="plan-flow" show-colon required={!plan || undefined}>
-				{plan ? 'Notes for the planner' : 'Business process'}
+				{plan ? t().planner.notes : t().planner.process}
 			</ui5-label>
 			<ui5-textarea
 				id="plan-flow"
 				value={flow}
 				rows={plan ? 2 : 4}
 				maxlength={4000}
-				placeholder={plan
-					? 'Optional: what the plan does not say, for example which customer and material to use'
-					: 'For example: add a product to the cart, change its quantity and check out as a guest'}
+				placeholder={plan ? t().planner.notesPlaceholder : t().planner.processPlaceholder}
 				oninput={(e: Event & { currentTarget: HTMLTextAreaElement }) =>
 					(flow = e.currentTarget.value)}
 			></ui5-textarea>
 			{#if plan}
-				{@render planToRead(
-					'I have read this plan, as shown here. The planner replaces it with the plan it completes'
-				)}
+				{@render planToRead(t().planner.readToComplete)}
 			{/if}
 		{/if}
 
@@ -420,9 +378,9 @@ either way, and the e2e test waits for this before it checks that no "off" messa
 				onclick={start}
 				disabled={!ready || busy || !!problem || undefined}
 			>
-				{writing ? 'Write the tests' : 'Plan the tests'}
+				{t().planner.start(writing)}
 			</ui5-button>
-			{#if busy}<span class="muted">The {busyWho} is working.</span>{/if}
+			{#if busy}<span class="muted">{t().planner.busy(busyGenerator)}</span>{/if}
 		</div>
 	</div>
 </ui5-card>
@@ -443,14 +401,18 @@ either way, and the e2e test waits for this before it checks that no "off" messa
 				<ui5-title level="H5">{session.target}</ui5-title>
 				{#if working}
 					<ui5-busy-indicator active size="S"></ui5-busy-indicator>
-					<span class="muted">working · {duration(elapsed)}</span>
+					<span class="muted">{t().ai.working(duration(elapsed, lang()))}</span>
 					<span class="spacer"></span>
-					<ui5-button design="Transparent" icon="stop" onclick={stop}>Stop the {who}</ui5-button>
+					<ui5-button design="Transparent" icon="stop" onclick={stop}>
+						{t().planner.stop(writing)}
+					</ui5-button>
 				{:else}
 					<span class="muted">
-						{statusText[session.status]} after {duration(elapsed)}{session.costUsd !== undefined
-							? ` · about $${session.costUsd.toFixed(2)}`
-							: ''}
+						{t().ai.after(
+							t().ai.status[session.status],
+							duration(elapsed, lang()),
+							session.costUsd
+						)}
 					</span>
 				{/if}
 			</div>
@@ -466,32 +428,15 @@ either way, and the e2e test waits for this before it checks that no "off" messa
 
 			{#if writing && !working && tests.length > 0}
 				{#if unread.length > 0}
-					{@const them = unread.length === 1 ? 'it' : 'them'}
-					{#if view.technical}
-						<ui5-message-strip design="Critical" hide-close-button>
-							The generator wrote {unread.length === 1 ? 'a test' : `${unread.length} tests`} that nobody
-							has read. Whether the generator ran {them} itself is shown beside the file; until you have
-							read {them}, {unread.length === 1 ? 'it runs' : 'they run'} nowhere in this app. Read the
-							code below, then run, keep or discard {them}.
-						</ui5-message-strip>
-					{:else}
-						<ui5-message-strip design="Critical" hide-close-button>
-							The AI wrote {unread.length === 1 ? 'a test' : `${unread.length} tests`}. Below is
-							what {unread.length === 1 ? 'it does' : 'each does'}, step by step. Before {unread.length ===
-							1
-								? 'it runs'
-								: 'they run'}, someone who reads test code has to read {them}, because tests run
-							with the test users' passwords. Until then {unread.length === 1
-								? 'it does'
-								: 'they do'} not run; all other tests do.
-						</ui5-message-strip>
-					{/if}
+					<ui5-message-strip design="Critical" hide-close-button>
+						{view.technical
+							? t().planner.unreadTechnical(unread.length)
+							: t().planner.unreadPlain(unread.length)}
+					</ui5-message-strip>
 					{#if asked}
 						<ui5-message-strip design="Information" hide-close-button data-review-asked>
-							{askedText(asked)}
-							{#if !view.technical}
-								Someone who reads code opens this page with “Technical details” on.
-							{/if}
+							{askedText(asked, lang())}
+							{#if !view.technical}{t().planner.codeReaderOpens}{/if}
 						</ui5-message-strip>
 					{/if}
 					<div class="row">
@@ -501,10 +446,10 @@ either way, and the e2e test waits for this before it checks that no "off" messa
 								disabled={reviewing || undefined}
 								onclick={() => review('run')}
 							>
-								I have read {them}: run
+								{t().planner.readRun(unread.length)}
 							</ui5-button>
 							<ui5-button disabled={reviewing || undefined} onclick={() => review('keep')}>
-								I have read {them}: keep without running
+								{t().planner.readKeep(unread.length)}
 							</ui5-button>
 						{/if}
 						{#if !asked}
@@ -514,7 +459,7 @@ either way, and the e2e test waits for this before it checks that no "off" messa
 								disabled={reviewing || undefined}
 								onclick={ask}
 							>
-								Ask for a review
+								{t().ai.askReview}
 							</ui5-button>
 						{/if}
 						<ui5-button
@@ -522,12 +467,12 @@ either way, and the e2e test waits for this before it checks that no "off" messa
 							disabled={reviewing || undefined}
 							onclick={() => review('discard')}
 						>
-							Discard
+							{t().ai.discard}
 						</ui5-button>
 					</div>
 				{:else if session.review}
 					<ui5-message-strip design="Information" hide-close-button>
-						{reviewText(session.review, session.reviewedBy)}
+						{t().planner.reviewed(session.review, session.reviewedBy)}
 					</ui5-message-strip>
 				{/if}
 				{#each tests as test (test.file)}
@@ -535,18 +480,18 @@ either way, and the e2e test waits for this before it checks that no "off" messa
 						<summary class={[view.technical && 'mono']}>
 							{view.technical
 								? test.file
-								: (test.steps?.map((t) => t.title).join(', ') ??
+								: (test.steps?.map((one) => one.title).join(', ') ??
 									test.file.split('/').pop())}{test.code === null
-								? ' (removed)'
+								? t().planner.removed
 								: test.unread
-									? ' (not read yet)'
+									? t().planner.notRead
 									: ''}{view.technical ? ranText(test.ran) : ''}
 						</summary>
 						{#each test.steps ?? [] as described, n (n)}
 							<div class="steps" data-steps>
 								{#if (test.steps?.length ?? 0) > 1}<strong>{described.title}</strong>{/if}
 								<ol>
-									{#each described.steps as step, m (m)}<li>{step}</li>{/each}
+									{#each described.steps as step, m (m)}<li>{describeStep(step, lang())}</li>{/each}
 								</ol>
 							</div>
 						{/each}
@@ -558,36 +503,32 @@ either way, and the e2e test waits for this before it checks that no "off" messa
 			{#if !writing && session.plan && !working}
 				{#if planning?.current?.plan && session.from && !session.saved}
 					<ui5-message-strip design="Information" hide-close-button>
-						The planner started from <span class="mono">{session.from}</span> and did not save: the plan
-						is as it was.
+						<Sentence text={t().planner.startedFrom} parts={{ plan: fromName }} />
 					</ui5-message-strip>
 				{:else if planning?.current?.plan}
 					<ui5-message-strip design="Critical" hide-close-button>
 						{#if view.technical}
-							The plan is saved as <span class="mono">{session.plan}</span>. Nothing is committed
-							and no test exists yet: read it, correct what is wrong or missing with “Correct the
-							plan”, and only then have tests written from it.
+							<Sentence text={t().planner.savedTechnical} parts={{ plan: planName }} />
 						{:else}
-							The plan is saved, and no test exists yet. Read it, correct what is wrong or missing
-							with “Correct the plan”, and only then have tests written from it.
+							{t().planner.savedPlain}
 						{/if}
 					</ui5-message-strip>
 					<PlanEditor name={session.plan.split('/').pop() ?? ''} />
 					<div class="row">
 						<a href={recorderHref('write', session.plan.split('/').pop())}>
-							Read and corrected? Let the AI write tests from this plan
+							{t().planner.writeFromIt}
 						</a>
 					</div>
 				{:else}
 					<ui5-message-strip design="Information" hide-close-button>
-						The plan <span class="mono">{session.plan}</span> is no longer there.
+						<Sentence text={t().planner.gone} parts={{ plan: planName }} />
 					</ui5-message-strip>
 				{/if}
 			{/if}
 
 			{#if session.activity.length}
 				<details open={working || undefined}>
-					<summary>What the {who} did ({session.activity.length} steps)</summary>
+					<summary>{t().planner.did(writing, session.activity.length)}</summary>
 					<ol class="activity">
 						{#each session.activity as line, n (n)}<li>{line}</li>{/each}
 					</ol>
@@ -598,7 +539,7 @@ either way, and the e2e test waits for this before it checks that no "off" messa
 {/if}
 
 {#if sessions.length > 1}
-	<ui5-title level="H5">{writing ? 'Earlier sessions' : 'Earlier plans'}</ui5-title>
+	<ui5-title level="H5">{t().planner.earlier(writing)}</ui5-title>
 	<ul class="sessions">
 		{#each sessions as s (s.id)}
 			<li>
@@ -608,11 +549,11 @@ either way, and the e2e test waits for this before it checks that no "off" messa
 					aria-current={s.id === shown || undefined}
 					onclick={() => (picked = s.id)}
 				>
-					{when(s.startedAt)} · {s.target}
+					{when(s.startedAt, lang())} · {s.target}
 				</button>
 				<span class="muted">
-					{statusText[s.status]}{s.plan ? ` · ${s.plan}` : ''}{writing
-						? ` · ${s.tests?.length === 1 ? '1 test' : `${s.tests?.length ?? 0} tests`}`
+					{t().ai.status[s.status]}{s.plan ? ` · ${s.plan}` : ''}{writing
+						? ` · ${t().planner.tests(s.tests?.length ?? 0)}`
 						: ''}
 				</span>
 			</li>

@@ -1008,6 +1008,7 @@ export function parseHelpers(files: { file: string; source: string }[]): HelperM
 				ts.forEachChild(n, visit);
 			};
 			visit(body);
+			// oxlint-disable-next-line secure-coding/detect-object-injection -- the key is a function or variable name from the helpers in this repository
 			map[name] = { locator, isAction };
 		};
 		for (const stmt of sf.statements) {

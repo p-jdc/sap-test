@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { isIP } from '#lib/client/address.js';
 	import { authClient } from '#lib/client/auth.js';
+	import { t } from '#lib/client/view.svelte.js';
 	import { safeRedirect, signInTokens, tokensInFragment } from '#lib/shared/redirect.js';
 	import { replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -72,7 +73,7 @@
 		error = null;
 		try {
 			const result = await action();
-			if (result?.error) error = result.error.message ?? 'That did not work.';
+			if (result?.error) error = result.error.message ?? t().signin.failed;
 			else done();
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);
@@ -99,15 +100,15 @@
 
 <div class="signin">
 	<ui5-card>
-		<ui5-card-header slot="header" title-text="Sign in" subtitle-text="SAP Test Lab"
+		<ui5-card-header slot="header" title-text={t().signin.title} subtitle-text="SAP Test Lab"
 		></ui5-card-header>
 		<div class="card-body">
 			{#if byAddress}
 				<ui5-message-strip design="Critical" hide-close-button>
-					A passkey belongs to a name, not an address, so open the app as localhost.
+					{t().signin.byAddress}
 				</ui5-message-strip>
 				<ui5-button design="Emphasized" onclick={() => location.replace(byName)}>
-					Open as localhost
+					{t().signin.openLocalhost}
 				</ui5-button>
 			{:else if !info}
 				<ui5-busy-indicator active size="M"></ui5-busy-indicator>
@@ -119,14 +120,11 @@
 				{/if}
 				{#if (setup && info.setup) || (recover && info.recover)}
 					{#if setup && info.setup}
-						<p>Nobody is registered yet. Create the first account: it becomes the admin.</p>
+						<p>{t().signin.setup}</p>
 					{:else}
-						<p>
-							Recover admin access: this creates a new admin account with a new passkey. Remove the
-							old account afterwards under Settings → People.
-						</p>
+						<p>{t().signin.recover}</p>
 					{/if}
-					<ui5-label for="name" show-colon>Your name</ui5-label>
+					<ui5-label for="name" show-colon>{t().signin.yourName}</ui5-label>
 					<ui5-input
 						id="name"
 						value={name}
@@ -138,33 +136,30 @@
 						disabled={busy || !name.trim() || undefined}
 						onclick={() => register(info?.on && info.setup ? { setup, name } : { recover, name })}
 					>
-						Create a passkey
+						{t().signin.create}
 					</ui5-button>
 				{:else if invite && info.invite}
-					<p>Welcome, {info.invite}. Create a passkey to sign in to SAP Test Lab.</p>
+					<p>{t().signin.welcome(info.invite)}</p>
 					<ui5-button
 						design="Emphasized"
 						icon="key"
 						disabled={busy || undefined}
 						onclick={() => register({ invite })}
 					>
-						Create a passkey
+						{t().signin.create}
 					</ui5-button>
 				{:else}
 					{#if invite}
 						<ui5-message-strip design="Critical" hide-close-button>
-							This invite link is not valid any more. Ask an admin for a new one.
+							{t().signin.inviteInvalid}
 						</ui5-message-strip>
 					{:else if recover}
 						<ui5-message-strip design="Critical" hide-close-button>
-							This recovery link is not valid any more. Restart the app with TEST_APP_RECOVERY=on
-							for a new one, or with TEST_APP_RECOVERY=force while an admin still exists.
+							{t().signin.recoverInvalid}
 						</ui5-message-strip>
 					{/if}
 					{#if info.needsSetup}
-						<p>
-							Nobody is registered yet. The server's log shows a link to create the first account.
-						</p>
+						<p>{t().signin.needsSetup}</p>
 					{:else}
 						<ui5-button
 							design="Emphasized"
@@ -172,9 +167,9 @@
 							disabled={busy || undefined}
 							onclick={signInWithPasskey}
 						>
-							Sign in with a passkey
+							{t().signin.signIn}
 						</ui5-button>
-						<p class="muted">No passkey yet? Ask an admin for an invite link.</p>
+						<p class="muted">{t().signin.noPasskey}</p>
 					{/if}
 				{/if}
 			{/if}

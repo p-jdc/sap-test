@@ -80,4 +80,19 @@ describe('Mock PLC fault rules', () => {
 			{ type: 'STAT', kinds: ['status'], fields: ['device', 'status'], codes: {} }
 		]);
 	});
+
+	test('a code field named like a property of every object is a field like any other', () => {
+		const [choice] = telegramChoices([
+			{
+				kind: 'confirmation',
+				type: 'WTCO',
+				fields: ['__proto__'],
+				codeField: '__proto__',
+				codes: ['OK']
+			},
+			{ kind: 'scan', type: 'WTCO', fields: ['__proto__'], codeField: '__proto__', codes: ['NORD'] }
+		]);
+		expect(Object.getPrototypeOf(choice?.codes)).toBe(Object.prototype);
+		expect(choice?.codes).toEqual({ ['__proto__']: ['OK', 'NORD'] });
+	});
 });

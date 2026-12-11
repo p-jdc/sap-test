@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { HookCallback } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { z } from 'zod';
+import { describeStep } from '#lib/shared/step-text.js';
 import type { PlannerState } from '#lib/shared/types.js';
 import type { StaticCheck } from './static-check.js';
 
@@ -211,9 +212,16 @@ describe('the tests a generator session wrote', () => {
 		writeFileSync(join(root, A), code);
 		review.afterChange({ runId: ID, testId: review.GENERATED });
 		saved({ tests: [A] });
-		expect(planner.generatedTests(ID)[0]?.steps).toEqual([
-			{ title: 'adds a product', steps: [expect.stringMatching(/cart/i)] }
+		// The words of each step, from which the page writes the sentence in the person's language.
+		const steps = planner.generatedTests(ID)[0]?.steps;
+		expect(steps?.map((one) => one.title)).toEqual(['adds a product']);
+		expect(steps?.[0]?.steps.map((step) => describeStep(step))).toEqual([
+			expect.stringMatching(/cart/i)
 		]);
+		expect(steps?.[0]?.steps.map((step) => describeStep(step, 'de'))).toEqual([
+			expect.stringMatching(/^Öffne .*cart/)
+		]);
+		expect(steps?.[0]?.steps[0]).not.toHaveProperty('code');
 		expect(planner.settleGenerated(ID, 'kept', { [A]: sha(code) }, 'Ana Muster')).toEqual({
 			ok: true
 		});

@@ -321,6 +321,7 @@ export function beforeChange(owner: RepairOwner, abs: string) {
 	const key = Object.keys(record.files).find((k) => sameFile(k, abs)) ?? abs;
 	const known = record.files[key];
 	if (known) delete known.healer;
+	// oxlint-disable-next-line secure-coding/detect-object-injection -- the key is an absolute path, never __proto__
 	else record.files[key] = { before: hash(abs) };
 	write(records);
 }

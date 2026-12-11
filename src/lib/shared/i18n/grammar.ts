@@ -11,6 +11,9 @@
  * - `some`: something unnamed (`an element on the screen`).
  * - `said`: as the recorder wrote it, which no language rewrites.
  */
+/** A sentence with its full stop, for another one to follow. */
+export const ended = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
+
 export type Target =
 	| { noun: string; name?: string; of?: string }
 	| { quoted: string }

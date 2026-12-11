@@ -344,7 +344,6 @@ test('WebGUI stand-in: clicks and typing are recorded by SID and replay', async 
 
 // Two pages of one flow. Each page is a document of its own and numbers its steps from 1.
 const sidButton = (n: number) =>
-	// oxlint-disable-next-line secure-coding/no-xpath-injection -- HTML of a stand-in page; the rule takes the SID path for XPath
 	`<span lsdata='{"SID":"wnd[0]/usr/btn[${n}]"}'><button>Button ${n}</button></span>`;
 const twoPages: Flow = {
 	url: 'https://webgui.test/first',

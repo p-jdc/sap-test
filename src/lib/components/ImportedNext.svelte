@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { flowHref, recorderHref } from '#lib/client/links.js';
-	import { view } from '#lib/client/view.svelte.js';
+	import { t, view } from '#lib/client/view.svelte.js';
 	import { planName, specFile } from '#lib/shared/imported.js';
 	import { getSpecs } from '#lib/remote/specs.remote.js';
 
@@ -15,10 +15,10 @@
 </script>
 
 <div class="next">
-	{#if key}<a href={flowHref(key)}>View its steps</a>{/if}
+	{#if key}<a href={flowHref(key)}>{t().importedNext.viewSteps}</a>{/if}
 	{#if write}
-		<a href={recorderHref('write', planName(plan))}>Let the AI write the steps from this plan</a>
-		<a href={recorderHref()}>Record the steps yourself</a>
+		<a href={recorderHref('write', planName(plan))}>{t().importedNext.write}</a>
+		<a href={recorderHref()}>{t().importedNext.record}</a>
 	{/if}
 </div>
 {#if view.technical}

@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { flowHref, settingsHref } from '#lib/client/links.js';
 	import { errorMessage } from '#lib/client/run-actions.js';
-	import { view } from '#lib/client/view.svelte.js';
+	import Sentence from '#lib/components/Sentence.svelte';
+	import { lang, t, view } from '#lib/client/view.svelte.js';
 	import {
 		browseSignavio,
 		getImportedProcess,
@@ -17,7 +18,7 @@
 	import {
 		PROCESS_LINK_TEXT,
 		processLinkText,
-		STEP_KIND_LABEL,
+		stepKind,
 		stepTitle,
 		type ImportedProcess,
 		type LinkedTest,
@@ -25,8 +26,7 @@
 		type ProcessCoverage,
 		type ProcessStep,
 		type SignavioFolder,
-		type SignavioImportResult,
-		type StepDifference
+		type SignavioImportResult
 	} from '#lib/shared/signavio.js';
 
 	const setup = getSignavioSetup();
@@ -84,7 +84,7 @@
 		const text = `annotation: { type: 'signavio', description: '${processLinkText(model, step.id)}' }`;
 		// Shown at once: the clipboard may be refused, or not answer while the page has no focus.
 		if (!linkable(model, step)) return;
-		const link = { model, name: stepTitle(step), text, onClipboard: false };
+		const link = { model, name: stepTitle(step, lang()), text, onClipboard: false };
 		copied = link;
 		try {
 			await navigator.clipboard.writeText(text);
@@ -102,7 +102,7 @@
 			...tests.steps.filter((s) => ids.has(s.step)).flatMap((s) => s.tests),
 			...tests.lost.filter((l) => ids.has(l.step)).flatMap((l) => l.tests)
 		];
-		return [...new Map(affected.map((t) => [`${t.key}:${t.line}`, t])).values()];
+		return [...new Map(affected.map((test) => [`${test.key}:${test.line}`, test])).values()];
 	}
 
 	let busy = $state(false);
@@ -123,8 +123,7 @@
 	}
 
 	async function remove(stored: ImportedProcess) {
-		if (!confirm(`Remove "${stored.model.name}" from the app? Nothing changes in Signavio.`))
-			return;
+		if (!confirm(t().signavio.removeConfirm(stored.model.name))) return;
 		busy = true;
 		error = null;
 		try {
@@ -138,38 +137,19 @@
 		}
 	}
 
-	const count = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
-
 	/** What an import changed, in one line; empty when it changed nothing. */
-	function changeSummary(changes: ProcessChanges): string {
-		return [
-			changes.added.length > 0 && `${count(changes.added.length, 'step', 'steps')} added`,
-			changes.removed.length > 0 && `${changes.removed.length} removed`,
-			changes.changed.length > 0 && `${changes.changed.length} changed`
-		]
-			.filter(Boolean)
-			.join(', ');
-	}
+	const changeSummary = (changes: ProcessChanges) =>
+		t().signavio.changeSummary({
+			added: changes.added.length,
+			removed: changes.removed.length,
+			changed: changes.changed.length
+		});
 
-	/** The two revisions an import lies between: "revision 5 to 7". */
+	/** The two revisions an import lies between: "revision 5 to 7"; empty without numbers. */
 	const revisions = (changes: ProcessChanges) =>
 		changes.fromRevision === undefined || changes.toRevision === undefined
 			? ''
-			: changes.fromRevision === changes.toRevision
-				? `revision ${changes.toRevision}`
-				: `revision ${changes.fromRevision} to ${changes.toRevision}`;
-
-	/** The same in brackets after a space, or nothing when Signavio gave no revision numbers. */
-	const inRevisions = (changes: ProcessChanges) =>
-		revisions(changes) ? ` (${revisions(changes)})` : '';
-
-	const DIFFERS: Record<StepDifference, string> = {
-		name: 'name',
-		kind: 'kind',
-		lane: 'lane',
-		flow: 'connections',
-		details: 'description, attributes or data'
-	};
+			: t().signavio.revisions(changes.fromRevision, changes.toRevision);
 
 	function find() {
 		const text = draft.trim();
@@ -203,8 +183,7 @@
 				const kind = stepKinds.get(to);
 				// A step without a label is named by what it is: "the end", "the decision".
 				const target =
-					stepNames.get(to) ||
-					(kind ? `the ${STEP_KIND_LABEL[kind].toLowerCase()}` : 'the next step');
+					stepNames.get(to) || (kind ? t().process.theKind(kind) : t().process.nextStep);
 				return label ? `${label}: ${target}` : target;
 			})
 			.join(' · ');
@@ -214,7 +193,7 @@
 {#snippet testLink(test: LinkedTest)}
 	<span class="linked">
 		<ui5-link href={flowHref(test.key)} tooltip={test.file}>{test.title}</ui5-link>
-		<ui5-tag design={statusDesign(test.status)}>{statusLabel(test.status)}</ui5-tag>
+		<ui5-tag design={statusDesign(test.status)}>{statusLabel(test.status, lang())}</ui5-tag>
 	</span>
 {/snippet}
 
@@ -222,25 +201,33 @@
 	{@const check = testsToCheck(changes, tests)}
 	<ul class="changes">
 		{#if changes.added.length > 0}
-			<li><strong>Added:</strong> {changes.added.map((s) => stepTitle(s)).join(', ')}</li>
+			<li>
+				<strong>{t().signavio.added}</strong>
+				{changes.added.map((s) => stepTitle(s, lang())).join(', ')}
+			</li>
 		{/if}
 		{#if changes.removed.length > 0}
-			<li><strong>Removed:</strong> {changes.removed.map((s) => stepTitle(s)).join(', ')}</li>
+			<li>
+				<strong>{t().signavio.removed}</strong>
+				{changes.removed.map((s) => stepTitle(s, lang())).join(', ')}
+			</li>
 		{/if}
 		{#each changes.changed as change (change.id)}
 			<li>
-				<strong>Changed:</strong>
+				<strong>{t().signavio.changedStep}</strong>
 				{#if change.differs.includes('name')}
-					{stepTitle(change.was)} is now {stepTitle(change.now)}
+					{t().signavio.isNow(stepTitle(change.was, lang()), stepTitle(change.now, lang()))}
 				{:else}
-					{stepTitle(change.now)}
+					{stepTitle(change.now, lang())}
 				{/if}
-				<span class="muted">({change.differs.map((d) => DIFFERS[d]).join(', ')})</span>
+				<span class="muted">
+					({change.differs.map((d) => t().signavio.differs[d]).join(', ')})
+				</span>
 			</li>
 		{/each}
 		{#if check.length > 0}
 			<li>
-				<strong>Tests to check:</strong>
+				<strong>{t().signavio.toCheck}</strong>
 				{#each check as test (`${test.key}:${test.line}`)}{@render testLink(test)}{/each}
 			</li>
 		{/if}
@@ -248,22 +235,15 @@
 {/snippet}
 
 <div class="page-head">
-	<ui5-title level="H2">Processes from Signavio</ui5-title>
+	<ui5-title level="H2">{t().nav.signavio}</ui5-title>
 </div>
 
 <ui5-message-strip design="Information" hide-close-button>
 	{#if view.technical}
-		Reads process models from SAP Signavio Process Manager through its API, signed in as the
-		technical user from <a href={settingsHref()}>Settings</a>. A BPMN diagram is read from its BPMN
-		2.0 export into a list of steps, each with its BPMN ID, lane and connections. "Import" stores
-		the export and the steps in the app's database; importing again replaces them and compares the
-		steps by their BPMN ID. A test is linked to a step by a Playwright annotation of type "signavio"
-		with the model ID, "#" and the step's BPMN ID; "Copy link" on an imported step gives that line.
-		Nothing is written to Signavio.
+		{#snippet settings()}<a href={settingsHref()}>{t().nav.settings}</a>{/snippet}
+		<Sentence text={t().signavio.technical} parts={{ settings }} />
 	{:else}
-		Look up the processes modelled in SAP Signavio, see the steps of each one, and import those you
-		test into the app. An imported process shows per step the tests linked to it and their latest
-		result. Signavio stays the place where processes are changed: nothing is written back.
+		{t().signavio.plain}
 	{/if}
 </ui5-message-strip>
 
@@ -272,18 +252,15 @@
 		{#if setup.current.problem}
 			{setup.current.problem}
 		{:else}
-			The connection to Signavio is not set up yet{view.technical
-				? `: ${setup.current.missing.join(', ')}`
-				: ''}.
+			{t().signavio.notSetUp(view.technical ? setup.current.missing.join(', ') : '')}
 		{/if}
-		<a href={settingsHref()}>Open Settings</a>
+		<a href={settingsHref()}>{t().settingsLink.open}</a>
 	</ui5-message-strip>
 {/if}
 
 {#if coverage.current && coverage.current.elsewhere.length > 0}
 	<ui5-message-strip design="Critical" hide-close-button>
-		Tests are linked to a process that is not imported. Import it again, or correct the link in the
-		test:
+		{t().signavio.elsewhere}
 		<ul class="changes">
 			{#each coverage.current.elsewhere as other (other.model)}
 				<li>
@@ -299,25 +276,25 @@
 	<ui5-card class="block">
 		<ui5-card-header
 			slot="header"
-			title-text="Imported processes"
-			subtitle-text="As they were in Signavio when they were imported"
+			title-text={t().process.imported}
+			subtitle-text={t().signavio.importedSub}
 		></ui5-card-header>
 		<div class="card-body">
-			<ui5-table accessible-name="Imported processes">
+			<ui5-table accessible-name={t().process.imported}>
 				<ui5-table-header-row slot="headerRow">
-					<ui5-table-header-cell min-width="16rem">Process</ui5-table-header-cell>
-					<ui5-table-header-cell>Revision</ui5-table-header-cell>
-					<ui5-table-header-cell min-width="12rem">Imported</ui5-table-header-cell>
-					<ui5-table-header-cell min-width="8rem">Steps</ui5-table-header-cell>
-					<ui5-table-header-cell min-width="10rem">Tests</ui5-table-header-cell>
-					<ui5-table-header-cell min-width="14rem">Last change</ui5-table-header-cell>
-					<ui5-table-header-cell min-width="12rem">Actions</ui5-table-header-cell>
+					<ui5-table-header-cell min-width="16rem">{t().process.process}</ui5-table-header-cell>
+					<ui5-table-header-cell>{t().signavio.revision}</ui5-table-header-cell>
+					<ui5-table-header-cell min-width="12rem">{t().imports.imported}</ui5-table-header-cell>
+					<ui5-table-header-cell min-width="8rem">{t().signavio.steps}</ui5-table-header-cell>
+					<ui5-table-header-cell min-width="10rem">{t().common.tests}</ui5-table-header-cell>
+					<ui5-table-header-cell min-width="14rem">{t().signavio.lastChange}</ui5-table-header-cell>
+					<ui5-table-header-cell min-width="12rem">{t().signavio.actions}</ui5-table-header-cell>
 				</ui5-table-header-row>
 				{#each imported.current as stored (stored.model.id)}
 					<ui5-table-row>
 						<ui5-table-cell>
 							<div>
-								<ui5-link href={stored.model.link} target="_blank" tooltip="Open in Signavio">
+								<ui5-link href={stored.model.link} target="_blank" tooltip={t().process.open}>
 									{stored.model.name}
 								</ui5-link>
 								{#if view.technical}<div class="muted mono">{stored.model.id}</div>{/if}
@@ -326,22 +303,24 @@
 						<ui5-table-cell>{stored.model.revision ?? ''}</ui5-table-cell>
 						<ui5-table-cell>
 							<div>
-								{when(stored.importedAt)}
-								{#if stored.importedBy}<div class="muted">by {stored.importedBy}</div>{/if}
+								{when(stored.importedAt, lang())}
+								{#if stored.importedBy}
+									<div class="muted">{t().signavio.by(stored.importedBy)}</div>
+								{/if}
 							</div>
 						</ui5-table-cell>
 						<ui5-table-cell>
-							{count(stored.steps, 'step', 'steps')}, {count(stored.tasks, 'task', 'tasks')}
+							{t().signavio.stepsTasks(stored.steps, stored.tasks)}
 						</ui5-table-cell>
 						<ui5-table-cell>
 							{#if coverage.current?.processes[stored.model.id]}
 								{@const tests = coverage.current.processes[stored.model.id]}
 								<div>
-									{tests?.tasks ?? 0} of {count(stored.tasks, 'task', 'tasks')} with a test
+									{t().signavio.tasksWithTest(tests?.tasks ?? 0, stored.tasks)}
 									{#if tests && tests.lost.length > 0}
 										<div>
 											<ui5-tag design="Critical">
-												{count(tests.lost.length, 'link', 'links')} to a missing step
+												{t().signavio.lostLinks(tests.lost.length)}
 											</ui5-tag>
 										</div>
 									{/if}
@@ -355,7 +334,7 @@
 									<div class="muted">{revisions(stored.changes)}</div>
 								</div>
 							{:else}
-								<span class="muted">Imported once</span>
+								<span class="muted">{t().signavio.importedOnce}</span>
 							{/if}
 						</ui5-table-cell>
 						<ui5-table-cell>
@@ -364,20 +343,20 @@
 									design={shown?.id === stored.model.id && shown.from === 'app'
 										? 'Emphasized'
 										: 'Default'}
-									accessible-name="Show the imported steps of {stored.model.name}"
+									accessible-name={t().signavio.showImported(stored.model.name)}
 									onclick={() =>
 										(shown = { id: stored.model.id, name: stored.model.name, from: 'app' })}
 								>
-									Show steps
+									{t().signavio.showSteps}
 								</ui5-button>
 								<ui5-button
 									design="Transparent"
 									icon="delete"
-									accessible-name="Remove {stored.model.name} from the app"
+									accessible-name={t().signavio.removeName(stored.model.name)}
 									disabled={busy || undefined}
 									onclick={() => remove(stored)}
 								>
-									Remove
+									{t().signavio.remove}
 								</ui5-button>
 							</div>
 						</ui5-table-cell>
@@ -392,35 +371,37 @@
 	<ui5-card class="block">
 		<ui5-card-header
 			slot="header"
-			title-text="Models in Signavio"
-			subtitle-text={setup.current?.server ? `The workspace on ${setup.current.server}` : ''}
+			title-text={t().signavio.models}
+			subtitle-text={setup.current?.server ? t().signavio.workspaceOn(setup.current.server) : ''}
 		></ui5-card-header>
 		<div class="card-body">
 			<div class="row">
 				<ui5-input
 					class="search"
 					value={draft}
-					placeholder="Part of the name"
-					accessible-name="Search models by name"
+					placeholder={t().signavio.searchPlaceholder}
+					accessible-name={t().signavio.searchName}
 					oninput={(e: Event) => (draft = (e.target as HTMLInputElement).value)}
 					onkeydown={(e: KeyboardEvent) => e.key === 'Enter' && find()}
 				></ui5-input>
-				<ui5-button icon="search" onclick={find}>Search</ui5-button>
+				<ui5-button icon="search" onclick={find}>{t().common.search}</ui5-button>
 				{#if search}
-					<ui5-button design="Transparent" onclick={clearSearch}>Back to the folders</ui5-button>
+					<ui5-button design="Transparent" onclick={clearSearch}>
+						{t().signavio.backToFolders}
+					</ui5-button>
 				{/if}
 			</div>
 
 			{#if search}
-				<p class="muted">Models that match "{search.text}"</p>
+				<p class="muted">{t().signavio.matching(search.text)}</p>
 			{:else}
-				<nav class="trail" aria-label="Folder">
+				<nav class="trail" aria-label={t().signavio.folder}>
 					<ui5-button
 						design="Transparent"
 						disabled={trail.length === 0 || undefined}
 						onclick={() => back(-1)}
 					>
-						Workspace
+						{t().signavio.workspace}
 					</ui5-button>
 					{#each trail as folder, index (folder.id)}
 						<span class="muted" aria-hidden="true">/</span>
@@ -444,7 +425,7 @@
 			{:else}
 				{#if !search && content?.current}
 					{#if content.current.folders.length > 0}
-						<ul class="folders" aria-label="Folders">
+						<ul class="folders" aria-label={t().signavio.folders}>
 							{#each content.current.folders as folder (folder.id)}
 								<li>
 									<ui5-button
@@ -463,29 +444,31 @@
 				{#if models.length === 0}
 					<p class="muted">
 						{#if search}
-							No model matches.
+							{t().signavio.noMatch}
 						{:else if trail.length === 0}
-							Open a folder to see its models.
+							{t().signavio.openFolder}
 						{:else if content?.current?.folders.length === 0}
-							This folder is empty.
+							{t().signavio.empty}
 						{:else}
-							No models directly in this folder.
+							{t().signavio.noModels}
 						{/if}
 					</p>
 				{:else}
-					<ui5-table accessible-name="Models in Signavio">
+					<ui5-table accessible-name={t().signavio.models}>
 						<ui5-table-header-row slot="headerRow">
-							<ui5-table-header-cell min-width="16rem">Model</ui5-table-header-cell>
-							<ui5-table-header-cell min-width="10rem">Type</ui5-table-header-cell>
-							<ui5-table-header-cell>Revision</ui5-table-header-cell>
-							<ui5-table-header-cell min-width="10rem">Changed</ui5-table-header-cell>
-							<ui5-table-header-cell min-width="8rem">Steps</ui5-table-header-cell>
+							<ui5-table-header-cell min-width="16rem">{t().signavio.model}</ui5-table-header-cell>
+							<ui5-table-header-cell min-width="10rem">{t().signavio.type}</ui5-table-header-cell>
+							<ui5-table-header-cell>{t().signavio.revision}</ui5-table-header-cell>
+							<ui5-table-header-cell min-width="10rem">
+								{t().signavio.changed}
+							</ui5-table-header-cell>
+							<ui5-table-header-cell min-width="8rem">{t().signavio.steps}</ui5-table-header-cell>
 						</ui5-table-header-row>
 						{#each models as model (model.id)}
 							<ui5-table-row>
 								<ui5-table-cell>
 									<div>
-										<ui5-link href={model.link} target="_blank" tooltip="Open in Signavio">
+										<ui5-link href={model.link} target="_blank" tooltip={t().process.open}>
 											{model.name}
 										</ui5-link>
 										<div class="muted">
@@ -500,27 +483,29 @@
 												model.revision !== undefined &&
 												stored.model.revision < model.revision}
 											<ui5-tag design={behind ? 'Critical' : 'Positive'}>
-												{behind ? `Imported at revision ${stored?.model.revision}` : 'Imported'}
+												{behind
+													? t().signavio.importedAt(stored?.model.revision ?? '')
+													: t().imports.imported}
 											</ui5-tag>
 										{/if}
 									</div>
 								</ui5-table-cell>
 								<ui5-table-cell>{model.type ?? ''}</ui5-table-cell>
 								<ui5-table-cell>{model.revision ?? ''}</ui5-table-cell>
-								<ui5-table-cell>{when(model.updated)}</ui5-table-cell>
+								<ui5-table-cell>{when(model.updated, lang())}</ui5-table-cell>
 								<ui5-table-cell>
 									{#if model.bpmn}
 										<ui5-button
 											design={shown?.id === model.id && shown.from === 'signavio'
 												? 'Emphasized'
 												: 'Default'}
-											accessible-name="Show the steps of {model.name}"
+											accessible-name={t().signavio.showStepsOf(model.name)}
 											onclick={() => (shown = { id: model.id, name: model.name, from: 'signavio' })}
 										>
-											Show steps
+											{t().signavio.showSteps}
 										</ui5-button>
 									{:else}
-										<span class="muted">Not a BPMN diagram</span>
+										<span class="muted">{t().signavio.notBpmn}</span>
 									{/if}
 								</ui5-table-cell>
 							</ui5-table-row>
@@ -532,7 +517,11 @@
 					{@const result = found.current}
 					<div class="row pager">
 						<span class="muted">
-							{result.offset + 1}–{result.offset + result.models.length} of {result.total}
+							{t().common.range(
+								result.offset + 1,
+								result.offset + result.models.length,
+								result.total
+							)}
 						</span>
 						<ui5-button
 							design="Transparent"
@@ -543,7 +532,7 @@
 									offset: Math.max(0, result.offset - pageSize)
 								})}
 						>
-							Previous
+							{t().common.previous}
 						</ui5-button>
 						<ui5-button
 							design="Transparent"
@@ -551,7 +540,7 @@
 							onclick={() =>
 								(search = { text: search?.text ?? '', offset: result.offset + pageSize })}
 						>
-							Next
+							{t().common.next}
 						</ui5-button>
 					</div>
 				{/if}
@@ -568,20 +557,20 @@
 	{@const done = lastImport}
 	<ui5-message-strip design="Positive" onclose={() => (lastImport = null)}>
 		{#if !done.replaced || !done.changes}
-			Imported "{done.process.model.name}"{done.process.model.revision === undefined
-				? ''
-				: ` at revision ${done.process.model.revision}`}: {count(
-				done.process.steps,
-				'step',
-				'steps'
-			)}.
+			{t().signavio.importedFirst({
+				name: done.process.model.name,
+				revision: done.process.model.revision,
+				steps: done.process.steps
+			})}
 		{:else if changeSummary(done.changes)}
-			Imported "{done.process.model.name}" again{inRevisions(done.changes)}: {changeSummary(
-				done.changes
-			)}.
+			{t().signavio.importedAgain(
+				done.process.model.name,
+				revisions(done.changes),
+				changeSummary(done.changes)
+			)}
 			{@render changeList(done.changes, coverage.current?.processes[done.process.model.id])}
 		{:else}
-			Imported "{done.process.model.name}" again: no step changed.
+			{t().signavio.noChange(done.process.model.name)}
 		{/if}
 	</ui5-message-strip>
 {/if}
@@ -590,9 +579,9 @@
 	<ui5-card class="block">
 		<ui5-card-header
 			slot="header"
-			title-text="Steps of {shown.name}"
+			title-text={t().signavio.stepsOf(shown.name)}
 			subtitle-text={process.current
-				? `${shown.from === 'app' ? 'As imported' : 'In Signavio now'} · ${count(tasks, 'task', 'tasks')}${lanes.length ? ` · ${lanes.join(', ')}` : ''}`
+				? `${shown.from === 'app' ? t().signavio.asImported : t().signavio.inSignavio} · ${t().signavio.tasks(tasks)}${lanes.length ? ` · ${lanes.join(', ')}` : ''}`
 				: ''}
 		></ui5-card-header>
 		<div class="card-body">
@@ -607,18 +596,18 @@
 				<div class="row facts">
 					<span class="muted">
 						{#if shown.from === 'app'}
-							Revision {model.revision ?? '–'}, imported {when(inApp?.importedAt)}{inApp?.importedBy
-								? ` by ${inApp.importedBy}`
-								: ''}.
+							{t().signavio.factsApp({
+								revision: model.revision ?? '–',
+								when: when(inApp?.importedAt, lang()),
+								by: inApp?.importedBy
+							})}
 						{:else}
-							Revision {model.revision ?? '–'}, changed {when(model.updated)}.
+							{t().signavio.factsSignavio(model.revision ?? '–', when(model.updated, lang()))}
 							{#if inApp}
-								In the app: revision {inApp.model.revision ?? '–'}, imported {when(
-									inApp.importedAt
-								)}.
+								{t().signavio.inApp(inApp.model.revision ?? '–', when(inApp.importedAt, lang()))}
 							{/if}
 						{/if}
-						<ui5-link href={model.link} target="_blank">Open in Signavio</ui5-link>
+						<ui5-link href={model.link} target="_blank">{t().process.open}</ui5-link>
 					</span>
 					{#if ready}
 						<ui5-button
@@ -627,7 +616,7 @@
 							disabled={busy || undefined}
 							onclick={() => shown && runImport(shown.id)}
 						>
-							{inApp ? 'Import again' : 'Import'}
+							{inApp ? t().signavio.importAgain : t().imports.import}
 						</ui5-button>
 					{/if}
 					{#if busy}<ui5-busy-indicator active size="S"></ui5-busy-indicator>{/if}
@@ -635,15 +624,14 @@
 				{#if shown.from === 'app' && inApp?.changes}
 					<div class="last-change">
 						<span class="muted">
-							What the last change brought{inRevisions(inApp.changes)}:
+							{t().signavio.lastChangeBrought(revisions(inApp.changes))}
 						</span>
 						{@render changeList(inApp.changes, covered)}
 					</div>
 				{/if}
 				{#if covered && covered.lost.length > 0}
 					<ui5-message-strip design="Critical" hide-close-button>
-						Tests are linked to steps this process does not have, for example because they were
-						removed in Signavio:
+						{t().signavio.lostSteps}
 						<ul class="changes">
 							{#each covered.lost as lost (lost.step)}
 								<li>
@@ -658,7 +646,7 @@
 				{/if}
 				{#if covered && covered.whole.length > 0}
 					<p class="whole">
-						<span class="muted">Tests for the process as a whole:</span>
+						<span class="muted">{t().process.whole}:</span>
 						{#each covered.whole as test (`${test.key}:${test.line}`)}{@render testLink(
 								test
 							)}{/each}
@@ -666,20 +654,19 @@
 				{/if}
 				{#if copied && copied.model === shown.id}
 					<ui5-message-strip design="Information" onclose={() => (copied = null)}>
-						{copied.onClipboard ? 'Copied the link' : 'The link'} for "{copied.name}". It goes into
-						the test between the title and the function:
+						{t().signavio.copied(copied.onClipboard, copied.name)}
 						<code>test('…', &#123; {copied.text} &#125;, async (…) =&gt; …)</code>
 					</ui5-message-strip>
 				{/if}
-				<ui5-table accessible-name="Steps of {shown.name}">
+				<ui5-table accessible-name={t().signavio.stepsOf(shown.name)}>
 					<ui5-table-header-row slot="headerRow">
-						<ui5-table-header-cell width="3rem">No.</ui5-table-header-cell>
-						<ui5-table-header-cell min-width="14rem">Step</ui5-table-header-cell>
-						<ui5-table-header-cell>Kind</ui5-table-header-cell>
-						<ui5-table-header-cell min-width="10rem">Lane</ui5-table-header-cell>
-						<ui5-table-header-cell min-width="14rem">Goes on to</ui5-table-header-cell>
+						<ui5-table-header-cell width="3rem">{t().signavio.number}</ui5-table-header-cell>
+						<ui5-table-header-cell min-width="14rem">{t().signavio.step}</ui5-table-header-cell>
+						<ui5-table-header-cell>{t().signavio.kind}</ui5-table-header-cell>
+						<ui5-table-header-cell min-width="10rem">{t().signavio.lane}</ui5-table-header-cell>
+						<ui5-table-header-cell min-width="14rem">{t().signavio.goesOn}</ui5-table-header-cell>
 						{#if covered}
-							<ui5-table-header-cell min-width="16rem">Tests</ui5-table-header-cell>
+							<ui5-table-header-cell min-width="16rem">{t().common.tests}</ui5-table-header-cell>
 						{/if}
 					</ui5-table-header-row>
 					{#each steps as step, index (step.id)}
@@ -688,17 +675,19 @@
 							<ui5-table-cell>
 								<div class={[step.inside && 'inside']}>
 									<span class={[step.kind === 'task' && 'task', !step.name && 'muted']}>
-										{stepTitle(step)}
+										{stepTitle(step, lang())}
 									</span>
 									{#if step.inside}
-										<div class="muted">in {stepNames.get(step.inside) || 'a sub-process'}</div>
+										<div class="muted">
+											{t().signavio.inside(stepNames.get(step.inside) || t().signavio.aSubprocess)}
+										</div>
 									{/if}
 									{#if view.technical}
 										<div class="muted mono">{step.id} · {step.element}</div>
 									{/if}
 								</div>
 							</ui5-table-cell>
-							<ui5-table-cell>{STEP_KIND_LABEL[step.kind]}</ui5-table-cell>
+							<ui5-table-cell>{stepKind(step.kind, lang())}</ui5-table-cell>
 							<ui5-table-cell>{step.lane ?? ''}</ui5-table-cell>
 							<ui5-table-cell>{onward(step)}</ui5-table-cell>
 							{#if covered}
@@ -709,21 +698,19 @@
 												test
 											)}{/each}
 										{#if tests.length === 0 && step.kind === 'task'}
-											<ui5-tag design="Critical">No test</ui5-tag>
+											<ui5-tag design="Critical">{t().process.note.gap}</ui5-tag>
 										{/if}
 										{#if linkable(shown.id, step)}
 											<ui5-button
 												design="Transparent"
-												accessible-name="Copy the link for {stepTitle(step)}"
-												tooltip="Copy the line that links a test to this step"
+												accessible-name={t().signavio.copyName(stepTitle(step, lang()))}
+												tooltip={t().signavio.copyHint}
 												onclick={() => shown && copyLink(shown.id, step)}
 											>
-												Copy link
+												{t().signavio.copy}
 											</ui5-button>
 										{:else}
-											<span class="muted">
-												Cannot be linked: its ID has characters a link does not take
-											</span>
+											<span class="muted">{t().signavio.notLinkable}</span>
 										{/if}
 									</div>
 								</ui5-table-cell>

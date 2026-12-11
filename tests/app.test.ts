@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { choose } from './choose.js';
 
@@ -186,7 +187,9 @@ test('a test an AI assistant wrote runs nowhere until someone has read it, and w
 		await expect(page.getByText(/have not been read yet/)).toBeVisible();
 		// With the rest of the demo it is left out.
 		await page.goto('/');
-		await page.locator('ui5-button', { hasText: 'Try the demo' }).click();
+		// The button at the top: while there are no runs yet, the first step of "getting started" has one
+		// with the same text, which comes into the page a moment later.
+		await page.locator('ui5-button[icon="lab"]', { hasText: 'Try the demo' }).click();
 		await expect(page).toHaveURL(/\/runs\/\d{8}-/);
 		// The demo's three tests run to the end (one of them fails on purpose), and not this one.
 		await expect(page.getByText('3 of 3 tests')).toBeVisible({ timeout: 60_000 });
@@ -351,6 +354,70 @@ test('the recorder says before a recording that a test needs a check', async ({ 
 	await expect(page.getByText('Record at least one check.')).toBeVisible();
 	await expect(
 		page.getByText(/A test without a check only shows that the clicks went through/)
+	).toBeVisible();
+});
+
+test('the recorder and the AI assistants speak German once it is chosen', async ({ page }) => {
+	await page.addInitScript(() => {
+		localStorage.setItem('sap-test-lab.language', 'de');
+	});
+	await page.goto('/recorder');
+	await expect(page.getByRole('heading', { name: 'Test aufzeichnen' })).toBeVisible();
+	await expect(page.getByText('Zeichne mindestens eine Prüfung auf.')).toBeVisible();
+	await expect(page.locator('ui5-button', { hasText: 'Aufzeichnung starten' })).toBeVisible();
+	await page.goto('/recorder?way=plan');
+	await expect(page.getByRole('heading', { name: 'Einen Test planen' })).toBeVisible();
+	await expect(page.locator('ui5-button', { hasText: 'Tests planen' })).toBeVisible();
+	await page.goto('/recorder?way=write');
+	await expect(page.getByRole('heading', { name: 'Tests aus einem Plan schreiben' })).toBeVisible();
+	await expect(page.locator('ui5-button', { hasText: 'Tests schreiben' })).toBeVisible();
+});
+
+// Not /octane: with Octane set up on this computer its page searches the real server.
+test('Move from UFT speaks German once it is chosen', async ({ page }) => {
+	await page.addInitScript(() => {
+		localStorage.setItem('sap-test-lab.language', 'de');
+	});
+
+	// A UFT test from a folder on this computer: read, listed, and nothing imported yet.
+	const folder = mkdtempSync(join(tmpdir(), 'uft-'));
+	try {
+		mkdirSync(join(folder, 'Auftrag', 'Action1'), { recursive: true });
+		writeFileSync(
+			join(folder, 'Auftrag', 'Action1', 'Script.mts'),
+			'SAPGuiSession("Session").SAPGuiWindow("SAP Easy Access").SAPGuiOKCode("OKCode").Set "/nVA01"\n'
+		);
+		await page.goto('/uft');
+		await expect(page.getByRole('heading', { name: 'Von UFT umziehen' })).toBeVisible();
+		await expect(page.locator('ui5-button', { hasText: 'Ordner wählen…' })).toBeVisible();
+		await page.locator('input[type="file"]').setInputFiles(folder);
+		const table = page.locator('ui5-table[accessible-name="UFT-Tests"]');
+		await expect(table).toBeVisible();
+		await expect(table.locator('ui5-tag', { hasText: 'Nicht importiert' })).toBeVisible();
+		await expect(table.getByText('SAP GUI → WebGUI')).toBeVisible();
+		await expect(page.locator('ui5-button', { hasText: '0 Tests importieren' })).toBeVisible();
+		await expect(page.getByText('Wähle oben zuerst Tests aus.')).toBeVisible();
+	} finally {
+		rmSync(folder, { recursive: true, force: true });
+	}
+});
+
+// Processes reads only what the app has stored; the Signavio page would search a real workspace.
+test('Processes speaks German once it is chosen', async ({ page }) => {
+	await page.addInitScript(() => {
+		localStorage.setItem('sap-test-lab.language', 'de');
+	});
+	await page.goto('/processes');
+	await expect(page.getByRole('heading', { name: 'Prozesse', exact: true })).toBeVisible();
+	await expect(
+		page.locator('ui5-message-strip').getByRole('link', { name: 'Signavio' })
+	).toBeVisible();
+	await expect(page.locator('ui5-illustrated-message')).toHaveAttribute(
+		'title-text',
+		'Noch kein Prozess importiert'
+	);
+	await expect(
+		page.locator('ui5-button', { hasText: 'Prozesse aus Signavio öffnen' })
 	).toBeVisible();
 });
 
@@ -525,6 +592,21 @@ test('settings page lists the settings without showing values', async ({ page })
 		'type',
 		'Password'
 	);
+});
+
+// Only texts that are the same whatever is set on this computer: the e2e server reads its settings.
+test('Settings speaks German once it is chosen', async ({ page }) => {
+	await page.addInitScript(() => {
+		localStorage.setItem('sap-test-lab.language', 'de');
+	});
+	await page.goto('/settings');
+	await expect(page.getByRole('heading', { name: 'Einstellungen', exact: true })).toBeVisible();
+	await expect(page.getByText('Sag der App, wo dein SAP-Testsystem ist')).toBeVisible();
+	await expect(page.locator('ui5-card-header[title-text="SAP-Services (API)"]')).toBeVisible();
+	await expect(page.locator('ui5-card-header[title-text="KI-Anbieter"]')).toBeVisible();
+	await expect(page.locator('ui5-card-header[title-text="KI-Assistenten"]')).toBeVisible();
+	await expect(page.locator('[data-setting="SAP_API_URL"] ui5-label')).toHaveText('Webadresse');
+	await expect(page.locator('ui5-switch[accessible-name="Healer"]')).toBeVisible();
 });
 
 test('settings page shows the setting names and the browser settings with technical details', async ({

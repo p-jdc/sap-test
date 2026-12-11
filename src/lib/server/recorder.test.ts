@@ -234,10 +234,6 @@ if (mode === 'late')
 		writeFileSync(output, "import { test } from '@playwright/test';\n");
 		process.exit(0);
 	});
-console.log('logging in with ' + args.at(-1));
-process.stderr.write('a warning without newline');
-if (mode === 'save')
-	writeFileSync(args[args.indexOf('-o') + 1], "import { test } from '@playwright/test';\n");
 // What stock codegen writes when a person signs in in its window.
 const withPassword = () =>
 	writeFileSync(
@@ -255,12 +251,17 @@ const withPassword = () =>
 			''
 		].join('\n')
 	);
-if (mode === 'password') withPassword();
+// Saves what was typed when asked to stop.
 if (mode === 'late-password')
 	process.on('SIGTERM', () => {
 		withPassword();
 		process.exit(0);
 	});
+console.log('logging in with ' + args.at(-1));
+process.stderr.write('a warning without newline');
+if (mode === 'save')
+	writeFileSync(args[args.indexOf('-o') + 1], "import { test } from '@playwright/test';\n");
+if (mode === 'password') withPassword();
 if (mode === 'stuck' || mode === 'hang' || mode === 'late' || mode === 'late-password')
 	setInterval(() => {}, 1000);
 `;

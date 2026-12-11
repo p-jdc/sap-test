@@ -2,9 +2,25 @@
 // falls back to (catalogue.ts). Sentences are whole templates with named values, never pieces
 // joined in code, so that a language can order them its own way. `{name}` in a text marks where a
 // page puts a link (segments in catalogue.ts).
-import { cap, targetEn, valueEn, type Target, type Value } from './grammar.js';
+import type { StepState } from '../process-view.js';
+import type { ProcessStepKind, StepDifference } from '../signavio.js';
+import type { ImportedFile, UftTarget } from '../uft.js';
+import type { AiSwitch, Recorder, SettingSource } from '../types.js';
+import { cap, ended, targetEn, valueEn, type Target, type Value } from './grammar.js';
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+const PROCESS_KIND = {
+	task: 'Task',
+	subprocess: 'Sub-process',
+	gateway: 'Decision',
+	start: 'Start',
+	end: 'End',
+	event: 'Event'
+} satisfies Record<ProcessStepKind, string>;
+
+const CODEGEN_CHECK =
+	'In the recorder’s toolbar at the top of the browser window, pick one of the “Assert” buttons (text, value or visibility), then click what the test should verify.';
 
 export const en = {
 	common: {
@@ -31,7 +47,11 @@ export const en = {
 		allTests: 'all tests',
 		playwrightResult: 'Playwright result',
 		playwrightResultTitle: "This test case in Playwright's HTML report",
-		line: (line: number) => `Line ${line}: `
+		line: (line: number) => `Line ${line}: `,
+		range: (from: number, to: number, total: number) => `${from}–${to} of ${total}`,
+		previous: 'Previous',
+		next: 'Next',
+		search: 'Search'
 	},
 
 	status: {
@@ -476,7 +496,12 @@ export const en = {
 		tryNext: 'Try the next steps',
 		other: 'Other step',
 		login: 'Log in to SAP',
-		group: 'Group of steps'
+		group: 'Group of steps',
+		// What a repair did to a step (step-changes.ts).
+		changed: (n: number, now: string, was: string): string =>
+			`Step ${n} now: ${ended(now)} It was: ${was}`,
+		added: (n: number, now: string): string => `New step ${n}: ${now}`,
+		removed: (was: string): string => `Step removed: ${was}`
 	},
 
 	failure: {
@@ -558,5 +583,725 @@ export const en = {
 			cap(`${targetEn(t)} was there, but the step could not be done in time.`),
 		timeout: (seconds: number) =>
 			`The test took longer than the ${seconds >= 120 ? `${Math.round(seconds / 60)} minutes` : `${seconds} seconds`} it is allowed and was stopped.`
+	},
+
+	recorder: {
+		title: (way: 'record' | 'plan' | 'write'): string =>
+			way === 'plan'
+				? 'Plan a test'
+				: way === 'write'
+					? 'Write tests from a plan'
+					: 'Record a test',
+		how: 'How to create the test',
+		wayRecord: 'Record it yourself',
+		wayPlan: 'Let the AI plan it',
+		wayWrite: 'Let the AI write tests',
+		kinds: { ui5: 'Fiori / UI5', webgui: 'WebGUI', web: 'Web pages' },
+		technical:
+			"The systems and their folders come from `sap-tests/systems.json`. Fiori / UI5 records with the recorder in `sap-tests/sap-plugin` on stock Playwright: UI5 itself describes each control, so the test names a row by its data and not by its position. WebGUI (a folder named `webgui`) records with `codegen` from the Playwright-SAP recorder (guide §4.4); the systems that do not sign in with SAP's login, such as Ariba, with Playwright's own `codegen`. Either way the recorded test runs on stock Playwright. The browser opens on the machine that runs this app, so record from a local install. Fiori and WebGUI log in automatically with the system's credentials from {settings} or `sap-tests/.env`. Other systems start with the session the last test run saved for them; without one you sign in by hand, and then delete the sign-in steps from the test.",
+		settings: 'Settings',
+		intro: 'Show the app once what to do, and it can repeat it as a test. How it works:',
+		steps: [
+			'Pick the system and give the test a name.',
+			'Press “Start recording”. A browser window opens on this computer and logs in to SAP for you (other systems, such as Ariba, start signed in once a test run has signed in to them; until then you sign in yourself).',
+			'Do the task as you normally would. Every click and entry is written down; for Fiori a red “Recording” mark at the top of the page counts them.',
+			'Have the test check at least one result; the note below says how.',
+			'Close the browser window when you are done. The test is saved.'
+		],
+		checkFirstTitle: 'Record at least one check.',
+		checkFirst:
+			'A test without a check only shows that the clicks went through. It proves nothing about the result, such as the order number or the message SAP showed.',
+		// How a person records a check; the UI5 recorder has its own button, codegen its toolbar.
+		howToCheck: {
+			ui5: 'Press “Check” on the red “Recording” mark at the top of the page, then click the value, text or box the test should verify. That click is written down as a check and does nothing in the app.',
+			webgui: CODEGEN_CHECK,
+			web: CODEGEN_CHECK
+		} satisfies Record<Recorder, string>,
+		system: 'System',
+		name: 'Name of the test',
+		namePlaceholder: 'create sales order',
+		withoutLogin: 'Without login',
+		withoutLoginHint: 'For a page that needs no SAP login, such as a demo app',
+		startPage: 'Start page',
+		pageToRecord: 'https://… the page to record',
+		defaultsTo: (setting: string | undefined, sameHost: boolean): string =>
+			`defaults to ${setting}${sameHost ? ' (same host only)' : ''}`,
+		usualStart: 'Optional: leave empty to start on the usual start page',
+		start: 'Start recording',
+		stop: 'Stop recording',
+		enterStartPage: 'Enter the start page to record.',
+		notSetUp: 'The connection to this system is not set up yet.',
+		nameFirst: 'Give the test a name first.',
+		recording:
+			'Recording. Do your task in the browser window that opened, then close that window to save the test. Before you close it, check at least one result.',
+		saved: 'Your test is saved.',
+		openSteps: '{steps} to look at them and run it.',
+		stepsLink: 'Open its steps',
+		findIt: '{tests} to look at its steps and run it.',
+		testsLink: 'Find it under Tests',
+		cleanUp: 'Clean it up with the AI assistant first (guide §4.7).',
+		noCheckTitle: 'This recording has no check.',
+		noCheck:
+			'The test repeats your clicks and entries, but it does not look at any result, so it passes even when SAP answers with something else. Record it again and check at least one result.',
+		again: 'Record it again',
+		againAs: (name: string) =>
+			`The new recording is saved as “${name}”; the one without a check stays under Tests.`,
+		checks: (n: number): string =>
+			n === 1 ? 'One check was recorded.' : `${n} checks were recorded.`,
+		notSaved:
+			'The recording was not saved. This happens when the browser is closed before anything was done; otherwise the details below say what went wrong.',
+		log: (file: string | undefined): string => (file ? `Technical log · ${file}` : 'Technical log')
+	},
+
+	// What the AI assistants share: the planner, the generator and the healer.
+	ai: {
+		status: {
+			running: 'working',
+			finished: 'finished',
+			failed: 'did not finish',
+			stopped: 'stopped'
+		} as Record<'running' | 'finished' | 'failed' | 'stopped', string>,
+		working: (time: string) => `working · ${time}`,
+		after: (status: string, time: string, usd: number | undefined): string =>
+			`${status} after ${time}${usd === undefined ? '' : ` · about $${usd.toFixed(2)}`}`,
+		askReview: 'Ask for a review',
+		discard: 'Discard'
+	},
+
+	planner: {
+		introWrite:
+			'Choose a plan you have read and corrected, and the AI generator walks through its scenarios in the application, in a browser of its own, and writes one test for each. Where the app can keep a test inside a boundary of the operating system (on macOS, for an application without sign-in), the generator runs each test there and corrects it, and the app checks that a test which passed fails when its last expected value is changed; elsewhere nothing runs. Either way someone who reads test code reads them first, and until then they do not run in this app.',
+		introWriteTechnical:
+			'The generator is the agent of `.claude/agents/playwright-test-generator.md`; its tests go to `sap-tests/tests`.',
+		introPlan:
+			'Describe a business process, and the AI planner clicks through the application in a browser of its own and writes a test plan: the scenarios, their steps and what to check. It writes no test code. You read the plan and correct it before a test is written from it. It can also start from a plan that is there, for example one written from a Signavio process, and complete it.',
+		introPlanTechnical:
+			'The planner is the agent of `.claude/agents/playwright-test-planner.md`; its plans go to `sap-tests/specs`.',
+		askAdmin: 'Ask an admin to turn it on.',
+		plan: 'Plan',
+		noPlan: 'There is no plan in sap-tests/specs yet.',
+		letAiPlan: 'Let the AI plan one',
+		startFrom: 'Start from',
+		fromDescription: 'A description of the business process',
+		fromPlan: (name: string) => `The plan ${name}`,
+		application: 'Application',
+		noSignIn: 'A page without sign-in',
+		signedIn: (system: string) => `${system} (signed in)`,
+		address: 'Address',
+		addressOptional: 'Optional: the page of the system to start from',
+		scenarios: 'Scenarios',
+		scenariosPlaceholder:
+			'Optional: which scenarios of the plan, for example 1.1 and 1.3. Empty: all of them',
+		readToWrite: 'I have read this plan, as shown here, and corrected what was wrong or missing',
+		notes: 'Notes for the planner',
+		process: 'Business process',
+		notesPlaceholder:
+			'Optional: what the plan does not say, for example which customer and material to use',
+		processPlaceholder:
+			'For example: add a product to the cart, change its quantity and check out as a guest',
+		readToComplete:
+			'I have read this plan, as shown here. The planner replaces it with the plan it completes',
+		imported:
+			'This plan was imported (from Octane, UFT or Signavio): its text is what the source held, not what a planner session or you wrote. Read it for lines that are no test steps.',
+		start: (writing: boolean): string => (writing ? 'Write the tests' : 'Plan the tests'),
+		busy: (generator: boolean): string =>
+			generator ? 'The generator is working.' : 'The planner is working.',
+		stop: (writing: boolean): string => (writing ? 'Stop the generator' : 'Stop the planner'),
+		did: (writing: boolean, n: number): string =>
+			`What the ${writing ? 'generator' : 'planner'} did (${n} steps)`,
+		kept: (files: string) => `Kept, because changed since the generator wrote it: ${files}`,
+		// What the generator's own runs of a test showed, beside its file name.
+		rewritten: ' · written again after the generator ran it: this code has not run',
+		ran: (last: 'passed' | 'failed' | undefined, runs: number): string =>
+			` · ${last ?? 'not finished'} in the generator's own run${runs > 1 ? ` (${runs} runs)` : ''}`,
+		canFail: ', and failed when its last expected value was changed',
+		checksNothing: (line: number | undefined) =>
+			`, but it passed with the expected value in line ${line} changed too: that assertion checks nothing`,
+		reviewed: (outcome: 'run' | 'kept' | 'discarded', by: string | undefined): string =>
+			outcome === 'discarded'
+				? 'These tests were discarded.'
+				: `${by ?? 'You'} read these tests and ${outcome === 'run' ? 'ran' : 'kept'} them.`,
+		unreadTechnical: (n: number): string => {
+			const them = n === 1 ? 'it' : 'them';
+			return `The generator wrote ${n === 1 ? 'a test' : `${n} tests`} that nobody has read. Whether the generator ran ${them} itself is shown beside the file; until you have read ${them}, ${n === 1 ? 'it runs' : 'they run'} nowhere in this app. Read the code below, then run, keep or discard ${them}.`;
+		},
+		unreadPlain: (n: number): string =>
+			`The AI wrote ${n === 1 ? 'a test' : `${n} tests`}. Below is what ${n === 1 ? 'it does' : 'each does'}, step by step. Before ${n === 1 ? 'it runs' : 'they run'}, someone who reads test code has to read ${n === 1 ? 'it' : 'them'}, because tests run with the test users' passwords. Until then ${n === 1 ? 'it does' : 'they do'} not run; all other tests do.`,
+		codeReaderOpens: 'Someone who reads code opens this page with “Technical details” on.',
+		readRun: (n: number) => `I have read ${n === 1 ? 'it' : 'them'}: run`,
+		readKeep: (n: number) => `I have read ${n === 1 ? 'it' : 'them'}: keep without running`,
+		removed: ' (removed)',
+		notRead: ' (not read yet)',
+		startedFrom: 'The planner started from {plan} and did not save: the plan is as it was.',
+		savedTechnical:
+			'The plan is saved as {plan}. Nothing is committed and no test exists yet: read it, correct what is wrong or missing with “Correct the plan”, and only then have tests written from it.',
+		savedPlain:
+			'The plan is saved, and no test exists yet. Read it, correct what is wrong or missing with “Correct the plan”, and only then have tests written from it.',
+		writeFromIt: 'Read and corrected? Let the AI write tests from this plan',
+		gone: 'The plan {plan} is no longer there.',
+		earlier: (writing: boolean): string => (writing ? 'Earlier sessions' : 'Earlier plans'),
+		tests: (n: number) => plural(n, 'test')
+	},
+
+	planEditor: {
+		correct: 'Correct the plan',
+		named: (name: string) => `The plan ${name}`,
+		save: 'Save the plan'
+	},
+
+	healer: {
+		busy: 'Another test or a run is using the browser; wait until it has finished.',
+		what: 'The AI healer runs this test, names the cause and repairs the test if the cause lies in it',
+		diagnose: 'Diagnose with healer',
+		title: 'Healer',
+		stop: 'Stop the healer',
+		discardedExcept: (files: string) =>
+			`These changes were discarded, except in the files someone changed since, which are left as they are: ${files}.`,
+		discarded: 'These changes were discarded: the files are as they were before the healer.',
+		unreadTechnical:
+			"Not run yet. Code the healer writes runs only after a person has read it, because it would run with the test users' passwords: until this repair is run or discarded, the files it changed run nowhere in this app. Read the whole diff: no assertion removed or loosened, and nothing that reaches beyond the test (other hosts, files, the environment). “Run the repaired test” counts as your review.",
+		unreadPlain:
+			"The healer changed the test; what changed in its steps is listed below. Before the repaired test runs, someone who reads test code has to check the change, because tests run with the test users' passwords. Until then this test does not run; the others do.",
+		codeReaderOpens: 'Someone who reads code opens this run with “Technical details” on.',
+		// The line the app writes into a repaired test is German in every language (review-sign.ts).
+		signed: (by: string | undefined): string =>
+			by
+				? `${by} read the repair and ran it; the app put the name in the line “KI-generiert, geprüft von:”.`
+				: 'Put your name in the line “KI-generiert, geprüft von:”.',
+		notCommitted: (files: number) =>
+			`The healer changed ${files === 1 ? 'this file' : 'these files'} in the working tree and nothing is committed: check that no assertion was removed or loosened and commit it, or discard the repair.`,
+		notFinal: (by: string | undefined) =>
+			`${by ? `${by} read the repair and ran it. ` : ''}The change is not final yet: someone who works with the test files keeps it for good. If the repair is not wanted, discard it.`,
+		stepChanges: "What changed in the test's steps:",
+		runRepaired: 'Run the repaired test',
+		discardRepair: 'Discard the repair',
+		did: (n: number) => `What the healer did (${n} steps)`,
+		readFirst: 'Run or discard this repair first: its test does not run before it has been read.',
+		again: 'Diagnose again'
+	},
+
+	/** What the UFT and Octane imports share. */
+	imports: {
+		outcome: {
+			written: 'written',
+			replaced: 'replaced',
+			kept: 'kept as it was'
+		} satisfies Record<ImportedFile, string>,
+		select: (name: string) => `Select ${name}`,
+		import: 'Import',
+		importCount: (n: number) => `Import ${n === 1 ? 'one test' : `${n} tests`}`,
+		selectFirst: 'Select tests above first.',
+		plansBefore: 'Plans imported before',
+		imported: 'Imported',
+		openTests: 'Open the tests'
+	},
+
+	importedNext: {
+		viewSteps: 'View its steps',
+		write: 'Let the AI write the steps from this plan',
+		record: 'Record the steps yourself'
+	},
+
+	uft: {
+		technical: (retireAfter: number | string) =>
+			`Reads UFT GUI tests (Action<n>/Script.mts and object repositories exported as XML) from an uploaded folder or a Git repository and translates each into a Playwright test: SAP GUI for Windows into SAP WebGUI with SID locators (the IDs of SAP GUI Scripting that UFT recorded), web and SAPUI5 objects into UI5 locators. What has no certain counterpart stays in the test as a comment marked \`TODO UFT\`, and the test stays \`test.fixme\` until none is left. Each test also gets a plan in \`sap-tests/specs/uft-<name>.plan.md\`. A UFT test can go once its translation was checked and it has passed ${retireAfter} times in a row.`,
+		plain:
+			'Bring your UFT tests into this app. SAP GUI tests become WebGUI tests in the browser, Fiori tests stay Fiori tests. Steps the import cannot translate are marked for a person, and the list below shows when a UFT test can be retired.',
+		where: 'Where the UFT tests are',
+		upload: 'Folder on this computer',
+		git: 'Git repository',
+		uploadHint:
+			'Choose the folder of a UFT test, or a folder with several. Only the scripts and the object repositories exported as XML are sent, not the binary files of UFT.',
+		folder: 'Folder with UFT tests',
+		chooseFolder: 'Choose folder…',
+		gitNotSetUp: 'The Git repository is not set up yet.',
+		read: 'Read the tests',
+		working: 'Working',
+		notRead: 'Not read yet: read the tests from the repository first.',
+		noScripts:
+			'The folder holds no UFT scripts (Script.mts). Choose the folder of a UFT test, or a folder with several.',
+		tooManyFiles: (n: number) => `The folder holds more than ${n} UFT files. Choose a part of it.`,
+		reading: (n: number, of: number) => `Reading ${n} of ${of} files`,
+		readingRepository: 'Reading the repository',
+		tests: 'UFT tests',
+		found: (n: { found: number; origin?: string; imported: number; retired: number }) =>
+			`${n.found} found${n.origin ? ` (${n.origin})` : ''} · ${n.imported} imported · ${n.retired} can be retired`,
+		none: 'No UFT test in this source.',
+		selectAll: 'Select all',
+		drives: 'Drives',
+		translated: 'Translated',
+		status: 'Status',
+		share: (translated: number, statements: number) => `${translated} of ${statements}`,
+		shareName: (translated: number, statements: number) =>
+			`${translated} of ${statements} statements translated`,
+		target: {
+			sapgui: 'SAP GUI → WebGUI',
+			fiori: 'Fiori',
+			mixed: 'SAP GUI → WebGUI and Fiori',
+			other: 'Neither'
+		} satisfies Record<UftTarget, string>,
+		stage: {
+			notImported: 'Not imported',
+			open: (n: number) => `${n} to do`,
+			openHint: 'Statements not translated yet, marked TODO UFT in the test file',
+			ready: 'Ready to run',
+			readyHint: 'Nothing left to translate: change test.fixme to test and run it',
+			review: 'Needs review',
+			reviewHint: 'Whoever checked the test puts their name in its first line',
+			done: 'UFT test can go',
+			doneHint: (streak: number, reviewer: string) =>
+				`Passed ${streak} times in a row, checked by ${reviewer}`,
+			lastRun: (status: string) => `Last run ${status}`,
+			lastRunHint: 'See Results',
+			streak: (streak: number, target: number) => `${streak} of ${target} passes`,
+			streakHint: 'Passes in a row needed before the UFT test is retired'
+		},
+		folders: (webgui: string, fiori: string) =>
+			`SAP GUI tests into tests/${webgui}, Fiori tests into tests/${fiori}`,
+		replace: 'Replace them with the UFT test as it is now',
+		neverReplaced:
+			'A test file that is already there is never replaced: it may be worked on by now.',
+		importedTechnical:
+			'Do the steps marked TODO UFT, run each test, and check every line marked check once',
+		importedPlain: 'Someone who writes the tests finishes the steps the import could not translate',
+		/** `{name}` is where the page puts the test's name. */
+		importedLine: (r: {
+			translated: number;
+			statements: number;
+			spec: string;
+			plan: string;
+			technical: boolean;
+		}) =>
+			`{name}: ${r.translated} of ${r.statements} statements translated; test ${r.technical ? 'file ' : ''}${r.spec}, plan ${r.plan}`
+	},
+
+	octane: {
+		technical:
+			"Reads manual and Gherkin tests from OpenText Octane through its REST API, signed in with the API access key from {settings}. Each test becomes a plan in `sap-tests/specs/octane-<id>-<name>.plan.md` (the planner agent's format) and a test file in the chosen folder with one empty `test.step` per step, marked `test.fixme` and tagged `@octane-<id>`. A person checks the plan; the generator agent or a person fills in the steps. Importing again never replaces a test file, and a plan only when asked to.",
+		plain:
+			'Bring test cases written in OpenText Octane into the app. Each one becomes a plan with its steps and an empty test with the same steps, ready to be filled in and checked by a person.',
+		notSetUp: (missing: string) =>
+			`The connection to Octane is not set up yet${missing ? `: ${missing}` : ''}.`,
+		tests: 'Tests in Octane',
+		on: (server: string) => `Manual and Gherkin tests on ${server}`,
+		searchPlaceholder: 'Part of the name, or the ID',
+		searchName: 'Search tests by name or ID',
+		none: 'No manual or Gherkin test matches.',
+		selectAll: 'Select all on this page',
+		kind: 'Kind',
+		phase: 'Phase',
+		open: 'Open in Octane',
+		gherkin: 'Gherkin',
+		manual: 'Manual',
+		saveIn: 'Save the tests in',
+		replace: 'Replace them with the test as it is in Octane now',
+		tooMany: (n: number) => `At most ${n} tests at a time: unselect some.`,
+		importedTechnical: 'Check each plan before code is written from it',
+		importedPlain: 'A new test has its steps as headings, and nothing happens in them yet',
+		/** `{name}` is where the page puts the test's name. */
+		importedLine: (r: { id: string; spec: string; plan: string; technical: boolean }) =>
+			`{name} (${r.id}): plan ${r.plan}, test ${r.technical ? 'file ' : ''}${r.spec}`
+	},
+
+	/** A process from Signavio and its steps: what Processes and the Signavio page share. */
+	process: {
+		kind: PROCESS_KIND,
+		unnamed: (kind: ProcessStepKind) => `(${PROCESS_KIND[kind].toLowerCase()} without a label)`,
+		/** A step without a label where the flow goes on to it: "the decision". */
+		theKind: (kind: ProcessStepKind) => `the ${PROCESS_KIND[kind].toLowerCase()}`,
+		nextStep: 'the next step',
+		facts: {
+			system: 'IT system',
+			reads: 'Reads',
+			writes: 'Writes',
+			data: 'Data',
+			note: 'Note',
+			calls: 'Calls the process'
+		},
+		note: {
+			passed: 'Passed',
+			failed: 'Failed',
+			open: 'Not run yet',
+			gap: 'No test',
+			plain: ''
+		} satisfies Record<StepState, string>,
+		nodeTests: (n: number) => `${n} tests`,
+		open: 'Open in Signavio',
+		imported: 'Imported processes',
+		process: 'Process',
+		whole: 'Tests for the process as a whole'
+	},
+
+	processes: {
+		/** `{signavio}` is the link to the Signavio page, named by its title. */
+		technical:
+			'The processes imported from Signavio, drawn by the app from their steps and connections (not with the positions of Signavio\'s editor). A step shows the tests whose annotation of type "signavio" names its BPMN ID, with each test\'s latest result. The line to copy for a step is on the {signavio} page.',
+		/** `{signavio}` is the link to the Signavio page, named "Signavio". */
+		plain:
+			'Which steps of a process have a test, and how those tests went last time. The processes come from {signavio}; a task marked "No test" is a gap.',
+		emptyTitle: 'No process imported yet',
+		emptyText: 'Import the processes you test from Signavio; they show up here with their steps.',
+		openSignavio: 'Open Processes from Signavio',
+		withTest: 'Tasks with a test',
+		latest: 'Latest results',
+		show: (name: string) => `Show ${name}`,
+		tasksOf: (n: number, of: number) => `${n} of ${of}`,
+		gaps: (n: number) => plural(n, 'gap'),
+		noTest: 'No test linked',
+		failed: (n: number) => `${plural(n, 'test')} failed`,
+		notRun: (n: number) => `${plural(n, 'test')} not run yet`,
+		allPassed: 'All passed',
+		revision: (revision: string, when: string) => `Revision ${revision}, ${when}`,
+		legend: 'What the colours mean',
+		runNone: 'No test is linked to this process yet',
+		runAll: 'Runs every test linked to this process or to one of its steps',
+		run: (n: number) => `Run its ${plural(n, 'test')}`,
+		plan: 'Plan:',
+		completePlan: 'Let the planner complete this plan',
+		writeTests: 'Write tests from this plan',
+		rewriteHint:
+			'For admins: replaces the plan with one written from the diagram as it is imported now',
+		rewrite: 'Write plan again',
+		write: 'Write plan',
+		writeHint: (scenarios: number) =>
+			`A plan to start from in sap-tests/specs: ${plural(scenarios, 'scenario')}, one per path through the diagram, with the tasks as steps. Screens, data and expected results are added by exploring the system.`,
+		rewriteConfirm:
+			'Write the plan again from the diagram? What was added to it by hand or by the planner is lost.',
+		kept: (file: string) => `The plan is there already and was kept: sap-tests/${file}.`,
+		wrote: (r: { replaced: boolean; file: string; scenarios: number }) =>
+			`${r.replaced ? 'Replaced' : 'Wrote'} sap-tests/${r.file} with ${plural(r.scenarios, 'scenario')}. Its steps are the diagram's tasks: read it and add what the system shows before tests are written from it.`,
+		state: {
+			passed: 'Every test linked to this step passed in its latest run.',
+			failed: 'A test linked to this step did not pass in its latest run.',
+			open: 'A test linked to this step has not run yet.',
+			gap: 'No test is linked to this task.',
+			plain: 'No test is linked to this step.'
+		} satisfies Record<StepState, string>,
+		runStep: (n: number): string => (n === 1 ? 'Run this test' : 'Run these tests'),
+		/** `{signavio}` is the link to the Signavio page, named by its title. */
+		toLink: "To link a test, copy the step's line on the {signavio} page into the test.",
+		steps: 'Steps',
+		selectStep: (tasks: number, withTest: number) =>
+			`Select a step to see its tests. ${plural(tasks, 'task')}, ${withTest} with a test.`,
+		lost: 'Links to steps the process does not have',
+		elsewhere: 'Tests are linked to a process that is not imported, so they show on no drawing:',
+		/** `{signavio}` is the link to the Signavio page, named by its title. */
+		elsewhereFix: 'Import the process on the {signavio} page, or correct the link in the test.',
+		unlinked: (n: number) => `${n === 1 ? '1 test names' : `${n} tests name`} no process`
+	},
+
+	signavio: {
+		/** `{settings}` is the link to Settings. */
+		technical:
+			'Reads process models from SAP Signavio Process Manager through its API, signed in as the technical user from {settings}. A BPMN diagram is read from its BPMN 2.0 export into a list of steps, each with its BPMN ID, lane and connections. "Import" stores the export and the steps in the app\'s database; importing again replaces them and compares the steps by their BPMN ID. A test is linked to a step by a Playwright annotation of type "signavio" with the model ID, "#" and the step\'s BPMN ID; "Copy link" on an imported step gives that line. Nothing is written to Signavio.',
+		plain:
+			'Look up the processes modelled in SAP Signavio, see the steps of each one, and import those you test into the app. An imported process shows per step the tests linked to it and their latest result. Signavio stays the place where processes are changed: nothing is written back.',
+		notSetUp: (missing: string) =>
+			`The connection to Signavio is not set up yet${missing ? `: ${missing}` : ''}.`,
+		elsewhere:
+			'Tests are linked to a process that is not imported. Import it again, or correct the link in the test:',
+		importedSub: 'As they were in Signavio when they were imported',
+		revision: 'Revision',
+		steps: 'Steps',
+		lastChange: 'Last change',
+		actions: 'Actions',
+		by: (name: string) => `by ${name}`,
+		stepsTasks: (steps: number, tasks: number) =>
+			`${plural(steps, 'step')}, ${plural(tasks, 'task')}`,
+		tasksWithTest: (n: number, tasks: number) => `${n} of ${plural(tasks, 'task')} with a test`,
+		lostLinks: (n: number) => `${plural(n, 'link')} to a missing step`,
+		importedOnce: 'Imported once',
+		showImported: (name: string) => `Show the imported steps of ${name}`,
+		showSteps: 'Show steps',
+		removeName: (name: string) => `Remove ${name} from the app`,
+		remove: 'Remove',
+		removeConfirm: (name: string) => `Remove "${name}" from the app? Nothing changes in Signavio.`,
+		/** What an import changed, in one line; empty when it changed nothing. */
+		changeSummary: (n: { added: number; removed: number; changed: number }) =>
+			[
+				n.added > 0 && `${plural(n.added, 'step')} added`,
+				n.removed > 0 && `${n.removed} removed`,
+				n.changed > 0 && `${n.changed} changed`
+			]
+				.filter(Boolean)
+				.join(', '),
+		/** The two revisions an import lies between: "revision 5 to 7". */
+		revisions: (from: number | string, to: number | string) =>
+			from === to ? `revision ${to}` : `revision ${from} to ${to}`,
+		differs: {
+			name: 'name',
+			kind: 'kind',
+			lane: 'lane',
+			flow: 'connections',
+			details: 'description, attributes or data'
+		} satisfies Record<StepDifference, string>,
+		models: 'Models in Signavio',
+		workspaceOn: (server: string) => `The workspace on ${server}`,
+		searchPlaceholder: 'Part of the name',
+		searchName: 'Search models by name',
+		backToFolders: 'Back to the folders',
+		matching: (text: string) => `Models that match "${text}"`,
+		folder: 'Folder',
+		workspace: 'Workspace',
+		folders: 'Folders',
+		noMatch: 'No model matches.',
+		openFolder: 'Open a folder to see its models.',
+		empty: 'This folder is empty.',
+		noModels: 'No models directly in this folder.',
+		model: 'Model',
+		type: 'Type',
+		changed: 'Changed',
+		importedAt: (revision: number | string) => `Imported at revision ${revision}`,
+		notBpmn: 'Not a BPMN diagram',
+		showStepsOf: (name: string) => `Show the steps of ${name}`,
+		importedFirst: (r: { name: string; revision?: number | string; steps: number }) =>
+			`Imported "${r.name}"${r.revision === undefined ? '' : ` at revision ${r.revision}`}: ${plural(r.steps, 'step')}.`,
+		/** `revisions` is "revision 5 to 7", or empty when Signavio gave no revision numbers. */
+		importedAgain: (name: string, revisions: string, summary: string) =>
+			`Imported "${name}" again${revisions ? ` (${revisions})` : ''}: ${summary}.`,
+		noChange: (name: string) => `Imported "${name}" again: no step changed.`,
+		added: 'Added:',
+		removed: 'Removed:',
+		changedStep: 'Changed:',
+		isNow: (was: string, now: string) => `${was} is now ${now}`,
+		toCheck: 'Tests to check:',
+		stepsOf: (name: string) => `Steps of ${name}`,
+		asImported: 'As imported',
+		inSignavio: 'In Signavio now',
+		tasks: (n: number) => plural(n, 'task'),
+		factsApp: (r: { revision: number | string; when: string; by?: string }) =>
+			`Revision ${r.revision}, imported ${r.when}${r.by ? ` by ${r.by}` : ''}.`,
+		factsSignavio: (revision: number | string, when: string) =>
+			`Revision ${revision}, changed ${when}.`,
+		inApp: (revision: number | string, when: string) =>
+			`In the app: revision ${revision}, imported ${when}.`,
+		importAgain: 'Import again',
+		/** `revisions` is "revision 5 to 7", or empty. */
+		lastChangeBrought: (revisions: string) =>
+			`What the last change brought${revisions ? ` (${revisions})` : ''}:`,
+		lostSteps:
+			'Tests are linked to steps this process does not have, for example because they were removed in Signavio:',
+		copied: (onClipboard: boolean, name: string) =>
+			`${onClipboard ? 'Copied the link' : 'The link'} for "${name}". It goes into the test between the title and the function:`,
+		number: 'No.',
+		step: 'Step',
+		kind: 'Kind',
+		lane: 'Lane',
+		goesOn: 'Goes on to',
+		inside: (name: string) => `in ${name}`,
+		aSubprocess: 'a sub-process',
+		copyName: (title: string) => `Copy the link for ${title}`,
+		copyHint: 'Copy the line that links a test to this step',
+		copy: 'Copy link',
+		notLinkable: 'Cannot be linked: its ID has characters a link does not take'
+	},
+
+	settings: {
+		/** `sap-tests/.env` in backticks shows as code. */
+		technical:
+			"Values saved here go into this computer's credential store (Keychain on macOS, Credential Manager on Windows, the keyring on Linux), not into a file in the project. They are used for runs and recordings started from this app and are never shown again. A value saved here wins over `sap-tests/.env`.",
+		plain:
+			"Tell the app where your SAP test system is and which user it should log in with. Everything is kept in this computer's password store and is never shown again, not even here. Use a test system and a test user, never your personal login.",
+		systemsError:
+			'The list of systems the tests sign in to cannot be read, so no test can run until it is fixed.',
+		noStoreTechnical:
+			'No credential store is available on this machine, so nothing can be saved here. Put the values in `sap-tests/.env` instead.',
+		noStorePlain:
+			'This computer has no password store, so nothing can be saved here. Ask the person who installed this app to enter the connection for you.',
+		adminOnly: 'Only an admin can change these settings.',
+		hostChangedTechnical: (names: string) =>
+			`The URL now points at another host, so the saved ${names} were removed. Enter the credentials for the new system.`,
+		hostChangedPlain:
+			'The address now points at a different system, so the saved user name and password were removed. Enter them again for the new system.',
+		and: ' and ',
+		source: {
+			keychain: 'Saved here',
+			file: 'From .env',
+			process: 'From environment'
+		} satisfies Record<SettingSource, string>,
+		saved: 'Saved',
+		byAdmin: 'Set by your admin',
+		notUsed: 'Not used',
+		notSet: 'Not set',
+		alreadySet: 'Already set. Type here to replace it',
+		remove: 'Remove',
+		withheldKeychain:
+			'This was saved for a different address than the one this system has now, so it is not used. Enter it again for this address.',
+		withheldTechnical: (name: string, where: 'file' | 'process') =>
+			`${name} is set ${where === 'file' ? 'in sap-tests/.env' : 'in the environment'}, but not used: it belongs to the URL set there, and the URL saved here points at another host. Save it here for this host.`,
+		withheldPlain:
+			'Your admin set this for a different address than the one saved here, so it is not used. Enter it here for this address.',
+		field: {
+			url: 'Web address',
+			user: 'User name',
+			password: 'Password',
+			client: 'Client',
+			clientHint: 'Three digits, for example 100'
+		},
+		system: {
+			urlHint: 'https://your-test-system.example.com',
+			userHint: 'A test user that logs in with just a password'
+		},
+		api: {
+			title: 'SAP services (API)',
+			subtitle:
+				'Optional: only for tests that call SAP services directly. They create and change data, so use a development system',
+			urlHint: 'https://your-dev-system.example.com (no path)'
+		},
+		idoc: {
+			title: (system: string) => `IDocs into ${system}`,
+			subtitle: (system: string) =>
+				`Optional: where the Mock IDoc receiver sends IDocs into ${system}, over HTTPS as SAP Cloud Integration does. Start the receiver again after a change`,
+			urlHint: 'https://your-dev-system.example.com:44300 (no path)',
+			userHint: 'A user allowed to post IDocs (inbound)'
+		},
+		octane: {
+			title: 'OpenText Octane',
+			subtitle:
+				'Optional: only to import test cases from Octane (Import from Octane). Only this app uses these, never a test run',
+			urlHint: 'https://octane.example.com (without /ui)',
+			sharedSpace: 'Shared space',
+			sharedSpaceHint: 'The first number after ?p= in a link to Octane',
+			workspace: 'Workspace',
+			workspaceHint: 'The second number after ?p= in a link to Octane',
+			clientId: 'API client ID',
+			clientIdHint: 'An API access key of the workspace that can read tests',
+			clientSecret: 'API client secret'
+		},
+		uft: {
+			title: 'UFT tests in Git',
+			subtitle:
+				'Optional: only to move UFT tests into this app from a Git repository (Move from UFT). Only this app uses these, never a test run',
+			repository: 'Repository',
+			repositoryHint: 'https://git.example.com/org/uft-tests.git',
+			branch: 'Branch',
+			branchHint: "Empty: the repository's default branch",
+			userHint: 'For the token; empty: git (GitHub: x-access-token)',
+			token: 'Access token',
+			tokenHint: 'A token that can read the repository'
+		},
+		signavio: {
+			title: 'SAP Signavio',
+			subtitle:
+				'Optional: only to read process models from SAP Signavio Process Manager (Processes from Signavio). Only this app uses these, never a test run',
+			urlHint: 'The host you open Signavio on, for example https://editor.signavio.com',
+			tenant: 'Workspace ID',
+			tenantHint: 'In Signavio: Help > Workspace information',
+			user: 'Technical user',
+			userHint:
+				'The e-mail address of a user with the API Edition licence, not a single sign-on user'
+		},
+		browser: {
+			title: 'Browser',
+			subtitle: 'Optional',
+			chromium: 'Chromium path',
+			chromiumHint: 'Only where playwright install cannot download',
+			selfSigned: 'Accept the self-signed certificate of',
+			selfSignedHint:
+				'Host or IP of a trial SAP system, e.g. 203.0.113.10. Its browser then skips all certificate checks (README)'
+		}
+	},
+
+	aiProvider: {
+		title: 'AI provider',
+		off: 'Off',
+		/** Names in backticks show as code. */
+		offTechnical:
+			"The AI features are off. They work only through the company's Vertex AI or Microsoft Foundry: set `TEST_APP_AI` to `vertex` or `foundry`.",
+		offPlain:
+			"The AI features are off. They work only through the company's Vertex AI or Microsoft Foundry; your admin can switch them on.",
+		model: 'Model:',
+		anthropic:
+			"For local tests with the demo tests only. With the company's systems, the AI goes through Vertex AI or Microsoft Foundry.",
+		missing: 'Still needed:',
+		check: 'Check connection',
+		checkHint: 'Sends one short test message, nothing from a test or a system.',
+		answered: (r: {
+			model: string;
+			reply: string;
+			seconds: string;
+			tokens?: { in: number | string; out: number | string };
+		}) =>
+			`${r.model} answered "${r.reply}" in ${r.seconds}${r.tokens ? ` (${r.tokens.in} tokens in, ${r.tokens.out} out)` : ''}.`,
+		noAnswer: (error: string) => `No answer: ${error}`
+	},
+
+	aiAssistants: {
+		title: 'AI assistants',
+		subtitle:
+			'Off until an admin turns them on: they send what the SAP screens show to the AI provider. Turning one off stops what it is working on',
+		assistant: {
+			planner: {
+				title: 'Planner',
+				what: 'Under "Record a test": clicks through an application on its own, with a test user\'s rights, and writes a test plan.'
+			},
+			generator: {
+				title: 'Generator',
+				what: 'Under "Record a test": walks through a plan in the application and writes its tests, which a person reads before they run.'
+			},
+			healer: {
+				title: 'Healer',
+				what: 'On a failed test of a run: looks for the cause and proposes a repair of the test, which a person reads before it runs.'
+			}
+		} satisfies Record<AiSwitch, { title: string; what: string }>,
+		/** The setting in backticks shows as code. */
+		fixedTechnical: (on: boolean, setting: string) =>
+			`Fixed ${on ? 'on' : 'off'} by \`${setting}\`, set where the app is started.`,
+		fixedPlain: 'Set by the person who installed this app; it cannot be changed here.'
+	},
+
+	people: {
+		title: 'People',
+		subtitle: 'Who can sign in. Admins change these settings and invite others.',
+		name: 'Name',
+		role: 'Role',
+		passkeys: 'Passkeys',
+		lastSignIn: 'Last sign-in',
+		never: 'never',
+		blocked: (name: string) => `${name} (blocked)`,
+		roles: { admin: 'admin', member: 'member' },
+		makeMember: 'Make member',
+		makeAdmin: 'Make admin',
+		block: 'Block',
+		unblock: 'Unblock',
+		remove: 'Remove',
+		removeConfirm: (who: string) =>
+			`Remove ${who}? Their passkeys and unused invites stop working at once.`,
+		invite: 'Invite',
+		theirName: 'Their name',
+		member: 'Member',
+		admin: 'Admin',
+		createInvite: 'Create invite link',
+		sendLink: (name: string, until: string) =>
+			`Send this link to ${name}. It works once, until ${until}, and is not shown again:`,
+		openInvite: 'Open invite',
+		from: 'From',
+		worksUntil: 'Works until',
+		revoke: 'Revoke',
+		activity: 'Activity',
+		activitySub: 'Sign-ins, runs, recordings and changes, newest first. Kept on this computer.',
+		when: 'When',
+		who: 'Who',
+		what: 'What'
+	},
+
+	signin: {
+		title: 'Sign in',
+		byAddress: 'A passkey belongs to a name, not an address, so open the app as localhost.',
+		openLocalhost: 'Open as localhost',
+		failed: 'That did not work.',
+		setup: 'Nobody is registered yet. Create the first account: it becomes the admin.',
+		recover:
+			'Recover admin access: this creates a new admin account with a new passkey. Remove the old account afterwards under Settings → People.',
+		yourName: 'Your name',
+		create: 'Create a passkey',
+		welcome: (name: string) => `Welcome, ${name}. Create a passkey to sign in to SAP Test Lab.`,
+		inviteInvalid: 'This invite link is not valid any more. Ask an admin for a new one.',
+		recoverInvalid:
+			'This recovery link is not valid any more. Restart the app with TEST_APP_RECOVERY=on for a new one, or with TEST_APP_RECOVERY=force while an admin still exists.',
+		needsSetup:
+			"Nobody is registered yet. The server's log shows a link to create the first account.",
+		signIn: 'Sign in with a passkey',
+		noPasskey: 'No passkey yet? Ask an admin for an invite link.'
 	}
 };

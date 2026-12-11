@@ -4,7 +4,8 @@
 		"customer": "EXAMPLE-CUST-1",
 		"salesOrganization": "1010",
 		"distributionChannel": "10",
-		"division": "00"
+		"division": "00",
+		"message": "XX/999"
 	},
 	"customer-credit-limit-exceeded": {
 		"customer": "EXAMPLE-CUST-2",
