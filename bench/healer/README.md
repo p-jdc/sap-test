@@ -15,6 +15,10 @@ The sessions run like the app's: with the app's AI provider (`TEST_APP_AI`), or 
 of this computer when that is unset. Do not run it while the app runs from the same checkout; only
 one AI session works at a time.
 
+On a Mac, keep it awake for the whole benchmark: `caffeinate -dims bun run bench:healer …`.
+When it sleeps, a test run stops where it is, past its own time limit, until the benchmark's
+limit of 10 minutes ends it, and the case gives no result.
+
 ## Only on demo apps
 
 The benchmark runs each repaired test without a person having read it; in the app that is never
