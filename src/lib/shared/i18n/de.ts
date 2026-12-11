@@ -31,6 +31,29 @@ const STATUS: Record<string, string> = {
 	notRun: 'Noch nicht ausgeführt'
 };
 
+/** Die Arten von Schritten in einem Prozess. */
+const PROCESS_KIND = {
+	task: 'Aufgabe',
+	subprocess: 'Teilprozess',
+	gateway: 'Entscheidung',
+	start: 'Start',
+	end: 'Ende',
+	event: 'Ereignis'
+};
+/** Ein Schritt ohne Bezeichnung, wo der Ablauf zu ihm weitergeht: „die Entscheidung“. */
+const THE_KIND = {
+	task: 'die Aufgabe',
+	subprocess: 'der Teilprozess',
+	gateway: 'die Entscheidung',
+	start: 'der Start',
+	end: 'das Ende',
+	event: 'das Ereignis'
+};
+const testsDe = (n: number) => (n === 1 ? '1 Test' : `${n} Tests`);
+const stepsDe = (n: number) => (n === 1 ? '1 Schritt' : `${n} Schritte`);
+const tasksDe = (n: number) => (n === 1 ? '1 Aufgabe' : `${n} Aufgaben`);
+const scenariosDe = (n: number) => (n === 1 ? '1 Szenario' : `${n} Szenarien`);
+
 const CODEGEN_CHECK =
 	'Wähle in der Werkzeugleiste des Recorders oben im Browserfenster einen der „Assert“-Knöpfe (Text, Wert oder Sichtbarkeit) und klicke dann auf das, was der Test prüfen soll.';
 
@@ -64,7 +87,11 @@ export const de: Translation<Catalogue> = {
 		allTests: 'alle Tests',
 		playwrightResult: 'Playwright-Ergebnis',
 		playwrightResultTitle: 'Dieser Testfall im HTML-Bericht von Playwright',
-		line: (line) => `Zeile ${line}: `
+		line: (line) => `Zeile ${line}: `,
+		range: (from, to, total) => `${from}–${to} von ${total}`,
+		previous: 'Zurück',
+		next: 'Weiter',
+		search: 'Suchen'
 	},
 
 	status: STATUS,
@@ -900,7 +927,6 @@ export const de: Translation<Catalogue> = {
 		on: (server) => `Manuelle und Gherkin-Tests auf ${server}`,
 		searchPlaceholder: 'Teil des Namens oder die ID',
 		searchName: 'Tests nach Name oder ID suchen',
-		search: 'Suchen',
 		none: 'Kein manueller oder Gherkin-Test passt.',
 		selectAll: 'Alle auf dieser Seite auswählen',
 		kind: 'Art',
@@ -908,9 +934,6 @@ export const de: Translation<Catalogue> = {
 		open: 'In Octane öffnen',
 		gherkin: 'Gherkin',
 		manual: 'Manuell',
-		range: (from, to, total) => `${from}–${to} von ${total}`,
-		previous: 'Zurück',
-		next: 'Weiter',
 		saveIn: 'Tests speichern in',
 		replace: 'Durch den Test ersetzen, wie er jetzt in Octane ist',
 		tooMany: (n) => `Höchstens ${n} Tests auf einmal: Wähle einige ab.`,
@@ -919,5 +942,192 @@ export const de: Translation<Catalogue> = {
 			'Ein neuer Test hat seine Schritte als Überschriften, und in ihnen passiert noch nichts',
 		importedLine: (r) =>
 			`{name} (${r.id}): Plan ${r.plan}, Test${r.technical ? 'datei' : ''} ${r.spec}`
+	},
+
+	process: {
+		kind: PROCESS_KIND,
+		unnamed: (kind) => `(${PROCESS_KIND[kind]} ohne Bezeichnung)`,
+		theKind: (kind) => THE_KIND[kind],
+		nextStep: 'der nächste Schritt',
+		facts: {
+			system: 'IT-System',
+			reads: 'Liest',
+			writes: 'Schreibt',
+			data: 'Daten',
+			note: 'Notiz',
+			calls: 'Ruft den Prozess auf'
+		},
+		note: {
+			passed: 'Bestanden',
+			failed: 'Fehlgeschlagen',
+			open: 'Noch nicht ausgeführt',
+			gap: 'Kein Test',
+			plain: ''
+		},
+		nodeTests: (n) => `${n} Tests`,
+		open: 'In Signavio öffnen',
+		imported: 'Importierte Prozesse',
+		process: 'Prozess',
+		whole: 'Tests für den Prozess als Ganzes'
+	},
+
+	processes: {
+		technical:
+			'Die aus Signavio importierten Prozesse, von der App aus ihren Schritten und Verbindungen gezeichnet (nicht mit den Positionen aus dem Editor von Signavio). Ein Schritt zeigt die Tests, deren Annotation vom Typ „signavio“ seine BPMN-ID nennt, mit dem letzten Ergebnis jedes Tests. Die Zeile zum Kopieren für einen Schritt steht auf der Seite {signavio}.',
+		plain:
+			'Welche Schritte eines Prozesses einen Test haben und wie diese Tests zuletzt gelaufen sind. Die Prozesse kommen aus {signavio}; eine Aufgabe mit „Kein Test“ ist eine Lücke.',
+		emptyTitle: 'Noch kein Prozess importiert',
+		emptyText:
+			'Importiere die Prozesse, die du testest, aus Signavio; sie erscheinen hier mit ihren Schritten.',
+		openSignavio: 'Prozesse aus Signavio öffnen',
+		withTest: 'Aufgaben mit Test',
+		latest: 'Letzte Ergebnisse',
+		show: (name) => `${name} anzeigen`,
+		tasksOf: (n, of) => `${n} von ${of}`,
+		gaps: (n) => (n === 1 ? '1 Lücke' : `${n} Lücken`),
+		noTest: 'Kein Test verknüpft',
+		failed: (n) => `${testsDe(n)} fehlgeschlagen`,
+		notRun: (n) => `${testsDe(n)} noch nicht ausgeführt`,
+		allPassed: 'Alle bestanden',
+		revision: (revision, when) => `Revision ${revision}, ${when}`,
+		legend: 'Was die Farben bedeuten',
+		runNone: 'Mit diesem Prozess ist noch kein Test verknüpft',
+		runAll: 'Führt jeden Test aus, der mit diesem Prozess oder einem seiner Schritte verknüpft ist',
+		run: (n) => (n === 1 ? 'Seinen Test ausführen' : `Seine ${n} Tests ausführen`),
+		plan: 'Plan:',
+		completePlan: 'Den Planner diesen Plan vervollständigen lassen',
+		writeTests: 'Tests aus diesem Plan schreiben',
+		rewriteHint:
+			'Für Admins: ersetzt den Plan durch einen, der aus dem Diagramm geschrieben wird, wie es jetzt importiert ist',
+		rewrite: 'Plan neu schreiben',
+		write: 'Plan schreiben',
+		writeHint: (scenarios) =>
+			`Ein Plan als Ausgangspunkt in sap-tests/specs: ${scenariosDe(scenarios)}, eines je Weg durch das Diagramm, mit den Aufgaben als Schritten. Masken, Daten und erwartete Ergebnisse kommen beim Erkunden des Systems dazu.`,
+		rewriteConfirm:
+			'Den Plan neu aus dem Diagramm schreiben? Was von Hand oder vom Planner ergänzt wurde, geht verloren.',
+		kept: (file) => `Der Plan ist schon da und wurde behalten: sap-tests/${file}.`,
+		wrote: (r) =>
+			`sap-tests/${r.file} ${r.replaced ? 'ersetzt' : 'geschrieben'}, mit ${scenariosDe(r.scenarios)}. Seine Schritte sind die Aufgaben des Diagramms: Lies ihn und ergänze, was das System zeigt, bevor Tests daraus geschrieben werden.`,
+		state: {
+			passed:
+				'Jeder Test, der mit diesem Schritt verknüpft ist, hat in seinem letzten Lauf bestanden.',
+			failed:
+				'Ein Test, der mit diesem Schritt verknüpft ist, hat in seinem letzten Lauf nicht bestanden.',
+			open: 'Ein Test, der mit diesem Schritt verknüpft ist, ist noch nicht gelaufen.',
+			gap: 'Mit dieser Aufgabe ist kein Test verknüpft.',
+			plain: 'Mit diesem Schritt ist kein Test verknüpft.'
+		},
+		runStep: (n) => (n === 1 ? 'Diesen Test ausführen' : 'Diese Tests ausführen'),
+		toLink:
+			'Um einen Test zu verknüpfen, kopiere die Zeile des Schritts auf der Seite {signavio} in den Test.',
+		steps: 'Schritte',
+		selectStep: (tasks, withTest) =>
+			`Wähle einen Schritt, um seine Tests zu sehen. ${tasksDe(tasks)}, ${withTest} mit Test.`,
+		lost: 'Verknüpfungen zu Schritten, die der Prozess nicht hat',
+		elsewhere:
+			'Tests sind mit einem Prozess verknüpft, der nicht importiert ist, und erscheinen deshalb in keiner Zeichnung:',
+		elsewhereFix:
+			'Importiere den Prozess auf der Seite {signavio}, oder korrigiere die Verknüpfung im Test.',
+		unlinked: (n) => (n === 1 ? '1 Test nennt keinen Prozess' : `${n} Tests nennen keinen Prozess`)
+	},
+
+	signavio: {
+		technical:
+			'Liest Prozessmodelle über die API aus SAP Signavio Process Manager, angemeldet als der technische Benutzer aus den {settings}. Ein BPMN-Diagramm wird aus seinem BPMN-2.0-Export in eine Liste von Schritten gelesen, jeder mit seiner BPMN-ID, seiner Lane und seinen Verbindungen. „Importieren“ speichert den Export und die Schritte in der Datenbank der App; ein erneuter Import ersetzt sie und vergleicht die Schritte nach ihrer BPMN-ID. Ein Test wird mit einem Schritt über eine Playwright-Annotation vom Typ „signavio“ verknüpft, mit der Modell-ID, „#“ und der BPMN-ID des Schritts; „Link kopieren“ bei einem importierten Schritt gibt diese Zeile. In Signavio wird nichts geschrieben.',
+		plain:
+			'Schlag die in SAP Signavio modellierten Prozesse nach, sieh dir die Schritte jedes Prozesses an und importiere die, die du testest, in die App. Ein importierter Prozess zeigt je Schritt die damit verknüpften Tests und ihr letztes Ergebnis. Prozesse werden weiter in Signavio geändert: Zurückgeschrieben wird nichts.',
+		notSetUp: (missing) =>
+			`Die Verbindung zu Signavio ist noch nicht eingerichtet${missing ? `: ${missing}` : ''}.`,
+		elsewhere:
+			'Tests sind mit einem Prozess verknüpft, der nicht importiert ist. Importiere ihn erneut, oder korrigiere die Verknüpfung im Test:',
+		importedSub: 'So, wie sie beim Import in Signavio waren',
+		revision: 'Revision',
+		steps: 'Schritte',
+		lastChange: 'Letzte Änderung',
+		actions: 'Aktionen',
+		by: (name) => `von ${name}`,
+		stepsTasks: (steps, tasks) => `${stepsDe(steps)}, ${tasksDe(tasks)}`,
+		tasksWithTest: (n, tasks) => `${n} von ${tasksDe(tasks)} mit Test`,
+		lostLinks: (n) =>
+			n === 1
+				? '1 Verknüpfung zu einem fehlenden Schritt'
+				: `${n} Verknüpfungen zu einem fehlenden Schritt`,
+		importedOnce: 'Einmal importiert',
+		showImported: (name) => `Die importierten Schritte von ${name} anzeigen`,
+		showSteps: 'Schritte anzeigen',
+		removeName: (name) => `${name} aus der App entfernen`,
+		remove: 'Entfernen',
+		removeConfirm: (name) => `„${name}“ aus der App entfernen? In Signavio ändert sich nichts.`,
+		changeSummary: (n) =>
+			[
+				n.added > 0 && `${stepsDe(n.added)} hinzugefügt`,
+				n.removed > 0 && `${n.removed} entfernt`,
+				n.changed > 0 && `${n.changed} geändert`
+			]
+				.filter(Boolean)
+				.join(', '),
+		revisions: (from, to) => (from === to ? `Revision ${to}` : `Revision ${from} bis ${to}`),
+		differs: {
+			name: 'Name',
+			kind: 'Art',
+			lane: 'Lane',
+			flow: 'Verbindungen',
+			details: 'Beschreibung, Attribute oder Daten'
+		},
+		models: 'Modelle in Signavio',
+		workspaceOn: (server) => `Der Workspace auf ${server}`,
+		searchPlaceholder: 'Teil des Namens',
+		searchName: 'Modelle nach Name suchen',
+		backToFolders: 'Zurück zu den Ordnern',
+		matching: (text) => `Modelle, die zu „${text}“ passen`,
+		folder: 'Ordner',
+		workspace: 'Workspace',
+		folders: 'Ordner',
+		noMatch: 'Kein Modell passt.',
+		openFolder: 'Öffne einen Ordner, um seine Modelle zu sehen.',
+		empty: 'Dieser Ordner ist leer.',
+		noModels: 'Keine Modelle direkt in diesem Ordner.',
+		model: 'Modell',
+		type: 'Typ',
+		changed: 'Geändert',
+		importedAt: (revision) => `Importiert in Revision ${revision}`,
+		notBpmn: 'Kein BPMN-Diagramm',
+		showStepsOf: (name) => `Die Schritte von ${name} anzeigen`,
+		importedFirst: (r) =>
+			`„${r.name}“ importiert${r.revision === undefined ? '' : ` in Revision ${r.revision}`}: ${stepsDe(r.steps)}.`,
+		importedAgain: (name, revisions, summary) =>
+			`„${name}“ erneut importiert${revisions ? ` (${revisions})` : ''}: ${summary}.`,
+		noChange: (name) => `„${name}“ erneut importiert: Kein Schritt hat sich geändert.`,
+		added: 'Hinzugefügt:',
+		removed: 'Entfernt:',
+		changedStep: 'Geändert:',
+		isNow: (was, now) => `${was} heißt jetzt ${now}`,
+		toCheck: 'Zu prüfende Tests:',
+		stepsOf: (name) => `Schritte von ${name}`,
+		asImported: 'Wie importiert',
+		inSignavio: 'Jetzt in Signavio',
+		tasks: (n) => tasksDe(n),
+		factsApp: (r) =>
+			`Revision ${r.revision}, importiert am ${r.when}${r.by ? ` von ${r.by}` : ''}.`,
+		factsSignavio: (revision, when) => `Revision ${revision}, geändert am ${when}.`,
+		inApp: (revision, when) => `In der App: Revision ${revision}, importiert am ${when}.`,
+		importAgain: 'Erneut importieren',
+		lastChangeBrought: (revisions) =>
+			`Was die letzte Änderung gebracht hat${revisions ? ` (${revisions})` : ''}:`,
+		lostSteps:
+			'Tests sind mit Schritten verknüpft, die dieser Prozess nicht hat, zum Beispiel weil sie in Signavio entfernt wurden:',
+		copied: (onClipboard, name) =>
+			`${onClipboard ? 'Link kopiert' : 'Der Link'} für „${name}“. Er kommt in den Test zwischen den Titel und die Funktion:`,
+		number: 'Nr.',
+		step: 'Schritt',
+		kind: 'Art',
+		lane: 'Lane',
+		goesOn: 'Geht weiter zu',
+		inside: (name) => `in ${name}`,
+		aSubprocess: 'einem Teilprozess',
+		copyName: (title) => `Link für ${title} kopieren`,
+		copyHint: 'Die Zeile kopieren, die einen Test mit diesem Schritt verknüpft',
+		copy: 'Link kopieren',
+		notLinkable: 'Nicht verknüpfbar: Seine ID enthält Zeichen, die ein Link nicht aufnimmt'
 	}
 };

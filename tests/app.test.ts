@@ -400,6 +400,25 @@ test('Move from UFT speaks German once it is chosen', async ({ page }) => {
 	}
 });
 
+// Processes reads only what the app has stored; the Signavio page would search a real workspace.
+test('Processes speaks German once it is chosen', async ({ page }) => {
+	await page.addInitScript(() => {
+		localStorage.setItem('sap-test-lab.language', 'de');
+	});
+	await page.goto('/processes');
+	await expect(page.getByRole('heading', { name: 'Prozesse', exact: true })).toBeVisible();
+	await expect(
+		page.locator('ui5-message-strip').getByRole('link', { name: 'Signavio' })
+	).toBeVisible();
+	await expect(page.locator('ui5-illustrated-message')).toHaveAttribute(
+		'title-text',
+		'Noch kein Prozess importiert'
+	);
+	await expect(
+		page.locator('ui5-button', { hasText: 'Prozesse aus Signavio öffnen' })
+	).toBeVisible();
+});
+
 test('running a demo test streams to a finished, passed run', async ({ page }) => {
 	await page.goto(
 		'/flow?key=' + encodeURIComponent('_demo/order-form.spec.ts::demo: create sales order')
