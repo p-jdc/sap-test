@@ -98,6 +98,24 @@ export function testShape(code: string): TestShape {
 }
 
 /**
+ * The assertions of a test file as text, in their order, without white space and trailing commas:
+ * two versions of a file hold the same assertion when its text is the same after formatting.
+ */
+export function assertionTexts(code: string): string[] {
+	const found: string[] = [];
+	walk(source(code), (node) => {
+		if (isExpect(node))
+			found.push(
+				node
+					.getText()
+					.replaceAll(/\s+/g, '')
+					.replaceAll(/,([)\]}])/g, '$1')
+			);
+	});
+	return found;
+}
+
+/**
  * The errors of one file in the output of `tsc --pretty false`, started in the repository root:
  * tsc names each file from the directory it runs in, so `file` is the path from that root.
  */

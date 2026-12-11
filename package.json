@@ -41,6 +41,7 @@
 		"test:api:mock": "cd sap-tests && SAP_API_MOCK=1 node ../node_modules/@playwright/test/cli.js test tests/api --workers=50%",
 		"test:leftovers": "cd sap-tests && bun tools/leftovers.ts",
 		"bench:generator": "bun scripts/bench-generator.ts",
+		"bench:healer": "bun scripts/bench-healer.ts",
 		"report": "cd sap-tests && node ../node_modules/@playwright/test/cli.js show-report",
 		"codegen": "cd sap-tests && node recorder/codegen.cjs codegen",
 		"record": "cd sap-tests && node sap-plugin/record.mjs",

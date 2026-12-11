@@ -76,7 +76,8 @@ the session (`session.json`), the output of the static checks and Playwright's r
   test can fail"). So there the column measures what is left after that correction.
 - "Can fail" changes one value only, the last. It finds a test whose end result is not checked,
   not one that skips a check in the middle.
-- Not measured yet: whether the healer repairs a failed test.
+- Whether the healer repairs a failed test is measured by its own benchmark
+  (`bench/healer/README.md`).
 
 ## The plans
 
