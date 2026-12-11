@@ -371,15 +371,11 @@ test('the recorder and the AI assistants speak German once it is chosen', async 
 	await expect(page.locator('ui5-button', { hasText: 'Tests schreiben' })).toBeVisible();
 });
 
-test('the UFT and Octane imports speak German once it is chosen', async ({ page }) => {
+// Not /octane: with Octane set up on this computer its page searches the real server.
+test('Move from UFT speaks German once it is chosen', async ({ page }) => {
 	await page.addInitScript(() => {
 		localStorage.setItem('sap-test-lab.language', 'de');
 	});
-	await page.goto('/octane');
-	await expect(page.getByRole('heading', { name: 'Aus Octane importieren' })).toBeVisible();
-	await expect(
-		page.getByText('Die Verbindung zu Octane ist noch nicht eingerichtet.')
-	).toBeVisible();
 
 	// A UFT test from a folder on this computer: read, listed, and nothing imported yet.
 	const folder = mkdtempSync(join(tmpdir(), 'uft-'));
