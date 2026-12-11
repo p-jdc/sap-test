@@ -1,0 +1,91 @@
+{
+	"title": "Retrieval to goods issue",
+	"description": "A stored HU is called off for shipping. The stacker crane takes it out of its bin to the outfeed, the transfer car takes it to goods issue, and there it leaves the automated area. EWM must send one task per device and book the HU out.",
+	"setup": "sap-example",
+	"modes": ["demo"],
+	"steps": [
+		{
+			"enter": "A"
+		},
+		{
+			"wait": {
+				"hu": "A",
+				"at": "bin",
+				"ewm": "stored"
+			}
+		},
+		{
+			"ewm": "retrieve",
+			"hu": "A",
+			"to": "GI"
+		},
+		{
+			"title": "Wait until the stacker crane takes A out of its bin",
+			"wait": {
+				"event": {
+					"kind": "task-taken",
+					"hu": "A",
+					"device": "SRM1",
+					"to": "A1-OUT"
+				}
+			}
+		},
+		{
+			"title": "Wait until the transfer car takes A to goods issue",
+			"wait": {
+				"event": {
+					"kind": "task-taken",
+					"hu": "A",
+					"device": "TCAR",
+					"from": "A1-OUT",
+					"to": "GI"
+				}
+			}
+		},
+		{
+			"wait": {
+				"hu": "A",
+				"left": true
+			}
+		}
+	],
+	"expect": [
+		{
+			"hu": "A",
+			"left": true,
+			"ewm": "shipped"
+		},
+		{
+			"event": {
+				"kind": "hu-left",
+				"hu": "A",
+				"point": "GI"
+			},
+			"count": 1
+		},
+		{
+			"telegram": {
+				"type": "WTCO",
+				"from": "SRM1",
+				"fields": {
+					"hu": "{A}",
+					"dst": "A1-OUT",
+					"result": "OK"
+				}
+			},
+			"count": 1
+		},
+		{
+			"telegram": {
+				"type": "WTCO",
+				"from": "CONS",
+				"fields": {
+					"hu": "{A}",
+					"dst": "GI",
+					"result": "OK"
+				}
+			},
+			"count": 1
+		}
+	]
+}

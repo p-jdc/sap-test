@@ -1,0 +1,99 @@
+{
+	"title": "Picking at the pick point, rest back into storage",
+	"description": "A stored HU is called to the pick point. It waits there until picking is done; then EWM puts the rest away again. The HU must stay at the pick point while picking goes on, and end in a bin with a new putaway, not be shipped.",
+	"setup": "sap-example",
+	"modes": ["demo"],
+	"steps": [
+		{
+			"enter": "A"
+		},
+		{
+			"wait": {
+				"hu": "A",
+				"at": "bin",
+				"ewm": "stored"
+			}
+		},
+		{
+			"ewm": "retrieve",
+			"hu": "A",
+			"to": "PP"
+		},
+		{
+			"wait": {
+				"hu": "A",
+				"at": "PP",
+				"ewm": "at-pick-point"
+			}
+		},
+		{
+			"pause": "10s"
+		},
+		{
+			"title": "Check: A still stands at the pick point while picking goes on",
+			"check": {
+				"hu": "A",
+				"at": "PP",
+				"ewm": "at-pick-point"
+			}
+		},
+		{
+			"ewm": "picked",
+			"hu": "A"
+		},
+		{
+			"title": "Wait until the transfer car takes A away from the pick point",
+			"wait": {
+				"event": {
+					"kind": "task-taken",
+					"hu": "A",
+					"device": "TCAR",
+					"from": "PP"
+				}
+			}
+		},
+		{
+			"wait": {
+				"hu": "A",
+				"at": "bin",
+				"ewm": "stored"
+			}
+		}
+	],
+	"expect": [
+		{
+			"hu": "A",
+			"at": "bin",
+			"left": false,
+			"ewm": "stored"
+		},
+		{
+			"event": {
+				"kind": "delivered",
+				"hu": "A",
+				"device": "TCAR",
+				"to": "PP"
+			},
+			"count": 1
+		},
+		{
+			"event": {
+				"kind": "hu-left",
+				"hu": "A"
+			},
+			"count": 0
+		},
+		{
+			"telegram": {
+				"type": "WTCO",
+				"from": "CONS",
+				"fields": {
+					"hu": "{A}",
+					"src": "PP",
+					"result": "OK"
+				}
+			},
+			"count": 1
+		}
+	]
+}

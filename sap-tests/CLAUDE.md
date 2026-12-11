@@ -60,6 +60,7 @@ Auf SAP-Bildschirmen nie CSS-Selektoren, XPath oder generierte IDs. .nth() nur, 
 - Szenarien mit `"modes": ["demo"]` laufen nur mit dem simulierten EWM. Gegen ein echtes EWM nur Szenarien mit "ewm" in `modes`.
 - Gegen ein echtes EWM braucht jede HU des Szenarios eine Nummer, die EWM kennt: die HU zuerst im Test in EWM anlegen und mit `mfs.runScenario(name, { hus: { A: nummer } })` übergeben. Keine erfundenen HU-Nummern.
 - Negativfälle mit `{ expectPass: false }` und dem zurückgegebenen Ergebnis prüfen, nicht mit try/catch.
+- Wartet ein Szenario darauf, dass in EWM etwas geschieht (`retrieval-ewm`: die Auslagerung), wird es ohne `await` gestartet (`const run = mfs.runScenario(…)`), der Test handelt in EWM und wartet danach mit `await run`. Ohne dieses `await` endet der Test, bevor das Szenario fertig ist. Beispiel in mfs/README.md.
 
 ## IDoc-Tests
 

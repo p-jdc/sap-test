@@ -186,3 +186,26 @@ test('a run stays readable by its token after the next caller has started', asyn
 	expect((await get('/scenario/own', 'not-a-token')).status).toBe(404);
 	expect((await get('/scenario/own')).status).toBe(404);
 });
+
+test('a scenario started without await runs while the test does something else', async ({
+	mfs
+}) => {
+	// As a test against a real EWM does with a scenario that waits for EWM (retrieval-ewm): start it, act
+	// elsewhere while it runs, then wait for its end.
+	const hu = '112345678000004799';
+	const run = mfs.runScenario(
+		{ ...contourError, steps: [{ enter: 'A' }, { wait: { hu: 'A', at: 'bin' } }] },
+		{ hus: { A: hu } }
+	);
+
+	// Meanwhile the test looks at the Mock PLC, where the HU is on its way.
+	await expect
+		.poll(async () => JSON.stringify(await (await get('/state')).json()), {
+			message: 'the HU of the running scenario in the Mock PLC'
+		})
+		.toContain(hu);
+
+	const result = await run;
+	expect(result).toMatchObject({ status: 'passed', hus: { A: hu } });
+	expect(result.steps.map((step) => step.status)).toEqual(['done', 'done']);
+});

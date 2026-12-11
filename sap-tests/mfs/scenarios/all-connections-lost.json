@@ -1,0 +1,137 @@
+{
+	"title": "All connections lost during a task",
+	"description": "Every PLC loses its connection at the same moment while the transfer car carries an HU, as when the communication on EWM's side is restarted. EWM must connect to all four again; the task under way must be neither lost nor confirmed twice, and every aisle must take HUs again afterwards.",
+	"setup": "sap-example",
+	"modes": ["demo"],
+	"steps": [
+		{
+			"enter": "A"
+		},
+		{
+			"title": "Wait until the transfer car takes A to aisle 1",
+			"wait": {
+				"event": {
+					"kind": "task-taken",
+					"hu": "A",
+					"from": "IP",
+					"to": "A1-IN"
+				}
+			}
+		},
+		{
+			"faults": "CONS",
+			"disconnect": true
+		},
+		{
+			"faults": "SRM1",
+			"disconnect": true
+		},
+		{
+			"faults": "SRM2",
+			"disconnect": true
+		},
+		{
+			"faults": "SRM3",
+			"disconnect": true
+		},
+		{
+			"wait": {
+				"hu": "A",
+				"at": "bin",
+				"ewm": "stored"
+			}
+		},
+		{
+			"enter": "B"
+		},
+		{
+			"enter": "C"
+		},
+		{
+			"enter": "D"
+		},
+		{
+			"wait": {
+				"hu": "B",
+				"at": "bin",
+				"ewm": "stored"
+			}
+		},
+		{
+			"wait": {
+				"hu": "C",
+				"at": "bin",
+				"ewm": "stored"
+			}
+		},
+		{
+			"wait": {
+				"hu": "D",
+				"at": "bin",
+				"ewm": "stored"
+			}
+		}
+	],
+	"expect": [
+		{
+			"hu": "A",
+			"at": "A1-*",
+			"ewm": "stored"
+		},
+		{
+			"event": {
+				"kind": "ewm-disconnected",
+				"plc": "CONS"
+			},
+			"count": 1
+		},
+		{
+			"event": {
+				"kind": "ewm-disconnected",
+				"plc": "SRM1"
+			},
+			"count": 1
+		},
+		{
+			"event": {
+				"kind": "ewm-disconnected",
+				"plc": "SRM2"
+			},
+			"count": 1
+		},
+		{
+			"event": {
+				"kind": "ewm-disconnected",
+				"plc": "SRM3"
+			},
+			"count": 1
+		},
+		{
+			"telegram": {
+				"type": "WTCO",
+				"from": "CONS",
+				"fields": {
+					"hu": "{A}",
+					"src": "IP",
+					"result": "OK"
+				}
+			},
+			"count": 1
+		},
+		{
+			"hu": "B",
+			"at": "A2-*",
+			"ewm": "stored"
+		},
+		{
+			"hu": "C",
+			"at": "A3-*",
+			"ewm": "stored"
+		},
+		{
+			"hu": "D",
+			"at": "A1-*",
+			"ewm": "stored"
+		}
+	]
+}

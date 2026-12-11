@@ -244,6 +244,9 @@ would always pass. The event's own `count` (how many telegrams were kept or drop
   checks that in EWM) and refuses an HU number that still stands in the Mock PLC's warehouse. Stock that is
   already in EWM's bins cannot be loaded into the Mock PLC yet, so retrieval scenarios against a real EWM have to
   put their HUs away first.
+- `scenarios/retrieval-ewm.json` does that: it puts HU A away, then waits up to five minutes at a step of its own
+  until EWM calls the HU off to goods issue, and follows it out. The scenario cannot act in EWM, so the outbound
+  warehouse task is created there while it waits: by the tester, or by the test (see below).
 
 Control API: `GET /scenarios` (what this Mock PLC can run), `GET /scenario` (current or last run),
 `POST /scenario/start {"name":…, "hus": {"A": "<HU number>"}}` (`hus` is optional in the demo), `POST /scenario/pause`, `/resume`, `/stop`.
@@ -285,6 +288,20 @@ test('putaway against EWM Dev', async ({ mfs, page }) => {
   const hu = '…'; // created in EWM first, in the test
   await mfs.runScenario('putaway-ewm', { hus: { A: hu }, timeout: 180_000 });
   // then check in EWM: the tasks of this HU are confirmed, its stock is in the bin.
+});
+```
+
+A scenario that waits for something to happen in EWM (`retrieval-ewm`) is started without `await`, so that the test
+can act in EWM while it runs:
+
+```ts
+test('retrieval against EWM Dev', async ({ mfs, page }) => {
+  test.setTimeout(600_000);
+  const hu = '…'; // created in EWM first, in the test
+  const run = mfs.runScenario('retrieval-ewm', { hus: { A: hu }, timeout: 480_000 });
+  // … wait in EWM until the HU is in its bin, then create the outbound warehouse task there …
+  await run;
+  // then check in EWM: the HU is booked out at goods issue.
 });
 ```
 
