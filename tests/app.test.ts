@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { choose } from './choose.js';
 
 /** Switches on "Technical details" (kept in localStorage) before the app loads. */
 async function technical(page: Page) {
@@ -542,10 +543,8 @@ test('Mock PLC: the demo stores an HU, sends one with a contour error to clearin
 }) => {
 	await page.goto('/mfs');
 	await expect(page.getByText('Start the Mock PLC')).toBeVisible();
-	await page.locator('#mode').click();
-	await page.locator('ui5-option[data-value="demo"]').click();
-	await page.locator('#speed').click();
-	await page.locator('ui5-option[data-value="10"]').click();
+	await choose(page.locator('#mode'), page.locator('ui5-option[data-value="demo"]'));
+	await choose(page.locator('#speed'), page.locator('ui5-option[data-value="10"]'));
 	await page.locator('ui5-button[icon="play"]').click();
 
 	await expect(page.getByText('Demo running')).toBeVisible({ timeout: 20_000 });
@@ -561,8 +560,7 @@ test('Mock PLC: the demo stores an HU, sends one with a contour error to clearin
 	await expect(stored.getByText('Stored')).toBeVisible({ timeout: 20_000 });
 	await expect(page.locator('svg rect.bin.occupied')).toHaveCount(1);
 
-	await page.locator('#idpoint').click();
-	await page.locator('ui5-option[data-value="CONT"]').click();
+	await choose(page.locator('#idpoint'), page.locator('ui5-option[data-value="CONT"]'));
 	await page.locator('#hu').locator('input').fill('900002');
 	await page.locator('ui5-button[icon="add"]').click();
 	await expect(page.locator('.line', { hasText: '900002' }).getByText('In clearing')).toBeVisible({
@@ -640,12 +638,12 @@ test('Mock PLC: a telegram fault added on the page acts on the next telegram and
 test('Mock PLC: a scenario chosen at the start runs and passes, step by step', async ({ page }) => {
 	await page.goto('/mfs');
 	await expect(page.getByText('Start the Mock PLC')).toBeVisible();
-	await page.locator('#mode').click();
-	await page.locator('ui5-option[data-value="demo"]').click();
-	await page.locator('#speed').click();
-	await page.locator('ui5-option[data-value="10"]').click();
-	await page.locator('#scenario').click();
-	await page.locator('ui5-option[data-value="rejected-at-id-point"]').click();
+	await choose(page.locator('#mode'), page.locator('ui5-option[data-value="demo"]'));
+	await choose(page.locator('#speed'), page.locator('ui5-option[data-value="10"]'));
+	await choose(
+		page.locator('#scenario'),
+		page.locator('ui5-option[data-value="rejected-at-id-point"]')
+	);
 	await expect(page.getByText('One HU sticks out (contour error)')).toBeVisible();
 	await page.locator('ui5-button[icon="play"]').click();
 
@@ -658,8 +656,10 @@ test('Mock PLC: a scenario chosen at the start runs and passes, step by step', a
 	await expect(page.locator('.check.failed')).toHaveCount(0);
 
 	// Another scenario on the same Mock PLC.
-	await page.locator('#next-scenario').click();
-	await page.locator('ui5-option', { hasText: 'Putaway into the high rack' }).click();
+	await choose(
+		page.locator('#next-scenario'),
+		page.locator('ui5-option', { hasText: 'Putaway into the high rack' })
+	);
 	await page.locator('ui5-button', { hasText: 'Run' }).click();
 	await expect(page.getByText('Scenario: Putaway into the high rack')).toBeVisible();
 	await expect(page.locator('ui5-tag', { hasText: 'Passed' })).toBeVisible({ timeout: 30_000 });
@@ -709,8 +709,10 @@ test('Mock IDoc: a sample IDoc is received and shown, refused once set so, the l
 	await expect(page.getByText('No IDocs yet.')).toBeVisible();
 
 	// The sample stands in for SAP.
-	await page.locator('#sample').click();
-	await page.locator('#sample ui5-option[data-value="orders05.xml"]').click();
+	await choose(
+		page.locator('#sample'),
+		page.locator('#sample ui5-option[data-value="orders05.xml"]')
+	);
 	await sendSample.click();
 	await expect(page.getByText('The receiver accepted the IDoc.')).toBeVisible();
 	const first = page.locator('button.idoc', { hasText: 'ORDERS05 · ORDRSP' });
@@ -739,10 +741,9 @@ test('Mock IDoc: a sample IDoc is received and shown, refused once set so, the l
 	await expect(page.getByText('No IDocs yet.')).toBeVisible();
 
 	// The e2e app sends to stand-ins only (TEST_APP_IDOC_STAND_INS): send the inbound sample into EWM's.
-	await page.locator('#sap-to').click();
 	const ewm = page.locator('#sap-to ui5-option[data-value="ewm"]');
 	await expect(ewm).toContainText('EWM (stand-in)');
-	await ewm.click();
+	await choose(page.locator('#sap-to'), ewm);
 	await expect(page.locator('ui5-tag', { hasText: 'Stand-in, not SAP' })).toBeVisible();
 	await page.locator('ui5-button', { hasText: 'Send to EWM' }).click();
 	await expect(

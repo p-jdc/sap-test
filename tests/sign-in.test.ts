@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { z } from 'zod';
+import { choose } from './choose.js';
 
 // Sign-in with passkeys, against the second preview server (playwright.config.ts): sign-in on,
 // an empty data directory, a fixed setup token and a fixed recovery token. Chrome's virtual authenticator stands in for
@@ -195,8 +196,7 @@ test('an admin invites a member, who registers once, cannot change settings, is 
 	// computer, so a start page elsewhere is refused with the reason before anything starts;
 	// another address is an admin's to give.
 	await member.goto(`${APP}/recorder`);
-	await member.locator('#target').click();
-	await member.locator('ui5-option[data-value="ariba"]').click();
+	await choose(member.locator('#target'), member.locator('ui5-option[data-value="ariba"]'));
 	await member.locator('#name').locator('input').fill('member flow');
 	await member.locator('#url').locator('input').fill('https://example.org/');
 	await button(member, 'Start recording').click();
