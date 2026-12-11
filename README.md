@@ -219,7 +219,9 @@ Two users per role let tests run side by side as different users, and lock tests
 
 The system's sign-in project signs in every user that is set up, once per run and without a trace,
 and saves each session as `sap-tests/.auth/<system>.<user>-session.json`; the sign-out ends them.
-A user that is not set up is skipped. A user whose sign-in fails does not stop the run: only the
+Test users are only for systems with the SAP login (`"signIn": { "method": "sapLogin" }`), the
+ones with a sign-out. A user that is not set up has no sign-in in the run, and the tests that need
+it are skipped with the settings to set. A user whose sign-in fails does not stop the run: only the
 tests that need it fail, with the reason.
 
 A test picks users by role:

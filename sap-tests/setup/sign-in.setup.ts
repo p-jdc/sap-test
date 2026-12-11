@@ -12,9 +12,9 @@ import {
 	signInSystems,
 	signInTag
 } from '../sap-plugin';
-import { isHeld, signInPassword } from '../sap-plugin/sign-in-broker';
+import { signInPassword } from '../sap-plugin/sign-in-broker';
 import { noteSignInFailure } from '../sap-plugin/session';
-import { userSessionKey } from '../sap-plugin/users';
+import { userSessionKey, userSetUp } from '../sap-plugin/users';
 import { targetProblem, targetWarning } from '../sap-plugin/target';
 import { requireEnv } from '../helpers/env';
 
@@ -42,19 +42,18 @@ for (const system of signInSystems()) {
 	});
 
 	// The system's test users (systems.json, "users"; sap-plugin/users.ts), each in a browser of its
-	// own. One that is not set up is skipped. One whose sign-in fails does not stop the run: the
-	// note of why fails only the tests that need that user.
-	for (const user of system.users ?? []) {
+	// own. Only those that are set up, the system's address included: one that is not has no sign-in
+	// at all, rather than a skipped one in every run's count, and its tests are skipped
+	// (chooseUser names the settings). One whose sign-in fails does not stop the run: the note of
+	// why fails only the tests that need that user. The answer is the same in every process that
+	// loads this file: a password the main process holds still counts as set.
+	for (const user of (system.users ?? []).filter((u) => userSetUp(system, u))) {
 		setup(
 			`sign in to ${system.title} as ${user.id}`,
 			{ tag: signInTag(system) },
 			async ({ page }) => {
 				const key = userSessionKey(system.id, user.id);
 				clearSession(key);
-				// The system's address too: without it the system's own sign-in is skipped, and so is this.
-				const settings = [system.env.url, user.env.user, user.env.password];
-				const missing = settings.filter((name) => !process.env[name] && !isHeld(name));
-				setup.skip(missing.length > 0, `${user.id} is not set up: ${missing.join(', ')}`);
 				// The system's address was checked by its own sign-in, which runs in this project too; again
 				// here, as this one may run first.
 				const problem = targetProblem(system, process.env[system.env.url]);

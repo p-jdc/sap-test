@@ -12,7 +12,13 @@ import {
 } from '../../sap-plugin/session';
 import { parseSystems } from '../../sap-plugin/systems';
 import { signInAccounts, type SystemUser } from '../../sap-plugin/systems-schema';
-import { chooseUser, testUser, userSessionKey, type UserStatus } from '../../sap-plugin/users';
+import {
+	chooseUser,
+	testUser,
+	userSessionKey,
+	userSetUp,
+	type UserStatus
+} from '../../sap-plugin/users';
 import { writeFileSync } from 'node:fs';
 
 const user = (id: string, roles: string[]): SystemUser => ({
@@ -93,9 +99,25 @@ test('systems.json: refuses test users that would sign in as someone else or not
 		expect(() => parseSystems(row(users)), JSON.stringify(users)).toThrow(message);
 });
 
+test('systems.json: test users only on a system with the SAP login, which ends their sessions', () => {
+	const users = [
+		{ id: 'a', roles: [], env: { user: 'SAP_A_USERNAME', password: 'SAP_A_PASSWORD' } }
+	];
+	const withMethod = (signIn: unknown) => {
+		const parsed: { systems: Record<string, unknown>[] } = JSON.parse(row(users));
+		parsed.systems[0].signIn = signIn;
+		return JSON.stringify(parsed);
+	};
+	expect(() => parseSystems(withMethod({ method: 'ias' }))).toThrow(
+		/users: test users need signIn method "sapLogin"/
+	);
+	expect(() => parseSystems(row(users))).not.toThrow();
+});
+
 const system = {
 	id: 'sap',
 	title: 'SAP test system',
+	env: { url: 'SAP_URL', user: 'SAP_USERNAME', password: 'SAP_PASSWORD' },
 	users: [user('sales-1', ['sales']), user('sales-2', ['sales', 'billing']), user('no-role', [])]
 };
 const all = (status: UserStatus) => () => status;
@@ -189,4 +211,46 @@ test("a test user's session: empty after clearing, a note when its sign-in faile
 	}
 	expect(hasSession(key)).toBe(false);
 	expect(signInFailure(key)).toBeUndefined();
+});
+
+test('a test user counts as set up with the system address, its name and its password', () => {
+	const sales = user('sales-1', ['sales']);
+	const settings = { SAP_URL: 'https://sap.example', SAP_SALES_1_USERNAME: 'TESTER1' };
+	expect(userSetUp(system, sales, { ...settings, SAP_SALES_1_PASSWORD: 'secret' })).toBe(true);
+	// In a test worker the password is held by the main process (sign-in-broker.ts).
+	expect(userSetUp(system, sales, { ...settings, SAP_SIGNIN_HELD: 'SAP_SALES_1_PASSWORD' })).toBe(
+		true
+	);
+	expect(userSetUp(system, sales, settings)).toBe(false);
+	expect(
+		userSetUp(system, sales, { SAP_SALES_1_USERNAME: 'TESTER1', SAP_SALES_1_PASSWORD: 'secret' })
+	).toBe(false);
+});
+
+test('chooseUser: a session an earlier run left counts for nothing once the user is not set up', () => {
+	const own = { ...system, id: `plugin-test-${randomUUID().slice(0, 8)}` };
+	const key = userSessionKey(own.id, 'sales-1');
+	const names = ['SAP_URL', 'SAP_SALES_1_USERNAME', 'SAP_SALES_1_PASSWORD'];
+	const before = names.map((name) => process.env[name]);
+	try {
+		writeFileSync(sessionFile(key), JSON.stringify({ cookies: [{ name: 'SAP' }], origins: [] }));
+		for (const name of names) delete process.env[name];
+		expect(chooseUser(own, { role: 'sales' }, { exclude: ['sales-2'] })).toEqual({
+			skip: expect.stringContaining('set SAP_SALES_1_USERNAME and SAP_SALES_1_PASSWORD')
+		});
+		Object.assign(process.env, {
+			SAP_URL: 'https://sap.example',
+			SAP_SALES_1_USERNAME: 'TESTER1',
+			SAP_SALES_1_PASSWORD: 'secret'
+		});
+		expect(chooseUser(own, { role: 'sales' }, { exclude: ['sales-2'] })).toEqual({
+			user: own.users[0]
+		});
+	} finally {
+		names.forEach((name, i) => {
+			if (before[i] === undefined) delete process.env[name];
+			else process.env[name] = before[i];
+		});
+		removeSession(key);
+	}
 });

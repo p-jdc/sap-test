@@ -3,6 +3,7 @@
 // a test that names a role starts with the session of a user that has it (`test.use({ user })`)
 // or opens a page as another one (`userPage`). No test types a password.
 import { hasSession, signInFailure } from './session';
+import { isHeld } from './sign-in-broker';
 import type { SignInSystem, SystemUser } from './systems-schema';
 
 /** Which test user to run as: one with the role, or with `without` one that lacks it. */
@@ -22,8 +23,28 @@ export const userSessionKey = (system: string, user: string) => `${system}.${use
 /** Where a user's sign-in stands in this run: signed in, failed with a reason, or neither. */
 export type UserStatus = { signedIn: boolean; failure?: string };
 
-const savedStatus = (system: string, user: string): UserStatus => {
-	const key = userSessionKey(system, user);
+/** The settings a user's sign-in needs: the system's address and the user's own two. */
+export const userSettings = (system: Pick<SignInSystem, 'env'>, user: SystemUser): string[] => [
+	system.env.url,
+	user.env.user,
+	user.env.password
+];
+
+/**
+ * Whether a user is set up: all its settings have a value, a password also when the test run
+ * holds it (sign-in-broker.ts). The sign-in setup signs in only these.
+ */
+export const userSetUp = (
+	system: Pick<SignInSystem, 'env'>,
+	user: SystemUser,
+	env: NodeJS.ProcessEnv = process.env
+): boolean => userSettings(system, user).every((name) => env[name] || isHeld(name, env));
+
+// A user that is not set up has no sign-in this run: a session or note an earlier run left counts
+// for nothing.
+const savedStatus = (system: Pick<SignInSystem, 'id' | 'env'>, user: SystemUser): UserStatus => {
+	if (!userSetUp(system, user)) return { signedIn: false };
+	const key = userSessionKey(system.id, user.id);
 	const failure = signInFailure(key);
 	return { signedIn: hasSession(key), ...(failure ? { failure } : {}) };
 };
@@ -39,12 +60,12 @@ export type Chosen = { user: SystemUser } | { skip: string } | { fail: string };
  * systems.json declares no such user, or every one's sign-in failed; skips when none is set up.
  */
 export function chooseUser(
-	system: Pick<SignInSystem, 'id' | 'title' | 'users'>,
+	system: Pick<SignInSystem, 'id' | 'title' | 'env' | 'users'>,
 	choice: UserChoice,
 	{
 		exclude = [],
 		spread = 0,
-		status = (user: SystemUser) => savedStatus(system.id, user.id)
+		status = (user: SystemUser) => savedStatus(system, user)
 	}: { exclude?: string[]; spread?: number; status?: (user: SystemUser) => UserStatus } = {}
 ): Chosen {
 	const declared = (system.users ?? []).filter(

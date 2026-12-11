@@ -56,10 +56,12 @@ for (const system of signInSystems().filter((s) => s.signIn.method === 'sapLogin
 			{ tag: signOutTag(system) },
 			async ({ browser, baseURL, ignoreHTTPSErrors }) => {
 				const key = userSessionKey(system.id, user.id);
+				// A user that is not set up had no sign-in (setup/sign-in.setup.ts): nothing to end.
+				if (!existsSync(sessionFile(key))) return;
 				const context = await browser.newContext({
 					baseURL,
 					ignoreHTTPSErrors,
-					...(existsSync(sessionFile(key)) ? { storageState: sessionFile(key) } : {})
+					storageState: sessionFile(key)
 				});
 				try {
 					await endSession(

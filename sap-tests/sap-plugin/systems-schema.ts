@@ -350,7 +350,12 @@ export function parseSystems(text: string, file: string): SignInSystem[] {
 		const env = record(s.env);
 		for (const key of ['url', 'user', 'password'] as const)
 			settingName(env[key], key, `${where}.env`, fail);
+		const signIn = method(s.signIn, `${where}.signIn`, fail);
 		const systemUsers = users(s.users, `${where}.users`, fail);
+		// Only the SAP login has a sign-out (setup/sign-out.setup.ts): another system's users would
+		// leave their sessions in sap-tests/.auth after every run.
+		if (systemUsers.length > 0 && signIn.method !== 'sapLogin')
+			fail(`${where}.users: test users need signIn method "sapLogin"`);
 		const tests = folders(s.tests, `${where}.tests`, fail);
 		if (tests.length === 0) fail(`${where}.tests needs at least one folder`);
 		const exclude = folders(s.exclude, `${where}.exclude`, fail);
@@ -362,7 +367,7 @@ export function parseSystems(text: string, file: string): SignInSystem[] {
 			title: s.title,
 			...(isText(s.description) ? { description: s.description } : {}),
 			...(s.optional === true ? { optional: true } : {}),
-			signIn: method(s.signIn, `${where}.signIn`, fail),
+			signIn,
 			env: { url: String(env.url), user: String(env.user), password: String(env.password) },
 			tests,
 			...(exclude.length > 0 ? { exclude } : {}),
