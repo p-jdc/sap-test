@@ -187,7 +187,9 @@ test('a test an AI assistant wrote runs nowhere until someone has read it, and w
 		await expect(page.getByText(/have not been read yet/)).toBeVisible();
 		// With the rest of the demo it is left out.
 		await page.goto('/');
-		await page.locator('ui5-button', { hasText: 'Try the demo' }).click();
+		// The button at the top: while there are no runs yet, the first step of "getting started" has one
+		// with the same text, which comes into the page a moment later.
+		await page.locator('ui5-button[icon="lab"]', { hasText: 'Try the demo' }).click();
 		await expect(page).toHaveURL(/\/runs\/\d{8}-/);
 		// The demo's three tests run to the end (one of them fails on purpose), and not this one.
 		await expect(page.getByText('3 of 3 tests')).toBeVisible({ timeout: 60_000 });
