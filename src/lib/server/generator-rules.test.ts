@@ -320,6 +320,15 @@ describe('unfitToRun', () => {
 		["import { x } from '../../_agents/seed.spec';", /imports from/],
 		["export * from 'child_process';", /imports from/],
 		["import {readFileSync}from 'node:fs';", /imports from 'node:fs'/],
+		[
+			"import fs, {\n  // re-export, import-free\n  readFileSync } from 'node:fs';",
+			/imports from 'node:fs'/
+		],
+		["import {/*import*/ readFileSync} from 'node:fs';", /imports from 'node:fs'/],
+		["import { a, // import.\n readFileSync } from 'node:fs';", /imports from 'node:fs'/],
+		["import fs /*export*/ from 'node:fs';", /imports from 'node:fs'/],
+		["import { readFileSync as export$ } from 'node:fs';", /imports from 'node:fs'/],
+		["import { readFileSync as importé } from 'node:fs';", /imports from 'node:fs'/],
 		["const fs = require('node:fs');", /require/],
 		["const m = await import('node:fs');", /dynamic/],
 		['const home = process.env.HOME;', /`process`/],
