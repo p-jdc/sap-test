@@ -51,7 +51,8 @@
 	];
 
 	let plcId = $state('');
-	let type = $state('');
+	/** The kind of telegram chosen. Two kinds may share a telegram type in a layout, so the kind is the choice. */
+	let kind = $state('');
 	let action = $state<Action>('drop');
 	let delaySeconds = $state('5');
 	let sameSeq = $state(false);
@@ -63,7 +64,7 @@
 
 	// The choices follow what the Mock PLC reports, so a choice that is gone falls back to the first one.
 	const plc = $derived(plcs.find((candidate) => candidate.id === plcId) ?? plcs[0]);
-	const telegram = $derived(sends.find((candidate) => candidate.type === type) ?? sends[0]);
+	const telegram = $derived(sends.find((candidate) => candidate.kind === kind) ?? sends[0]);
 	const fields = $derived(telegram?.fields ?? []);
 	const changed = $derived(fields.includes(setField) ? setField : (fields[0] ?? ''));
 	const only = $derived(fields.includes(onlyField) ? onlyField : '');
@@ -127,11 +128,11 @@
 	</ui5-select>
 
 	<ui5-label for="rule-type" show-colon>Telegram</ui5-label>
-	<ui5-select id="rule-type" onchange={select<string>((v) => (type = v))}>
-		{#each sends as candidate (candidate.type)}
+	<ui5-select id="rule-type" onchange={select<string>((v) => (kind = v))}>
+		{#each sends as candidate (candidate.kind)}
 			<ui5-option
-				data-value={candidate.type}
-				selected={candidate.type === telegram?.type || undefined}
+				data-value={candidate.kind}
+				selected={candidate.kind === telegram?.kind || undefined}
 			>
 				{KINDS[candidate.kind]} ({candidate.type})
 			</ui5-option>

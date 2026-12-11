@@ -189,3 +189,25 @@ test('the telegrams a PLC sends are listed with their fields and the codes of th
 	// What EWM sends (the task) is not among them: fault rules act on the PLC's telegrams only.
 	expect(sentTelegrams(layout).map((sent) => sent.type)).not.toContain('WT');
 });
+
+test('two kinds of message on one telegram type are listed apart, each with its own result field', () => {
+	// A layout may report scans and confirmations with the same telegram. The kind tells the entries apart.
+	const shared = TelegramLayoutSchema.parse({
+		...layout,
+		messages: {
+			...layout.messages,
+			scan: {
+				...layout.messages.scan,
+				type: 'WTCO',
+				fields: { hu: 'hu', point: 'src', result: 'result' }
+			}
+		}
+	});
+	const sent = sentTelegrams(shared);
+	expect(sent.map((entry) => `${entry.kind} ${entry.type}`)).toEqual([
+		'confirmation WTCO',
+		'scan WTCO',
+		'status STAT'
+	]);
+	expect(sent[1]?.codes).toEqual(['OK', 'ERR', 'NORD', 'CONT', 'WGHT']);
+});

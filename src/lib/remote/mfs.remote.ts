@@ -4,12 +4,13 @@ import { z } from 'zod';
 import { recordActivity } from '#lib/server/auth/access.js';
 import { NewFaultRuleSchema } from '#lib/shared/mfs.js';
 import {
-	changeFaultRules,
+	addFaultRule as addRule,
 	clearFaultRules as clearRules,
 	listScenarios,
 	listSetups,
 	mfsAction,
 	mfsStatus,
+	removeFaultRule as removeRule,
 	SETUP_NAME,
 	startEmulator,
 	stopEmulator,
@@ -118,20 +119,15 @@ async function changeRules(
 /** Adds a rule for the telegrams a PLC sends: drop, delay, send twice or change the next one(s) of a type. */
 export const addFaultRule = command(
 	z.object({ plc: objectId, rule: NewFaultRuleSchema }),
-	// The Mock PLC gives the rule its id; one sent along is not taken over.
+	// The Mock PLC gives the rule its id; one sent along is not passed on.
 	({ plc, rule: { id: _, ...rule } }) =>
-		changeRules('added a fault rule', plc, rule, () =>
-			changeFaultRules(plc, (rules) => [...rules, rule])
-		)
+		changeRules('added a fault rule', plc, rule, () => addRule(plc, rule))
 );
 
 /** Takes back the rule with this id, as the Mock PLC named it. Used up already is fine. */
 export const removeFaultRule = command(
 	z.object({ plc: objectId, id: z.number().int().positive() }),
-	({ plc, id }) =>
-		changeRules('removed a fault rule', plc, { id }, () =>
-			changeFaultRules(plc, (rules) => rules.filter((rule) => rule.id !== id))
-		)
+	({ plc, id }) => changeRules('removed a fault rule', plc, { id }, () => removeRule(plc, id))
 );
 
 export const clearFaultRules = command(z.object({ plc: objectId }), ({ plc }) =>

@@ -8,7 +8,6 @@ import { resolve } from 'node:path';
 import { z } from 'zod';
 import {
 	EwmStateSchema,
-	MAX_FAULT_RULES,
 	MfsEventSchema,
 	MfsScenarioInfoSchema,
 	MfsScenarioRunSchema,
@@ -312,42 +311,28 @@ export async function mfsAction(path: string, body: unknown): Promise<void> {
 		runToken = z.object({ token: z.string() }).safeParse(answer).data?.token;
 }
 
-/** The last change of fault rules, done or still going on: the next one starts after it. */
-let ruleChange: Promise<unknown> = Promise.resolve();
-
-/** Runs changes of fault rules one after the other, so that two of them cannot overwrite each other's result. */
-function inTurn<T>(change: () => Promise<T>): Promise<T> {
-	// A change that failed has told its own caller; the next one runs all the same.
-	const result = ruleChange.then(change, change);
-	ruleChange = result.catch(() => null);
-	return result;
-}
+const faultsOf = (plc: string) => `/plcs/${encodeURIComponent(plc)}/faults`;
 
 /**
- * Changes the fault rules of one PLC. The Mock PLC only takes a whole list, so this reads the rules it has now
- * (with their ids and what is left of each), applies the change and sets the result. Changes made through this
- * app wait for one another. What stays open: a telegram that goes out between the read and the write can use a
- * rule once more than its count says, and a change made past this app at that moment (a scenario, a test, a
- * second app on the same Mock PLC) is overwritten.
+ * Adds one fault rule to those a PLC has. The Mock PLC does this in one step and gives the rule its id, so rules
+ * that act, or that someone else changes, at the same moment are not touched.
  */
-export function changeFaultRules(
-	plc: string,
-	change: (rules: MfsFaultRule[]) => MfsFaultRule[]
-): Promise<void> {
-	return inTurn(async () => {
-		const state = await call('/state', MfsStateSchema);
-		const found = state.plcs.find((candidate) => candidate.id === plc);
-		if (!found) throw new Error(`The Mock PLC has no PLC "${plc}".`);
-		const rules = change(found.faults.rules ?? []);
-		if (rules.length > MAX_FAULT_RULES)
-			throw new Error(`A PLC takes at most ${MAX_FAULT_RULES} fault rules.`);
-		await mfsAction(`/plcs/${encodeURIComponent(plc)}/faults`, { rules });
+export async function addFaultRule(plc: string, rule: MfsFaultRule): Promise<void> {
+	await mfsAction(`${faultsOf(plc)}/rules`, rule);
+}
+
+/** Takes one fault rule out by the id the Mock PLC gave it. One that is used up already is fine. */
+export async function removeFaultRule(plc: string, id: number): Promise<void> {
+	await call(`${faultsOf(plc)}/rules/${id}`, z.unknown(), {
+		method: 'DELETE',
+		// The Mock PLC takes changing requests as JSON only, also one without a body.
+		headers: { 'content-type': 'application/json' }
 	});
 }
 
-/** Removes all fault rules of one PLC. It does not read them first, so it also works on rules it cannot read. */
-export function clearFaultRules(plc: string): Promise<void> {
-	return inTurn(() => mfsAction(`/plcs/${encodeURIComponent(plc)}/faults`, { rules: [] }));
+/** Removes all fault rules of one PLC. */
+export async function clearFaultRules(plc: string): Promise<void> {
+	await mfsAction(faultsOf(plc), { rules: [] });
 }
 
 /** The number of the newest entry, for asking only for newer ones. */

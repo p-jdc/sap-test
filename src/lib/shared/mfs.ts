@@ -41,8 +41,6 @@ const MfsFaultRuleSchema = faultRule(z.string(), z.string());
  */
 export const NewFaultRuleSchema = faultRule(z.string().min(1).max(40), z.string().max(200));
 export type MfsFaultRule = z.infer<typeof MfsFaultRuleSchema>;
-/** The most rules a PLC takes (the Mock PLC's own limit). */
-export const MAX_FAULT_RULES = 100;
 
 /** A rule in words: "The next 3 WTCO telegrams with hu = 300001 are sent with result = ERR". */
 export function describeFaultRule(rule: MfsFaultRule): string {

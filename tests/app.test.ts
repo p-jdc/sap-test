@@ -590,7 +590,7 @@ test('Mock PLC: a telegram fault added on the page acts on the next telegram and
 	};
 
 	// The identification point reads the HU fine, but the PLC reports a contour error.
-	await choose('#rule-type', 'SCAN');
+	await choose('#rule-type', 'scan');
 	await choose('#rule-action', 'change');
 	// Nothing to send instead yet: the fault cannot be added.
 	await expect(faults.locator('#rule-add')).toHaveAttribute('disabled');
@@ -616,7 +616,7 @@ test('Mock PLC: a telegram fault added on the page acts on the next telegram and
 
 	// A fault on another PLC, limited to one HU and taken back before it acts.
 	await choose('#rule-plc', 'SRM1');
-	await choose('#rule-type', 'WTCO');
+	await choose('#rule-type', 'confirmation');
 	await choose('#rule-action', 'drop');
 	await choose('#rule-only', 'hu');
 	await faults.locator('#rule-only-value input').fill('900009');

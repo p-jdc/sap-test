@@ -65,12 +65,14 @@ const EnterBody = z.object({
 	script: HuScriptSchema.optional()
 });
 const StatusBody = z.object({ status: z.enum(['UP', 'DOWN']) });
+/** The most fault rules one PLC takes. */
+const MAX_FAULT_RULES = 100;
 const FaultsBody = z.object({
 	dropAcks: z.number().int().nonnegative().optional(),
 	stopLife: z.boolean().optional(),
 	disconnect: z.boolean().optional(),
 	/** Replaces the PLC's fault rules; [] clears them. */
-	rules: z.array(FaultRuleSchema).max(100).optional()
+	rules: z.array(FaultRuleSchema).max(MAX_FAULT_RULES).optional()
 });
 /** A telegram the PLC sends on request: built from type and fields, or raw text exactly as given. */
 export const SendBodySchema = z.union([
@@ -427,6 +429,33 @@ export class Emulator {
 	 * Empties the warehouse: forgets every HU, cancels moves in progress, brings every device back up and clears
 	 * all faults. For demo scenarios, which start from a known state; a real EWM would still hold its stock.
 	 */
+	/**
+	 * Adds one fault rule after those the PLC has, and answers with the id it got. Unlike setting the whole
+	 * list, this cannot undo what happened to the other rules in the meantime.
+	 */
+	addFaultRule(plcId: string, rule: FaultRuleInput): number {
+		const plc = this.#plcs.get(plcId);
+		if (!plc) throw new UserError(`unknown PLC ${plcId}`, 404);
+		const problems = faultRuleProblems(this.setup.layout, rule);
+		if (problems.length > 0) throw new UserError(`fault rule refused:\n- ${problems.join('\n- ')}`);
+		const rules = (plc.faults.rules ??= []);
+		if (rules.length >= MAX_FAULT_RULES)
+			throw new UserError(`a PLC takes at most ${MAX_FAULT_RULES} fault rules`);
+		const id = ++this.#lastRuleId;
+		rules.push({ ...FaultRuleSchema.parse(rule), id });
+		return id;
+	}
+
+	/** Takes one fault rule out by its id. False when the PLC has no such rule (any more). */
+	removeFaultRule(plcId: string, id: number): boolean {
+		const plc = this.#plcs.get(plcId);
+		if (!plc) throw new UserError(`unknown PLC ${plcId}`, 404);
+		const index = plc.faults.rules?.findIndex((rule) => rule.id === id) ?? -1;
+		if (index === -1) return false;
+		plc.faults.rules?.splice(index, 1);
+		return true;
+	}
+
 	reset(): void {
 		for (const timer of this.#timers) this.clock.clear(timer);
 		this.#timers.clear();
@@ -481,13 +510,15 @@ export class Emulator {
 			if (problems.length > 0)
 				throw new UserError(`fault rules refused:\n- ${problems.join('\n- ')}`);
 			// Parsed again: defaults filled in, and a copy, so using a rule up does not change the caller's.
-			// Every rule gets an id of its own, above every id given out or sent in: a rule that came without
-			// one, and one that came with the id of a rule before it in the list.
-			this.#lastRuleId = Math.max(this.#lastRuleId, ...rules.map((rule) => rule.id ?? 0));
+			// Every rule has an id of its own. One that came with an id this Mock PLC gave out keeps it; one
+			// without, with an id from elsewhere or with the id of a rule before it in the list gets a new one.
+			// The counter only ever counts up by one, whatever is sent in.
+			const given = this.#lastRuleId;
 			const taken = new Set<number>();
 			plc.faults.rules = rules.map((rule) => {
 				const parsed = FaultRuleSchema.parse(rule);
-				if (parsed.id === undefined || taken.has(parsed.id)) parsed.id = ++this.#lastRuleId;
+				if (parsed.id === undefined || parsed.id > given || taken.has(parsed.id))
+					parsed.id = ++this.#lastRuleId;
 				taken.add(parsed.id);
 				return parsed;
 			});
@@ -873,6 +904,16 @@ export class Emulator {
 			const { status } = await readBody(request, StatusBody);
 			this.setDeviceStatus(parts[1], status);
 			return json(response, 200, { ok: true });
+		}
+		if (parts[0] === 'plcs' && parts[2] === 'faults' && parts[3] === 'rules' && parts[1]) {
+			if (method === 'POST' && parts.length === 4) {
+				const id = this.addFaultRule(parts[1], await readBody(request, FaultRuleSchema));
+				return json(response, 200, { id });
+			}
+			const id = Number(parts[4]);
+			if (method === 'DELETE' && parts.length === 5 && Number.isSafeInteger(id))
+				return json(response, 200, { removed: this.removeFaultRule(parts[1], id) });
+			throw new UserError(`no route ${method} ${path}`, 404);
 		}
 		if (method === 'POST' && parts[0] === 'plcs' && parts[2] === 'faults' && parts[1]) {
 			this.setFaults(parts[1], await readBody(request, FaultsBody));

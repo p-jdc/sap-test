@@ -527,12 +527,74 @@ test('every fault rule has an id of its own, and a rule set again with its id st
 	expect(kept?.id).toBe(second?.id);
 	expect(ids).not.toContain(added?.id);
 
-	// An id sent twice, or one the Mock PLC never gave out, does not make two rules share an id.
-	emulator.setFaults('CONS', { rules: [{ ...drop, id: 500 }, { ...drop, id: 500 }, drop] });
-	const now = rulesOf('CONS').map((rule) => rule.id);
-	expect(now[0]).toBe(500);
-	expect(new Set(now).size).toBe(3);
-	expect(Math.min(...now.slice(1).map(Number))).toBeGreaterThan(500);
+	// An id sent twice, or one the Mock PLC never gave out, does not make two rules share an id, and the
+	// largest number there is does not become the next id.
+	const before = Math.max(...rulesOf('CONS').map((rule) => Number(rule.id)));
+	emulator.setFaults('CONS', {
+		rules: [
+			{ ...drop, id: kept?.id },
+			{ ...drop, id: kept?.id },
+			{ ...drop, id: Number.MAX_SAFE_INTEGER },
+			drop
+		]
+	});
+	const now = rulesOf('CONS').map((rule) => Number(rule.id));
+	expect(now[0]).toBe(kept?.id);
+	expect(now.slice(1)).toEqual([before + 1, before + 2, before + 3]);
+});
+
+test('control API: one fault rule is added to those there and removed by its id, the others untouched', async ({
+	emulator
+}) => {
+	const api = `http://127.0.0.1:${await emulator.listenControl()}`;
+	const send = (method: string, path: string, body?: unknown) =>
+		fetch(`${api}${path}`, {
+			method,
+			headers: json,
+			body: body ? JSON.stringify(body) : undefined
+		});
+	const rulesOf = (plc: string) =>
+		emulator.state().plcs.find((candidate) => candidate.id === plc)?.faults.rules ?? [];
+	const drop = { type: 'WTCO', action: 'drop' } as const;
+
+	const first = await send('POST', '/plcs/SRM1/faults/rules', { ...drop, times: 3 });
+	expect(first.status).toBe(200);
+	const firstId = rulesOf('SRM1')[0]?.id;
+	expect(await first.json()).toEqual({ id: firstId });
+	const second = await send('POST', '/plcs/SRM1/faults/rules', drop);
+	const secondId = rulesOf('SRM1')[1]?.id;
+	expect(await second.json()).toEqual({ id: secondId });
+	expect(secondId).not.toBe(firstId);
+	expect(rulesOf('SRM1')).toEqual([
+		{ ...drop, times: 3, id: firstId },
+		{ ...drop, times: 1, id: secondId }
+	]);
+
+	// Of two rules that say the same, the one named goes. A second time, nothing else goes in its place.
+	const removed = await send('DELETE', `/plcs/SRM1/faults/rules/${secondId}`);
+	expect(await removed.json()).toEqual({ removed: true });
+	const again = await send('DELETE', `/plcs/SRM1/faults/rules/${secondId}`);
+	expect(await again.json()).toEqual({ removed: false });
+	expect(rulesOf('SRM1')).toEqual([{ ...drop, times: 3, id: firstId }]);
+
+	// Refused like in a whole list: what does not fit the layout, an unknown PLC, more than a PLC takes.
+	const unfit = await send('POST', '/plcs/SRM1/faults/rules', {
+		type: 'WTCO',
+		action: 'change',
+		set: { colour: 'red' }
+	});
+	expect(unfit.status).toBe(400);
+	expect(await unfit.json()).toMatchObject({
+		error: 'fault rule refused:\n- telegram WTCO has no field "colour"'
+	});
+	expect((await send('POST', '/plcs/NOPE/faults/rules', drop)).status).toBe(404);
+	expect((await send('DELETE', '/plcs/NOPE/faults/rules/1')).status).toBe(404);
+	expect((await send('DELETE', '/plcs/SRM1/faults/rules/first')).status).toBe(404);
+	emulator.setFaults('SRM2', { rules: Array.from({ length: 100 }, () => drop) });
+	const full = await send('POST', '/plcs/SRM2/faults/rules', drop);
+	expect(full.status).toBe(400);
+	expect(await full.json()).toMatchObject({ error: 'a PLC takes at most 100 fault rules' });
+	expect(rulesOf('SRM2')).toHaveLength(100);
 });
 
 test('a reset stops the resends of telegrams EWM has not acknowledged yet', async ({
