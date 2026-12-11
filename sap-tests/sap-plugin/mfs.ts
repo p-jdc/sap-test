@@ -81,6 +81,16 @@ class MockPlcError extends Error {
 }
 const TAKEN = 423;
 
+/**
+ * How long one call to the Mock PLC may take: MFS_EMULATOR_TIMEOUT_MS, 10 s without it. Every call is
+ * answered at once (none waits for something to happen), so this only ends calls that hang. The app
+ * applies the same rule (src/lib/server/mfs.ts).
+ */
+function callTimeoutMs(): number {
+	const given = Number(process.env.MFS_EMULATOR_TIMEOUT_MS);
+	return Number.isInteger(given) && given > 0 ? given : 10_000;
+}
+
 /** `run` is the run token of the scenario this test started: only with it may the run be stopped. */
 async function call(
 	to: Connection,
@@ -93,12 +103,27 @@ async function call(
 	if (to.token) headers.set('authorization', `Bearer ${to.token}`);
 	if (run) headers.set('x-mfs-run', run);
 	if (body !== undefined) headers.set('content-type', 'application/json');
-	const response = await fetch(to.url + path, {
-		method,
-		headers,
-		body: body === undefined ? undefined : JSON.stringify(body)
-	});
-	const data: unknown = await response.json();
+	const limit = callTimeoutMs();
+	let response: Response;
+	let data: unknown;
+	try {
+		// The limit covers the answer's body too. Without it a Mock PLC that accepts the connection and
+		// then says nothing holds the test until its own timeout, which names no cause.
+		response = await fetch(to.url + path, {
+			method,
+			headers,
+			body: body === undefined ? undefined : JSON.stringify(body),
+			signal: AbortSignal.timeout(limit)
+		});
+		data = await response.json();
+	} catch (error) {
+		if (error instanceof Error && error.name === 'TimeoutError')
+			throw new Error(
+				`Mock PLC: no answer within ${limit / 1000} s (${method} ${path} at ${to.url}). Is it still running and reachable? MFS_EMULATOR_TIMEOUT_MS sets another limit.`,
+				{ cause: error }
+			);
+		throw error;
+	}
 	if (!response.ok) {
 		const message = z.object({ error: z.string() }).safeParse(data);
 		throw new MockPlcError(

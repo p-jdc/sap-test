@@ -286,14 +286,41 @@ function baseUrl(): string {
 	return url;
 }
 
+/**
+ * How long one call to the emulator may take: MFS_EMULATOR_TIMEOUT_MS, 10 s without it. Every call is
+ * answered at once (none waits for something to happen), so this only ends calls that hang. The `mfs`
+ * fixture applies the same rule (sap-tests/sap-plugin/mfs.ts).
+ */
+function callTimeoutMs(): number {
+	const given = Number(process.env.MFS_EMULATOR_TIMEOUT_MS);
+	return Number.isInteger(given) && given > 0 ? given : 10_000;
+}
+
 async function call<T>(path: string, schema: z.ZodType<T>, init?: RequestInit): Promise<T> {
 	// The token of the emulator this app started, or the one set for an emulator run elsewhere.
 	const token = externalUrl() ? process.env.MFS_EMULATOR_TOKEN : running?.token;
 	const headers = new Headers(init?.headers);
 	if (token) headers.set('authorization', `Bearer ${token}`);
 	if (runToken) headers.set('x-mfs-run', runToken);
-	const response = await fetch(baseUrl() + path, { ...init, headers });
-	const body: unknown = await response.json();
+	const limit = callTimeoutMs();
+	let response: Response;
+	let body: unknown;
+	try {
+		// The limit covers the answer's body too: an emulator that accepts the connection and then says
+		// nothing would otherwise hold the page's live view, or a command, for good.
+		response = await fetch(baseUrl() + path, {
+			...init,
+			headers,
+			signal: AbortSignal.timeout(limit)
+		});
+		body = await response.json();
+	} catch (error) {
+		if (error instanceof Error && error.name === 'TimeoutError')
+			throw new Error(`The emulator did not answer within ${limit / 1000} s (${path}).`, {
+				cause: error
+			});
+		throw error;
+	}
 	if (!response.ok) {
 		const message = z.object({ error: z.string() }).safeParse(body);
 		throw new Error(

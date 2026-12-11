@@ -40,6 +40,10 @@ plain http to another computer: give `MFS_EMULATOR_URL` as https, or set `MFS_EM
 network encrypts the connection itself (a service mesh). Without a token the control API answers this computer
 only: a request that names another host, or comes from a web page of another site, gets 403.
 
+The app and the test fixture give every call to the control API 10 seconds. A Mock PLC that takes the connection
+and does not answer then shows as an error that names the call ("no answer within 10 s"), not as a test that runs
+into its own timeout or a page that stands still. `MFS_EMULATOR_TIMEOUT_MS` sets another limit, for a slow network.
+
 MFS has no sign-in: whoever reaches a PLC port is taken for EWM. `MFS_ALLOWED_PEERS` lists the addresses that may
 connect (EWM's application servers, comma-separated, exact addresses); on the cluster, restrict the PLC ports
 with a NetworkPolicy as well. A value that names no address (a stray comma) stops the start. With

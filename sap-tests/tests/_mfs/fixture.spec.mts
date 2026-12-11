@@ -1,6 +1,7 @@
 // KI-generiert, geprüft von: <Name>
 // The `mfs` fixture (sap-plugin/mfs.ts) against the local Mock PLC with the simulated EWM
 // (`bun run test:mfs` sets MFS_MOCK=1). Without a Mock PLC these tests are skipped.
+import { createServer, type Server } from 'node:http';
 import { test, expect } from '../../sap-plugin/mfs';
 
 const contourError = {
@@ -88,6 +89,17 @@ const post = (path: string, body: unknown = {}, run?: string) =>
 const waiting = (pause: string) => ({
 	scenario: { ...contourError, steps: [{ enter: 'A' as const }, { pause }], expect: [] }
 });
+/** The port a server listens on. */
+function portOf(server: Server): number {
+	const address = server.address();
+	if (!address || typeof address === 'string') throw new Error('the server is not listening');
+	return address.port;
+}
+/** Puts an environment variable back to what it was, also when it was not set. */
+const restore = (name: string, value: string | undefined) => {
+	if (value === undefined) delete process.env[name];
+	else process.env[name] = value;
+};
 /** The run tokens of the scenarios these tests started themselves. */
 const ownRuns: string[] = [];
 const runToken = async (response: Response) => {
@@ -146,6 +158,42 @@ test('while a scenario runs, only its run token may change anything', async ({ m
 	await runToken(lost);
 	expect((await post('/scenario/stop', { force: true })).status).toBe(200);
 	await expect.poll(currentStatus).toBe('stopped');
+});
+
+// A Mock PLC that takes the connection and never answers: a hung process, or a proxy in front of one that is
+// gone. The fixture reads the address when a test starts, so it is set before that and put back afterwards.
+test.describe('a Mock PLC that does not answer', () => {
+	const before = { url: process.env.MFS_EMULATOR_URL, limit: process.env.MFS_EMULATOR_TIMEOUT_MS };
+	let silent: Server;
+
+	test.beforeAll(async () => {
+		silent = createServer();
+		await new Promise<void>((resolve) => {
+			silent.listen(0, '127.0.0.1', resolve);
+		});
+		const port = portOf(silent);
+		process.env.MFS_EMULATOR_URL = `http://127.0.0.1:${port}`;
+		process.env.MFS_EMULATOR_TIMEOUT_MS = '300';
+	});
+	test.afterAll(async () => {
+		restore('MFS_EMULATOR_URL', before.url);
+		restore('MFS_EMULATOR_TIMEOUT_MS', before.limit);
+		silent.closeAllConnections();
+		await new Promise((resolve) => {
+			silent.close(resolve);
+		});
+	});
+
+	test('runScenario fails after the time limit and says what did not answer', async ({ mfs }) => {
+		const started = Date.now();
+
+		await expect(mfs.runScenario('putaway')).rejects.toThrow(
+			/Mock PLC: no answer within 0\.3 s \(POST \/scenario\/start at http:\/\/127\.0\.0\.1:\d+\)/
+		);
+
+		// Long before the run's own timeout (120 s), which would name no cause.
+		expect(Date.now() - started).toBeLessThan(10_000);
+	});
 });
 
 test("runScenario waits for another caller's scenario to end instead of failing", async ({

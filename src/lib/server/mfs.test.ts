@@ -4,6 +4,7 @@
  */
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -422,5 +423,58 @@ describe('Mock PLC elsewhere', () => {
 		expect(
 			tokenProblem('http://mfs.cluster.local:47100', { ...token, MFS_EMULATOR_ALLOW_HTTP: '1' })
 		).toBeUndefined();
+	});
+});
+
+/** The port a server listens on. */
+function portOf(server: Server): number {
+	const address = server.address();
+	if (!address || typeof address === 'string') throw new Error('the server is not listening');
+	return address.port;
+}
+/** The live view got through to the Mock PLC, or says why not. */
+const answered = (s: MfsSnapshot) => s.state !== undefined || s.status.error !== undefined;
+
+describe('a Mock PLC elsewhere that does not answer', () => {
+	afterEach(() => {
+		delete process.env.MFS_EMULATOR_URL;
+		delete process.env.MFS_EMULATOR_TIMEOUT_MS;
+	});
+
+	test('a command fails after the time limit, and the live view shows why instead of standing still', async () => {
+		// Takes the connection and never answers: a hung process, or a proxy in front of one that is gone.
+		const silent = createServer();
+		await new Promise<void>((done) => {
+			silent.listen(0, '127.0.0.1', done);
+		});
+		try {
+			const port = portOf(silent);
+			process.env.MFS_EMULATOR_URL = `http://127.0.0.1:${port}`;
+			process.env.MFS_EMULATOR_TIMEOUT_MS = '200';
+
+			await expect(mfsAction('/hus', { hu: '100001' })).rejects.toThrow(
+				'The emulator did not answer within 0.2 s (/hus).'
+			);
+			const snapshot = await waitFor((s) => s.status.error !== undefined);
+			expect(snapshot.status.error).toBe('The emulator did not answer within 0.2 s (/setup).');
+		} finally {
+			silent.closeAllConnections();
+			silent.close();
+		}
+	});
+
+	test('a time limit that is no whole number above zero is not used', async () => {
+		const { proc, port } = await externalMockPlc();
+		try {
+			process.env.MFS_EMULATOR_URL = `http://127.0.0.1:${port}`;
+			for (const limit of ['0', '-5', 'soon', '1.5']) {
+				process.env.MFS_EMULATOR_TIMEOUT_MS = limit;
+				// oxlint-disable-next-line no-await-in-loop -- one setting after the other
+				const snapshot = await waitFor(answered);
+				expect(snapshot.status.error).toBeUndefined();
+			}
+		} finally {
+			proc.kill('SIGTERM');
+		}
 	});
 });
