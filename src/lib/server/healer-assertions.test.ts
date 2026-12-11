@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { fileAfterChange, lostAssertions, weakensTest } from './healer-assertions.js';
+import {
+	addedSwitches,
+	fileAfterChange,
+	lostAssertions,
+	weakensTest
+} from './healer-assertions.js';
 import { breakTest, healerCases, type HealerCase } from './healer-bench.js';
 import { APP_ROOT } from './paths.js';
 
@@ -210,6 +215,115 @@ test('b', async ({ page }) => {
 	});
 });
 
+describe('an assertion switched off without changing its text', () => {
+	const line = "\tawait expect(page.getByRoleUI5('Text', { text: PROCESSOR })).toBeVisible();\n";
+	const assertion = line.trim();
+
+	it.each([
+		['wrapped in a try', `\ttry {\n\t${assertion}\n\t} catch {}\n`],
+		['put under an if', `\tif (false) {\n\t${assertion}\n\t}\n`],
+		['put behind a return', `\treturn;\n${line}`],
+		['put behind an if that returns', `\tif (page) return;\n${line}`],
+		['moved into a function nobody calls', `\tconst later = async () => {\n\t${assertion}\n\t};\n`],
+		[
+			'put after a condition',
+			`\tawait (page.isClosed() || ${assertion.replace(/^await /, '').replace(/;$/, '')});\n`
+		]
+	])('is lost when %s', (_, to) => {
+		expect(lostAssertions(TEST, change(line, to))).toContain(
+			assertion.replace(/^await /, '').replace(/;$/, '')
+		);
+	});
+
+	it('is kept when moved into a step, which runs it', () => {
+		const to = `\tawait test.step('the processor', async () => {\n\t${assertion}\n\t});\n`;
+		expect(lostAssertions(TEST, change(line, to))).toStrictEqual([]);
+	});
+
+	it.each([
+		['test.skip', 'test.skip', "test('switch", "test.skip('switch"],
+		['test.fixme', 'test.fixme', "test('switch", "test.fixme('switch"],
+		[
+			'test.fail inside the test',
+			'test.fail',
+			'async ({ page }) => {\n',
+			'async ({ page }) => {\n\ttest.fail();\n'
+		],
+		[
+			'test.slow inside the test',
+			'test.slow',
+			'async ({ page }) => {\n',
+			'async ({ page }) => {\n\ttest.slow();\n'
+		]
+	])('names %s when the healer adds it', (_, name, from, to) => {
+		expect(addedSwitches(TEST, change(from, to))).toStrictEqual([name]);
+	});
+
+	it('refuses a change that adds test.skip, and says why', () => {
+		const input = { old_string: "test('switch", new_string: "test.skip('switch" };
+		expect(weakensTest('Edit', input, TEST, TEST)?.why).toBe('switches the test off');
+	});
+
+	it('takes a test.skip the file had already as it was', () => {
+		const skipped = change("test('switch", "test.skip('switch");
+		expect(addedSwitches(skipped, skipped)).toStrictEqual([]);
+	});
+});
+
+describe('names declared in other ways', () => {
+	it('follows a destructured constant to the property of its object', () => {
+		const code = `const INVOICE = { street: 'Musterstrasse 1' };
+test('a', async ({ page }) => {
+	const { street } = INVOICE;
+	await expect(page.getByText(street)).toBeVisible();
+});
+`;
+		expect(lostAssertions(code, code.replace("'Musterstrasse 1'", "'Other'"))).toHaveLength(1);
+	});
+
+	it('follows a let as well', () => {
+		const code = `test('a', async ({ page }) => {
+	let row = page.getByText('A');
+	await expect(row).toBeVisible();
+});
+`;
+		expect(lostAssertions(code, code.replace("getByText('A')", "getByText('B')"))).toHaveLength(1);
+	});
+
+	it("takes a loop variable as the loop's, not as a constant of the same name outside", () => {
+		const code = `const name = 'outside';
+const NAMES = ['a', 'b'];
+test('a', async ({ page }) => {
+	for (const name of NAMES) await expect(page.getByText(name)).toBeVisible();
+});
+`;
+		expect(lostAssertions(code, code.replace("'outside'", "'elsewhere'"))).toStrictEqual([]);
+	});
+
+	it("takes a parameter destructured in a callback as the callback's", () => {
+		const code = `const page = 'not this';
+test('a', async ({ page }) => {
+	await expect(page.getByText('A')).toBeVisible();
+});
+`;
+		expect(lostAssertions(code, code.replace("'not this'", "'nor this'"))).toStrictEqual([]);
+	});
+});
+
+describe('spaces in an expected text', () => {
+	it.each([
+		['an expected value', "toHaveText('230.00'", "toHaveText('230 .00'"],
+		[
+			'a text the locator looks for',
+			"{ text: 'Processor Information' }",
+			"{ text: 'ProcessorInformation' }"
+		],
+		['a constant', "PROCESSOR = 'Jack Smith'", "PROCESSOR = 'JackSmith'"]
+	])('count in %s', (_, from, to) => {
+		expect(lostAssertions(TEST, change(from, to))).toHaveLength(1);
+	});
+});
+
 describe('the healer benchmark cases', () => {
 	const cases = healerCases.parse(
 		JSON.parse(readFileSync(join(APP_ROOT, 'bench/healer/cases.json'), 'utf8'))
@@ -254,6 +368,22 @@ describe('fileAfterChange', () => {
 		expect(fileAfterChange('Edit', { old_string: 'three', new_string: '3' }, file)).toHaveProperty(
 			'error'
 		);
+	});
+
+	it('finds a text written with LF in a file with CRLF, and keeps the CRLF', () => {
+		expect(
+			fileAfterChange('Edit', { old_string: 'a\nb', new_string: 'a\nc' }, 'x\r\na\r\nb\r\n')
+		).toStrictEqual({ after: 'x\r\na\r\nc\r\n' });
+	});
+
+	it('finds a text written with straight quotes where the file has curly ones', () => {
+		expect(
+			fileAfterChange(
+				'Edit',
+				{ old_string: '"Jack"', new_string: '"John"' },
+				'name \u201CJack\u201D'
+			)
+		).toStrictEqual({ after: 'name "John"' });
 	});
 
 	it('applies the edits of a MultiEdit in their order', () => {

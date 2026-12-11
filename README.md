@@ -1017,8 +1017,12 @@ report (the cause, test or application, what it changed) and a diff of every fil
   (the expected value, a timeout), or a text or number its locator looks for
   (`{ text: 'Jack Smith' }`, `getByText`, `filter({ hasText })`, `getByRole`'s `name`), also where
   the locator was kept in a constant first (`const row = page.getByRoleUI5(...)`, then
-  `expect(row)`). Constants of the file count by their value: a literal, a property of an object
-  constant (`INVOICE.street`), one inside a template string. What may change is what says which control it is: the control
+  `expect(row)`). Constants of the file count by their value, spaces included: a literal, a
+  property of an object constant (`INVOICE.street`, also destructured), one inside a template
+  string. So does where the assertion stands: wrapping it in a `try`, putting it under an `if`, a
+  condition or a loop, behind a `return` or `throw`, or into a function that no `test` or
+  `test.step` runs, loses it. A change that adds `test.skip`, `test.fixme`, `test.fail` or
+  `test.slow` is refused too. What may change is what says which control it is: the control
   type of `getByRoleUI5` and `getByRoleSID`, their `key`, `id`, `icon`, `bindingPath`, `name`,
   `pos`, `wnd`, `sub` and `type`, `nth()`, the address of `locateSID` and `locateUI5`, and the
   shape of the locator. An assertion added is fine. Not caught: a constant the test imports from a
@@ -1029,7 +1033,7 @@ report (the cause, test or application, what it changed) and a diff of every fil
   details". "Ask for a review" records who asked and when; the repair then shows under **Waiting for
   a review** on Home for the admins, with that name.
 - Its changes stay in the working tree of the app's checkout. Nothing is committed: a person reads
-  the repair (the app keeps the assertions, not the rest of the test) and commits, or presses "Discard the repair", which puts
+  the whole repair and commits, or presses "Discard the repair", which puts
   back the files as they were before (a file someone changed since is left alone). With sign-in on,
   the app puts the name of whoever ran the repair in the line `KI-generiert, geprüft von:`;
   without it, the person does. "Diagnose again" on a repair that was run and not discarded goes on
