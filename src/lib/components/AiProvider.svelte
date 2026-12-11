@@ -27,12 +27,15 @@
 		}
 	}
 
+	// English as before, whatever the browser's own locale; other languages with their decimal sign.
 	const seconds = (ms: number) =>
 		t().format.seconds(
-			(ms / 1000).toLocaleString(locale(lang()), {
-				minimumFractionDigits: 1,
-				maximumFractionDigits: 1
-			})
+			lang() === 'en'
+				? (ms / 1000).toFixed(1)
+				: (ms / 1000).toLocaleString(locale(lang()), {
+						minimumFractionDigits: 1,
+						maximumFractionDigits: 1
+					})
 		);
 </script>
 
