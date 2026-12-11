@@ -67,6 +67,9 @@ export default defineConfig({
 	],
 	use: {
 		baseURL: 'http://localhost:4180',
+		// A failed test leaves a trace (the page at each step, its requests and console) under test-results/,
+		// which CI uploads: a failure that happens once can then be explained without happening again.
+		trace: 'retain-on-failure',
 		launchOptions: executablePath ? { executablePath } : {}
 	}
 });
