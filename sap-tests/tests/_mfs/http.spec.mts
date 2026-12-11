@@ -6,7 +6,7 @@ import { authorize, isLoopback, printable, UserError } from '../../mfs/http.mts'
 
 /** A request as far as the check looks at it. */
 const request = (method: string, url: string, headers: Record<string, string> = {}) =>
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- only these three are read
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion, typescript/no-unsafe-class-instance-assignment -- only these three are read
 	({ method, url, headers }) as IncomingMessage;
 
 const status = (run: () => void): number => {

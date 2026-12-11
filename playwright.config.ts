@@ -47,9 +47,10 @@ export default defineConfig({
 		},
 		{
 			// The same build with sign-in on (tests/sign-in.test.ts), from an empty data directory.
-			// Waits for the first server, which builds.
+			// Waits for the first server, which builds. A second preview of one project is refused by
+			// Vite's process lock (since 8.4) unless it is bypassed.
 			command:
-				'rm -rf .data-e2e-auth && until curl -sf -o /dev/null http://localhost:4180/; do sleep 1; done && bun run preview',
+				'rm -rf .data-e2e-auth && until curl -sf -o /dev/null http://localhost:4180/; do sleep 1; done && bun run preview --bypass-lock',
 			port: 4181,
 			timeout: 240_000,
 			reuseExistingServer: !!process.env.PW_REUSE_SERVER,
