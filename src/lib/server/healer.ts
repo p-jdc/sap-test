@@ -54,11 +54,18 @@ import { redactor } from './redact.js';
 import { signReviewed } from './review-sign.js';
 import { parseSpec } from './spec-parser.js';
 import { testSteps } from './specs.js';
-import { findTest, stepChanges } from '#lib/shared/step-changes.js';
+import { findTest, stepChangeText, stepChanges } from '#lib/shared/step-changes.js';
 import type { Boundary } from './run-boundary.js';
 import { activeRunId, getLiveState } from './runner.js';
 import { readRunState } from './runs-store.js';
-import type { HealerState, RunTest } from '#lib/shared/types.js';
+import {
+	LOCATOR_KINDS,
+	STEP_KINDS,
+	type HealerState,
+	type RunTest,
+	type StepChange,
+	type StepWords
+} from '#lib/shared/types.js';
 
 /** The healer's definition, the same file Claude Code uses for its subagent. */
 const HEALER_AGENT = resolve(APP_ROOT, '.claude/agents/playwright-test-healer.md');
@@ -207,6 +214,43 @@ const originalSchema = z.object({
 	after: z.string().nullable().optional()
 });
 const originalsSchema = z.record(z.string(), originalSchema);
+
+/** The words of a step in a saved repair (types.ts), from which the page writes its sentence. */
+const stepWordsSchema = z.object({
+	kind: z.enum(STEP_KINDS),
+	action: z.string(),
+	locator: z
+		.object({
+			kind: z.enum(LOCATOR_KINDS),
+			display: z.string(),
+			helper: z.string().optional(),
+			shown: z.string().optional()
+		})
+		.optional(),
+	value: z.string().optional()
+}) satisfies z.ZodType<StepWords>;
+
+const stepChangeSchema = z.discriminatedUnion('change', [
+	z.object({
+		change: z.literal('changed'),
+		n: z.number(),
+		now: stepWordsSchema,
+		was: stepWordsSchema
+	}),
+	z.object({ change: z.literal('added'), n: z.number(), now: stepWordsSchema }),
+	z.object({ change: z.literal('removed'), was: stepWordsSchema })
+]) satisfies z.ZodType<StepChange>;
+
+/**
+ * The changed steps of a saved repair, each read on its own: one that cannot be read (redacted, or
+ * of a kind this version does not know) is left out, and the rest of the repair still shows.
+ */
+const changedStepsSchema = z.array(z.unknown()).transform((entries) =>
+	entries.flatMap((entry) => {
+		const read = stepChangeSchema.safeParse(entry);
+		return read.success ? [read.data] : [];
+	})
+);
 const stateSchema = z.object({
 	runId: z.string(),
 	testId: z.string(),
@@ -223,6 +267,7 @@ const stateSchema = z.object({
 	discardKept: z.array(z.string()).optional(),
 	reviewedBy: z.string().optional(),
 	stepChanges: z.array(z.string()).optional(),
+	changedSteps: changedStepsSchema.optional(),
 	costUsd: z.number().optional()
 }) satisfies z.ZodType<HealerState>;
 
@@ -288,7 +333,7 @@ function stepChangesOf(
 	originals: Map<string, Original>,
 	file: string,
 	title: string
-): string[] | undefined {
+): StepChange[] | undefined {
 	const abs = resolve(TESTS_DIR, file);
 	const original = [...originals].find(([path]) => resolve(path) === abs)?.[1];
 	if (!original || original.after === undefined || original.after === original.before)
@@ -818,8 +863,14 @@ export async function startHealing(
 		proxy.close();
 		state.changes = redact(changesOf(originals));
 		const steps = stepChangesOf(originals, test.file, test.title);
-		if (steps) state.stepChanges = redact(steps);
-		else delete state.stepChanges;
+		if (steps) {
+			state.changedSteps = redact(steps);
+			// In English as well, for an older version of the app that reads this state.
+			state.stepChanges = redact(steps.map((change) => stepChangeText(change)));
+		} else {
+			delete state.changedSteps;
+			delete state.stepChanges;
+		}
 		save(state, originals);
 		moveBrowserFiles(browserFilesBefore, files.browser);
 		if (active?.state === state) {

@@ -66,15 +66,18 @@ const CATALOGUES: Record<Lang, Catalogue> = { en, de: withEnglish(de) };
 export const texts = (lang: Lang): Catalogue => CATALOGUES[lang];
 
 /**
- * A text with places for links or emphasis (`{settings}`), in pieces for a page to render: the
- * text around them as it is, each place by its name.
+ * A text with places for links or emphasis (`{settings}`) and names from code in backticks, in
+ * pieces for a page to render: the text around them as it is, each place by its name, each name
+ * from code as code.
  */
-export function segments(text: string): ({ text: string } | { slot: string })[] {
+export function segments(text: string): ({ text: string } | { slot: string } | { code: string })[] {
 	return text
-		.split(/(\{\w+\})/)
+		.split(/(\{\w+\}|`[^`]+`)/)
 		.filter(Boolean)
 		.map((part) => {
 			const slot = /^\{(\w+)\}$/.exec(part)?.[1];
-			return slot === undefined ? { text: part } : { slot };
+			if (slot !== undefined) return { slot };
+			const code = /^`([^`]+)`$/.exec(part)?.[1];
+			return code === undefined ? { text: part } : { code };
 		});
 }

@@ -4,21 +4,35 @@
  */
 export type Surface = 'fiori' | 'webgui' | 'api' | 'demo' | 'other';
 
-export type LocatorKind =
-	| 'ui5'
-	| 'ui5-xpath'
-	| 'sid'
-	| 'sid-path'
-	| 'role'
-	| 'label'
-	| 'text'
-	| 'testid'
-	| 'placeholder'
-	| 'css'
-	| 'xpath'
-	| 'other';
+/** The kinds of locator the spec parser tells apart; the healer's saved state checks them too. */
+export const LOCATOR_KINDS = [
+	'ui5',
+	'ui5-xpath',
+	'sid',
+	'sid-path',
+	'role',
+	'label',
+	'text',
+	'testid',
+	'placeholder',
+	'css',
+	'xpath',
+	'other'
+] as const;
+export type LocatorKind = (typeof LOCATOR_KINDS)[number];
 
-type StepKind = 'navigate' | 'login' | 'action' | 'assert' | 'wait' | 'helper' | 'group' | 'other';
+/** The kinds of step; the healer's saved state checks them too. */
+export const STEP_KINDS = [
+	'navigate',
+	'login',
+	'action',
+	'assert',
+	'wait',
+	'helper',
+	'group',
+	'other'
+] as const;
+type StepKind = (typeof STEP_KINDS)[number];
 
 type Severity = 'error' | 'warning' | 'info';
 
@@ -334,8 +348,28 @@ export type ReviewAsk = {
 	at: string;
 };
 
-/** One test of a file as step sentences (step-text.ts), for people who do not read code. */
-export type TestSteps = { title: string; steps: string[] };
+/** What a step's sentence is made of (step-text.ts): the page writes it in the person's language. */
+export type StepWords = Pick<FlowStep, 'kind' | 'action' | 'locator' | 'value'>;
+
+/** The parts of a step a sentence needs, and nothing else of it. */
+export const stepWords = ({ kind, action, locator, value }: StepWords): StepWords => ({
+	kind,
+	action,
+	...(locator ? { locator } : {}),
+	...(value === undefined ? {} : { value })
+});
+
+/** One test of a file as the words of its steps, for people who do not read code. */
+export type TestSteps = { title: string; steps: StepWords[] };
+
+/**
+ * What a repair did to one step of a test (step-changes.ts). Numbers are those of the test after
+ * the change.
+ */
+export type StepChange =
+	| { change: 'changed'; n: number; now: StepWords; was: StepWords }
+	| { change: 'added'; n: number; now: StepWords }
+	| { change: 'removed'; was: StepWords };
 
 /**
  * Code nobody has read yet, waiting for a person who reads code: a repair of the healer or the
@@ -391,8 +425,13 @@ export interface HealerState {
 	asked?: ReviewAsk;
 	/** Who read the repair and ran it, with sign-in on. */
 	reviewedBy?: string;
-	/** What the repair changed in the test's steps, as sentences (`Step 4 now: …`). */
+	/**
+	 * What the repair changed in the test's steps, as English sentences (`Step 4 now: …`): what a
+	 * repair saved before `changedSteps`, and what an older version of the app reads.
+	 */
 	stepChanges?: string[];
+	/** The same changes as data, from which the page writes each sentence in the person's language. */
+	changedSteps?: StepChange[];
 	/** The estimated cost of the model calls, in US dollars. */
 	costUsd?: number;
 }

@@ -2,9 +2,13 @@
 // falls back to (catalogue.ts). Sentences are whole templates with named values, never pieces
 // joined in code, so that a language can order them its own way. `{name}` in a text marks where a
 // page puts a link (segments in catalogue.ts).
-import { cap, targetEn, valueEn, type Target, type Value } from './grammar.js';
+import type { Recorder } from '../types.js';
+import { cap, ended, targetEn, valueEn, type Target, type Value } from './grammar.js';
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+const CODEGEN_CHECK =
+	'In the recorder’s toolbar at the top of the browser window, pick one of the “Assert” buttons (text, value or visibility), then click what the test should verify.';
 
 export const en = {
 	common: {
@@ -476,7 +480,12 @@ export const en = {
 		tryNext: 'Try the next steps',
 		other: 'Other step',
 		login: 'Log in to SAP',
-		group: 'Group of steps'
+		group: 'Group of steps',
+		// What a repair did to a step (step-changes.ts).
+		changed: (n: number, now: string, was: string): string =>
+			`Step ${n} now: ${ended(now)} It was: ${was}`,
+		added: (n: number, now: string): string => `New step ${n}: ${now}`,
+		removed: (was: string): string => `Step removed: ${was}`
 	},
 
 	failure: {
@@ -558,5 +567,200 @@ export const en = {
 			cap(`${targetEn(t)} was there, but the step could not be done in time.`),
 		timeout: (seconds: number) =>
 			`The test took longer than the ${seconds >= 120 ? `${Math.round(seconds / 60)} minutes` : `${seconds} seconds`} it is allowed and was stopped.`
+	},
+
+	recorder: {
+		title: (way: 'record' | 'plan' | 'write'): string =>
+			way === 'plan'
+				? 'Plan a test'
+				: way === 'write'
+					? 'Write tests from a plan'
+					: 'Record a test',
+		how: 'How to create the test',
+		wayRecord: 'Record it yourself',
+		wayPlan: 'Let the AI plan it',
+		wayWrite: 'Let the AI write tests',
+		kinds: { ui5: 'Fiori / UI5', webgui: 'WebGUI', web: 'Web pages' },
+		technical:
+			"The systems and their folders come from `sap-tests/systems.json`. Fiori / UI5 records with the recorder in `sap-tests/sap-plugin` on stock Playwright: UI5 itself describes each control, so the test names a row by its data and not by its position. WebGUI (a folder named `webgui`) records with `codegen` from the Playwright-SAP recorder (guide §4.4); the systems that do not sign in with SAP's login, such as Ariba, with Playwright's own `codegen`. Either way the recorded test runs on stock Playwright. The browser opens on the machine that runs this app, so record from a local install. Fiori and WebGUI log in automatically with the system's credentials from {settings} or `sap-tests/.env`. Other systems start with the session the last test run saved for them; without one you sign in by hand, and then delete the sign-in steps from the test.",
+		settings: 'Settings',
+		intro: 'Show the app once what to do, and it can repeat it as a test. How it works:',
+		steps: [
+			'Pick the system and give the test a name.',
+			'Press “Start recording”. A browser window opens on this computer and logs in to SAP for you (other systems, such as Ariba, start signed in once a test run has signed in to them; until then you sign in yourself).',
+			'Do the task as you normally would. Every click and entry is written down; for Fiori a red “Recording” mark at the top of the page counts them.',
+			'Have the test check at least one result; the note below says how.',
+			'Close the browser window when you are done. The test is saved.'
+		],
+		checkFirstTitle: 'Record at least one check.',
+		checkFirst:
+			'A test without a check only shows that the clicks went through. It proves nothing about the result, such as the order number or the message SAP showed.',
+		// How a person records a check; the UI5 recorder has its own button, codegen its toolbar.
+		howToCheck: {
+			ui5: 'Press “Check” on the red “Recording” mark at the top of the page, then click the value, text or box the test should verify. That click is written down as a check and does nothing in the app.',
+			webgui: CODEGEN_CHECK,
+			web: CODEGEN_CHECK
+		} satisfies Record<Recorder, string>,
+		system: 'System',
+		name: 'Name of the test',
+		namePlaceholder: 'create sales order',
+		withoutLogin: 'Without login',
+		withoutLoginHint: 'For a page that needs no SAP login, such as a demo app',
+		startPage: 'Start page',
+		pageToRecord: 'https://… the page to record',
+		defaultsTo: (setting: string | undefined, sameHost: boolean): string =>
+			`defaults to ${setting}${sameHost ? ' (same host only)' : ''}`,
+		usualStart: 'Optional: leave empty to start on the usual start page',
+		start: 'Start recording',
+		stop: 'Stop recording',
+		enterStartPage: 'Enter the start page to record.',
+		notSetUp: 'The connection to this system is not set up yet.',
+		nameFirst: 'Give the test a name first.',
+		recording:
+			'Recording. Do your task in the browser window that opened, then close that window to save the test. Before you close it, check at least one result.',
+		saved: 'Your test is saved.',
+		openSteps: '{steps} to look at them and run it.',
+		stepsLink: 'Open its steps',
+		findIt: '{tests} to look at its steps and run it.',
+		testsLink: 'Find it under Tests',
+		cleanUp: 'Clean it up with the AI assistant first (guide §4.7).',
+		noCheckTitle: 'This recording has no check.',
+		noCheck:
+			'The test repeats your clicks and entries, but it does not look at any result, so it passes even when SAP answers with something else. Record it again and check at least one result.',
+		again: 'Record it again',
+		againAs: (name: string) =>
+			`The new recording is saved as “${name}”; the one without a check stays under Tests.`,
+		checks: (n: number): string =>
+			n === 1 ? 'One check was recorded.' : `${n} checks were recorded.`,
+		notSaved:
+			'The recording was not saved. This happens when the browser is closed before anything was done; otherwise the details below say what went wrong.',
+		log: (file: string | undefined): string => (file ? `Technical log · ${file}` : 'Technical log')
+	},
+
+	// What the AI assistants share: the planner, the generator and the healer.
+	ai: {
+		status: {
+			running: 'working',
+			finished: 'finished',
+			failed: 'did not finish',
+			stopped: 'stopped'
+		} as Record<'running' | 'finished' | 'failed' | 'stopped', string>,
+		working: (time: string) => `working · ${time}`,
+		after: (status: string, time: string, usd: number | undefined): string =>
+			`${status} after ${time}${usd === undefined ? '' : ` · about $${usd.toFixed(2)}`}`,
+		askReview: 'Ask for a review',
+		discard: 'Discard'
+	},
+
+	planner: {
+		introWrite:
+			'Choose a plan you have read and corrected, and the AI generator walks through its scenarios in the application, in a browser of its own, and writes one test for each. Where the app can keep a test inside a boundary of the operating system (on macOS, for an application without sign-in), the generator runs each test there and corrects it, and the app checks that a test which passed fails when its last expected value is changed; elsewhere nothing runs. Either way someone who reads test code reads them first, and until then they do not run in this app.',
+		introWriteTechnical:
+			'The generator is the agent of `.claude/agents/playwright-test-generator.md`; its tests go to `sap-tests/tests`.',
+		introPlan:
+			'Describe a business process, and the AI planner clicks through the application in a browser of its own and writes a test plan: the scenarios, their steps and what to check. It writes no test code. You read the plan and correct it before a test is written from it. It can also start from a plan that is there, for example one written from a Signavio process, and complete it.',
+		introPlanTechnical:
+			'The planner is the agent of `.claude/agents/playwright-test-planner.md`; its plans go to `sap-tests/specs`.',
+		askAdmin: 'Ask an admin to turn it on.',
+		plan: 'Plan',
+		noPlan: 'There is no plan in sap-tests/specs yet.',
+		letAiPlan: 'Let the AI plan one',
+		startFrom: 'Start from',
+		fromDescription: 'A description of the business process',
+		fromPlan: (name: string) => `The plan ${name}`,
+		application: 'Application',
+		noSignIn: 'A page without sign-in',
+		signedIn: (system: string) => `${system} (signed in)`,
+		address: 'Address',
+		addressOptional: 'Optional: the page of the system to start from',
+		scenarios: 'Scenarios',
+		scenariosPlaceholder:
+			'Optional: which scenarios of the plan, for example 1.1 and 1.3. Empty: all of them',
+		readToWrite: 'I have read this plan, as shown here, and corrected what was wrong or missing',
+		notes: 'Notes for the planner',
+		process: 'Business process',
+		notesPlaceholder:
+			'Optional: what the plan does not say, for example which customer and material to use',
+		processPlaceholder:
+			'For example: add a product to the cart, change its quantity and check out as a guest',
+		readToComplete:
+			'I have read this plan, as shown here. The planner replaces it with the plan it completes',
+		imported:
+			'This plan was imported (from Octane, UFT or Signavio): its text is what the source held, not what a planner session or you wrote. Read it for lines that are no test steps.',
+		start: (writing: boolean): string => (writing ? 'Write the tests' : 'Plan the tests'),
+		busy: (generator: boolean): string =>
+			generator ? 'The generator is working.' : 'The planner is working.',
+		stop: (writing: boolean): string => (writing ? 'Stop the generator' : 'Stop the planner'),
+		did: (writing: boolean, n: number): string =>
+			`What the ${writing ? 'generator' : 'planner'} did (${n} steps)`,
+		kept: (files: string) => `Kept, because changed since the generator wrote it: ${files}`,
+		// What the generator's own runs of a test showed, beside its file name.
+		rewritten: ' · written again after the generator ran it: this code has not run',
+		ran: (last: 'passed' | 'failed' | undefined, runs: number): string =>
+			` · ${last ?? 'not finished'} in the generator's own run${runs > 1 ? ` (${runs} runs)` : ''}`,
+		canFail: ', and failed when its last expected value was changed',
+		checksNothing: (line: number | undefined) =>
+			`, but it passed with the expected value in line ${line} changed too: that assertion checks nothing`,
+		reviewed: (outcome: 'run' | 'kept' | 'discarded', by: string | undefined): string =>
+			outcome === 'discarded'
+				? 'These tests were discarded.'
+				: `${by ?? 'You'} read these tests and ${outcome === 'run' ? 'ran' : 'kept'} them.`,
+		unreadTechnical: (n: number): string => {
+			const them = n === 1 ? 'it' : 'them';
+			return `The generator wrote ${n === 1 ? 'a test' : `${n} tests`} that nobody has read. Whether the generator ran ${them} itself is shown beside the file; until you have read ${them}, ${n === 1 ? 'it runs' : 'they run'} nowhere in this app. Read the code below, then run, keep or discard ${them}.`;
+		},
+		unreadPlain: (n: number): string =>
+			`The AI wrote ${n === 1 ? 'a test' : `${n} tests`}. Below is what ${n === 1 ? 'it does' : 'each does'}, step by step. Before ${n === 1 ? 'it runs' : 'they run'}, someone who reads test code has to read ${n === 1 ? 'it' : 'them'}, because tests run with the test users' passwords. Until then ${n === 1 ? 'it does' : 'they do'} not run; all other tests do.`,
+		codeReaderOpens: 'Someone who reads code opens this page with “Technical details” on.',
+		readRun: (n: number) => `I have read ${n === 1 ? 'it' : 'them'}: run`,
+		readKeep: (n: number) => `I have read ${n === 1 ? 'it' : 'them'}: keep without running`,
+		removed: ' (removed)',
+		notRead: ' (not read yet)',
+		startedFrom: 'The planner started from {plan} and did not save: the plan is as it was.',
+		savedTechnical:
+			'The plan is saved as {plan}. Nothing is committed and no test exists yet: read it, correct what is wrong or missing with “Correct the plan”, and only then have tests written from it.',
+		savedPlain:
+			'The plan is saved, and no test exists yet. Read it, correct what is wrong or missing with “Correct the plan”, and only then have tests written from it.',
+		writeFromIt: 'Read and corrected? Let the AI write tests from this plan',
+		gone: 'The plan {plan} is no longer there.',
+		earlier: (writing: boolean): string => (writing ? 'Earlier sessions' : 'Earlier plans'),
+		tests: (n: number) => plural(n, 'test')
+	},
+
+	planEditor: {
+		correct: 'Correct the plan',
+		named: (name: string) => `The plan ${name}`,
+		save: 'Save the plan'
+	},
+
+	healer: {
+		busy: 'Another test or a run is using the browser; wait until it has finished.',
+		what: 'The AI healer runs this test, names the cause and repairs the test if the cause lies in it',
+		diagnose: 'Diagnose with healer',
+		title: 'Healer',
+		stop: 'Stop the healer',
+		discardedExcept: (files: string) =>
+			`These changes were discarded, except in the files someone changed since, which are left as they are: ${files}.`,
+		discarded: 'These changes were discarded: the files are as they were before the healer.',
+		unreadTechnical:
+			"Not run yet. Code the healer writes runs only after a person has read it, because it would run with the test users' passwords: until this repair is run or discarded, the files it changed run nowhere in this app. Read the whole diff: no assertion removed or loosened, and nothing that reaches beyond the test (other hosts, files, the environment). “Run the repaired test” counts as your review.",
+		unreadPlain:
+			"The healer changed the test; what changed in its steps is listed below. Before the repaired test runs, someone who reads test code has to check the change, because tests run with the test users' passwords. Until then this test does not run; the others do.",
+		codeReaderOpens: 'Someone who reads code opens this run with “Technical details” on.',
+		// The line the app writes into a repaired test is German in every language (review-sign.ts).
+		signed: (by: string | undefined): string =>
+			by
+				? `${by} read the repair and ran it; the app put the name in the line “KI-generiert, geprüft von:”.`
+				: 'Put your name in the line “KI-generiert, geprüft von:”.',
+		notCommitted: (files: number) =>
+			`The healer changed ${files === 1 ? 'this file' : 'these files'} in the working tree and nothing is committed: check that no assertion was removed or loosened and commit it, or discard the repair.`,
+		notFinal: (by: string | undefined) =>
+			`${by ? `${by} read the repair and ran it. ` : ''}The change is not final yet: someone who works with the test files keeps it for good. If the repair is not wanted, discard it.`,
+		stepChanges: "What changed in the test's steps:",
+		runRepaired: 'Run the repaired test',
+		discardRepair: 'Discard the repair',
+		did: (n: number) => `What the healer did (${n} steps)`,
+		readFirst: 'Run or discard this repair first: its test does not run before it has been read.',
+		again: 'Diagnose again'
 	}
 };

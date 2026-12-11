@@ -30,6 +30,11 @@ describe('the catalogue', () => {
 			{ text: '.' }
 		]);
 		expect(segments('No link')).toEqual([{ text: 'No link' }]);
+		expect(segments('Plans go to `sap-tests/specs`.')).toEqual([
+			{ text: 'Plans go to ' },
+			{ code: 'sap-tests/specs' },
+			{ text: '.' }
+		]);
 	});
 
 	test('knows its languages and their formats', () => {
