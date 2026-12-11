@@ -48,6 +48,13 @@ export function referenceTime(reference: string): number | undefined {
 	return time === undefined ? undefined : Number.parseInt(time, 36);
 }
 
+/** A sales area, with the names the test data catalog uses (test-data/catalog.ts). */
+export interface SalesArea {
+	salesOrganization: string;
+	distributionChannel: string;
+	division: string;
+}
+
 /** Codes a new standard order can use, copied from an existing one (see `findOrderTemplate`). */
 export interface OrderTemplate {
 	salesOrderType: string;
@@ -74,10 +81,14 @@ const madeByTest = (purchaseOrderByCustomer: string | null | undefined) =>
  * Orders made by tests are skipped: with tests running side by side, the newest order may be one
  * another test is still working with, such as one with a credit block or without stock. They are
  * skipped here rather than in $filter, which needs only the filters every S/4HANA serves.
+ *
+ * With `salesArea`, only orders of that sales area count, so its material can be sold there: a
+ * test for a customer from the test data catalog takes the codes from the customer's sales area.
  */
 export async function findOrderTemplate(
 	client: SalesOrderClient,
-	sapApi: HttpDestination
+	sapApi: HttpDestination,
+	salesArea?: SalesArea
 ): Promise<OrderTemplate> {
 	const { salesOrderApi: orders, salesOrderItemApi: items } = client;
 	const candidates = await orders
@@ -100,18 +111,28 @@ export async function findOrderTemplate(
 			orders.schema.SALES_ORDER_TYPE.equals(ORDER_TYPE),
 			orders.schema.DELIVERY_BLOCK_REASON.equals(''),
 			orders.schema.HEADER_BILLING_BLOCK_REASON.equals(''),
-			orders.schema.OVERALL_SD_DOCUMENT_REJECTION_STS.notEquals('C')
+			orders.schema.OVERALL_SD_DOCUMENT_REJECTION_STS.notEquals('C'),
+			...(salesArea
+				? [
+						orders.schema.SALES_ORGANIZATION.equals(salesArea.salesOrganization),
+						orders.schema.DISTRIBUTION_CHANNEL.equals(salesArea.distributionChannel),
+						orders.schema.ORGANIZATION_DIVISION.equals(salesArea.division)
+					]
+				: [])
 		)
 		// The newest: old, migrated orders are the likeliest to use blocked material or types.
 		.orderBy(desc(orders.schema.SALES_ORDER))
 		.top(TEMPLATE_CANDIDATES)
 		.execute(sapApi);
 	const template = candidates.find((order) => !madeByTest(order.purchaseOrderByCustomer));
+	const where = salesArea
+		? ` in sales area ${salesArea.salesOrganization}/${salesArea.distributionChannel}/${salesArea.division}`
+		: '';
 	if (!template)
 		throw new Error(
 			candidates.length > 0
-				? `the ${candidates.length} newest unblocked sales orders were all made by tests (reference PW-…): no order to copy codes from`
-				: 'the service returned no unblocked sales order to copy codes from'
+				? `the ${candidates.length} newest unblocked sales orders${where} were all made by tests (reference PW-…): no order to copy codes from`
+				: `the service returned no unblocked sales order${where} to copy codes from`
 		);
 	const templateItem = template.toItem.find(
 		(item) => isMainItem(item.higherLevelItem) && item.material
@@ -152,38 +173,53 @@ export function deleteAfterTest(
 }
 
 /**
+ * A new sales order with one item from these codes, not yet sent: header and item go in one
+ * request (`orders.requestBuilder().create(draft)`).
+ */
+export function salesOrderDraft(
+	client: SalesOrderClient,
+	template: OrderTemplate,
+	reference: string,
+	quantity = 2
+) {
+	const { salesOrderApi: orders, salesOrderItemApi: items } = client;
+	return orders
+		.entityBuilder()
+		.salesOrderType(template.salesOrderType)
+		.salesOrganization(template.salesOrganization)
+		.distributionChannel(template.distributionChannel)
+		.organizationDivision(template.organizationDivision)
+		.soldToParty(template.soldToParty)
+		.purchaseOrderByCustomer(reference)
+		.toItem([
+			items
+				.entityBuilder()
+				.salesOrderItem('10')
+				.material(template.material)
+				.requestedQuantity(new BigNumber(quantity))
+				.requestedQuantityUnit(template.unit)
+				.build()
+		])
+		.build();
+}
+
+/**
  * Creates a sales order with one item (header and item in one request) from the codes of
- * `findOrderTemplate` and registers its deletion.
+ * `findOrderTemplate`, or of `template` when given, and registers its deletion.
  */
 export async function createSalesOrder(
 	client: SalesOrderClient,
 	sapApi: HttpDestination,
 	cleanup: Cleanup,
 	reference: string,
-	quantity = 2
+	quantity = 2,
+	template?: OrderTemplate
 ): Promise<NewSalesOrder> {
-	const { salesOrderApi: orders, salesOrderItemApi: items } = client;
-	const template = await findOrderTemplate(client, sapApi);
-	const { soldToParty, material, unit } = template;
+	const { salesOrderApi: orders } = client;
+	const codes = template ?? (await findOrderTemplate(client, sapApi));
+	const { soldToParty, material, unit } = codes;
 
-	const draft = orders
-		.entityBuilder()
-		.salesOrderType(template.salesOrderType)
-		.salesOrganization(template.salesOrganization)
-		.distributionChannel(template.distributionChannel)
-		.organizationDivision(template.organizationDivision)
-		.soldToParty(soldToParty)
-		.purchaseOrderByCustomer(reference)
-		.toItem([
-			items
-				.entityBuilder()
-				.salesOrderItem('10')
-				.material(material)
-				.requestedQuantity(new BigNumber(quantity))
-				.requestedQuantityUnit(unit)
-				.build()
-		])
-		.build();
+	const draft = salesOrderDraft(client, codes, reference, quantity);
 	const created = await orders.requestBuilder().create(draft).execute(sapApi);
 	// The system assigns the number.
 	expect(created.salesOrder).toBeTruthy();
@@ -191,7 +227,12 @@ export async function createSalesOrder(
 	return { salesOrder: created.salesOrder, soldToParty, material, unit, quantity };
 }
 
-function readByReference(client: SalesOrderClient, sapApi: HttpDestination, reference: string) {
+/** The sales orders with this customer reference, read once: none for an order SAP refused. */
+export function readByReference(
+	client: SalesOrderClient,
+	sapApi: HttpDestination,
+	reference: string
+) {
 	const { salesOrderApi: orders } = client;
 	return orders
 		.requestBuilder()

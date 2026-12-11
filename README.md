@@ -446,6 +446,17 @@ named cannot be read, or when the file has a key the catalog does not know or a 
 shape. A new entry goes into `catalog.ts`, with a description someone can set the data up from, and
 into `example.json`; a plugin test checks that the two match.
 
+`bun run test:api:mock` chooses `sap-tests/odata/mock/test-data.json`: values the OData mock acts on,
+such as a customer whose orders it refuses. An entry the mock should know goes there and into the
+mock's data (`odata/mock/data/API_SALES_ORDER_SRV/A_SalesOrder.js` for the order block).
+
+`tests/api/sales-order-negative.spec.ts` is the first negative test with the catalog: it sends an
+order for the `customer-blocked` customer and expects SAP to refuse it with status 400 and a message
+of severity error, and to save nothing. Beforehand it saves the same order for another customer of
+the sales area, so the refusal can only come from the customer. `odataError(error)` from
+`sap-plugin/odata` reads what SAP Gateway answered; the report notes SAP's message code
+(`sap-message`), so the test can check the exact message number once it is known for the system.
+
 #### Cleaning up
 
 Every `test` from `sap-plugin` has the `cleanup` fixture, not only those of `sap-plugin/odata`.

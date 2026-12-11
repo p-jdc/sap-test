@@ -49,7 +49,8 @@ Auf SAP-Bildschirmen nie CSS-Selektoren, XPath oder generierte IDs. .nth() nur, 
 - Erzeugte Daten sofort nach dem Anlegen mit `cleanup(label, undo)` zum Löschen anmelden.
 - Testdaten bevorzugt über die API anlegen und prüfen, den Geschäftsablauf selbst in der UI.
 - Die Clients unter odata/clients nie von Hand ändern und nicht einchecken. Sie werden bei jedem `bun install` (oder mit `bun run odata:generate`) aus odata/metadata erzeugt.
-- Neue API-Tests müssen auch gegen den lokalen Mock laufen (`bun run test:api:mock`). Fehlende Testdaten unter odata/mock/data ergänzen.
+- Neue API-Tests müssen auch gegen den lokalen Mock laufen (`bun run test:api:mock`). Fehlende Testdaten unter odata/mock/data ergänzen; Werte aus dem Katalog, die der Mock kennen soll, in odata/mock/test-data.json.
+- Negativfälle: den Aufruf mit `.then(…, (error: unknown) => odataError(error))` auffangen, nicht mit try/catch, und Status, Schweregrad der Meldungen (`details`) und dass nichts gespeichert wurde prüfen. Vorbild: tests/api/sales-order-negative.spec.ts, das denselben Beleg mit gültigen Daten gegenprüft, damit die Ablehnung nur vom geprüften Wert kommen kann.
 
 ## Lagerautomatik (Mock PLC, MFS)
 

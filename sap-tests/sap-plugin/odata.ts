@@ -3,6 +3,7 @@
 // instead of '../sap-plugin': the SAP locators stay available, so one test can prepare data over
 // the API, run the business flow in the UI and check the result over the API again.
 import type { HttpDestination } from '@sap-cloud-sdk/connectivity';
+import { z } from 'zod';
 import { test as base, expect } from './index';
 import { sapApiDestination } from './sap-api';
 import { apiOutboundDeliverySrv } from '../odata/clients/API_OUTBOUND_DELIVERY_SRV';
@@ -52,6 +53,66 @@ export const test = base.extend<SapApiFixtures>({
 		await use(createOutboundDelivery());
 	}
 });
+
+/** What SAP Gateway answered to a request it refused (`odataError`). */
+export interface ODataError {
+	/** The HTTP status, such as 400 for a business error. */
+	status: number;
+	/** The main message's code: message class and number (V1/045) or an exception class. */
+	code: string;
+	message: string;
+	/** Every message of the answer, with its severity (error, warning, info, success). */
+	details: { code: string; message: string; severity: string }[];
+}
+
+// SAP Gateway's error answer for OData V2 in JSON.
+const GatewayAnswer = z.object({
+	error: z.object({
+		code: z.string(),
+		message: z.object({ value: z.string() }),
+		innererror: z
+			.object({
+				errordetails: z
+					.array(z.object({ code: z.string(), message: z.string(), severity: z.string() }))
+					.optional()
+			})
+			.optional()
+	})
+});
+const HttpAnswer = z.object({ status: z.number(), data: z.unknown() });
+
+const parsedJson = (data: unknown): unknown => {
+	if (typeof data !== 'string') return data;
+	try {
+		return JSON.parse(data);
+	} catch {
+		return undefined;
+	}
+};
+
+/**
+ * The answer SAP Gateway sent to a request a client refused with an error, for negative tests:
+ * `request.execute(sapApi).then(… , (error: unknown) => odataError(error))`. Throws the error it
+ * was given when that holds no Gateway answer (no connection, a timeout, an answer in another
+ * form), so the test fails with the real cause.
+ */
+export function odataError(error: unknown): ODataError {
+	// The SDK wraps the HTTP client's error, which holds the answer, in its own.
+	for (let cause: unknown = error; cause instanceof Error; cause = cause.cause) {
+		const http = HttpAnswer.safeParse('response' in cause ? cause.response : undefined);
+		if (!http.success) continue;
+		const answer = GatewayAnswer.safeParse(parsedJson(http.data.data));
+		if (!answer.success) break;
+		const { code, message, innererror } = answer.data.error;
+		return {
+			status: http.data.status,
+			code,
+			message: message.value,
+			details: innererror?.errordetails ?? []
+		};
+	}
+	throw error;
+}
 
 export { expect };
 export type { Cleanup, Locator, Page } from './index';

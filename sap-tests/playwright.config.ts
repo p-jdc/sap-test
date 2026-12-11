@@ -2,6 +2,7 @@
 // One test at a time against the systems under test, unless SAP_TEST_WORKERS says otherwise
 // (sap-plugin/workers.ts); the mock suites set their own number in package.json.
 import 'dotenv/config';
+import { join } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 import type { SapOptions } from './sap-plugin';
 import { acceptsSelfSigned, SELF_SIGNED_SETTING } from './sap-plugin/self-signed';
@@ -23,6 +24,7 @@ const executablePath = process.env.CHROMIUM_PATH || undefined;
 
 // SAP_API_MOCK=1 (`bun run test:api:mock`): the API tests call the local OData mock in odata/mock
 // instead of an SAP system, overriding any SAP_API_* values from .env. Bun runs it, as in the app.
+// The test data catalog's values are then those the mock knows (odata/mock/test-data.json).
 const odataMock = process.env.SAP_API_MOCK === '1';
 const mockPort = Number(process.env.ODATA_MOCK_PORT || 4010);
 if (odataMock)
@@ -30,7 +32,8 @@ if (odataMock)
 		SAP_API_URL: `http://127.0.0.1:${mockPort}`,
 		SAP_API_USERNAME: 'mock',
 		SAP_API_PASSWORD: 'mock',
-		SAP_CLIENT: ''
+		SAP_CLIENT: '',
+		SAP_TEST_DATA: join(import.meta.dirname, 'odata', 'mock', 'test-data.json')
 	});
 
 // IDOC_HUB_MOCK=1 (`bun run test:idoc`): Playwright starts the IDoc receiver (idoc/server.mts) on this computer,
