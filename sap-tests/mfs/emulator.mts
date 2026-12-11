@@ -426,10 +426,6 @@ export class Emulator {
 	}
 
 	/**
-	 * Empties the warehouse: forgets every HU, cancels moves in progress, brings every device back up and clears
-	 * all faults. For demo scenarios, which start from a known state; a real EWM would still hold its stock.
-	 */
-	/**
 	 * Adds one fault rule after those the PLC has, and answers with the id it got. Unlike setting the whole
 	 * list, this cannot undo what happened to the other rules in the meantime.
 	 */
@@ -456,6 +452,10 @@ export class Emulator {
 		return true;
 	}
 
+	/**
+	 * Empties the warehouse: forgets every HU, cancels moves in progress, brings every device back up and clears
+	 * all faults. For demo scenarios, which start from a known state; a real EWM would still hold its stock.
+	 */
 	reset(): void {
 		for (const timer of this.#timers) this.clock.clear(timer);
 		this.#timers.clear();
@@ -510,14 +510,14 @@ export class Emulator {
 			if (problems.length > 0)
 				throw new UserError(`fault rules refused:\n- ${problems.join('\n- ')}`);
 			// Parsed again: defaults filled in, and a copy, so using a rule up does not change the caller's.
-			// Every rule has an id of its own. One that came with an id this Mock PLC gave out keeps it; one
-			// without, with an id from elsewhere or with the id of a rule before it in the list gets a new one.
-			// The counter only ever counts up by one, whatever is sent in.
-			const given = this.#lastRuleId;
+			// Every rule of every PLC has an id of its own. One that came with the id of a rule this PLC has
+			// now keeps it; one without, with any other id (another PLC's, one from elsewhere) or with the id
+			// of a rule before it in the list gets a new one. The counter only ever counts up by one.
+			const own = new Set((plc.faults.rules ?? []).map((rule) => rule.id));
 			const taken = new Set<number>();
 			plc.faults.rules = rules.map((rule) => {
 				const parsed = FaultRuleSchema.parse(rule);
-				if (parsed.id === undefined || parsed.id > given || taken.has(parsed.id))
+				if (parsed.id === undefined || !own.has(parsed.id) || taken.has(parsed.id))
 					parsed.id = ++this.#lastRuleId;
 				taken.add(parsed.id);
 				return parsed;

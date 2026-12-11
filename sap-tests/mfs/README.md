@@ -152,8 +152,8 @@ how EWM copes when a PLC misbehaves:
 - A rule acts on `times` telegrams (default 1), then it is used up. Several rules: the first that matches acts.
   Setting `rules` replaces the PLC's rules; `[]` clears them, and so does a fresh demo run.
 - `GET /state` lists each PLC's rules that are not used up, with what is left of `times` and an `id` the Mock PLC
-  gave the rule. In a list that is set, a rule with an id the Mock PLC gave out stays that rule; any other gets a
-  new id.
+  gave the rule; no two rules share one, also not across PLCs. In a list that is set, a rule with the id of a rule
+  that PLC has stays that rule; any other gets a new id.
 - One rule at a time, without touching the others: `POST /plcs/CONS/faults/rules` with the rule adds it after
   those there and answers `{ "id": … }`; `DELETE /plcs/CONS/faults/rules/<id>` takes it out and answers
   `{ "removed": true }`, or `false` when it is used up already. Prefer these to reading the list and setting it

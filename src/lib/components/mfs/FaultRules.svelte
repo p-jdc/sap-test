@@ -2,6 +2,7 @@
 	import { addFaultRule, clearFaultRules, removeFaultRule } from '#lib/remote/mfs.remote.js';
 	import {
 		describeFaultRule,
+		telegramChoices,
 		type MfsFaultRule,
 		type MfsSetup,
 		type MfsState
@@ -51,8 +52,7 @@
 	];
 
 	let plcId = $state('');
-	/** The kind of telegram chosen. Two kinds may share a telegram type in a layout, so the kind is the choice. */
-	let kind = $state('');
+	let type = $state('');
 	let action = $state<Action>('drop');
 	let delaySeconds = $state('5');
 	let sameSeq = $state(false);
@@ -64,9 +64,13 @@
 
 	// The choices follow what the Mock PLC reports, so a choice that is gone falls back to the first one.
 	const plc = $derived(plcs.find((candidate) => candidate.id === plcId) ?? plcs[0]);
-	const telegram = $derived(sends.find((candidate) => candidate.kind === kind) ?? sends[0]);
+	/** One choice per telegram type: a rule names the type, so it acts on every kind of message sent with it. */
+	const telegrams = $derived(telegramChoices(sends));
+	const telegram = $derived(telegrams.find((candidate) => candidate.type === type) ?? telegrams[0]);
 	const fields = $derived(telegram?.fields ?? []);
 	const changed = $derived(fields.includes(setField) ? setField : (fields[0] ?? ''));
+	/** The codes the layout knows for the field that is changed, if it carries a result. */
+	const codes = $derived(telegram?.codes[changed] ?? []);
 	const only = $derived(fields.includes(onlyField) ? onlyField : '');
 	const hint = $derived(ACTIONS.find((candidate) => candidate.value === action)?.hint ?? '');
 
@@ -128,13 +132,13 @@
 	</ui5-select>
 
 	<ui5-label for="rule-type" show-colon>Telegram</ui5-label>
-	<ui5-select id="rule-type" onchange={select<string>((v) => (kind = v))}>
-		{#each sends as candidate (candidate.kind)}
+	<ui5-select id="rule-type" onchange={select<string>((v) => (type = v))}>
+		{#each telegrams as candidate (candidate.type)}
 			<ui5-option
-				data-value={candidate.kind}
-				selected={candidate.kind === telegram?.kind || undefined}
+				data-value={candidate.type}
+				selected={candidate.type === telegram?.type || undefined}
 			>
-				{KINDS[candidate.kind]} ({candidate.type})
+				{candidate.kinds.map((kind) => KINDS[kind]).join(', ')} ({candidate.type})
 			</ui5-option>
 		{/each}
 	</ui5-select>
@@ -201,9 +205,9 @@
 				oninput={typed((v) => (setValue = v))}
 			></ui5-input>
 		</div>
-		{#if changed === telegram?.codeField && telegram.codes.length}
+		{#if codes.length}
 			<span></span>
-			<p class="muted">Codes of the telegram layout for {changed}: {telegram.codes.join(', ')}</p>
+			<p class="muted">Codes of the telegram layout for {changed}: {codes.join(', ')}</p>
 		{/if}
 	{/if}
 

@@ -111,6 +111,38 @@ export const MfsSetupSchema = z.object({
 		.optional()
 });
 
+/** A telegram type a PLC sends, as a fault rule can name it, with every kind of message the layout sends with it. */
+export type TelegramChoice = {
+	type: string;
+	kinds: ('confirmation' | 'scan' | 'status')[];
+	fields: string[];
+	/** The codes the layout knows, by the field that carries them. */
+	codes: Record<string, string[]>;
+};
+
+/**
+ * The telegram types a fault rule can name, one entry each. A rule names a type, not a kind of message: where a
+ * layout sends two kinds with one type, a rule acts on both, so they are one choice.
+ */
+export function telegramChoices(sends: NonNullable<MfsSetup['sends']>): TelegramChoice[] {
+	const choices = new Map<string, TelegramChoice>();
+	for (const sent of sends) {
+		const choice = choices.get(sent.type) ?? {
+			type: sent.type,
+			kinds: [],
+			fields: sent.fields,
+			codes: {}
+		};
+		choice.kinds.push(sent.kind);
+		if (sent.codeField)
+			choice.codes[sent.codeField] = [
+				...new Set([...(choice.codes[sent.codeField] ?? []), ...sent.codes])
+			];
+		choices.set(sent.type, choice);
+	}
+	return [...choices.values()];
+}
+
 const MfsHuSchema = z.object({
 	hu: z.string(),
 	at: z.string().optional(),

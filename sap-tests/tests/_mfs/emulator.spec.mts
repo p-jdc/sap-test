@@ -527,9 +527,16 @@ test('every fault rule has an id of its own, and a rule set again with its id st
 	expect(kept?.id).toBe(second?.id);
 	expect(ids).not.toContain(added?.id);
 
+	// A rule set on one PLC with the id of another PLC's rule does not take that id over.
+	const srm1 = rulesOf('SRM1')[0]?.id;
+	emulator.setFaults('SRM2', { rules: [{ ...drop, id: srm1 }] });
+	expect(rulesOf('SRM2')[0]?.id).not.toBe(srm1);
+	expect(rulesOf('SRM1')[0]?.id).toBe(srm1);
+
 	// An id sent twice, or one the Mock PLC never gave out, does not make two rules share an id, and the
 	// largest number there is does not become the next id.
-	const before = Math.max(...rulesOf('CONS').map((rule) => Number(rule.id)));
+	// The newest id so far is the one SRM2's rule just got.
+	const before = Number(rulesOf('SRM2')[0]?.id);
 	emulator.setFaults('CONS', {
 		rules: [
 			{ ...drop, id: kept?.id },
