@@ -298,7 +298,7 @@ can act in EWM while it runs:
 test('retrieval against EWM Dev', async ({ mfs, page }) => {
   test.setTimeout(600_000);
   const hu = '…'; // created in EWM first, in the test
-  const run = mfs.runScenario('retrieval-ewm', { hus: { A: hu }, timeout: 480_000 });
+  const run = mfs.runScenario('retrieval-ewm', { hus: { A: hu }, timeout: 540_000 });
   // … wait in EWM until the HU is in its bin, then create the outbound warehouse task there …
   await run;
   // then check in EWM: the HU is booked out at goods issue.
@@ -310,10 +310,12 @@ test('retrieval against EWM Dev', async ({ mfs, page }) => {
 - `hus` gives the scenario's HUs their numbers. Against a real EWM every HU needs one, and the whole run is
   refused at the start when one is missing or does not fit the telegram's HU field.
 - `timeout` (default 120 s) is for the whole run. A wait step's own `timeout` in the scenario should fit within
-  it, and the test's timeout (`test.setTimeout`) must leave room for both.
+  it, and the test's timeout (`test.setTimeout`) must leave room for both. `retrieval-ewm` waits up to 480 s in
+  its steps (90 s, 300 s, 90 s), hence 540 s for the run and 600 s for the test above: with less, a slow run ends
+  in the fixture's timeout and not with the scenario's own result.
 - A run started without `await` needs no `try … finally`: when the test fails before `await run`, the fixture
   stops the scenario at the end of the test and waits until the run has ended, and the test fails with its own
-  error only.
+  error only. A test that ends without ever waiting for the run fails: its scenario was stopped half-way.
 - Each scenario step is a step in the Playwright report. The run is attached to the test.
 - The test fails with the failed step or the unmet expectation. `{ expectPass: false }` returns the failed run
   instead.

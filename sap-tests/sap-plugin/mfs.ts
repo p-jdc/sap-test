@@ -142,6 +142,8 @@ export const test = base.extend<{ mfs: MockPlc }>({
 		// Every run this test started. A test may start one without `await` and fail before it waits
 		// for it: that run then ends here, at teardown, and its error must not land in the next test.
 		const runs: Promise<unknown>[] = [];
+		// How many of them have ended.
+		let settled = 0;
 		const runScenario: MockPlc['runScenario'] = async (
 			scenario,
 			{ timeout = 120_000, expectPass = true, hus } = {}
@@ -234,11 +236,18 @@ export const test = base.extend<{ mfs: MockPlc }>({
 				const run = runScenario(scenario, options);
 				// Its failure counts as seen: the test gets it from `await run`, and a test that never
 				// comes to that line fails with its own error only.
-				runs.push(run.catch(() => undefined));
+				runs.push(
+					(async () => {
+						await run.catch(() => undefined);
+						settled += 1;
+					})()
+				);
 				return run;
 			}
 		});
 		over = true;
+		// Still going on although the test body is through: nobody waited for it.
+		const forgotten = settled < runs.length;
 		// A scenario still running when the test ends (timeout, failed check in the test) is
 		// stopped, so the next test finds the Mock PLC free.
 		if (running) await call(to, 'POST', '/scenario/stop', {}, token).catch(() => undefined);
@@ -252,6 +261,12 @@ export const test = base.extend<{ mfs: MockPlc }>({
 			})
 		]);
 		clearTimeout(timer);
+		// A test that failed has said why. One that got through without waiting for its scenario must not
+		// pass: the scenario was stopped half-way, and nothing it was to show has been checked.
+		if (forgotten && testInfo.status === 'passed')
+			throw new Error(
+				'Mock PLC: the test ended while a scenario it started was still running, so the scenario was stopped. A scenario started without `await` (`const run = mfs.runScenario(…)`) must be waited for with `await run` before the test ends.'
+			);
 	}
 });
 

@@ -225,6 +225,18 @@ test.describe('a scenario nobody waited for', () => {
 		await run;
 	});
 
+	test('a test that never waits for its scenario fails, although nothing in it failed', async ({
+		mfs
+	}) => {
+		// Expected to fail: without the fixture's error at the end this test would pass, with its scenario
+		// stopped half-way.
+		test.fail();
+		const run = mfs.runScenario(waiting('1000s').scenario);
+		await expect.poll(currentStatus).toBe('running');
+
+		expect(run).toBeInstanceOf(Promise);
+	});
+
 	test('the next test finds the Mock PLC free and gets no error of the run before', async ({
 		mfs
 	}) => {
