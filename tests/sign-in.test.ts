@@ -195,8 +195,12 @@ test('an admin invites a member, who registers once, cannot change settings, is 
 	// computer, so a start page elsewhere is refused with the reason before anything starts;
 	// another address is an admin's to give.
 	await member.goto(`${APP}/recorder`);
+	// The systems come from a query after the page has loaded: a select opened before that opens
+	// empty, and the options added later stay hidden.
+	const ariba = member.locator('#target ui5-option[data-value="ariba"]');
+	await expect(ariba).toBeAttached();
 	await member.locator('#target').click();
-	await member.locator('ui5-option[data-value="ariba"]').click();
+	await ariba.click();
 	await member.locator('#name').locator('input').fill('member flow');
 	await member.locator('#url').locator('input').fill('https://example.org/');
 	await button(member, 'Start recording').click();

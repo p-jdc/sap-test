@@ -644,8 +644,11 @@ test('Mock PLC: a scenario chosen at the start runs and passes, step by step', a
 	await page.locator('ui5-option[data-value="demo"]').click();
 	await page.locator('#speed').click();
 	await page.locator('ui5-option[data-value="10"]').click();
+	// The scenarios come from a query: opened before they are there, the select stays empty.
+	const scenario = page.locator('#scenario ui5-option[data-value="rejected-at-id-point"]');
+	await expect(scenario).toBeAttached();
 	await page.locator('#scenario').click();
-	await page.locator('ui5-option[data-value="rejected-at-id-point"]').click();
+	await scenario.click();
 	await expect(page.getByText('One HU sticks out (contour error)')).toBeVisible();
 	await page.locator('ui5-button[icon="play"]').click();
 
