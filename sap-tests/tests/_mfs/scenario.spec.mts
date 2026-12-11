@@ -22,21 +22,29 @@ const timing = { ackTimeoutMs: 150, maxResends: 3, lifeIntervalMs: 200 };
 const speed = 50;
 const setup = loadSetup('sap-example');
 
-const test = base.extend<{ clock: VirtualClock; runner: ScenarioRunner; realEwm: ScenarioRunner }>({
+const test = base.extend<{
+	clock: VirtualClock;
+	runner: ScenarioRunner;
+	outside: { emulator: Emulator; ewm: FakeEwm };
+	realEwm: ScenarioRunner;
+}>({
 	// oxlint-disable-next-line no-empty-pattern -- Playwright requires the destructuring form
 	clock: async ({}, use) => {
 		await use(new VirtualClock());
 	},
 	// The Mock PLC as it runs against a real EWM: it has no simulated EWM of its own. An EWM is connected all
 	// the same (the same stand-in, from outside), so that tasks arrive.
-	realEwm: async ({ clock }, use) => {
+	outside: async ({ clock }, use) => {
 		const network = new MemoryNetwork();
 		const emulator = new Emulator({ setup, speed, timing, clock, network });
 		const ewm = new FakeEwm({ setup, timing, reconnectMs: 100, clock, network });
 		await ewm.connect(await emulator.start());
-		await use(new ScenarioRunner({ emulator, speed, waitTimeoutMs: 20_000 }));
+		await use({ emulator, ewm });
 		ewm.close();
 		await emulator.stop();
+	},
+	realEwm: async ({ outside }, use) => {
+		await use(new ScenarioRunner({ emulator: outside.emulator, speed, waitTimeoutMs: 20_000 }));
 	},
 	runner: async ({ clock }, use) => {
 		const network = new MemoryNetwork();
@@ -82,7 +90,12 @@ test('every scenario file is valid and fits its setup', () => {
 			'connection-lost',
 			'putaway-ewm',
 			'confirmation-lost',
-			'confirmation-twice'
+			'confirmation-twice',
+			'retrieval-goods-issue',
+			'retrieval-pick-point',
+			'transfer-car-queue',
+			'all-connections-lost',
+			'retrieval-ewm'
 		])
 	);
 	for (const s of scenarios) expect(validateScenario(s, setup), s.name).toEqual([]);
@@ -102,13 +115,51 @@ test('against a real EWM a scenario runs with the HU numbers it is given', async
 	realEwm
 }) => {
 	expect(realEwm.available()).toMatchObject([
-		{ name: 'putaway-ewm', hus: ['A'], needsHuNumbers: true, problems: [] }
+		{ name: 'putaway-ewm', hus: ['A'], needsHuNumbers: true, problems: [] },
+		{ name: 'retrieval-ewm', hus: ['A'], needsHuNumbers: true, problems: [] }
 	]);
 	realEwm.start('putaway-ewm', { A: '112345678000004711' });
 
 	const run = await finished(clock, realEwm);
 	expect(run?.status, JSON.stringify(run, null, 2)).toBe('passed');
 	expect(run?.hus).toEqual({ A: '112345678000004711' });
+});
+
+test('against a real EWM the retrieval scenario waits for EWM to call the HU off, then follows it out', async ({
+	clock,
+	outside,
+	realEwm
+}) => {
+	const hu = '112345678000004712';
+	realEwm.start('retrieval-ewm', { A: hu });
+
+	// The scenario does not call the HU off itself: it stands at its waiting step until someone does in EWM.
+	await clock.until(() => outside.ewm.hu(hu)?.status === 'stored');
+	await clock.advance(60_000);
+	expect(realEwm.state()?.status).toBe('running');
+	expect(realEwm.state()?.steps.map((step) => step.status)).toEqual([
+		'done',
+		'done',
+		'running',
+		'pending'
+	]);
+	expect(outside.emulator.hu(hu)?.left).toBe(false);
+
+	outside.ewm.retrieve(hu, 'GI');
+	const run = await finished(clock, realEwm);
+	expect(run?.status, JSON.stringify(run, null, 2)).toBe('passed');
+	expect(outside.emulator.hu(hu)?.left).toBe(true);
+});
+
+test('against a real EWM the retrieval scenario fails when nobody calls the HU off in time', async ({
+	clock,
+	realEwm
+}) => {
+	realEwm.start('retrieval-ewm', { A: '112345678000004713' });
+
+	const run = await finished(clock, realEwm);
+	expect(run?.status).toBe('failed');
+	expect(run?.steps.map((step) => step.status)).toEqual(['done', 'done', 'failed', 'skipped']);
 });
 
 test('against a real EWM a scenario without HU numbers, or with wrong ones, does not start', async ({
