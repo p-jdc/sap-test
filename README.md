@@ -1081,6 +1081,9 @@ report (the cause, test or application, what it changed) and a diff of every fil
   `.playwright-mcp` at the repository root, are moved there when the session ends (if the app
   stops during a session, they stay at the root). Once a run's files are gone, the healer no
   longer starts on it.
+- `bun run bench:healer` measures what it does with tests broken in a known place: a repair
+  that passes and keeps every assertion, or no change where an expected value has no evidence
+  (`bench/healer/README.md`).
 
 #### The planner in the app
 

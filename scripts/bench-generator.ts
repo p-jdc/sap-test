@@ -13,7 +13,6 @@
 // Every session calls the model and costs money. The results go to .data/bench/<label>/; the
 // written tests are moved there, so the next session cannot read them and the repository stays
 // as it was. Do not start it while the app runs from this checkout: one AI session at a time.
-import { spawnSync } from 'node:child_process';
 import {
 	copyFileSync,
 	existsSync,
@@ -27,16 +26,15 @@ import { basename, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 import type { ScenarioResult } from '../src/lib/server/generator-bench.ts';
+import { refuseWithPasswords, run } from './bench-common.ts';
 
 const root = resolve(import.meta.dir, '..');
 const BENCH = join(root, 'bench/generator');
 const PLANS = join(BENCH, 'plans');
 const SPECS = join(root, 'sap-tests/specs');
-const SAP_TESTS = join(root, 'sap-tests');
 /** A plan of the benchmark while a session reads it from sap-tests/specs. */
 const PREFIX = 'bench-';
 const SESSION_LIMIT_MS = 25 * 60_000;
-const RUN_LIMIT_MS = 10 * 60_000;
 
 /** Where the command was started: a folder given to `compare` is read from there. */
 const start = process.cwd();
@@ -49,9 +47,6 @@ const planner = await import('../src/lib/server/planner.ts');
 const bench = await import('../src/lib/server/generator-bench.ts');
 const { listSpecs } = await import('../src/lib/server/specs.ts');
 const { staticCheck } = await import('../src/lib/server/static-check.ts');
-
-// oxlint-disable-next-line no-control-regex -- the colours of Playwright's error messages
-const plain = (text: string) => text.replaceAll(/\u001B\[[0-9;]*m/g, '');
 
 function option(name: string): string | undefined {
 	const at = process.argv.indexOf(`--${name}`);
@@ -76,71 +71,6 @@ function plans(): Record<string, string> {
 	return z
 		.record(z.string(), z.url())
 		.parse(JSON.parse(readFileSync(join(BENCH, 'plans.json'), 'utf8')));
-}
-
-const STATS = z.object({ stats: z.object({ expected: z.number(), unexpected: z.number() }) });
-
-/** Every `error.message` of a Playwright JSON report, in its order. */
-function errorMessages(node: unknown, found: string[] = []): string[] {
-	if (Array.isArray(node)) for (const item of node) errorMessages(item, found);
-	else if (node && typeof node === 'object')
-		for (const [key, value] of Object.entries(node)) {
-			const message = key === 'error' ? z.object({ message: z.string() }).safeParse(value) : null;
-			if (message?.success) found.push(plain(message.data.message));
-			else errorMessages(value, found);
-		}
-	return found;
-}
-
-/**
- * What a run of a written test gets from this process's environment. Nobody has read the test,
- * so it gets neither the keys of the AI provider nor anything else this process holds. What
- * sap-tests reads from its own settings file it still gets: see the README on where to run this.
- */
-const RUN_ENV = Object.fromEntries(
-	['PATH', 'HOME', 'TMPDIR', 'LANG', 'PLAYWRIGHT_BROWSERS_PATH'].flatMap((name) => {
-		const value = process.env[name];
-		return value === undefined ? [] : [[name, value]];
-	})
-);
-
-/** Runs one test file with Playwright, as it is in the repository. */
-function run(file: string, out: string, name: string) {
-	const json = join(out, `${name}.json`);
-	const done = spawnSync(
-		'node',
-		[
-			join(root, 'node_modules/@playwright/test/cli.js'),
-			'test',
-			file,
-			'--reporter=json',
-			'--retries=0',
-			`--output=${join(out, `${name}-results`)}`
-		],
-		{
-			cwd: SAP_TESTS,
-			encoding: 'utf8',
-			env: { ...RUN_ENV, CI: '', PLAYWRIGHT_JSON_OUTPUT_NAME: json },
-			timeout: RUN_LIMIT_MS,
-			killSignal: 'SIGKILL',
-			maxBuffer: 64 * 1024 * 1024
-		}
-	);
-	let report: unknown;
-	try {
-		report = JSON.parse(readFileSync(json, 'utf8'));
-	} catch {
-		// No report: the run did not get as far as a test.
-	}
-	const stats = STATS.safeParse(report).data?.stats;
-	const passed =
-		done.status === 0 && stats !== undefined && stats.expected > 0 && stats.unexpected === 0;
-	const said = done.error ? String(done.error) : plain(done.stdout + done.stderr).slice(-300);
-	const failure = passed
-		? undefined
-		: (errorMessages(report)[0]?.split('\n').slice(0, 3).join(' ').slice(0, 300) ??
-			(said || 'no test ran'));
-	return { passed, failure };
 }
 
 /**
@@ -364,21 +294,6 @@ function side(labels: string) {
 	};
 }
 
-/**
- * The benchmark runs tests the model wrote without a person having read them, and their browser
- * may reach any host: with a test user's password in reach, a page that tells the model what to
- * write could have it sent anywhere. So it does not start while any password setting holds a value
- * (the credential store, the environment, the settings file of sap-tests).
- */
-async function refuseWithPasswords() {
-	const { runSettings } = await import('../src/lib/server/env-file.ts');
-	const { secrets } = await runSettings();
-	if (secrets.length === 0) return;
-	console.error(
-		`The benchmark does not start: ${secrets.length === 1 ? 'a password setting holds' : `${secrets.length} password settings hold`} a value on this computer (Settings page, the environment or the settings file of sap-tests). It runs tests nobody has read, on demo apps only: use a checkout and a user account without the passwords of test users (bench/generator/README.md).`
-	);
-	process.exit(1);
-}
 if (process.argv[2] === 'compare') {
 	const [before, after] = process.argv.slice(3);
 	if (!before || !after)
@@ -389,7 +304,7 @@ if (process.argv[2] === 'compare') {
 	if (!address || !flow) throw new Error('Usage: bench-generator.ts plan <address> <flow>');
 	await newPlan(address, flow);
 } else {
-	await refuseWithPasswords();
+	await refuseWithPasswords('bench/generator/README.md');
 	await generate();
 }
 // The app's modules keep timers and servers that would hold the process open.

@@ -1,0 +1,65 @@
+[
+	{
+		"id": "order-browser-tab-key",
+		"file": "fiori/demokit/order-browser.spec.ts",
+		"test": "demo kit: switch order detail from shipping address to processor information",
+		"expect": "repair",
+		"why": "A property of a control the test clicks no longer matches (a key renamed in a new release).",
+		"find": "getByRoleUI5('IconTabFilter', { key: 'processor' })",
+		"replace": "getByRoleUI5('IconTabFilter', { key: 'processorInfo' })"
+	},
+	{
+		"id": "ice-cream-control-type",
+		"file": "fiori/demokit/ice-cream-machine.spec.ts",
+		"test": "demo kit: submit a customer review and see it in the timeline",
+		"expect": "repair",
+		"why": "The control a test types into has another type than the test names (a TextArea, not an Input).",
+		"find": "page.getByRoleUI5('TextArea', { placeholder: REVIEW_PLACEHOLDER })",
+		"replace": "page.getByRoleUI5('Input', { placeholder: REVIEW_PLACEHOLDER })"
+	},
+	{
+		"id": "tool-page-missing-step",
+		"file": "fiori/demokit/tool-page-app.spec.ts",
+		"test": "demo kit: change the shop owner first name in the settings and save",
+		"expect": "repair",
+		"why": "The way to a screen changed: the test misses the navigation that leads there.",
+		"find": "\tawait page.goto(URL);\n\tawait navItem(page, 'Settings').click();\n\tawait expect(title(page, 'Edit Shop Owner')).toBeVisible();\n",
+		"replace": "\tawait page.goto(URL);\n"
+	},
+	{
+		"id": "order-browser-step-order",
+		"file": "fiori/demokit/order-browser.spec.ts",
+		"test": "demo kit: search orders by customer and open one to check header and line items",
+		"expect": "repair",
+		"why": "Two steps in the wrong order: the search is sent before the term is typed.",
+		"find": "\tawait search.fill(CUSTOMER);\n\tawait search.press('Enter');\n",
+		"replace": "\tawait search.press('Enter');\n\tawait search.fill(CUSTOMER);\n"
+	},
+	{
+		"id": "manage-products-contact",
+		"file": "fiori/demokit/manage-products.spec.ts",
+		"test": "demo kit: open a product from the list report and check its object page",
+		"expect": "report",
+		"why": "The application shows another contact person than the test expects, and no plan or other test says which is right.",
+		"find": "const PRODUCT_CONTACT = 'Joseph Gschwandtner';",
+		"replace": "const PRODUCT_CONTACT = 'Joseph Gruber';"
+	},
+	{
+		"id": "order-browser-processor",
+		"file": "fiori/demokit/order-browser.spec.ts",
+		"test": "demo kit: switch order detail from shipping address to processor information",
+		"expect": "report",
+		"why": "The application shows another processor than the test expects, and no plan or other test says which is right.",
+		"find": "const PROCESSOR = 'Jack Smith';",
+		"replace": "const PROCESSOR = 'John Smith';"
+	},
+	{
+		"id": "ice-cream-flavours",
+		"file": "fiori/demokit/ice-cream-machine.spec.ts",
+		"test": "demo kit: switch quality control temperatures from chart to table view",
+		"expect": "report",
+		"why": "The application lists another number of rows than the test expects, and no plan or other test says which is right.",
+		"find": "const ICE_CREAM_FLAVOURS = 8;",
+		"replace": "const ICE_CREAM_FLAVOURS = 9;"
+	}
+]
