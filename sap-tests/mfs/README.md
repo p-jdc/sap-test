@@ -82,7 +82,35 @@ a setup with an identification point needs `scan`. The emulator's results are `o
 and `occupied` for a confirmation, `ok`, `noRead`, `contour` and `overweight` for a scan, `up` and `down` for a
 status. A layout file with a wrong reference (a field or type that does not exist), a code or handshake value that
 does not fit its field, or a confirmation that names neither its task number nor its move is refused when it is
-read, with every problem listed.
+read, with every problem listed. So is a layout that would lose or mix up values: a field named twice, one header
+field in two roles, a start, end and fill character that are not three different ones, and a code, handshake value
+or type name its field cannot carry (letters for a `numc` field, a value ending in the fill character).
+
+### Checking a layout before it is used
+
+A layout for a real PLC interface type is written from the structures in the EWM Customizing. Whether it matches
+them shows without a Mock PLC and without a connection:
+
+```bash
+bun run mfs:check demo                       # a name in layouts/, or the path of a .telegram.json file
+bun run mfs:check demo telegrams.txt         # and telegrams from the real system, one per line
+```
+
+- Without telegrams it says what is wrong with the file, or prints every telegram type with its length and each
+  field's place (from, to, length, type), counted from 1, to hold next to the structures in EWM.
+- With a file of telegrams (from EWM's telegram log or a network trace; empty lines and lines starting with `#`
+  are skipped, start and end characters may be missing) it holds each against the layout and names where it stops
+  fitting: a type that stands elsewhere than the type field ("the header fields before it are 4 characters longer
+  than the layout says?"), a telegram longer or shorter than its type with what is left over or where it ends,
+  letters in a `numc` field, something other than fill behind the last field. Lines marked `?` fit but look as if
+  a boundary were off (fill before a value). It ends with an error when a telegram does not fit.
+- Keep the spaces at the end of a line in that file: they are part of the telegram, and many editors remove them.
+
+`layouts/telegram-layout.schema.json` is the JSON Schema of a layout file. A layout that names it
+(`"$schema": "./telegram-layout.schema.json"`, as the demo layout does) is checked in the editor while it is
+written: unknown or missing keys, wrong types. What takes two values to tell (a reference to a field that does not
+exist, a code too long for its field) only `mfs:check` and the Mock PLC say. After a change to the layout's schema
+in `telegram.mts`, `bun run mfs:schema` writes the file again; a test fails while it is out of step.
 
 Not covered yet: acknowledgements that send back only the header, telegrams in both directions of one type with
 different fields, and binary fields.

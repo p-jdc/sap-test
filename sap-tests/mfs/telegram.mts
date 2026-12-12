@@ -13,6 +13,12 @@ const FieldSchema = z.object({
 
 const totalLength = (defs: { length: number }[]) => defs.reduce((sum, def) => sum + def.length, 0);
 
+/** Why a value cannot travel in a field of this kind. */
+const how = (def: { type?: 'char' | 'numc' } | undefined) =>
+	def?.type === 'numc'
+		? 'is not digits only, but its field is numc'
+		: 'has characters outside printable ASCII, or ends in the fill character';
+
 const lengthOf = (
 	defs: { name: string; length: number }[] | undefined,
 	field: string | undefined
@@ -97,6 +103,8 @@ const MessagesSchema = z.strictObject({
 
 export const TelegramLayoutSchema = z
 	.strictObject({
+		/** For the editor: the JSON Schema of this file (layouts/telegram-layout.schema.json). */
+		$schema: z.string().optional(),
 		interfaceType: z.string().min(1),
 		description: z.string().optional(),
 		fill: z.string().length(1),
@@ -202,11 +210,71 @@ export const TelegramLayoutSchema = z
 			!(confirmation.fields.source && confirmation.fields.destination)
 		)
 			problem('messages.confirmation.fields: needs task, or both source and destination');
+		// Two fields of one name: the second would overwrite the first when a telegram is read.
+		for (const [where, defs] of [
+			['the header', layout.header],
+			...Object.entries(layout.telegrams).map(
+				([type, ofType]) => [`telegram ${type}`, ofType] as const
+			)
+		] as const)
+			for (const twice of new Set(
+				defs.map((def) => def.name).filter((name, index, all) => all.indexOf(name) !== index)
+			))
+				problem(`${where} has the field "${twice}" more than once`);
+		// One header field in two roles: the sender would be read as the sequence number, for example.
+		const roleFields = [
+			['senderField', roles.senderField],
+			['receiverField', roles.receiverField],
+			['seqField', roles.seqField],
+			['typeField', roles.typeField]
+		] as const;
+		for (const [index, [role, field]] of roleFields.entries()) {
+			const earlier = roleFields.slice(0, index).find(([, other]) => other === field);
+			if (earlier) problem(`roles.${role}: "${field}" is roles.${earlier[0]} already`);
+		}
+		// Framing characters that are also padding or each other: no telegram could be cut out of the stream.
+		if (layout.start !== undefined && layout.start === layout.end)
+			problem('start and end must be different characters');
+		for (const edge of ['start', 'end'] as const)
+			if (layout[edge] !== undefined && layout[edge] === layout.fill)
+				problem(`${edge}: the fill character cannot also be the ${edge} character`);
+		// A value that its field cannot carry is refused when it is sent: too late, in the middle of a run.
+		const fits = (def: FieldDef | undefined, value: string) =>
+			def?.type === 'numc'
+				? /^\d*$/.test(value)
+				: /^[\x20-\x7e]*$/.test(value) && !value.endsWith(layout.fill);
+		const typeDef = layout.header.find((def) => def.name === roles.typeField);
+		if (handshake.mode === 'echo') {
+			const def = layout.header.find((candidate) => candidate.name === handshake.field);
+			for (const what of ['request', 'confirm'] as const)
+				if (def && !fits(def, handshake[what]))
+					problem(`handshake.${what}: "${handshake[what]}" ${how(def)}`);
+		}
+		for (const [kind, coded] of [
+			['confirmation', 'result'],
+			['scan', 'result'],
+			['status', 'status']
+		] as const) {
+			const message:
+				| {
+						type: string;
+						fields: Record<string, string | undefined>;
+						codes: Record<string, string | undefined>;
+				  }
+				| undefined = layout.messages[kind];
+			const def = layout.telegrams[message?.type ?? '']?.find(
+				(candidate) => candidate.name === message?.fields[coded]
+			);
+			for (const [result, sent] of Object.entries<string | undefined>(message?.codes ?? {}))
+				if (def && sent !== undefined && !fits(def, sent))
+					problem(`messages.${kind}.codes.${result}: "${sent}" ${how(def)}`);
+		}
 		const headerLength = totalLength(layout.header);
 		for (const [type, defs] of Object.entries(layout.telegrams)) {
-			const typeLength = layout.header.find((def) => def.name === roles.typeField)?.length ?? 0;
+			const typeLength = typeDef?.length ?? 0;
 			if (type.length > typeLength)
 				problem(`telegram type "${type}" is longer than the type field (${typeLength})`);
+			else if (typeDef && !fits(typeDef, type)) problem(`telegram type "${type}" ${how(typeDef)}`);
 			const size = headerLength + totalLength(defs);
 			if (layout.length !== undefined && size > layout.length)
 				problem(`telegram ${type} has ${size} characters, more than length ${layout.length}`);

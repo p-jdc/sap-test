@@ -47,6 +47,8 @@
 		"record": "cd sap-tests && node sap-plugin/record.mjs",
 		"odata:fetch": "cd sap-tests && node odata/fetch-metadata.mjs",
 		"odata:generate": "cd sap-tests && generate-odata-client -i odata/metadata -s odata/metadata -o odata/clients --clearOutputDir",
+		"mfs:check": "node sap-tests/mfs/check-layout.mts",
+		"mfs:schema": "node sap-tests/mfs/check-layout.mts --write-schema",
 		"mfs:demo": "cd sap-tests && node mfs/demo.mts",
 		"mfs:server": "cd sap-tests && node mfs/server.mts",
 		"idoc:server": "cd sap-tests && node idoc/server.mts",
