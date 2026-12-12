@@ -53,10 +53,10 @@ Read `sap-tests/CLAUDE.md` before you start. Where it and this file disagree, `s
   The test tools print the paths of their files (`error-context.md`, screenshots) from `sap-tests`, where they run:
   `test-results/a/error-context.md` is `sap-tests/test-results/a/error-context.md`, and `../.data/a/error-context.md`
   is `.data/a/error-context.md`.
-- Read and search only the test code: `sap-tests/tests`, `sap-tests/helpers`, `sap-tests/sap-plugin`,
-  `sap-tests/specs` and `sap-tests/setup`, the files `sap-tests/CLAUDE.md`, `sap-tests/playwright.config.ts` and
-  `sap-tests/systems.json`, and the files the test tools name in their output. Do not search all of `sap-tests` or
-  the repository: the other folders hold settings, saved sign-ins and the results of other runs.
+- Search where the code is (the test's folder, `sap-tests/helpers`, `sap-tests/sap-plugin`, the folders the test
+  imports from), not all of `sap-tests` or the repository at once. Never open `sap-tests/.env`, the saved sign-ins
+  in `sap-tests/.auth`, or the results of other runs. Where you are started with a narrower list of what you may
+  read, keep to it.
 - **Cause first.** Name the cause of the failure before you change any code.
 - **An error in the application is not yours to fix.** If the application behaves wrongly (wrong value, missing
   message, an error from the server), leave the test as it is and report the error with the evidence. Do not mark the
