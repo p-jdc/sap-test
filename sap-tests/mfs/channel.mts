@@ -423,9 +423,14 @@ export class Channel {
 					type,
 					seq,
 					fields,
-					`no acknowledgement after ${tries} tries, given up`,
+					`no acknowledgement after ${tries} tries: the connection counts as broken and is closed`,
 					{ notSent: true }
 				);
+				// As EWM does after its last repetition: a side that acknowledges nothing is not there. The
+				// telegram is not lost with the connection: it is handed back first, with the others that
+				// wait, and goes out again once the two are connected anew.
+				this.#unacknowledged.push({ type, fields });
+				this.close();
 				return;
 			}
 			this.#write(type, fields, { seq, note: `resent (try ${tries + 1}): no acknowledgement` });

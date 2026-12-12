@@ -217,6 +217,10 @@ how EWM copes when a PLC misbehaves:
   `{ "removed": true }`, or `false` when it is used up already. Prefer these to reading the list and setting it
   again: a rule that acted in between would come back.
 - Rules only act on telegrams the PLC sends. What EWM sends is untouched; `dropAcks` withholds acknowledgements.
+- A telegram that stays unacknowledged after the last resend (`maxResends`, 3 by default) ends the connection, on
+  either side, as EWM does: a side that acknowledges nothing counts as gone. The telegram is not lost: it goes out
+  again, first, once the two are connected anew. `dropAcks` of more than the resends (4 or more by default) shows
+  it; the scenario `acknowledgement-never-comes` runs it.
 - A dropped telegram appears in the log marked `notSent`, and telegram conditions do not count it. A delayed one
   that was not sent when the connection ends goes out after the reconnect, without further delay. A fresh demo
   run drops the delayed ones still held, and stops sending again what EWM has not acknowledged yet.

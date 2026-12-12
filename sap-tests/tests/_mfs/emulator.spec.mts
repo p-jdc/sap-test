@@ -316,6 +316,30 @@ test('EWM restart: a reset ends it at once and nothing of the old warehouse is s
 	);
 });
 
+test('no acknowledgement after every resend: EWM ends the connection, connects again and the task is run once', async ({
+	emulator,
+	ewm
+}) => {
+	emulator.setFaults('SRM1', { dropAcks: 1 + timing.maxResends });
+	emulator.enter('100036');
+
+	// The crane runs the task at once; EWM, without an acknowledgement, sends it three more times, ends the
+	// connection, connects again and sends it once more: the PLC knows it by then.
+	await eventually(emulator, () => expect(eventsOf(emulator, 'task-repeated')).toHaveLength(1));
+	await eventually(emulator, () => expect(ewm.hu('100036')?.status).toBe('stored'));
+	expect(eventsOf(emulator, 'ewm-disconnected', 'SRM1')).toHaveLength(1);
+	expect(eventsOf(emulator, 'ewm-connected', 'SRM1')).toHaveLength(2);
+	expect(eventsOf(emulator, 'task-taken', 'SRM1')).toHaveLength(1);
+	expect(eventsOf(emulator, 'task-repeated').map((event) => [event.plc, event.hu])).toEqual([
+		['SRM1', '100036']
+	]);
+	expect(eventsOf(emulator, 'task-refused')).toEqual([]);
+	const craneTasks = [...ewm.tasks.values()].filter((task) => task.plc === 'SRM1');
+	expect(craneTasks.map((task) => [task.status, task.lateConfirmations])).toEqual([
+		['confirmed', undefined]
+	]);
+});
+
 test('a task that ended with "bin occupied" can be given again under its number', async ({
 	emulator,
 	ewm
