@@ -115,7 +115,15 @@ export interface ChannelFaults {
 }
 
 /** A telegram that went out and was not acknowledged. */
-export type Unacknowledged = { type: string; fields: Fields };
+export type Unacknowledged = {
+	type: string;
+	fields: Fields;
+	/** It ended a connection already, unacknowledged after every resend: the next time it is given up. */
+	brokeConnection?: true;
+};
+/** The telegram as it is handed back, marked when it ended a connection. */
+const handedBack = (type: string, fields: Fields, brokeConnection: boolean): Unacknowledged =>
+	brokeConnection ? { type, fields, brokeConnection } : { type, fields };
 
 /**
  * How many of the last received sequence numbers count as "seen". Several telegrams can be on
@@ -221,10 +229,15 @@ export class Channel {
 	 * Sends a telegram that the other side must acknowledge, unless a fault rule changes what happens. A telegram
 	 * sent again after a reconnect has been through the rules once already: `rules: false` sends it as it is.
 	 */
-	send(type: string, fields: Fields, options: { rules?: boolean } = {}): void {
+	send(
+		type: string,
+		fields: Fields,
+		options: { rules?: boolean; brokeConnection?: boolean } = {}
+	): void {
+		const again = options.brokeConnection === true;
 		const rule = options.rules === false ? undefined : this.#ruleFor(type, fields);
 		if (!rule) {
-			this.#sendNow(type, fields);
+			this.#sendNow(type, fields, undefined, again);
 			return;
 		}
 		if (rule.action === 'drop') {
@@ -235,20 +248,19 @@ export class Channel {
 		}
 		if (rule.action === 'change') {
 			const changed = Object.keys(rule.set).join(', ');
-			this.#sendNow(type, { ...fields, ...rule.set }, `${changed} changed (fault rule)`);
+			this.#sendNow(type, { ...fields, ...rule.set }, `${changed} changed (fault rule)`, again);
 			return;
 		}
 		if (rule.action === 'delay') {
 			// Built once now, so a telegram that cannot be built fails here, for the caller, as it would undelayed.
 			encode(this.#layout, type, {}, fields);
 			const held = {
-				type,
-				fields,
+				...handedBack(type, fields, again),
 				timer: this.#clock.setTimeout(() => {
 					this.#delayed.delete(held);
 					// Runs from a timer: a telegram that cannot be built must not end the program.
 					try {
-						this.#sendNow(type, fields, `delayed ${rule.delayMs} ms (fault rule)`);
+						this.#sendNow(type, fields, `delayed ${rule.delayMs} ms (fault rule)`, again);
 					} catch (error) {
 						const reason = error instanceof Error ? error.message : String(error);
 						this.#entry(this.local, this.remote, type, '', fields, `not sent: ${reason}`, {
@@ -260,7 +272,7 @@ export class Channel {
 			this.#delayed.add(held);
 			return;
 		}
-		const seq = this.#sendNow(type, fields);
+		const seq = this.#sendNow(type, fields, undefined, again);
 		if (seq === undefined) return;
 		// The copy with the same number is a repeat the other side must recognise; with a new number it is a
 		// second report of the same thing. Either way only the first waits for its acknowledgement.
@@ -292,9 +304,9 @@ export class Channel {
 		this.#entry(this.local, this.remote, type, seq, fields, 'raw, sent as written');
 	}
 
-	#sendNow(type: string, fields: Fields, note?: string): string | undefined {
+	#sendNow(type: string, fields: Fields, note?: string, again = false): string | undefined {
 		const seq = this.#write(type, fields, { note });
-		if (seq !== undefined) this.#expectAck(seq, type, fields, 1);
+		if (seq !== undefined) this.#expectAck(seq, type, fields, 1, again);
 		return seq;
 	}
 
@@ -348,15 +360,15 @@ export class Channel {
 		if (this.#closed) return;
 		this.#closed = true;
 		this.#clock.clear(this.#lifeTimer);
-		for (const { timer, type, fields } of this.#pending.values()) {
+		for (const { timer, ...telegram } of this.#pending.values()) {
 			this.#clock.clear(timer);
-			this.#unacknowledged.push({ type, fields });
+			this.#unacknowledged.push(telegram);
 		}
 		this.#pending.clear();
 		// Held back by a delay rule, so never sent: they go out after a reconnect like unacknowledged ones.
-		for (const { timer, type, fields } of this.#delayed) {
+		for (const { timer, ...telegram } of this.#delayed) {
 			this.#clock.clear(timer);
-			this.#unacknowledged.push({ type, fields });
+			this.#unacknowledged.push(telegram);
 		}
 		this.#delayed.clear();
 	}
@@ -405,17 +417,31 @@ export class Channel {
 		return seq;
 	}
 
-	#expectAck(seq: string, type: string, fields: Fields, tries: number) {
+	#expectAck(seq: string, type: string, fields: Fields, tries: number, again: boolean) {
 		// The write itself closed the connection (the other side does not read): nobody will acknowledge this
 		// telegram, so it is handed back with the others.
 		if (this.#closed) {
-			this.#unacknowledged.push({ type, fields });
+			this.#unacknowledged.push(handedBack(type, fields, again));
 			return;
 		}
 		const key = bare(seq);
 		const timer = this.#clock.setTimeout(() => {
 			this.#pending.delete(key);
 			if (this.#closed) return;
+			if (tries > this.#timing.maxResends && again) {
+				// It ended a connection once and is not acknowledged on the new one either: the other side does
+				// not take it, whatever the connection. Ending connection after connection would not change that.
+				this.#entry(
+					this.local,
+					this.remote,
+					type,
+					seq,
+					fields,
+					`no acknowledgement after ${tries} tries, given up: it ended a connection already`,
+					{ notSent: true }
+				);
+				return;
+			}
 			if (tries > this.#timing.maxResends) {
 				this.#entry(
 					this.local,
@@ -429,14 +455,14 @@ export class Channel {
 				// As EWM does after its last repetition: a side that acknowledges nothing is not there. The
 				// telegram is not lost with the connection: it is handed back first, with the others that
 				// wait, and goes out again once the two are connected anew.
-				this.#unacknowledged.push({ type, fields });
+				this.#unacknowledged.push(handedBack(type, fields, true));
 				this.close();
 				return;
 			}
 			this.#write(type, fields, { seq, note: `resent (try ${tries + 1}): no acknowledgement` });
-			this.#expectAck(seq, type, fields, tries + 1);
+			this.#expectAck(seq, type, fields, tries + 1, again);
 		}, this.#timing.ackTimeoutMs);
-		this.#pending.set(key, { timer, type, fields });
+		this.#pending.set(key, { timer, ...handedBack(type, fields, again) });
 	}
 
 	#receive(chunk: string) {
