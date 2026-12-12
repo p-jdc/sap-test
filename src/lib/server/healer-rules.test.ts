@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import {
 	describeTool,
 	parseAgentFile,
+	READ_DIRS,
 	TEST_CODE_TOOLS,
 	toolDecision,
 	unifiedDiff,
@@ -82,6 +83,8 @@ describe('toolDecision', () => {
 		mkdirSync(join(root, 'sap-tests/tests/fiori'), { recursive: true });
 		mkdirSync(join(root, 'sap-tests/tests/_demo'), { recursive: true });
 		mkdirSync(join(root, 'sap-tests/helpers'), { recursive: true });
+		// Where idoc/certs.mts writes the IDoc receiver's test keys.
+		mkdirSync(join(root, 'sap-tests/idoc/certs'), { recursive: true });
 		writeFileSync(join(root, 'sap-tests/tests/fiori/a.spec.ts'), '');
 		writeFileSync(join(root, 'sap-tests/.env'), 'SAP_PASSWORD=x');
 		symlinkSync(join(root, 'sap-tests/.env'), join(root, 'sap-tests/tests/fiori/link.ts'));
@@ -151,7 +154,13 @@ describe('toolDecision', () => {
 		['the rules', 'Read', { file_path: 'sap-tests/CLAUDE.md' }],
 		['a search in the tests', 'Grep', { pattern: 'getByRoleUI5', path: 'sap-tests/tests' }],
 		['a glob in the helpers', 'Glob', { pattern: '**/*.ts', path: 'sap-tests/helpers' }],
-		['what its test runs left', 'Read', { file_path: 'OUT/a-chromium/error-context.md' }]
+		['what its test runs left', 'Read', { file_path: 'OUT/a-chromium/error-context.md' }],
+		['the IDoc mock', 'Read', { file_path: 'sap-tests/idoc/idoc.mts' }],
+		['a Mock PLC scenario', 'Read', { file_path: 'sap-tests/mfs/scenarios/putaway.json' }],
+		['a search in the Mock PLC', 'Grep', { pattern: 'runScenario', path: 'sap-tests/mfs' }],
+		['the OData metadata', 'Grep', { pattern: 'A_SalesOrder', path: 'sap-tests/odata/metadata' }],
+		['the test data catalog', 'Read', { file_path: 'sap-tests/test-data/catalog.ts' }],
+		['the made-up test data', 'Read', { file_path: 'sap-tests/test-data/example.json' }]
 	])('lets it read %s', (_what, tool, input) => {
 		expect(decide(tool, withOutput(input))).toEqual({ allow: true });
 	});
@@ -177,6 +186,21 @@ describe('toolDecision', () => {
 		],
 		['the trace of a test run', 'Read', { file_path: 'OUT/a-chromium/trace.zip' }],
 		['a search of the whole project', 'Grep', { pattern: 'PASSWORD', path: 'sap-tests' }],
+		['a key of the IDoc receiver', 'Read', { file_path: 'sap-tests/idoc/certs/ca.key' }],
+		[
+			'a key of the IDoc receiver in another case',
+			'Read',
+			{ file_path: 'sap-tests/idoc/CERTS/ca.key' }
+		],
+		[
+			'a search of the IDoc mock with its keys',
+			'Grep',
+			{ pattern: 'PRIVATE KEY', path: 'sap-tests/idoc' }
+		],
+		['a list of the IDoc mock with its keys', 'Glob', { pattern: '**/*', path: 'sap-tests/idoc' }],
+		['a generated OData client', 'Read', { file_path: 'sap-tests/odata/clients/sales.ts' }],
+		['the test data of a real system', 'Read', { file_path: 'sap-tests/test-data/qas-100.json' }],
+		['a search of the test data', 'Grep', { pattern: 'customer', path: 'sap-tests/test-data' }],
 		['a search without a path', 'Grep', { pattern: 'PASSWORD' }],
 		['a glob that climbs out', 'Glob', { pattern: '../../*', path: 'sap-tests/tests' }],
 		[
@@ -232,6 +256,26 @@ describe('toolDecision', () => {
 		['the example of the rule findings', 'sap-tests/tests/fiori/Rule-Findings.example.spec.ts']
 	])('refuses to change %s in another case', (_what, file) => {
 		expect(decide('Edit', { file_path: file }).allow).toBe(false);
+	});
+
+	test('names the allowed folders for a search of the whole project, closed folders or not', () => {
+		mkdirSync(join(root, 'sap-tests/odata/clients'), { recursive: true });
+		expect(decide('Grep', { pattern: 'x', path: 'sap-tests' })).toEqual({
+			allow: false,
+			reason: `Read only inside ${READ_DIRS.join(', ')}.`
+		});
+		rmSync(join(root, 'sap-tests/odata/clients'), { recursive: true });
+	});
+
+	test('searches a folder with a closed one in it only while that one does not exist', () => {
+		const search = { pattern: 'x', path: 'sap-tests/odata' };
+		expect(decide('Grep', search)).toEqual({ allow: true });
+		mkdirSync(join(root, 'sap-tests/odata/clients'), { recursive: true });
+		expect(decide('Grep', search)).toEqual({
+			allow: false,
+			reason:
+				'A search of sap-tests/odata would also search sap-tests/odata/clients, which the healer may not read: search a folder inside it, or read its files one by one.'
+		});
 	});
 
 	test('still reads what its test runs name', () => {

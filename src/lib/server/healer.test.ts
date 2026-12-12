@@ -678,7 +678,7 @@ describe('startHealing on a failed test', () => {
 		expect(queries[0]?.prompt).toContain(`${join(root, 'sap-tests/tests/fiori/a.spec.ts')}:2`);
 		// What the gate lets it read, from the gate's own lists, so the two cannot drift apart.
 		expect(queries[0]?.prompt).toMatch(
-			/you may read and search only in `sap-tests\/tests`, .*`\.playwright-mcp`, the files `sap-tests\/CLAUDE\.md`/
+			/you may read and search only in `sap-tests\/tests`, .*`\.playwright-mcp` \(not in `sap-tests\/idoc\/certs` or `sap-tests\/odata\/clients`\), the files `sap-tests\/CLAUDE\.md`/
 		);
 		// The test tools print the paths of its results from sap-tests: the task says where they are.
 		expect(queries[0]?.prompt).toContain(
