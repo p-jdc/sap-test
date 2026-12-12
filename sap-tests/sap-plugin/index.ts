@@ -32,6 +32,7 @@ import { sidPrefixMapping } from './vendor/playwright-sap/isomorphic/sidPrefixMa
 import { currentTestData, lookup, type TestDataKey, type TestDataValue } from './test-data';
 import { chooseUser, testUser, userSessionKey, type TestUser, type UserChoice } from './users';
 import { attachWebGUIState } from './webgui';
+import { readUserFormats, startUpAddress, type UserFormats } from './user-formats';
 
 export type ByRoleUI5Properties = Record<string, string>;
 export type ByRoleUI5Options = { exact?: boolean };
@@ -69,6 +70,12 @@ export interface SapPageMethods {
 	ui5ModelProperty(control: Locator, path: string, model?: string): Promise<unknown>;
 	/** Whether the control's OData model holds changes that are not saved yet. */
 	ui5HasPendingChanges(control: Locator, model?: string): Promise<boolean>;
+	/**
+	 * The date format and decimal notation the page's SAP user has in SU01, from the launchpad's
+	 * start-up service, with `date(day)`, `number(value, places)` and `amount(value, currency)` to
+	 * write values as SAP shows them and reads them typed (sap-plugin/user-formats.ts).
+	 */
+	userFormats(): Promise<UserFormats>;
 }
 
 /**
@@ -189,7 +196,13 @@ export function withSapMethods(page: Page): Page {
 		waitForUI5: (options) => waitForUI5(page, options),
 		ui5BoundData,
 		ui5ModelProperty,
-		ui5HasPendingChanges
+		ui5HasPendingChanges,
+		userFormats: () => {
+			const system = currentTest?.system;
+			const found = system ? signInSystems().find((s) => s.id === system) : undefined;
+			const address = startUpAddress(process.env[found?.env.url ?? 'SAP_URL']);
+			return readUserFormats(page, inClient(address, system));
+		}
 	};
 	// page.goto as well: a test that opens a path of its system would otherwise land in the
 	// system's default client. Without a client in systems.json the address stays as it is.
@@ -487,5 +500,7 @@ export type { Locator, Page } from '@playwright/test';
 export type { TestDataKey, TestDataValue } from './test-data';
 export type { TestUser, UserChoice } from './users';
 export type { WaitForUI5Options } from './ui5';
+export type { DateFormat, DecimalNotation, DecimalValue, UserFormats } from './user-formats';
+export { currencyDecimals, userFormats } from './user-formats';
 export type { UI5ChartPoint, UI5ControlSelector } from './ui5control';
 export { ui5ChartPointSelector, ui5ControlSelector } from './ui5control';
