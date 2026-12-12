@@ -322,6 +322,8 @@ export function describeTool(tool: string, input: ToolInput, root: string): stri
 			return 'Lists the tests';
 		case 'browser_snapshot':
 			return 'Looks at the page';
+		case 'browser_wait_for':
+			return 'Waits for the page';
 		case 'browser_evaluate':
 		case 'browser_run_code_unsafe':
 			return 'Inspects the page';

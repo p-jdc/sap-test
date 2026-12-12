@@ -128,9 +128,9 @@ describe('the time limit for a script in the page', () => {
 		const answer = sent.join('');
 		expect(JSON.parse(answer)).toMatchObject({ id: 5, result: { isError: true } });
 		expect(answer).toContain('did not end within 30 seconds');
-		// The healer has no browser_wait_for (its agent file): the answer names only what all have.
+		// Every agent file lists both tools (planner, generator, healer).
 		expect(answer).toContain('browser_snapshot');
-		expect(answer).not.toContain('browser_wait_for');
+		expect(answer).toContain('browser_wait_for');
 		expect(limit.fromServer(result(5))).toBe(false);
 	});
 
