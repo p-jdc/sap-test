@@ -167,6 +167,7 @@ export class Channel {
 	/** Telegrams held back by a delay rule. */
 	#delayed = new Set<{ timer: Timer } & Unacknowledged>();
 	#unacknowledged: Unacknowledged[] = [];
+	#onGiveUp: ((telegram: Unacknowledged) => void) | undefined;
 	#seenIn = new Set<string>();
 	#lifeTimer: Timer | undefined;
 	#closed = false;
@@ -186,6 +187,8 @@ export class Channel {
 		onTelegram: (telegram: Telegram) => void;
 		/** Called once when the connection has ended, with the telegrams the other side never acknowledged. */
 		onClose?: (unacknowledged: Unacknowledged[]) => void;
+		/** A telegram unacknowledged on a second connection too: given up, never sent again. */
+		onGiveUp?: (telegram: Unacknowledged) => void;
 	}) {
 		this.name = options.name;
 		this.local = options.local;
@@ -201,6 +204,7 @@ export class Channel {
 		this.#seqMax = 10 ** Math.min(this.#seqLength, 15) - 1;
 		this.#log = options.log;
 		this.#onTelegram = options.onTelegram;
+		this.#onGiveUp = options.onGiveUp;
 		this.#socket.setEncoding('latin1');
 		this.#socket.on('data', (chunk: string) => this.#receive(chunk));
 		this.#socket.on('error', () => undefined);
@@ -440,6 +444,7 @@ export class Channel {
 					`no acknowledgement after ${tries} tries, given up: it ended a connection already`,
 					{ notSent: true }
 				);
+				this.#onGiveUp?.({ type, fields });
 				return;
 			}
 			if (tries > this.#timing.maxResends) {

@@ -125,6 +125,13 @@ const StepSchema = z.union([
 	}),
 	/** EWM's communication is restarted: all connections end, EWM is away for `down` (default 5s), then back. */
 	z.strictObject({ title: Title, ewm: z.literal('restart'), down: Duration.optional() }),
+	/** EWM does not acknowledge the next `count` telegrams from the PLC. */
+	z.strictObject({
+		title: Title,
+		ewm: z.literal('dropAcks'),
+		plc: z.string(),
+		count: z.number().int().min(0).max(100)
+	}),
 	z.strictObject({ title: Title, pause: Duration }),
 	z.strictObject({ title: Title, check: Condition })
 ]);
@@ -262,12 +269,14 @@ export function validateScenario(scenario: Scenario, setup: LoadedSetup): string
 			}
 		}
 		if ('ewm' in step) {
-			if (step.ewm !== 'restart') huKnown(where, step.hu);
+			if (step.ewm === 'dropAcks') {
+				if (!plcs.has(step.plc)) errors.push(`${where}: unknown PLC "${step.plc}"`);
+			} else if (step.ewm !== 'restart') huKnown(where, step.hu);
 			if (!scenario.modes.every((mode) => mode === 'demo'))
 				errors.push(
 					`${where}: EWM actions need the simulated EWM, so the scenario must be demo only`
 				);
-			if (step.ewm !== 'restart' && step.to && !points.has(step.to))
+			if ((step.ewm === 'retrieve' || step.ewm === 'picked') && step.to && !points.has(step.to))
 				errors.push(`${where}: unknown point "${step.to}"`);
 		}
 	});
@@ -731,6 +740,10 @@ export class ScenarioRunner {
 				this.#ewm.restart(ms(step.down ?? '5s') / this.#speed);
 				return undefined;
 			}
+			if (step.ewm === 'dropAcks') {
+				this.#ewm.withholdAcks(step.plc, step.count);
+				return undefined;
+			}
 			const hu = this.#hu(run, step.hu);
 			if (step.ewm === 'picked') this.#ewm.picked(hu);
 			else this.#ewm.retrieve(hu, step.to ?? 'GI');
@@ -924,6 +937,8 @@ export class ScenarioRunner {
 			return 'raw' in step
 				? `${step.send} sends a raw telegram`
 				: `${step.send} sends ${step.type}${fieldList(step.fields)}`;
+		if ('ewm' in step && step.ewm === 'dropAcks')
+			return `EWM withholds its acknowledgement of the next ${step.count} telegram(s) from ${step.plc}`;
 		if ('ewm' in step && step.ewm === 'restart')
 			return `EWM: the communication is restarted, EWM is away for ${step.down ?? '5s'}`;
 		if ('ewm' in step)
