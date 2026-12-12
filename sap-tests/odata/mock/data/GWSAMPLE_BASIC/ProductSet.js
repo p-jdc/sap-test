@@ -1,9 +1,12 @@
 // What the OData mock (SAP's fe-mockserver-core) does for ProductSet beyond the rows in
 // ProductSet.json, so that tests can check optimistic locking as on a real system:
 // - Every product has an ETag, as SAP Gateway gives it: ChangedAt is ConcurrencyMode="Fixed" in the
-//   metadata. It is in __metadata.etag of every read and changes with every change.
+//   metadata. It comes from the stored product, whatever the read selects, is in __metadata.etag of
+//   every read of ProductSet and in the ETag header of a change's answer, and changes with every
+//   change. A product expanded under another entity has none here: read it before changing it.
 // - A change must send it in If-Match: without it the answer is 428, with an older one 412, in SAP
-//   Gateway's error format. If-Match: * changes the product whatever its ETag.
+//   Gateway's error format, whatever ChangedAt the body carries (SAP does not take it from the
+//   client). If-Match: * changes the product whatever its ETag.
 // The mock loads this file with `require` when it starts or is reset.
 
 /** Where OData V2 JSON holds an entity's ETag: `__metadata.etag`. */
@@ -31,6 +34,12 @@ function etagOf(row) {
 	return `W/"datetime'${encodeURIComponent(time)}'"`;
 }
 
+/** The product as the mock holds it, before this request changes anything; undefined if none. */
+async function stored(contributor, productId, odataRequest) {
+	const [row] = await contributor.base.fetchEntries({ ProductID: productId }, odataRequest);
+	return row;
+}
+
 /** Refuses the change as SAP Gateway does, with the message in its error format. */
 function refuse(contributor, status, code, message) {
 	contributor.throwError(message, status, {
@@ -43,10 +52,13 @@ function refuse(contributor, status, code, message) {
 }
 
 export default {
-	// The core awaits it; nothing here needs to wait.
-	onAfterRead(data) {
-		for (const row of Array.isArray(data) ? data : [data])
-			if (row && typeof row === 'object' && row[METADATA]) row[METADATA].etag = etagOf(row);
+	async onAfterRead(data, odataRequest) {
+		for (const row of Array.isArray(data) ? data : [data]) {
+			if (!row || typeof row !== 'object' || !row[METADATA]) continue;
+			// The key is in every row the core answers with, also with a $select that leaves it out.
+			const product = await stored(this, row.ProductID, odataRequest);
+			row[METADATA].etag = etagOf(product ?? row);
+		}
 		return data;
 	},
 
@@ -60,7 +72,10 @@ export default {
 				'MOCK/428',
 				`Changing product ${product} needs its ETag in If-Match (Precondition Required). Read it first, or send If-Match: * to override.`
 			);
-		if (sent !== '*' && sent !== etagOf(updatedData))
+		// The stored product, not updatedData: that holds the body, and a client that sends the whole
+		// entity back sends the ChangedAt it read.
+		const current = await stored(this, product, odataRequest);
+		if (sent !== '*' && sent !== etagOf(current ?? updatedData))
 			refuse(
 				this,
 				412,
@@ -69,7 +84,9 @@ export default {
 			);
 		// Later than the last change also within the same millisecond, so the ETag always changes. In
 		// the form OData V2 JSON gives an Edm.DateTime, as the mock holds one it was sent.
-		updatedData.ChangedAt = `/Date(${Math.max(Date.now(), changedAt(updatedData) + 1)})/`;
+		updatedData.ChangedAt = `/Date(${Math.max(Date.now(), changedAt(current ?? updatedData) + 1)})/`;
 		await this.base.updateEntry(keyValues, updatedData, patchData, odataRequest);
+		// As SAP Gateway: the answer names the new ETag, so a client can change the product again.
+		odataRequest?.addResponseHeader?.('etag', etagOf(updatedData));
 	}
 };

@@ -670,12 +670,15 @@ test('products have an ETag: a change needs it in If-Match, and an outdated one 
 		d: z.object({
 			[METADATA]: z.object({ etag: z.string() }),
 			// Edm.Decimal: a string as SAP sends it, a number after a change in the mock.
-			Price: z.coerce.number()
+			Price: z.coerce.number(),
+			ChangedAt: z.string().nullish()
 		})
 	});
-	const read = async () =>
-		ProductSchema.parse(await (await odata(m, "/ProductSet('MK-1000')?$format=json")).json()).d;
-	const change = (price: string, ifMatch?: string) =>
+	const read = async (query = '') =>
+		ProductSchema.parse(
+			await (await odata(m, `/ProductSet('MK-1000')?$format=json${query}`)).json()
+		).d;
+	const change = (price: string, ifMatch?: string, more: Record<string, unknown> = {}) =>
 		odata(m, "/ProductSet('MK-1000')", {
 			method: 'PATCH',
 			headers: {
@@ -683,7 +686,7 @@ test('products have an ETag: a change needs it in If-Match, and an outdated one 
 				accept: 'application/json',
 				...(ifMatch ? { 'if-match': ifMatch } : {})
 			},
-			body: JSON.stringify({ Price: price })
+			body: JSON.stringify({ Price: price, ...more })
 		});
 
 	const before = await read();
@@ -694,11 +697,21 @@ test('products have an ETag: a change needs it in If-Match, and an outdated one 
 	expect(without.status).toBe(428);
 	expect(GatewayErrorSchema.parse(await without.json()).error.code).toBe('MOCK/428');
 
-	// The mock answers a change with the changed entity (200), SAP Gateway with none (204).
-	expect((await change('2.00', etag)).ok).toBe(true);
+	// The mock answers a change with the changed entity (200), SAP Gateway with none (204). Both
+	// name the new ETag, so the client can change it again.
+	const changed = await change('2.00', etag);
+	expect(changed.ok).toBe(true);
 	const after = await read();
 	expect(after.Price).toBe(2);
 	expect(after[METADATA].etag).not.toBe(etag);
+	expect(changed.headers.get('etag')).toBe(after[METADATA].etag);
+
+	// The ETag comes from the product as stored, also when the read leaves ChangedAt out.
+	expect((await read('&$select=ProductID,Price'))[METADATA].etag).toBe(after[METADATA].etag);
+
+	// An outdated ETag is refused also when the body carries the ChangedAt read with it.
+	const resent = await change('3.00', etag, { ChangedAt: before.ChangedAt ?? null });
+	expect(resent.status).toBe(412);
 
 	const outdated = await change('3.00', etag);
 	expect(outdated.status).toBe(412);
