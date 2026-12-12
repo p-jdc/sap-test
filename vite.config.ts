@@ -109,6 +109,11 @@ export default defineConfig({
 					environment: 'node',
 					pool: 'threads',
 					setupFiles: ['src/test/server-setup.ts'],
+					// 30 s, not Vitest's 5 s. On a computer where other test runs go on at the same time,
+					// tests that load modules anew, start a child process or call the formatter took over
+					// 5 s now and then, which take well under a second alone. On GitHub none came close.
+					// A test that hangs is still reported, only later.
+					testTimeout: 30_000,
 					include: ['src/**/*.{test,spec}.{js,ts}'],
 					exclude: ['src/**/*.svelte.{test,spec}.{js,ts}']
 				}
