@@ -1123,10 +1123,14 @@ report (the cause, test or application, what it changed) and a diff of every fil
   run's files). Off (the default), the run page shows no healer, only what it did before it was
   turned off.
 - The app, not only the instructions, limits the tools: it reads and searches only in
-  `sap-tests/tests`, `helpers`, `sap-plugin`, `specs` and `setup` and in `.playwright-mcp`, and it reads the files the tools name in the results of its own test runs,
-  but not Playwright's raw network, trace or video files (never a settings file or the saved
-  sessions in `.auth`), and
-  changes only `.ts` files in `sap-tests/tests` and `sap-tests/helpers`, outside `_demo`, `_plugin`,
+  `sap-tests/tests`, `helpers`, `sap-plugin`, `specs` and `setup`, in the mocks the tests import
+  (`idoc`, `mfs`, `odata`) and in `.playwright-mcp`, reads the test data catalog
+  (`test-data/catalog.ts` and the made-up `example.json`, not a real system's values), and reads
+  the files the tools name in the results of its own test runs, but not Playwright's raw network,
+  trace or video files (never a settings file or the saved sessions in `.auth`). The IDoc
+  receiver's test keys in `idoc/certs` and the generated clients in `odata/clients` stay closed,
+  and a search of a folder that holds one of them is refused while it exists; the planner and the
+  generator read by the same rule. It changes only `.ts` files in `sap-tests/tests` and `sap-tests/helpers`, outside `_demo`, `_plugin`,
   `_reference` and `_agents`. It has no shell. `browser_run_code_unsafe` is refused (it runs code in
   the MCP server's process) and so is any browser tool given a file to save to or read. In place of
   it the healer has `sap_locator_check`, as the planner and the generator do (see below): it tries

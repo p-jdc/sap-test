@@ -21,6 +21,7 @@ import { readTestEnv, runSettings } from './env-file.js';
 import {
 	toolCallOf,
 	parseAgentFile,
+	READ_CLOSED,
 	READ_DIRS,
 	READ_FILES,
 	TEST_CODE_TOOLS,
@@ -458,7 +459,7 @@ function healerTask(
 		`Run only this test: give \`test_run\` exactly \`${runLocation}\` as the location, with its line. The file without the line, or with another line, is refused when the file holds other tests, which might create data. If the test moved since the run, the refusal names its line. You are started from the Test Lab app, not from a chat: nobody can answer a question, and your closing report is shown to the person who reviews your change.`,
 		"In this app `browser_run_code_unsafe` is not available. Try a repaired SAP locator on the paused page with `sap_locator_check` instead: it counts the controls that `page.getByRoleUI5` matches on the page as it is now, and the locator is good when exactly one matches (with `visible: true` when hidden twins exist; write `.filter({ visible: true })` then). Write the locator into the test as the tool's answer gives it. Read a control's type and properties with `browser_evaluate` as your instructions describe. Do not save tool results to files.",
 		`${reach} \`test_run\` and \`test_debug\` run only this test.`,
-		`In this app you may read and search only in ${READ_DIRS.map((d) => `\`${d}\``).join(', ')}, the files ${[...READ_FILES].map((f) => `\`${f}\``).join(', ')}, and the results of your own test runs. Search one of these folders, not all of \`sap-tests\` or the repository.`,
+		`In this app you may read and search only in ${READ_DIRS.map((d) => `\`${d}\``).join(', ')} (not in ${READ_CLOSED.map((d) => `\`${d}\``).join(' or ')}), the files ${[...READ_FILES].map((f) => `\`${f}\``).join(', ')}, and the results of your own test runs. Search one of these folders, not all of \`sap-tests\` or the repository.`,
 		`The results of your test runs are in ${results}. The test tools print the paths in it from \`sap-tests\`; read a file there by its full path, for example \`${join(results, '<folder>', 'error-context.md')}\`. Do not search that folder.`,
 		'In this app, test code you change runs only after a person has read it: once you have changed a file, `test_run`, `test_debug` and `test_list` are refused. So run and debug the test as it is first, find the cause and try the repair on the paused page; then change the files and finish with your report. Say in it that the repair has not been run yet, and what the person should look at when they run it.'
 	].join('\n\n');
