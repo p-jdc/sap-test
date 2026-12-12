@@ -1619,6 +1619,7 @@ export const de: Translation<Catalogue> = {
 				`Dieser Computer findet keine Adresse für ${hosts}. Prüfe die Adresse; ${AGENT_IN_DE[who]} erreicht eine Anwendung nur direkt, nicht über einen Proxy der Firma.`,
 			working: (who) => `${AGENT_DE[who]} arbeitet schon.`,
 			healerWorking: (title) => `Der Healer arbeitet an „${title}“.`,
+			healerBusy: (title) => `Der Healer arbeitet an „${title}“. Warte oder stoppe ihn zuerst.`,
 			runGoing: (who) => `Ein Lauf ist im Gang; starte ${AGENT_ACC_DE[who]}, wenn er fertig ist.`,
 			noSession: 'Die Sitzung konnte nicht angelegt werden.',
 			boundaryFailed: (who, reason) =>

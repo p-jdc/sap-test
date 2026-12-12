@@ -1057,8 +1057,7 @@ export function repairReviewed(runId: string, testId: string, files: string[], b
  */
 export function runGate(reading?: { runId: string; testId: string }): ReviewGate {
 	const healing = activeHealing();
-	if (healing)
-		return { block: `The healer is working on "${healing.title}". Wait or stop it first.` };
+	if (healing) return { block: say().healerBusy(healing.title) };
 	const planning = planningBlock();
 	if (planning) return { block: planning };
 	return reviewGate(reading);

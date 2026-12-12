@@ -1570,6 +1570,7 @@ export const en = {
 				`This computer finds no address for ${hosts}. Check the address; the ${who} reaches an application only directly, not through a company proxy.`,
 			working: (who: AiSwitch): string => `The ${who} is working already.`,
 			healerWorking: (title: string | undefined) => `The healer is working on "${title}".`,
+			healerBusy: (title: string) => `The healer is working on "${title}". Wait or stop it first.`,
 			runGoing: (who: AiSwitch): string => `A run is going; start the ${who} when it has finished.`,
 			noSession: 'The session could not be created.',
 			boundaryFailed: (who: AiSwitch, reason: string): string =>
