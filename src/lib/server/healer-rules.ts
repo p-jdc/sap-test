@@ -329,6 +329,8 @@ export function describeTool(tool: string, input: ToolInput, root: string): stri
 			return 'Inspects the page';
 		case 'browser_generate_locator':
 			return 'Asks Playwright for a locator';
+		case 'sap_locator_check':
+			return `Checks a locator${typeof input.controlType === 'string' && input.controlType ? ` “${input.controlType.slice(0, 80)}”` : ''}`;
 		case 'browser_console_messages':
 			return 'Reads the browser console';
 		case 'browser_network_requests':

@@ -340,7 +340,13 @@ describe('describeTool', () => {
 		['Read', { file_path: '/repo/sap-tests/tests/a.spec.ts' }, 'Reads sap-tests/tests/a.spec.ts'],
 		['Grep', { path: '/repo' }, 'Searches .'],
 		['Read', { file_path: '/elsewhere/x.ts' }, 'Reads /elsewhere/x.ts'],
-		['mcp__playwright-test__test_run', {}, 'Runs the test']
+		['mcp__playwright-test__test_run', {}, 'Runs the test'],
+		[
+			'mcp__playwright-test__sap_locator_check',
+			{ controlType: 'Button' },
+			'Checks a locator “Button”'
+		],
+		['mcp__playwright-test__sap_locator_check', {}, 'Checks a locator']
 	])('describes %s %o', (tool, input, line) => {
 		expect(describeTool(tool, input, '/repo')).toBe(line);
 	});
