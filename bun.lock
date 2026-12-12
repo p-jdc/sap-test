@@ -21,7 +21,6 @@
         "zod": "4.6.7",
       },
       "devDependencies": {
-        "@eslint/js": "^10.0.1",
         "@oxlint/plugins": "1.97.0",
         "@playwright/test": "1.66.0",
         "@rsvelte/oxlint-plugin": "0.2.6",
@@ -41,7 +40,6 @@
         "esbuild": "0.28.2",
         "eslint": "^10.17.0",
         "eslint-plugin-browser-security": "3.1.9",
-        "eslint-plugin-oxlint": "1.97.0",
         "eslint-plugin-secure-coding": "6.5.15",
         "eslint-plugin-svelte": "^3.24.1",
         "fast-xml-parser": "5.12.1",
@@ -223,8 +221,6 @@
     "@eslint/config-helpers": ["@eslint/config-helpers@0.7.0", "", { "dependencies": { "@eslint/core": "^1.2.1" } }, "sha512-DObd/KKUsU+FaFv4PLxSRenpXfQWmPXXP3pPZ6/K1PCrMu2vQpMDMuQe/BqYeoLcz8ro0bVDF1RxOJgfVEdhUw=="],
 
     "@eslint/core": ["@eslint/core@1.2.1", "", { "dependencies": { "@types/json-schema": "^7.0.15" } }, "sha512-MwcE1P+AZ4C6DWlpin/OmOA54mmIZ/+xZuJiQd4SyB29oAJjN30UW9wkKNptW2ctp4cEsvhlLY/CsQ1uoHDloQ=="],
-
-    "@eslint/js": ["@eslint/js@10.0.1", "", { "peerDependencies": { "eslint": "^10.0.0" }, "optionalPeers": ["eslint"] }, "sha512-zeR9k5pd4gxjZ0abRoIaxdc7I3nDktoXZk2qOv9gCNWx3mVwEn32VRhyLaRsDiJjTs0xq/T8mfPtyuXu7GWBcA=="],
 
     "@eslint/object-schema": ["@eslint/object-schema@3.0.5", "", {}, "sha512-vqTaUEgxzm+YDSdElad6PiRoX4t8VGDjCtt05zn4nU810UIx/uNEV7/lZJ6KwFThKZOzOxzXy48da+No7HZaMw=="],
 
@@ -900,8 +896,6 @@
 
     "eslint-plugin-browser-security": ["eslint-plugin-browser-security@3.1.9", "", { "dependencies": { "@interlace/eslint-devkit": "^2.2.0" }, "peerDependencies": { "eslint": "^8.40.0 || ^9.0.0 || ^10.0.0" }, "optionalPeers": ["eslint"] }, "sha512-V29VQL38YQJG4ZxNEoVscEol4KxMwfNhP76RhwXZeD8xbf+8Jh1K58prRln/vAkpN+ZWSuPgCfGjaLU1ctIflw=="],
 
-    "eslint-plugin-oxlint": ["eslint-plugin-oxlint@1.97.0", "", { "dependencies": { "jsonc-parser": "^3.3.1" }, "peerDependencies": { "oxlint": "~1.97.0" } }, "sha512-43CalA8yUdOVjmhW1eFlwfdUiYGGGB/nD46XeAkNGZ5lVqzP+7oOajpXFu9R9c6vx2oT+LjjWhwJyU5EfiQd3g=="],
-
     "eslint-plugin-secure-coding": ["eslint-plugin-secure-coding@6.5.15", "", { "dependencies": { "@interlace/eslint-devkit": "^2.5.4" }, "peerDependencies": { "eslint": "^8.40.0 || ^9.0.0 || ^10.0.0", "recheck": "^4.6.2" }, "optionalPeers": ["eslint", "recheck"] }, "sha512-i1bwwyq9CE6ju8AvvqZZf38fkny3N0QatwB17za9h95NbccGg+l7ybYxuZ1fJd/hcNua7HEixR/P9rPBewkDHA=="],
 
     "eslint-plugin-svelte": ["eslint-plugin-svelte@3.24.1", "", { "dependencies": { "@eslint-community/eslint-utils": "^4.6.1", "@jridgewell/sourcemap-codec": "^1.5.0", "esutils": "^2.0.3", "globals": "^16.0.0", "known-css-properties": "^0.37.0", "postcss": "^8.5.10", "postcss-load-config": "^3.1.4", "postcss-safe-parser": "^7.0.0", "semver": "^7.6.3", "svelte-eslint-parser": "^1.10.1" }, "peerDependencies": { "eslint": "^8.57.1 || ^9.0.0 || ^10.0.0", "svelte": "^3.37.0 || ^4.0.0 || ^5.0.0" }, "optionalPeers": ["svelte"] }, "sha512-XYzp318u8UkDH4ZdRkdSomOYnwMTeJP2Zw9u6DuBj3mViFZD8zS+mhfTYq34plm3SH9eF7ZaiYJfQYq2xMhPHg=="],
@@ -1095,8 +1089,6 @@
     "json-schema-typed": ["json-schema-typed@8.0.2", "", {}, "sha512-fQhoXdcvc3V28x7C7BMs4P5+kNlgUURe2jmUT1T//oBRMDrqy1QPelJimwZGo7Hg9VPV3EQV5Bnq4hbFy2vetA=="],
 
     "json-stable-stringify-without-jsonify": ["json-stable-stringify-without-jsonify@1.0.1", "", {}, "sha512-Bdboy+l7tA3OGW6FjyFHWkP5LuByj1Tk33Ljyq0axyzdk9//JSi2u3fP1QSmd1KNwq6VOKYGlAu87CisVir6Pw=="],
-
-    "jsonc-parser": ["jsonc-parser@3.3.1", "", {}, "sha512-HUgH65KyejrUFPvHFPbqOY0rsFip3Bo5wb4ngvdi1EpCYWUQDC5V+Y7mZws+DLkr4M//zQJoanu1SP+87Dv1oQ=="],
 
     "jsonwebtoken": ["jsonwebtoken@9.0.3", "", { "dependencies": { "jws": "^4.0.1", "lodash.includes": "^4.3.0", "lodash.isboolean": "^3.0.3", "lodash.isinteger": "^4.0.4", "lodash.isnumber": "^3.0.3", "lodash.isplainobject": "^4.0.6", "lodash.isstring": "^4.0.1", "lodash.once": "^4.0.0", "ms": "^2.1.1", "semver": "^7.5.4" } }, "sha512-MT/xP0CrubFRNLNKvxJ2BYfy53Zkm++5bX9dtuPbqAeQpTVe0MQTFhao8+Cp//EmJp244xt6Drw/GVEGCUj40g=="],
 

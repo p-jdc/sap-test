@@ -1507,7 +1507,8 @@ Same layout as the reference app, but stricter:
   `--deny-warnings`, so the app stays at zero findings. The few pedantic rules that do not fit are
   turned off in the config, each with its reason.
 - **TypeScript** runs with `noUncheckedIndexedAccess`, so `arr[i]` and `record[key]` are typed as
-  possibly missing and have to be checked.
+  possibly missing and have to be checked. `noUnusedLocals` is on too: svelte-check reports unused
+  variables and imports in `.svelte` files, which oxlint does not see.
 - **oxfmt** formats TS/JS/Svelte/JSON/Markdown/YAML (`.svelte` through its built-in Svelte
   plugin, `"svelte": true` in `.oxfmtrc.json`).
 - **knip** reports unused files, exports and dependencies.
@@ -1518,8 +1519,8 @@ Same layout as the reference app, but stricter:
   checker (`Reflect.get`, `as unknown as T`, `Record<string, unknown>`), vendored in
   `tools/oxlint/anti-slop`. The rule list follows the play-bun-ai project. They are
   heuristics: a clean run does not mean the code is free of these problems.
-- **ESLint** keeps only what oxlint cannot do (eslint-plugin-svelte, incl.
-  `svelte/no-navigation-without-resolve`); `eslint-plugin-oxlint` turns off everything oxlint runs.
+- **ESLint** runs one rule oxlint cannot: `svelte/no-navigation-without-resolve` (eslint-plugin-svelte),
+  which needs SvelteKit's route types.
 - **sap-tests** has its own oxlint rules (`sap-tests/.oxlintrc.json`, type-aware), run by the same
   `bun run lint`. Their main job is
   `no-floating-promises`: a missing `await` in a recorded flow is the classic source of flaky tests.

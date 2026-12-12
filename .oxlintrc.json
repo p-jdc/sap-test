@@ -2,8 +2,8 @@
 	"$schema": "./node_modules/oxlint/configuration_schema.json",
 	// Stricter than the reference app: instead of a hand-picked list, whole categories are on as
 	// errors (correctness, suspicious, perf, pedantic), type-aware rules run via oxlint-tsgolint, and
-	// the lint scripts pass --deny-warnings, so the app stays at zero findings. ESLint keeps only what
-	// oxlint cannot do (eslint.config.js); eslint-plugin-oxlint turns the overlap off there.
+	// the lint scripts pass --deny-warnings, so the app stays at zero findings. ESLint runs only the one
+	// rule oxlint cannot (eslint.config.js).
 	"options": {
 		// oxlint tracks only its own directives; an `eslint-disable` does not silence oxlint.
 		"respectEslintDisableDirectives": false,
