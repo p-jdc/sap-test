@@ -21,6 +21,16 @@
 		"material": "EXAMPLE-MAT-2",
 		"plant": "1010"
 	},
+	"material-price-valid-until": {
+		"customer": "EXAMPLE-CUST-3",
+		"salesOrganization": "1010",
+		"distributionChannel": "10",
+		"division": "00",
+		"material": "EXAMPLE-MAT-3",
+		"unit": "PC",
+		"conditionType": "PPR0",
+		"validTo": "2030-12-31"
+	},
 	"fiori-draft-app-sales-order": {
 		"intent": "SalesOrder-exampleDrafts",
 		"parameter": "SalesOrder",

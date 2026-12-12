@@ -421,7 +421,9 @@ do and refuse:
 - `A_SalesOrder.js` gives a new order the next number, stores the items, partners and schedule
   lines of a deep insert in their own entity sets (SAP's metadata names no referential constraints,
   so the mock would keep them inside the order) and deletes them with the order. An order with a
-  delivery cannot be deleted.
+  delivery cannot be deleted. An item without a pricing date gets the order's, as S/4HANA copies
+  it; the mock prices nothing, so a test of prices (`tests/api/sales-order-dates.spec.ts`) runs
+  only against SAP.
 - `A_OutbDeliveryHeader.js` creates a delivery from the sales order items it refers to (material,
   plant, unit, quantity) and marks them delivered; the actions `PickAllItems`, `PostGoodsIssue` and
   `ReverseGoodsIssue` set the statuses. Goods issue needs complete picking, a delivery with goods

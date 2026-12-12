@@ -41,6 +41,17 @@ const fioriApp = z.strictObject({
 	launchpad: required.regex(/^\//, 'a path on the host, such as /sap/bc/ui2/flp').optional()
 });
 
+/** A day as YYYY-MM-DD. */
+const isoDate = required.regex(/^\d{4}-\d{2}-\d{2}$/, 'a day as YYYY-MM-DD');
+
+/** A price of a material for a customer, by condition type, valid up to and including a day. */
+const priceValidUntil = customerInSalesArea.extend({
+	material: required,
+	unit: required,
+	conditionType: required,
+	validTo: isoDate
+});
+
 const entry = <S extends z.ZodType>(schema: S, description: string) => ({ schema, description });
 
 export const catalog = {
@@ -59,6 +70,10 @@ export const catalog = {
 	'material-no-stock': entry(
 		materialInPlant,
 		'A material with plant data in this plant but no unrestricted-use stock, so the availability check confirms nothing and goods issue fails.'
+	),
+	'material-price-valid-until': entry(
+		priceValidUntil,
+		'A material whose price for this customer in this sales area (condition type, such as PPR0; condition record in VK11/VK13) is valid up to and including validTo, with no other record of that condition type valid on the day after, so a sales order priced on validTo gets the price and one priced a day later does not. unit: a sales unit of the material.'
 	),
 	'fiori-draft-app-sales-order': entry(
 		fioriApp,
