@@ -13,7 +13,7 @@ Vendored from spences10/sveltest (MIT). The examples are generic; what holds in 
   files and no form actions: the app's server side is remote functions (`*.remote.ts`).
 - Run one file: `bunx vitest --run <path>`. All unit tests: `bun run test`.
 - The app's own browser tests are in `tests/` (`bun run test:e2e`: builds, previews on port 4180
-  and 4181). The SAP tests in `sap-tests/` are a different project with their own rules
+  and 4181, or `E2E_PORT` and the one after it). The SAP tests in `sap-tests/` are a different project with their own rules
   (`sap-tests/CLAUDE.md`).
 - The lint rule `no-conditional-in-test` is an error here: no `if` in a test body.
 - With async Svelte on, pin ordering with `flushSync()`, not `await tick()`.

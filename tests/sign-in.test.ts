@@ -6,7 +6,8 @@ import { choose } from './choose.js';
 // an empty data directory, a fixed setup token and a fixed recovery token. Chrome's virtual authenticator stands in for
 // the passkey store of a computer (Touch ID, Windows Hello, a security key). It belongs to one
 // page, so the admin keeps one page across these tests, which run in order.
-const APP = 'http://localhost:4181';
+// The port after the first server's (playwright.config.ts): 4181, or the one after E2E_PORT.
+const APP = `http://localhost:${Number(process.env.E2E_PORT || 4180) + 1}`;
 const SETUP = 'e2e-setup-token-0123456789abcdef';
 const RECOVER = 'e2e-recovery-token-0123456789abcdef';
 
@@ -118,7 +119,8 @@ test('an admin invites a member, who registers once, cannot change settings, is 
 	await admin.locator('#invite-name').locator('input').fill('Max Member');
 	await button(admin, 'Create invite link').click();
 	const link = (await admin.locator('[data-invite-link]').textContent())?.trim() ?? '';
-	expect(link).toMatch(/^http:\/\/localhost:4181\/signin#invite=[\w-]{20,}$/);
+	expect(link.startsWith(`${APP}/signin#invite=`)).toBe(true);
+	expect(link.slice(`${APP}/signin#invite=`.length)).toMatch(/^[\w-]{20,}$/);
 
 	const member = await person(browser);
 	await member.goto(link);

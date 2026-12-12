@@ -14,6 +14,12 @@ sign-in on) with its own data directories, and drives the main flows, including 
 offline demo tests and the Mock PLC. If the change is covered there, or is worth a test there, that
 is the verification. Drive a browser by hand only for what these tests do not reach.
 
+The run stops with "already used" when one of the two ports is taken, usually by the e2e tests of
+another checkout: at once for the first port, but only after the build for the second. So check
+both before starting (`lsof -nP -iTCP:<port> -sTCP:LISTEN`). Do not wait for the other run and do
+not touch its servers: take a free pair, `E2E_PORT=<port> bun run test:e2e` (the second server
+takes the port after it). One e2e run per checkout at a time.
+
 ## Starting a server of your own
 
 Other sessions and the user run servers from other checkouts at the same time. Never use, stop or

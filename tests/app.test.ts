@@ -482,8 +482,9 @@ test('a failed test says what was expected and what the screen showed instead', 
 	);
 	await expect(report).toContainText(`What happened: ${expected}`);
 	await expect(report).toContainText('System: Demo');
+	// The address the app was opened at, whichever port the e2e servers got.
 	await expect(report).toContainText(
-		/Result page: http:\/\/localhost:4180\/runs\/\d{8}-\d{6}-\w{4}/
+		new RegExp(String.raw`Result page: ${new URL(page.url()).origin}/runs/\d{8}-\d{6}-\w{4}`)
 	);
 	await expect(report).toContainText('Test: _demo/order-form.spec.ts:');
 	await expect(report).toContainText('Expected: "Sales order 4711 created"');
