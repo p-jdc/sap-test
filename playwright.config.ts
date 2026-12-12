@@ -7,7 +7,8 @@ const executablePath = process.env.CHROMIUM_PATH || undefined;
 /**
  * The port of the first preview server; the second takes the next one. 4180, or E2E_PORT: a second
  * checkout that runs its e2e tests at the same time names another port there. A port that is taken
- * stops the run at once ("already used"); it does not move on by itself.
+ * stops the run ("already used"), the first at once and the second when its server's turn comes,
+ * after the build; the run does not move on to another port by itself.
  */
 function firstPort(): number {
 	const given = process.env.E2E_PORT || undefined;
