@@ -17,7 +17,7 @@ import {
 	type OdataMockOptions,
 	type RunningOdataMock
 } from '../../odata/mock/mock.mts';
-import { CoreAccess } from '../../odata/mock/changesets.mts';
+import { CoreAccess, joinBatch, splitBatch } from '../../odata/mock/changesets.mts';
 
 const SERVICE = 'GWSAMPLE_BASIC';
 const BASE = '/sap/opu/odata/IWBEP/GWSAMPLE_BASIC';
@@ -860,6 +860,21 @@ test('a $batch sent with Expect: 100-continue and Keep-Alive is answered', async
 	});
 	expect(answer.status, answer.text).toBe(200);
 	expect(answer.text).toContain('MK-1000');
+});
+
+/** A read in a $batch, from after its delimiter, with `data` in its body. */
+const readPart = (data: string) =>
+	['', 'Content-Type: application/http', '', 'GET ProductSet HTTP/1.1', '', data, ''].join('\r\n');
+
+test('a $batch splits only at its delimiter lines, and joins back to what was sent', () => {
+	const boundary = 'batch_x';
+	// The boundary's text in a part's data, inside a line and at the start of one.
+	const parts = [readPart('{"Name":"--batch_x"}'), readPart('--batch_x is in a name')];
+	const body = joinBatch(boundary, parts);
+	const split = splitBatch(body, boundary);
+	expect(split?.map((part) => part.raw)).toEqual(parts);
+	expect(joinBatch(boundary, parts)).toBe(body);
+	expect(splitBatch('no batch at all', boundary)).toBeUndefined();
 });
 
 test('a changeset waits for the requests running, and later requests wait for it', async () => {

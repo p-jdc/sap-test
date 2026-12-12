@@ -48,7 +48,9 @@ function refuse(contributor, status, code, message) {
 		error: {
 			code,
 			message: { lang: 'en', value: message },
-			innererror: { errordetails: [] }
+			innererror: {
+				errordetails: [{ code, message, propertyref: '', severity: 'error', target: '' }]
+			}
 		}
 	});
 }

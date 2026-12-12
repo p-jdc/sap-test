@@ -190,6 +190,11 @@ test('a changeset in $batch is saved whole or not at all', async ({
 		const refused = odataBatchError(answer);
 		expect(refused.status).toBe(alone.status);
 		expect(refused.code).toBe(alone.code);
+		// Gateway may add messages of its own in a changeset: the one that counts is an error.
+		expect(
+			refused.details.map((detail) => detail.severity),
+			'the answer has a message of severity error'
+		).toContain('error');
 		expect(await exists(fresh), 'the first part of the changeset was saved').toBe(false);
 	});
 });

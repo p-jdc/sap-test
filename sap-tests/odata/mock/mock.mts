@@ -554,17 +554,30 @@ export async function startOdataMock(options: OdataMockOptions = {}): Promise<Ru
 		else await access.shared(() => core(request, response));
 	}
 
-	/** Hands a request to the core; done once the core has answered it. */
+	/**
+	 * Hands a request to the core; done once the core has answered it. A client that hangs up does
+	 * not stop the core, whose write may still land: until the core ends its answer, the request
+	 * keeps its place, so a changeset does not copy the data before that write and undo it. A core
+	 * that never answers keeps it CORE_ANSWERS_WITHIN_MS at most.
+	 */
 	function core(request: IncomingMessage, response: ServerResponse): Promise<void> {
 		return new Promise((done) => {
-			response.once('finish', done);
-			response.once('close', done);
+			const end = response.end.bind(response);
+			response.end = new Proxy(end, {
+				apply(target, _self, args: Parameters<typeof end>) {
+					done();
+					return target(...args);
+				}
+			});
+			response.once('close', () => setTimeout(done, CORE_ANSWERS_WITHIN_MS).unref());
 			current.router(request, response, () => {
 				response.statusCode = 404;
 				response.end();
 			});
 		});
 	}
+
+	const CORE_ANSWERS_WITHIN_MS = 30_000;
 
 	/**
 	 * Headers of a $batch not sent on with its parts: those of the connection, which fetch sets
@@ -623,6 +636,15 @@ export async function startOdataMock(options: OdataMockOptions = {}): Promise<Ru
 						return sent;
 					})
 				: await access.shared(() => send(part.raw));
+			// An answer the mock cannot read: the changeset was undone, so no answer may say it was saved.
+			if (!result.part && result.answer.ok) {
+				json(
+					response,
+					500,
+					gatewayError('The mock could not read the answer to a part of the $batch.', 'MOCK/500')
+				);
+				return;
+			}
 			// An answer that is no $batch answer (the core refused the request as a whole) goes back as it is.
 			if (!result.part) {
 				response.statusCode = result.answer.status;

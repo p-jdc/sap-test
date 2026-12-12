@@ -7,7 +7,10 @@
 
 const CRLF = '\r\n';
 
-/** A top-level part of a $batch, as it was sent: from after its delimiter to before the next. */
+/**
+ * A top-level part of a $batch, as it was sent: from after its delimiter to before the line break
+ * that starts the next one (RFC 2046: that line break belongs to the delimiter).
+ */
 export type BatchPart = { raw: string; changeset: boolean };
 
 const headersOf = (raw: string) => {
@@ -28,7 +31,10 @@ export function boundaryOf(contentType: string | undefined): string | undefined 
  * undefined when the body is not one: the core then answers it as before.
  */
 export function splitBatch(body: string, boundary: string): BatchPart[] | undefined {
-	const pieces = body.split(`--${boundary}`);
+	// A delimiter starts a line and is followed by "--" (the last) or the end of its line, so the
+	// boundary's text inside a part's data does not split it.
+	const escaped = boundary.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+	const pieces = body.split(new RegExp(String.raw`(?:^|\r?\n)--${escaped}(?=--|[ \t]*\r?\n)`));
 	// The preamble, the parts, then "--" and the epilogue after the closing delimiter.
 	if (pieces.length < 3 || !pieces.at(-1)?.startsWith('--')) return undefined;
 	return pieces.slice(1, -1).map((raw) => ({ raw, changeset: isMultipart(raw) }));
@@ -36,7 +42,7 @@ export function splitBatch(body: string, boundary: string): BatchPart[] | undefi
 
 /** A $batch of the given parts, with the delimiters of `boundary`. */
 export function joinBatch(boundary: string, parts: string[]): string {
-	return `${parts.map((raw) => `--${boundary}${raw}`).join('')}--${boundary}--${CRLF}`;
+	return `${parts.map((raw) => `--${boundary}${raw}${CRLF}`).join('')}--${boundary}--${CRLF}`;
 }
 
 /** The one part of the core's answer to a $batch of one part; undefined if the answer is not that. */
