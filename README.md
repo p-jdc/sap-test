@@ -245,7 +245,13 @@ system's own user, as before. `tests/webgui/authorization-sales-order.spec.ts` i
 sales user opens VA01, a user without the role gets an error. `tests/webgui/lock-sales-order.spec.ts`
 is one for locks: a sales user has an order open in VA02, a second one gets an error that names the
 first and gets the order once the first has left. An undo step leaves the transaction before the
-order is deleted, as a locked order cannot be deleted.
+order is deleted, as a locked order cannot be deleted. `tests/fiori/draft-locked-sales-order.spec.ts`
+does the same for drafts in Fiori elements: a sales user edits an order in a draft, a second one
+finds it locked by the first and gets no draft. It opens the app the test data
+`fiori-draft-app-sales-order` names, and an undo step discards the draft before the order is
+deleted. It has not run on an SAP system yet. What drafts look like without a system (the warning
+when leaving with changes, resuming, discarding) is tested on SAP's public demo app
+(`tests/fiori/demokit/product-drafts.spec.ts`).
 
 ## What the app does
 
