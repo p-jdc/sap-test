@@ -1,0 +1,7 @@
+{
+	// oxfmt formats .svelte files (.oxfmtrc.json); without this the Svelte extension formats them
+	// with its own defaults, which `bun run format:check` rejects.
+	"[svelte]": {
+		"editor.defaultFormatter": "oxc.oxc-vscode"
+	}
+}
