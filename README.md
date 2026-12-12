@@ -1464,6 +1464,14 @@ and who approved which text. Nothing in it goes on without a person.
    it wrote (a session that signs in to a system has no run boundary, see "The generator in the
    app"), recording is the way that gives tests which have already worked once.
 
+**What waits for you.** Home lists the workflows that go on only after a person has read or
+decided something, each with what it waits for: a plan to read and approve, a planner that
+stopped without a plan, a plan changed after its approval, the choice of how the tests are
+written, tests of the generator to read, or a recording to finish. The workflows list says the
+same under each step. Unread tests of a workflow also stay under "Waiting for a review" on Home,
+and that entry leads to the workflow. Like the workflows, the list is an admin's to see with
+sign-in on.
+
 A workflow adds no rights and lifts no limit: each start of the planner or the generator is a
 session of theirs with its rules (admins only with sign-in on, one AI session at a time, the host limit, the masked
 answers), started through `src/lib/server/workflow.ts`. The record is a row of the app's database

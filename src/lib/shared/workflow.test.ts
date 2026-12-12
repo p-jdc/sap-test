@@ -1,5 +1,11 @@
 import { expect, test } from 'vitest';
-import { sourceOfPlan, workflowStep, workflowTitle, type WorkflowFacts } from './workflow.js';
+import {
+	sourceOfPlan,
+	workflowStep,
+	workflowTitle,
+	workflowWait,
+	type WorkflowFacts
+} from './workflow.js';
 
 const facts = (over: Partial<WorkflowFacts>): WorkflowFacts => ({
 	cancelled: false,
@@ -91,4 +97,24 @@ test('a workflow that is done stays done, and a cancelled one cancelled', () => 
 		)
 	).toBe('done');
 	expect(workflowStep(facts({ cancelled: true, finished: true }))).toBe('cancelled');
+});
+
+test('a workflow waits for a person where nothing goes on without one, and nowhere else', () => {
+	expect(workflowWait({ step: 'review' })).toBe('plan');
+	expect(workflowWait({ step: 'stopped' })).toBe('stopped');
+	const approved = { at: '2026-01-01T00:00:00.000Z' };
+	expect(workflowWait({ step: 'approved', approved: { ...approved, current: true } })).toBe(
+		'choose'
+	);
+	expect(workflowWait({ step: 'approved', approved: { ...approved, current: false } })).toBe(
+		'approveAgain'
+	);
+	expect(workflowWait({ step: 'reading' })).toBe('read');
+	expect(workflowWait({ step: 'recording' })).toBe('record');
+	expect(workflowWait({ step: 'recording', approved: { ...approved, current: false } })).toBe(
+		'approveAgain'
+	);
+	// While an AI works, and after the end, nobody is waited for.
+	for (const step of ['planning', 'writing', 'done', 'cancelled'] as const)
+		expect(workflowWait({ step })).toBeNull();
 });

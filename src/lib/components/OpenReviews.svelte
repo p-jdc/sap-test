@@ -1,7 +1,8 @@
 <script lang="ts">
-	import { recorderHref, runHref } from '#lib/client/links.js';
+	import { recorderHref, runHref, workflowHref } from '#lib/client/links.js';
 	import { lang, t, view } from '#lib/client/view.svelte.js';
 	import { getOpenReviews } from '#lib/remote/review.remote.js';
+	import { getWorkflows } from '#lib/remote/workflow.remote.js';
 	import { askedText, reviewLabel } from '#lib/shared/review-text.js';
 	import type { OpenReview } from '#lib/shared/types.js';
 
@@ -12,10 +13,19 @@
 	 */
 	const reviews = getOpenReviews();
 
-	const href = (review: OpenReview) =>
-		review.by === 'generator'
-			? recorderHref('write', undefined, review.runId)
-			: runHref(review.runId);
+	const workflows = getWorkflows();
+
+	/** The workflow whose tests these are, while they wait to be read there. */
+	const workflowOf = (session: string) =>
+		(workflows.current ?? []).find(
+			(one) => one.step === 'reading' && one.tests?.session === session
+		);
+
+	function href(review: OpenReview) {
+		if (review.by !== 'generator') return runHref(review.runId);
+		const workflow = workflowOf(review.runId);
+		return workflow ? workflowHref(workflow.id) : recorderHref('write', undefined, review.runId);
+	}
 </script>
 
 {#if reviews.current?.length}
