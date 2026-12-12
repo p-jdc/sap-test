@@ -96,7 +96,8 @@ test('every scenario file is valid and fits its setup', () => {
 			'transfer-car-queue',
 			'all-connections-lost',
 			'retrieval-ewm',
-			'ewm-restart'
+			'ewm-restart',
+			'acknowledgement-never-comes'
 		])
 	);
 	for (const s of scenarios) expect(validateScenario(s, setup), s.name).toEqual([]);

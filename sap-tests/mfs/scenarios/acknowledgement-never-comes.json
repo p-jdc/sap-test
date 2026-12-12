@@ -1,0 +1,73 @@
+{
+	"$schema": "../schemas/scenario.schema.json",
+	"title": "A task is never acknowledged",
+	"description": "Crane 1 takes its task but acknowledges neither it nor any resend. After the last repetition EWM counts the connection as broken, ends it, connects again and sends the task once more. The crane must recognise the task it already has, run it once and confirm it once.",
+	"setup": "sap-example",
+	"modes": ["demo"],
+	"steps": [
+		{
+			"title": "Crane 1 acknowledges none of the next four telegrams from EWM",
+			"faults": "SRM1",
+			"dropAcks": 4
+		},
+		{
+			"enter": "A"
+		},
+		{
+			"title": "Wait until EWM has ended the connection to crane 1 and sent the task again",
+			"wait": {
+				"event": {
+					"kind": "task-repeated",
+					"plc": "SRM1",
+					"hu": "A"
+				}
+			}
+		},
+		{
+			"wait": {
+				"hu": "A",
+				"at": "bin",
+				"ewm": "stored"
+			}
+		}
+	],
+	"expect": [
+		{
+			"hu": "A",
+			"at": "A1-*",
+			"ewm": "stored"
+		},
+		{
+			"event": {
+				"kind": "ewm-disconnected",
+				"plc": "SRM1"
+			},
+			"count": 1
+		},
+		{
+			"event": {
+				"kind": "task-taken",
+				"plc": "SRM1",
+				"hu": "A"
+			},
+			"count": 1
+		},
+		{
+			"event": {
+				"kind": "task-refused"
+			},
+			"count": 0
+		},
+		{
+			"telegram": {
+				"type": "WTCO",
+				"from": "SRM1",
+				"fields": {
+					"hu": "{A}",
+					"result": "OK"
+				}
+			},
+			"count": 1
+		}
+	]
+}

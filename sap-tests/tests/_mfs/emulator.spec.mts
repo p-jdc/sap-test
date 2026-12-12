@@ -316,6 +316,80 @@ test('EWM restart: a reset ends it at once and nothing of the old warehouse is s
 	);
 });
 
+test('no acknowledgement after every resend: EWM ends the connection, connects again and the task is run once', async ({
+	emulator,
+	ewm
+}) => {
+	emulator.setFaults('SRM1', { dropAcks: 1 + timing.maxResends });
+	emulator.enter('100036');
+
+	// The crane runs the task at once; EWM, without an acknowledgement, sends it three more times, ends the
+	// connection, connects again and sends it once more: the PLC knows it by then.
+	await eventually(emulator, () => expect(eventsOf(emulator, 'task-repeated')).toHaveLength(1));
+	await eventually(emulator, () => expect(ewm.hu('100036')?.status).toBe('stored'));
+	expect(eventsOf(emulator, 'ewm-disconnected', 'SRM1')).toHaveLength(1);
+	expect(eventsOf(emulator, 'ewm-connected', 'SRM1')).toHaveLength(2);
+	expect(eventsOf(emulator, 'task-taken', 'SRM1')).toHaveLength(1);
+	expect(eventsOf(emulator, 'task-repeated').map((event) => [event.plc, event.hu])).toEqual([
+		['SRM1', '100036']
+	]);
+	expect(eventsOf(emulator, 'task-refused')).toEqual([]);
+	const craneTasks = [...ewm.tasks.values()].filter((task) => task.plc === 'SRM1');
+	expect(craneTasks.map((task) => [task.status, task.lateConfirmations])).toEqual([
+		['confirmed', undefined]
+	]);
+});
+
+test('a task never acknowledged on the new connection either is given up: no second connection ends', async ({
+	emulator,
+	ewm
+}) => {
+	// Every sending on the first connection and every sending on the second stay without acknowledgement.
+	emulator.setFaults('SRM1', { dropAcks: 2 * (1 + timing.maxResends) });
+	emulator.enter('100037');
+
+	await eventually(emulator, () =>
+		expect(
+			emulator
+				.log()
+				.filter((entry) => entry.from === 'EWM1' && entry.to === 'SRM1' && entry.type === 'WT')
+		).toHaveLength(2 * (1 + timing.maxResends))
+	);
+	// The crane ran the task the first time and confirmed it: EWM has the HU stored all the same.
+	await eventually(emulator, () => expect(ewm.hu('100037')?.status).toBe('stored'));
+	// Long enough for the last resend's acknowledgement to be overdue.
+	await worldOf(emulator).clock.advance(10 * timing.ackTimeoutMs);
+	expect(eventsOf(emulator, 'ewm-disconnected', 'SRM1')).toHaveLength(1);
+	expect(connected(emulator, 'SRM1')).toBe(true);
+	expect(eventsOf(emulator, 'task-taken', 'SRM1')).toHaveLength(1);
+	expect(eventsOf(emulator, 'task-refused')).toEqual([]);
+});
+
+test('a reset drops what the simulated EWM still waits to have acknowledged: the next run is not disturbed', async ({
+	emulator,
+	ewm
+}) => {
+	emulator.setFaults('SRM1', { dropAcks: 1 + timing.maxResends });
+	emulator.enter('100038');
+	// The last try has gone out: its give-up is due, and with it the end of the connection.
+	await eventually(emulator, () =>
+		expect(
+			emulator
+				.log()
+				.filter((entry) => entry.from === 'EWM1' && entry.to === 'SRM1' && entry.type === 'WT')
+		).toHaveLength(1 + timing.maxResends)
+	);
+
+	// As at the start of a demo scenario.
+	emulator.reset();
+	ewm.reset();
+	emulator.enter('100039');
+	await eventually(emulator, () => expect(ewm.hu('100039')?.status).toBe('stored'));
+	await worldOf(emulator).clock.advance(10 * timing.ackTimeoutMs);
+	expect(eventsOf(emulator, 'ewm-disconnected')).toEqual([]);
+	expect(eventsOf(emulator, 'task-refused')).toEqual([]);
+});
+
 test('a task that ended with "bin occupied" can be given again under its number', async ({
 	emulator,
 	ewm

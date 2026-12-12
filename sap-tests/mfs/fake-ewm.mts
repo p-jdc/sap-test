@@ -2,7 +2,7 @@
 // in the simplest form: connects to each PLC channel, reacts to identification results, finds a bin, sends one
 // warehouse task per stage between communication points (like layout-oriented storage control) and moves on when
 // the PLC confirms. Real EWM replaces it; nothing here is meant to imitate EWM's Customizing or strategies.
-import { Channel, type ChannelTiming, type LogEntry } from './channel.mts';
+import { Channel, type ChannelTiming, type LogEntry, type Unacknowledged } from './channel.mts';
 import { realClock, type Clock, type Timer } from './clock.mts';
 import { tcpNetwork, type Connection, type Network } from './network.mts';
 import { craneBins, deviceFor, type LoadedSetup, type StackerCraneDef } from './setup.mts';
@@ -61,7 +61,7 @@ export class FakeEwm {
 	#noRead = 0;
 	#nextAisle = 0;
 	#log: (entry: LogEntry) => void;
-	#outbox = new Map<string, { type: string; fields: Fields }[]>();
+	#outbox = new Map<string, Unacknowledged[]>();
 	#timers = new Set<Timer>();
 	#clock: Clock;
 	#network: Network;
@@ -144,7 +144,8 @@ export class FakeEwm {
 		this.#channels.set(plc, channel);
 		const waiting = this.#outbox.get(plc) ?? [];
 		this.#outbox.delete(plc);
-		for (const { type, fields } of waiting) channel.send(type, fields);
+		for (const { type, fields, brokeConnection } of waiting)
+			channel.send(type, fields, { brokeConnection });
 	}
 
 	#reconnect(plc: string, port: number, host: string) {
@@ -202,6 +203,8 @@ export class FakeEwm {
 		// Telegrams of the warehouse that is gone must not reach the PLCs of the new one, and a restart under
 		// way ends now: the next scenario starts with EWM connecting, not away for the rest of an old step.
 		this.#outbox.clear();
+		for (const channel of this.#channels.values())
+			channel.dropOutstanding('the warehouse was reset');
 		this.#comeBack();
 		this.tasks.clear();
 		this.hus.clear();

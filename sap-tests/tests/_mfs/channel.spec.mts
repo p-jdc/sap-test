@@ -116,6 +116,29 @@ test('a telegram nobody acknowledged before the connection ended is handed back'
 	expect(plc.channel.open).toBe(false);
 });
 
+test('when the resends run out the connection is closed, and the telegram is handed back', async ({
+	pair
+}) => {
+	const { ewm, plc } = pair;
+	// The first sending and every resend stay without acknowledgement.
+	plc.channel.faults = { dropAcks: 1 + timing.maxResends };
+	ewm.channel.send('WT', task('9'));
+
+	await expect.poll(() => ewm.closedWith()).toBeDefined();
+	expect(ewm.closedWith()?.map((telegram) => [telegram.type, telegram.fields.tanum])).toEqual([
+		['WT', '9']
+	]);
+	expect(ewm.log.map((entry) => entry.note).filter(Boolean)).toEqual([
+		'resent (try 2): no acknowledgement',
+		'resent (try 3): no acknowledgement',
+		'resent (try 4): no acknowledgement',
+		'no acknowledgement after 4 tries: the connection counts as broken and is closed'
+	]);
+	// The other side sees the connection end, and ran the task once: the resends were repeats.
+	await expect.poll(() => plc.closedWith()).toBeDefined();
+	expect(plc.received.map((telegram) => Number(telegram.fields.tanum))).toEqual([9]);
+});
+
 const order = (hu: string) => ({ SOURCE: 'GR', DEST: 'IP', HUIDENT: hu });
 
 const rules = (...list: FaultRuleInput[]) => ({

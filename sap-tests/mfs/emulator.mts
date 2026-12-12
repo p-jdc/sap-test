@@ -212,7 +212,7 @@ interface PlcState {
 	port: number;
 	channel: Channel | undefined;
 	/** Telegrams for when EWM connects again. `ruled`: it went through the fault rules before, so not again. */
-	outbox: { type: string; fields: Fields; ruled?: boolean }[];
+	outbox: { type: string; fields: Fields; ruled?: boolean; brokeConnection?: true }[];
 	faults: ChannelFaults;
 }
 
@@ -378,8 +378,11 @@ export class Emulator {
 				});
 				state.channel.faults = state.faults;
 				this.#event('ewm-connected', `${plc.id}: EWM connected`, { plc: plc.id });
-				for (const { type, fields, ruled } of state.outbox.splice(0))
-					this.#sendOn(state.channel, plc.id, type, fields, { rules: !ruled });
+				for (const { type, fields, ruled, brokeConnection } of state.outbox.splice(0))
+					this.#sendOn(state.channel, plc.id, type, fields, {
+						rules: !ruled,
+						brokeConnection
+					});
 			};
 			state.listener = await this.#network.listen(port, this.#host, onConnection);
 			state.port = state.listener.port;
@@ -860,7 +863,7 @@ export class Emulator {
 		plcId: string,
 		type: string,
 		fields: Fields,
-		options?: { rules?: boolean }
+		options?: { rules?: boolean; brokeConnection?: boolean }
 	) {
 		try {
 			channel.send(type, fields, options);
