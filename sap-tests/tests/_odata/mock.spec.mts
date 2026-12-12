@@ -644,6 +644,72 @@ test('deliveries: refused as S/4HANA refuses them, and the order follows the del
 	expect((await status("/A_SalesOrder('1000001')")).OverallDeliveryStatus).toBe('A');
 });
 
+const GatewayErrorSchema = z.object({
+	error: z.object({ code: z.string(), message: z.object({ value: z.string() }) })
+});
+
+test('an entity it does not have is answered with 404 in SAP Gateway form', async () => {
+	const m = await mock();
+	const missing = await odata(m, "/ProductSet('NOPE')?$format=json");
+	expect(missing.status).toBe(404);
+	expect(missing.headers.get('content-type')).toContain('application/json');
+	const { error } = GatewayErrorSchema.parse(await missing.json());
+	expect(error.code).toBe('MOCK/404');
+	expect(error.message.value).toContain("ProductSet('NOPE')");
+	// Outside the services, the empty 404 stays.
+	const elsewhere = await fetch(`${m.odataUrl}/nothing/here`);
+	expect(elsewhere.status).toBe(404);
+	expect(await elsewhere.text()).toBe('');
+});
+
+test('products have an ETag: a change needs it in If-Match, and an outdated one is refused', async () => {
+	const m = await mock();
+	// OData V2 JSON holds an entity's ETag in `__metadata.etag`.
+	const METADATA = '__metadata';
+	const ProductSchema = z.object({
+		d: z.object({
+			[METADATA]: z.object({ etag: z.string() }),
+			// Edm.Decimal: a string as SAP sends it, a number after a change in the mock.
+			Price: z.coerce.number()
+		})
+	});
+	const read = async () =>
+		ProductSchema.parse(await (await odata(m, "/ProductSet('MK-1000')?$format=json")).json()).d;
+	const change = (price: string, ifMatch?: string) =>
+		odata(m, "/ProductSet('MK-1000')", {
+			method: 'PATCH',
+			headers: {
+				'content-type': 'application/json',
+				accept: 'application/json',
+				...(ifMatch ? { 'if-match': ifMatch } : {})
+			},
+			body: JSON.stringify({ Price: price })
+		});
+
+	const before = await read();
+	const etag = before[METADATA].etag;
+	expect(etag).toMatch(/^W\/"datetime'/);
+
+	const without = await change('1.00');
+	expect(without.status).toBe(428);
+	expect(GatewayErrorSchema.parse(await without.json()).error.code).toBe('MOCK/428');
+
+	// The mock answers a change with the changed entity (200), SAP Gateway with none (204).
+	expect((await change('2.00', etag)).ok).toBe(true);
+	const after = await read();
+	expect(after.Price).toBe(2);
+	expect(after[METADATA].etag).not.toBe(etag);
+
+	const outdated = await change('3.00', etag);
+	expect(outdated.status).toBe(412);
+	expect(GatewayErrorSchema.parse(await outdated.json()).error.code).toBe('MOCK/412');
+	expect((await read()).Price).toBe(2);
+
+	// "*" changes it whatever its ETag.
+	expect((await change('4.00', '*')).ok).toBe(true);
+	expect((await read()).Price).toBe(4);
+});
+
 test('a write without a body is answered, not crashed, and logged as it was sent', async () => {
 	const m = await mock();
 	const response = await odata(m, '/ProductSet', { method: 'POST' });

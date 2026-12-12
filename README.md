@@ -421,6 +421,11 @@ do and refuse:
 - Both entities carry an ETag on S/4HANA, which refuses a delete or a delivery action without
   `If-Match` (428). The mock hands out no ETag, but refuses the same requests without the header,
   so a test that forgets it fails on the mock too.
+- `ProductSet.js` (GWSAMPLE_BASIC) gives each product an ETag in `__metadata.etag`, from `ChangedAt`
+  as SAP Gateway does, and a new one with every change. A change without `If-Match` gets 428, one
+  with an outdated ETag 412; `If-Match: *` changes it anyway.
+- For every service, an entity the mock does not have is answered with 404 in SAP Gateway's error
+  format, as SAP sends it, not with an empty body.
 
 `bun run test:odata` tests the mock itself.
 

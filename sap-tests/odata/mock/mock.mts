@@ -301,10 +301,10 @@ function kept(bytes: Buffer): { text: string; cut: boolean } | undefined {
 }
 
 /** An error in the form SAP Gateway sends for OData V2 JSON, so clients show its message. */
-function gatewayError(message: string) {
+function gatewayError(message: string, code = 'MOCK/000') {
 	return {
 		error: {
-			code: 'MOCK/000',
+			code,
 			message: { lang: 'en', value: message },
 			innererror: { errordetails: [] }
 		}
@@ -443,6 +443,22 @@ export async function startOdataMock(options: OdataMockOptions = {}): Promise<Ru
 				return write(chunk);
 			};
 			response.end = (chunk?: unknown, second?: unknown, third?: unknown): ServerResponse => {
+				// The core answers an entity it does not have with an empty 404. SAP Gateway sends its error
+				// format, which clients and tests read the message from.
+				const empty =
+					chunk === undefined ||
+					isCallback(chunk) ||
+					chunk === '' ||
+					(Buffer.isBuffer(chunk) && chunk.length === 0);
+				if (empty && service && response.statusCode === 404 && !response.headersSent) {
+					const text = JSON.stringify(
+						gatewayError(`Resource not found for the segment ${pathname}`, 'MOCK/404')
+					);
+					response.removeHeader('content-length');
+					response.setHeader('content-type', 'application/json');
+					keep(text, 'utf8');
+					return isCallback(chunk) ? end(text, chunk) : end(text);
+				}
 				if (isCallback(chunk)) return end(chunk);
 				keep(chunk, second);
 				if (isEncoding(second)) return end(chunk, second, isCallback(third) ? third : undefined);

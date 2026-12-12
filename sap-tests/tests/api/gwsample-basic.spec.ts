@@ -2,17 +2,11 @@
 // OData tests against the SAP Gateway sample service GWSAMPLE_BASIC, which ships with every ABAP
 // system (activate it in /IWFND/MAINT_SERVICE). No browser: the requests go straight to the
 // service through the typed client in odata/clients.
-import { randomBytes } from 'node:crypto';
 import { BigNumber } from 'bignumber.js';
 import { test, expect } from '../../sap-plugin/odata';
+import { newProductId } from '../../helpers/products';
 
 const CATEGORY = 'Notebooks';
-
-/**
- * A product ID nobody else uses. ProductID allows 10 characters, too few for the time and a random
- * part, so it is all random: tests that start in the same millisecond still get different ones.
- */
-const newProductId = () => `PW${randomBytes(4).toString('hex').toUpperCase()}`;
 
 test('reads products of one category with a typed filter', async ({ sapApi, gwsample }) => {
 	const { productSetApi: products } = gwsample;
