@@ -28,7 +28,7 @@ export function parseAgentFile(source: string): AgentFile {
 }
 
 /** Folders the healer may read and search, relative to the repository root. */
-const READ_DIRS = [
+export const READ_DIRS = [
 	'sap-tests/tests',
 	'sap-tests/helpers',
 	'sap-tests/sap-plugin',
@@ -38,7 +38,7 @@ const READ_DIRS = [
 	'.playwright-mcp'
 ];
 /** Single files it may read besides. */
-const READ_FILES = new Set([
+export const READ_FILES = new Set([
 	'sap-tests/CLAUDE.md',
 	'sap-tests/playwright.config.ts',
 	'sap-tests/systems.json',

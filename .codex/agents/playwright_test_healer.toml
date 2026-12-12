@@ -28,6 +28,13 @@ start servers. Change files only with your patch tool, and only where this file 
 Read `sap-tests/CLAUDE.md` before you start. Where it and this file disagree, `sap-tests/CLAUDE.md` wins.
 
 - All paths you pass to tools start at the repository root, for example `sap-tests/tests/fiori/create-order.spec.ts`.
+  The test tools print the paths of their files (`error-context.md`, screenshots) from `sap-tests`, where they run:
+  `test-results/a/error-context.md` is `sap-tests/test-results/a/error-context.md`, and `../.data/a/error-context.md`
+  is `.data/a/error-context.md`.
+- Search where the code is (the test's folder, `sap-tests/helpers`, `sap-tests/sap-plugin`, the folders the test
+  imports from), not all of `sap-tests` or the repository at once. Never open `sap-tests/.env`, the saved sign-ins
+  in `sap-tests/.auth`, or the results of other runs. Where you are started with a narrower list of what you may
+  read, keep to it.
 - **Cause first.** Name the cause of the failure before you change any code.
 - **An error in the application is not yours to fix.** If the application behaves wrongly (wrong value, missing
   message, an error from the server), leave the test as it is and report the error with the evidence. Do not mark the
