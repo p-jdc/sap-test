@@ -82,7 +82,7 @@
 		"@sap-cloud-sdk/generator": "4.10.0",
 		"@sap-cloud-sdk/odata-v2": "4.10.0",
 		"@sap-ux/fe-mockserver-core": "1.8.0",
-		"@sveltejs/adapter-bun": "1.0.2",
+		"@sveltejs/adapter-bun": "1.0.3",
 		"@sveltejs/kit": "^3.5.2",
 		"@sveltejs/vite-plugin-svelte": "^7.3.3",
 		"@types/node": "^22.20.8",
@@ -122,6 +122,6 @@
 		"qs": "6.17.1"
 	},
 	"patchedDependencies": {
-		"@sveltejs/adapter-bun@1.0.2": "patches/@sveltejs%2Fadapter-bun@1.0.2.patch"
+		"@sveltejs/adapter-bun@1.0.3": "patches/@sveltejs%2Fadapter-bun@1.0.3.patch"
 	}
 }
