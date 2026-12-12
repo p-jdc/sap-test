@@ -1082,8 +1082,10 @@ report (the cause, test or application, what it changed) and a diff of every fil
   headers (`Cookie`, `Set-Cookie`, `Authorization`, `X-CSRF-Token`) and SAP's session cookies
   (`MYSAPSSO2`, `SAP_SESSIONID_…`). What the built-in tools return is masked the same way, and a
   failure of that masking blocks the result. The mask also ends a wait for a text
-  (`browser_wait_for`) after 30 seconds with an error: the server itself waits without a limit, and
-  a text that never appears left a session stuck until it was stopped. A request
+  (`browser_wait_for`) and a script in the page (`browser_evaluate`) after 30 seconds with an
+  error: the server itself lets both run without a limit, and a text that never appears, or a
+  script that awaits something that never comes, left a session stuck until it was stopped (the
+  healer benchmark's step-order case once ran into the 20-minute limit this way). A request
   of the browser's network list can be read only for its response, not for the headers and body
   it sent. Other encodings of a password (Base64 in a hand-made header, for example) are not
   caught.

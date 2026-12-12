@@ -310,7 +310,8 @@ if (import.meta.main) {
 		env,
 		cwd: HEALER_CWD || process.cwd()
 	});
-	// A wait for a text that the server leaves unanswered is answered here (wait-limit.ts).
+	// A wait for a text or a script in the page that the server leaves unanswered is answered here
+	// (wait-limit.ts).
 	const limit = waitLimit((answer) => {
 		process.stdout.write(`${mask.line(answer)}\n`);
 	});
