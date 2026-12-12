@@ -253,6 +253,32 @@ deleted. It has not run on an SAP system yet. What drafts look like without a sy
 when leaving with changes, resuming, discarding) is tested on SAP's public demo app
 (`tests/fiori/demokit/product-drafts.spec.ts`).
 
+#### User formats
+
+SAP shows and reads dates and numbers in the format each user has in SU01 (Defaults: date format,
+decimal notation), in WebGUI as in Fiori, which gets them from the launchpad. A test that types or
+expects such a value writes it with `page.userFormats()`, not in a format of its own, so it holds
+for every test user:
+
+```ts
+const formats = await page.userFormats();
+formats.date('2031-03-17'); // "17.03.2031" with date format 1, "03/17/2031" with 2
+formats.number('1234.5', 2); // "1.234,50" with decimal notation " ", "1,234.50" with "X"
+formats.amount(netAmount, 'JPY'); // with the places of the currency: "1.234"
+```
+
+The settings come from the launchpad's start-up service (`/sap/bc/ui2/start_up`), asked with the
+page's session, so as the user the page is signed in as; the system needs the launchpad running.
+The date formats of other calendars (7 to C: Japanese, Islamic, Iranian) and numbers below zero
+are refused with an error, because WebGUI and UI5 write them differently. The places of a currency
+are those of ISO 4217, which SAP's table TCURX follows for most currencies.
+`tests/webgui/user-formats-sales-order.spec.ts` checks VA02 with the user's formats: the customer
+reference date and the net value of an order it creates, and a date typed in the user's format,
+saved and read back over the API. It has not run on an SAP system yet. One test user checks one
+format: to check more, give the test users different formats in SU01. How UI5 writes each format
+the launchpad hands over is tested on SAP's public demo app
+(`tests/fiori/demokit/user-formats.spec.ts`), which runs without a system.
+
 ## What the app does
 
 The app speaks plain language by default, so people who do not write tests can run them and read
