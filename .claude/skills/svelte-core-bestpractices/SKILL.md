@@ -78,7 +78,7 @@ that is what `$derived` is for. Writing state inside an effect is the single mos
 
 ## Context
 
-- `createContext<T>()` (Svelte 5.40+; our `package.json` floor is `^5.57.3`, so it is available)
+- `createContext<T>()` (Svelte 5.40+; our `package.json` floor is above that, so it is available)
   over the `setContext`/`getContext` pair.
   It returns `[get, set, has]`, is typed at the call site, and needs no string key.
 - Both `get` and `set` must run during component initialization.

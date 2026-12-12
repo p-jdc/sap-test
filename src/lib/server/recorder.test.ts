@@ -269,6 +269,20 @@ process.stderr.write('a warning without newline');
 if (mode === 'save')
 	writeFileSync(args[args.indexOf('-o') + 1], "import { test } from '@playwright/test';\n");
 if (mode === 'password') withPassword();
+// What the Playwright-SAP recorder writes for a UI5 control on a page of a WebGUI recording.
+if (mode === 'locate-ui5')
+	writeFileSync(
+		output,
+		[
+			"import { test, expect } from '@playwright/test';",
+			'',
+			"test('test', async ({ page }) => {",
+			"\tawait page.locateSID('wnd[0]/tbar[0]/okcd').fill('VA01');",
+			"\tawait page.locateUI5('//ShellBar//Button').click();",
+			'});',
+			''
+		].join('\n')
+	);
 if (mode === 'stuck' || mode === 'hang' || mode === 'late' || mode === 'late-password')
 	setInterval(() => {}, 1000);
 `;
@@ -287,7 +301,7 @@ writeFileSync(args[1], "import { test } from '../../sap-plugin';\n");
 type Recorder = Awaited<ReturnType<typeof recorderWith>>['recorder'];
 
 async function installedRecorder(
-	mode: 'save' | 'empty' | 'hang' | 'stuck' | 'late' | 'password' | 'late-password'
+	mode: 'save' | 'empty' | 'hang' | 'stuck' | 'late' | 'password' | 'late-password' | 'locate-ui5'
 ) {
 	const made = await recorderWith(SAP);
 	const pkg = join(made.packages, 'playwright-sap-recorder');
@@ -330,6 +344,24 @@ describe('startRecording', RECORDING, () => {
 		const fiori = await recorder.startRecording({ folder: 'fiori', name: 'x' });
 		expect(JSON.stringify(fiori)).toContain('The UI5 recorder is missing');
 		expect(recorder.recorderState().status).toBe('idle');
+	});
+
+	test('saves a locateUI5 step as a comment and says so in the log', async () => {
+		const { dir, recorder } = await installedRecorder('locate-ui5');
+		await recorder.startRecording({ folder: 'webgui', name: 'x' });
+		const state = await stateWhen(recorder, ended);
+		expect(state.status).toBe('saved');
+		expect(state.log.at(-2)).toContain('1 recorded step was left out of the test');
+		expect(readFileSync(join(dir, 'tests/webgui/x.spec.ts'), 'utf8').split('\n')).toEqual([
+			"import { test, expect } from '../../sap-plugin';",
+			'',
+			"test('test', async ({ page }) => {",
+			"\tawait page.locateSID('wnd[0]/tbar[0]/okcd').fill('VA01');",
+			'\t// FIXME: this step was recorded with locateUI5, a locator the SAP plugin no longer has. Write it with getByRoleUI5 or locateUI5Control, or record it again as a Fiori test.',
+			"\t// await page.locateUI5('//ShellBar//Button').click();",
+			'});',
+			''
+		]);
 	});
 
 	test('records into the surface folder and points the saved spec at the plugin', async () => {
@@ -777,6 +809,146 @@ describe('withoutTypedPasswords, beyond English and German and beyond whole text
 				`\tawait page.goto('https://sap.example.com/?next=***');\n` +
 				`\tawait expect(page).toHaveURL(/password'reset/);\n`
 		);
+	});
+});
+
+describe('withoutLocateUI5', () => {
+	test('turns a step on locateUI5 into a comment under a FIXME and keeps the others', async () => {
+		const { recorder } = await recorderWith(SAP);
+		const spec = [
+			"test('test', async ({ page }) => {",
+			"  await page.locateSID('wnd[0]/tbar[0]/okcd').fill('VA01');",
+			"  await page.locateUI5('//ShellBar//Button').click();",
+			'  await expect(',
+			"    page.locateUI5('//ToolPage//SideNavigation')",
+			'  ).toBeVisible();',
+			"  await page.locateUI5('//X').click({",
+			"    button: 'right'",
+			'  });',
+			"  await page.locateSID('wnd[0]/tbar[1]/btn[8]').click();",
+			'});'
+		].join('\n');
+		const fixme =
+			'  // FIXME: this step was recorded with locateUI5, a locator the SAP plugin no longer has. Write it with getByRoleUI5 or locateUI5Control, or record it again as a Fiori test.';
+		expect(recorder.withoutLocateUI5(spec)).toBe(
+			[
+				"test('test', async ({ page }) => {",
+				"  await page.locateSID('wnd[0]/tbar[0]/okcd').fill('VA01');",
+				fixme,
+				"  // await page.locateUI5('//ShellBar//Button').click();",
+				fixme,
+				'  // await expect(',
+				"  //   page.locateUI5('//ToolPage//SideNavigation')",
+				'  // ).toBeVisible();',
+				fixme,
+				"  // await page.locateUI5('//X').click({",
+				"  //   button: 'right'",
+				'  // });',
+				"  await page.locateSID('wnd[0]/tbar[1]/btn[8]').click();",
+				'});'
+			].join('\n')
+		);
+	});
+
+	test('leaves a spec without locateUI5, and one already rewritten, as it is', async () => {
+		const { recorder } = await recorderWith(SAP);
+		const spec = "  await page.locateUI5Control({ id: 'a' }).click();\n";
+		expect(recorder.withoutLocateUI5(spec)).toBe(spec);
+		const once = recorder.withoutLocateUI5("  await page.locateUI5('//A').click();\n");
+		expect(recorder.withoutLocateUI5(once)).toBe(once);
+	});
+});
+
+/** A recorded step on a locateUI5 field whose typed text holds `between` and then code. */
+const TYPED_STEP = "await page.locateUI5('//Input').fill('x|globalThis.RAN = 1; //');";
+const typedWith = (between: string) => TYPED_STEP.replace('|', between);
+
+describe('withoutLocateUI5 and line breaks other than a newline', () => {
+	const FIXME =
+		'// FIXME: this step was recorded with locateUI5, a locator the SAP plugin no longer has. Write it with getByRoleUI5 or locateUI5Control, or record it again as a Fiori test.';
+
+	test.each([
+		['U+2028', '\u2028', String.raw`\u2028`],
+		['U+2029', '\u2029', String.raw`\u2029`]
+	])('%s in a typed text does not end the comment', async (_name, separator, escaped) => {
+		const { recorder } = await recorderWith(SAP);
+		const without = recorder.withoutLocateUI5(`${typedWith(separator)}\nawait page.click('b');\n`);
+		expect(without).toBe(`${FIXME}\n// ${typedWith(escaped)}\nawait page.click('b');\n`);
+	});
+
+	test('one in an earlier step does not move the comment to another step', async () => {
+		const { recorder } = await recorderWith(SAP);
+		const earlier = "await page.fill('a', 'x\u2028y');";
+		expect(
+			recorder.withoutLocateUI5(
+				`${earlier}\nawait page.locateUI5('//A').click();\nawait page.click('b');\n`
+			)
+		).toBe(
+			`${earlier}\n${FIXME}\n// await page.locateUI5('//A').click();\nawait page.click('b');\n`
+		);
+	});
+
+	test('a statement around another one is one comment, and a second statement on the line stays', async () => {
+		const { recorder } = await recorderWith(SAP);
+		expect(
+			recorder.withoutLocateUI5(
+				[
+					"if (await page.locateUI5('//A').isVisible()) {",
+					"  await page.locateUI5('//A').click();",
+					'}',
+					"await page.locateUI5('//B').click(); await page.click('c');",
+					''
+				].join('\n')
+			)
+		).toBe(
+			[
+				FIXME,
+				"// if (await page.locateUI5('//A').isVisible()) {",
+				"//   await page.locateUI5('//A').click();",
+				'// }',
+				FIXME,
+				"// await page.locateUI5('//B').click();",
+				" await page.click('c');",
+				''
+			].join('\n')
+		);
+	});
+
+	test('takes the fillSecret import with it when its only step became a comment', async () => {
+		const { recorder } = await recorderWith(SAP);
+		const typed = recorder.withoutTypedPasswords(
+			"import { test } from '@playwright/test';\nawait page.locateUI5('//Input[@type=\"password\"]').fill('x');\n"
+		);
+		expect(typed).toContain('import { test, fillSecret } from');
+		const without = recorder.withoutLocateUI5(typed);
+		expect(without).toContain("import { test } from '@playwright/test';");
+		expect(without).not.toMatch(/^await fillSecret/m);
+	});
+});
+
+describe('withoutTypedPasswords and line breaks other than a newline', () => {
+	test('U+2028 in the name of a field does not end the comment with its step', async () => {
+		const { recorder } = await recorderWith(SAP);
+		const without = recorder.withoutTypedPasswords(
+			"\tawait page.getByLabel('Password\u2028globalThis.RAN = 1; //').fill('x');\n"
+		);
+		expect(without).not.toContain('\u2028');
+		expect(without).toContain(String.raw`getByLabel('Password\u2028globalThis.RAN = 1; //')`);
+	});
+});
+
+describe('locateUI5Note', () => {
+	test('says how many steps were left out, and nothing when none was', async () => {
+		const { recorder } = await recorderWith(SAP);
+		const one = "  await page.locateUI5('//A').click();\n";
+		const kept = "  await page.locateSID('wnd[0]').click();\n";
+		expect(recorder.locateUI5Note(kept, recorder.withoutLocateUI5(kept))).toEqual([]);
+		expect(recorder.locateUI5Note(one, recorder.withoutLocateUI5(one))).toEqual([
+			expect.stringContaining('1 recorded step was left out of the test')
+		]);
+		expect(recorder.locateUI5Note(one + one, recorder.withoutLocateUI5(one + one))).toEqual([
+			expect.stringContaining('2 recorded steps were left out of the test')
+		]);
 	});
 });
 

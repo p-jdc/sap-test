@@ -1,3 +1,4 @@
+import ts from 'typescript';
 import { z } from 'zod';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -391,7 +392,7 @@ export function withoutTypedPasswords(source: string, secrets: string[] = []): s
 				: 'a password of the settings was typed into this field, which is not named like a password field, and was not recorded';
 			return [
 				`${indent}// FIXME: ${why}. If it is a password field, use the next line and set ${PASSWORD_VARIABLE}; if not, type its value with fill().`,
-				`${indent}// ${step}`
+				`${indent}// ${commentText(step)}`
 			].join('\n');
 		}
 	);
@@ -569,6 +570,95 @@ const RECORDING_LIMIT_MS = 60 * 60_000;
  * same. Not a `.spec.ts`: no test run picks up a half-written recording.
  */
 const recordingFile = (file: string) => file.replace(/\.spec\.ts$/, '.recording.ts');
+
+const LOCATE_UI5 = '.locateUI5(';
+
+/**
+ * `code` as the text of `//` comments, one per `\n` line. U+2028, U+2029 and a lone `\r` also end
+ * a line comment: a typed text that holds one would leave what follows it as code. They are
+ * written as escapes, which mean the same inside the text.
+ */
+function commentText(code: string): string {
+	return code
+		.replaceAll('\u2028', String.raw`\u2028`)
+		.replaceAll('\u2029', String.raw`\u2029`)
+		.replaceAll(/\r(?!\n)/g, String.raw`\r`);
+}
+const LOCATE_UI5_FIXME =
+	'FIXME: this step was recorded with locateUI5, a locator the SAP plugin no longer has. Write it with getByRoleUI5 or locateUI5Control, or record it again as a Fiori test.';
+
+/**
+ * The Playwright-SAP recorder, which records WebGUI, proposes `locateUI5('<xpath>')` on a page
+ * where UI5 is loaded (a transaction opened from the launchpad). sap-plugin has no such locator
+ * any more, so a step with it could not run. Returns the spec with each statement that calls it
+ * as a comment, all its lines, under a FIXME that says what to write instead.
+ */
+export function withoutLocateUI5(source: string): string {
+	if (!source.includes(LOCATE_UI5)) return source;
+	const sf = ts.createSourceFile('recording.ts', source, ts.ScriptTarget.Latest, true);
+	/**
+	 * Where each statement that calls locateUI5 starts and ends, as positions in the text. Not as
+	 * lines: TypeScript also counts U+2028, U+2029 and a lone `\r` as line breaks, `split('\n')`
+	 * does not, and a typed text may hold one.
+	 */
+	const found = new Map<number, number>();
+	const visit = (node: ts.Node, around?: ts.Node) => {
+		// The innermost statement that stands in a block: the step, not the test around it.
+		const statement =
+			ts.isStatement(node) && (ts.isBlock(node.parent) || ts.isSourceFile(node.parent))
+				? node
+				: around;
+		if (
+			statement &&
+			ts.isCallExpression(node) &&
+			ts.isPropertyAccessExpression(node.expression) &&
+			node.expression.name.text === 'locateUI5'
+		) {
+			found.set(statement.getStart(sf), statement.getEnd());
+		}
+		ts.forEachChild(node, (child) => {
+			visit(child, statement);
+		});
+	};
+	visit(sf);
+	let out = '';
+	let at = 0;
+	for (const [start, end] of [...found].toSorted((a, b) => a[0] - b[0])) {
+		// A statement inside one that is already a comment (the body of an `if`) went with it.
+		if (start < at) continue;
+		const lineStart = Math.max(source.lastIndexOf('\n', start - 1) + 1, at);
+		const before = source.slice(lineStart, start);
+		// Code before the statement on its line stays as it is; the comment starts after it.
+		const from = before.trim() ? start : lineStart;
+		const indent = before.trim() ? '' : before;
+		const commented = commentText(source.slice(from, end))
+			.split('\n')
+			.map(
+				(line) =>
+					`${indent}// ${line.startsWith(indent) ? line.slice(indent.length) : line.trimStart()}`
+			);
+		out += `${source.slice(at, from)}${indent}// ${LOCATE_UI5_FIXME}\n${commented.join('\n')}`;
+		// What follows on the same line is another statement: it keeps a line of its own.
+		const lineEnd = source.indexOf('\n', end);
+		if (source.slice(end, lineEnd === -1 ? source.length : lineEnd).trim()) out += `\n${indent}`;
+		at = end;
+	}
+	out += source.slice(at);
+	// A fillSecret step on such a locator is a comment now; an import nothing uses fails the lint.
+	if (/^[ \t]*await fillSecret\(/m.test(out)) return out;
+	return out.replace(FIRST_IMPORT, (line: string) =>
+		line.replace(/,\s*fillSecret\b|\bfillSecret\s*,\s*/, '')
+	);
+}
+
+/** What the log says when `withoutLocateUI5` left steps out of a recording: how many, and where to look. */
+export function locateUI5Note(before: string, after: string): string[] {
+	if (before === after) return [];
+	const left = after.split('\n').filter((line) => line.includes(LOCATE_UI5_FIXME)).length;
+	return [
+		`${left} recorded ${left === 1 ? 'step was' : 'steps were'} left out of the test, because the recorder wrote ${left === 1 ? 'it' : 'them'} with locateUI5, which the SAP plugin no longer has: see the FIXME ${left === 1 ? 'comment' : 'comments'} in the test and write ${left === 1 ? 'it' : 'them'} again. Until then the test may fail at a later step or check less than was recorded.`
+	];
+}
 
 /** A recording as the app keeps it: without the path of a saved session and without typed passwords. */
 const cleaned = (recorded: string, passwords: string[]) =>
@@ -802,11 +892,15 @@ export async function startRecording(
 		let spec: string | undefined;
 		try {
 			const recorded = readFileSync(recordingFull, 'utf8');
-			spec = withPluginImport(cleaned(recorded, passwords), full);
+			// Passwords first: a step that becomes a comment is no longer looked at for one.
+			const clean = cleaned(recorded, passwords);
+			const runnable = withoutLocateUI5(clean);
+			spec = withPluginImport(runnable, full);
 			const savedAs = saveNew(file, spec);
 			rmSync(recordingFull, { force: true });
 			const notes = [
 				...typedNote(target.recorder, spec),
+				...locateUI5Note(clean, runnable),
 				...(savedAs === file
 					? []
 					: [`${file} appeared during the recording and was left as it is.`]),

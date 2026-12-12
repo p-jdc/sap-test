@@ -101,7 +101,6 @@ export function kindLabel(surface: Surface, systemTitle?: string, lang: Lang = '
 /** What the recorder records: the app's kind of page. */
 export const LOCATOR_LABEL: Record<LocatorKind, string> = {
 	ui5: 'UI5',
-	'ui5-xpath': 'UI5 XPath',
 	sid: 'SID',
 	'sid-path': 'SID path',
 	role: 'Role',

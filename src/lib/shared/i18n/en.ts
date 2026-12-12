@@ -1813,8 +1813,8 @@ export const en = {
 		'no-fixed-wait': 'Fixed wait. Wait for a control or status message instead.',
 		'no-css-xpath': (selector: string) =>
 			`${selector.toUpperCase()} selector on an SAP screen. Use getByRoleUI5 / getByRoleSID / locateSID.`,
-		'prefer-role-ui5':
-			'Path through the UI5 control tree. Prefer getByRoleUI5 where a property identifies the control.',
+		'no-locate-ui5':
+			'locateUI5 is no longer part of the SAP plugin. Use getByRoleUI5 or locateUI5Control.',
 		'avoid-nth': '.nth() only when no property identifies the control uniquely.',
 		'prefer-sap-locator': 'Standard locator on an SAP screen. Prefer the SAP locator or a helper.',
 		'no-literal-secret': 'Password typed as a literal. Read it from .env.',

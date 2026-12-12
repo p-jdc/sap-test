@@ -148,7 +148,47 @@ test('recorded', async ({ page }) => {
 		expect(describeStep(must(steps[3]))).toBe('Check that the “Changes discarded” alert is shown');
 	});
 
-	test('reads the methods the SAP plugin adds: UI5 wait, model reads and locateUI5', () => {
+	test('reports a step on locateUI5, which the SAP plugin no longer has', () => {
+		const spec = parseSpec(
+			'webgui/left.spec.ts',
+			`test('t', async ({ page }) => {
+	await page.locateUI5('//ToolPage//SideNavigation').click();
+	await page.getByRoleSID('GuiButton', { name: 'Save' }).click(); // not .locateUI5('//A')
+	await expect(
+		page.locateUI5('//ToolPage//SideNavigation')
+	).toBeVisible();
+	const nav = page.locateUI5('//A');
+	await nav.click();
+	await expect(page.getByRoleSID('GuiStatusbar')).toHaveText('.locateUI5(');
+});`
+		);
+		const t = must(spec.tests[0]);
+		expect(t.issues.map((i) => [i.rule, i.severity, i.line])).toEqual([
+			['no-locate-ui5', 'error', 2],
+			['no-locate-ui5', 'error', 4],
+			['no-locate-ui5', 'error', 8]
+		]);
+	});
+
+	test('a constant that held a locateUI5 locator says nothing about the same name elsewhere', () => {
+		const spec = parseSpec(
+			'webgui/names.spec.ts',
+			`test('a', async ({ page }) => {
+	const row = page.locateUI5('//A');
+	await row.click();
+	await expect(page.getByRoleSID('GuiStatusbar')).toBeVisible();
+});
+test('b', async ({ page }) => {
+	const row = page.getByRoleSID('GuiButton', { name: 'Save' });
+	await row.click();
+	await expect(page.getByRoleSID('GuiStatusbar')).toHaveText(data.row);
+});`
+		);
+		expect(must(spec.tests[0]).issues.map((i) => [i.rule, i.line])).toEqual([['no-locate-ui5', 3]]);
+		expect(must(spec.tests[1]).issues).toEqual([]);
+	});
+
+	test('reads the methods the SAP plugin adds: UI5 wait and model reads', () => {
 		const spec = parseSpec(
 			'fiori/model.spec.ts',
 			`test('t', async ({ page }) => {
@@ -157,7 +197,6 @@ test('recorded', async ({ page }) => {
 	const rows = await page.ui5BoundData(table);
 	const name = await page.ui5ModelProperty(page.getByRoleUI5('Input', { label: 'Name' }), 'Name');
 	expect(rows.length).toBeGreaterThan(0);
-	await expect(page.locateUI5('//ToolPage//SideNavigation')).toHaveCount(1);
 });`
 		);
 		const t = must(spec.tests[0]);
@@ -165,10 +204,9 @@ test('recorded', async ({ page }) => {
 			['wait', 'waitForUI5', undefined],
 			['other', 'ui5BoundData', 'other'],
 			['other', 'ui5ModelProperty', 'ui5'],
-			['assert', 'toBeGreaterThan', 'other'],
-			['assert', 'toHaveCount', 'ui5-xpath']
+			['assert', 'toBeGreaterThan', 'other']
 		]);
-		expect(t.issues.map((i) => [i.rule, i.severity])).toEqual([['prefer-role-ui5', 'info']]);
+		expect(t.issues).toEqual([]);
 	});
 
 	test('reads requests to an SAP service and files such a test under API', () => {

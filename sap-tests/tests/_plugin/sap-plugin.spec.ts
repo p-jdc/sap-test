@@ -53,15 +53,6 @@ test('ui5role: several properties in one call must all match', async ({ page }) 
 	await expect(page.getByRoleUI5('Input', { value: 'John', type: 'Email' })).toHaveCount(0);
 });
 
-test('ui5xpath: locateUI5 finds a control by its path in the UI5 control tree', async ({
-	page
-}) => {
-	await page.goto(TOOL_PAGE);
-	await expect(page.getByRoleUI5('Title', { text: 'Customer Overview' })).toBeVisible();
-	await expect(page.locateUI5('//ToolPage//SideNavigation')).toHaveCount(1);
-	await expect(page.locateUI5('//ToolPage//NoSuchControl')).toHaveCount(0);
-});
-
 test('ui5role: a page without UI5 reports that clearly', async ({ page }) => {
 	await page.setContent('<button>Plain</button>');
 	await expect(
@@ -202,7 +193,6 @@ test('ui5role: a locator chained on another one stays inside it', async ({ page 
 	const inRow = onPage / (await rows.count());
 	expect(onPage).toBeGreaterThan(inRow);
 	await expect(rows.first().getByRoleUI5('ObjectNumber')).toHaveCount(inRow);
-	await expect(rows.first().locateUI5('//ObjectNumber')).toHaveCount(inRow);
 	await expect(rows.first().locateUI5Control({ controlType: 'sap.m.ObjectNumber' })).toHaveCount(
 		inRow
 	);

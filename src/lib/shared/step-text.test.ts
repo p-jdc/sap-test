@@ -89,8 +89,7 @@ test.each<[LocatorInfo, string | undefined]>([
 		'the “Show Value Help” icon of the “Order Type” field'
 	],
 	[loc('css', `locator('#__button3-inner')`), undefined],
-	[loc('sid-path', `locateSID('wnd[0]/tbar[1]/btn[8]')`), undefined],
-	[loc('ui5-xpath', `locateUI5('//ToolPage//SideNavigation')`), undefined]
+	[loc('sid-path', `locateSID('wnd[0]/tbar[1]/btn[8]')`), undefined]
 ])('names the target of %o', (locator, expected) => {
 	expect(targetText(locator)).toBe(expected);
 });
