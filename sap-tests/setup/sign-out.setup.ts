@@ -27,7 +27,7 @@ teardown.use({ trace: 'off', video: 'off', screenshot: 'off' });
  */
 async function endSession(page: Page, system: SignInSystem, key: string, who: string) {
 	if (!ownsSession(key)) {
-		console.warn(`Left the saved session of ${who} alone: another test run has signed in since.`);
+		console.warn(`Left the saved session ${who} alone: another test run has signed in since.`);
 		return;
 	}
 	try {

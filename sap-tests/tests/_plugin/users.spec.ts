@@ -233,6 +233,8 @@ test('chooseUser: a session an earlier run left counts for nothing once the user
 	const names = ['SAP_URL', 'SAP_SALES_1_USERNAME', 'SAP_SALES_1_PASSWORD'];
 	const before = names.map((name) => process.env[name]);
 	try {
+		// Creates the folder too: this test may run alone, in a checkout without one.
+		clearSession(key);
 		writeFileSync(sessionFile(key), JSON.stringify({ cookies: [{ name: 'SAP' }], origins: [] }));
 		for (const name of names) delete process.env[name];
 		expect(chooseUser(own, { role: 'sales' }, { exclude: ['sales-2'] })).toEqual({
