@@ -49,7 +49,7 @@ export const nameRun = command(
 		note: z.string().max(RUN_NOTE_MAX)
 	}),
 	async ({ id, ...label }) => {
-		if (!labelRun(id, label)) error(404, 'This result no longer exists.');
+		if (!labelRun(id, label)) error(404, texts(requestLang()).server.commands.resultGone);
 		await recordActivity('Named a run', id);
 		await getRuns().refresh();
 		await getRun(id).refresh();

@@ -11,6 +11,10 @@ import { cap, ended, targetEn, valueEn, type Target, type Value } from './gramma
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** A process, or one of its steps, that tests are linked to: "the step "Check" of the process "Order"". */
+/** What to tell a person who signs in through their company's sign-in page, not with a password. */
+const SSO_HINT =
+	'Where the workspace signs people in through single sign-on, the API needs a technical user with the API Edition licence and its own Signavio password.';
+
 const linkedTo = (about: LinkAbout) =>
 	about.step === undefined
 		? `the process "${about.process}"`
@@ -1425,7 +1429,190 @@ export const en = {
 		},
 		auth: {
 			inviteUsed: 'This invite was used already.',
-			recoveryUsed: 'This recovery link was used already.'
+			recoveryUsed: 'This recovery link was used already.',
+			signInOff: 'Sign-in is off.',
+			inviteGone: 'This invite was used, has expired or was revoked already.',
+			noPerson: 'No such person.',
+			adminOnly: 'Only an admin can do this.',
+			linkInvalid: 'This link is not valid (any more). Ask an admin for an invite.',
+			namesFixed: 'Names cannot be changed.',
+			freshForPasskey: 'Sign in again to add a passkey.',
+			freshForAdminInvite: 'Sign in again to invite an admin.',
+			usePeople: 'Use the People settings.',
+			roleValues: 'The role is admin or member.',
+			lastAdminRole: 'The last admin keeps the role.',
+			lastAdminAccess: 'The last admin keeps the access.'
+		},
+		commands: {
+			resultGone: 'This result no longer exists.',
+			nothingWaiting: 'Nothing of this is waiting to be read.',
+			onlyStarter: (name: string | undefined): string =>
+				`Only ${name ?? 'who started it'} or an admin can stop this recording.`,
+			couldNotSave: (name: string, reason: string) => `Could not save ${name}: ${reason}`,
+			couldNotRemove: (name: string, reason: string) => `Could not remove ${name}: ${reason}`
+		},
+		octane: {
+			signIn: 'Signing in to Octane',
+			signOut: 'Signing out',
+			search: 'Searching Octane',
+			readTests: 'Reading the tests',
+			readSteps: (id: string) => `Reading the steps of test ${id}`,
+			tooLarge: (what: string, mb: number) =>
+				`${what}: Octane's answer is larger than ${mb} MB and was not read.`,
+			keyRefused: (what: string) =>
+				`${what}: Octane did not accept the API access key (client ID and secret) or the session expired.`,
+			noAccess: (what: string) =>
+				`${what}: the API access key has no access to shared space or workspace (403).`,
+			answered: (what: string, status: number, detail: string) =>
+				`${what}: Octane answered ${status}${detail ? `: ${detail}` : ''}`,
+			unreachable: (what: string, origin: string, reason: string) =>
+				`${what}: could not reach ${origin} (${reason}).`,
+			redirected: (what: string, target: string | null): string =>
+				`${what}: Octane redirected to ${target ?? 'another page'}. Check the address in Settings: the server itself, without /ui.`,
+			noCookie: 'Signing in to Octane: the answer carried no session cookie.',
+			notTests: (what: string) => `${what}: Octane's answer is not a list of tests.`,
+			idsAreNumbers: 'Octane ids are numbers.',
+			notScript: (what: string) => `${what}: Octane's answer is not a script.`,
+			noSystem: (folder: string) => `No system in systems.json records into tests/${folder}.`,
+			unknownTests: (ids: string) => `Octane has no test ${ids} in this workspace.`,
+			onlyManual: (tests: string) =>
+				`Only manual and Gherkin tests have steps to import, not ${tests}.`,
+			unknownKind: 'unknown',
+			invalidName: 'Invalid file name.'
+		},
+		signavio: {
+			signIn: 'Signing in to Signavio',
+			readFolders: 'Reading the folders of the workspace',
+			readFolder: 'Reading the folder',
+			search: 'Searching Signavio',
+			readModel: 'Reading the model',
+			readDiagram: 'Reading the diagram',
+			tooLarge: (what: string) => `${what}: the answer is larger than the app reads.`,
+			incomplete: (what: string, reason: string) =>
+				`${what}: Signavio's answer did not arrive completely (${reason}).`,
+			refused: (what: string) =>
+				`${what}: Signavio did not accept the user and password, or the session expired. ${SSO_HINT}`,
+			noAccess: (what: string) => `${what}: the user has no access to this in Signavio (403).`,
+			unknown: (what: string) => `${what}: Signavio does not know it (404).`,
+			answered: (what: string, status: number, said: string) =>
+				`${what}: Signavio answered ${status}${said ? `: ${said}` : ''}`,
+			unreachable: (what: string, url: string, reason: string) =>
+				`${what}: could not reach ${url} (${reason}).`,
+			redirected: (what: string, host: string | undefined): string =>
+				`${what}: Signavio sent the request on to ${host ?? 'another page'}, as it does for a sign-in in the browser. ${SSO_HINT} Check the address in Settings as well: the workspace's host alone.`,
+			notEntries: (what: string) => `${what}: Signavio's answer is not a list of entries.`,
+			notToken: (what: string) => `${what}: the answer is not a session token. ${SSO_HINT}`,
+			noCookie: (what: string) => `${what}: the answer carried no session cookie.`,
+			folderId: 'A Signavio folder ID has letters and digits only.',
+			modelId: 'A Signavio model ID has letters and digits only.',
+			notModel: (what: string) => `${what}: Signavio's answer is not a model.`,
+			noBpmnExport: (what: string) =>
+				`${what}: Signavio has no BPMN 2.0 export for this model. Only BPMN diagrams have one.`,
+			notBpmn: (what: string) => `${what}: Signavio's answer is not BPMN 2.0 XML.`,
+			sharedDocuments: 'Shared documents',
+			myDocuments: 'My documents',
+			doctype: 'The diagram declares a document type, which the app does not read.',
+			notXml: (reason: string) => `The diagram is not well-formed XML: ${reason}`,
+			noDefinitions: 'The diagram is not BPMN 2.0 XML: no definitions.',
+			noSteps: 'The diagram has no steps: no task, gateway or event was found in it.',
+			notImported: 'This process is not imported.',
+			savedDuringImport: 'The diagram was saved in Signavio during the import. Import it again.',
+			noPlanName: (model: string) => `No plan can be named after the model ${model}.`
+		},
+		uft: {
+			tooMuch: (files: number, millions: number) =>
+				`The folder holds more than the importer reads at once (${files} files, ${millions} million characters). Import a part of it.`,
+			uploadGone: 'This upload is no longer there. Choose the folder again.',
+			notInUpload: (path: string) => `Not a file inside the upload: ${path}`,
+			uploadTooMuch: (files: number) =>
+				`The folder holds more than the importer reads at once (${files} files). Upload a part of it.`,
+			gitMissing: 'Git is not installed on the server: the app needs the git command on its PATH.',
+			readGitFirst: 'Read the tests from Git first.',
+			noSystem: (folder: string) => `No SAP system in systems.json records into tests/${folder}.`,
+			noTest: (path: string): string =>
+				`The source has no UFT test ${path || '(its root folder)'}.`,
+			invalidName: 'Invalid file name.'
+		},
+		uftNote: {
+			actionsByNumber:
+				'The flow calls its actions by name; which folder holds which action is in the binary Test.tsp, so they were matched in the order of their numbers. Check that each step holds the right action.',
+			repositoryNotRead: (problem: string) => `Object repository not read: ${problem}`,
+			iterations: (action: string, rows: string) =>
+				`UFT runs the action "${action}" for the rows ${rows} of its data sheet; the test runs it once.`,
+			dataSheet:
+				'UFT runs a test once per row of its global data sheet (unless set to one iteration); the test file runs it once, with the values in DATA.'
+		},
+		assistant: {
+			describeProcess: 'Describe the business process to plan.',
+			notAPlan: 'This is no plan of sap-tests/specs.',
+			planTooLong: 'The plan is too long to save here.',
+			planEmptyNotSaved: 'An empty plan is not saved.',
+			workingOnPlan: (who: AiSwitch): string =>
+				`The ${who} is working on this plan. Save once it has finished.`,
+			planGone: 'The plan is no longer there.',
+			planChanged:
+				'The plan was changed since you opened it. Your text is still in the field: copy it, and open the plan again.',
+			choosePlan: 'Choose a plan from sap-tests/specs.',
+			planUnreadable: (plan: string) => `The plan ${plan} cannot be read.`,
+			planEmpty: (plan: string) => `The plan ${plan} is empty.`,
+			planTooLongToUse: (plan: string, max: number) =>
+				`The plan ${plan} is longer than ${max} characters; split it.`,
+			planNotAsRead: (plan: string) =>
+				`The plan ${plan} is not the text you read: it was changed or replaced since this page showed it. Read it again.`,
+			definitionUnreadable: (who: AiSwitch, reason: string): string =>
+				`The ${who}'s definition cannot be read: ${reason}`,
+			noSuchSystem: (id: string) => `There is no system "${id}" in sap-tests/systems.json.`,
+			proxyFailed: (who: AiSwitch, reason: string): string =>
+				`The ${who}'s proxy could not start: ${reason}`,
+			internalHosts: (hosts: string) =>
+				`${hosts} is an address on the app's own server or in its network, which a session does not reach. If it is the application, an operator adds the host to TEST_APP_PLANNER_HOSTS where the app is started.`,
+			hostUnknown: (hosts: string, who: AiSwitch): string =>
+				`This computer finds no address for ${hosts}. Check the address; the ${who} reaches an application only directly, not through a company proxy.`,
+			working: (who: AiSwitch): string => `The ${who} is working already.`,
+			healerWorking: (title: string | undefined) => `The healer is working on "${title}".`,
+			runGoing: (who: AiSwitch): string => `A run is going; start the ${who} when it has finished.`,
+			noSession: 'The session could not be created.',
+			boundaryFailed: (who: AiSwitch, reason: string): string =>
+				`The run boundary of the ${who} could not be set up: ${reason}`,
+			notSaved: (reason: string) => `The session could not be saved: ${reason}`,
+			couldNotStart: (who: AiSwitch, reason: string): string =>
+				`The ${who} could not start: ${reason}`,
+			notGenerator: 'This is no session of the generator.',
+			generatorWorking: 'The generator is still working.',
+			justStopped:
+				'The generator has only just stopped and a test may still be written. Try again in a few seconds.',
+			unreadRecord: (reason: string) => `The record of unread code cannot be read: ${reason}`,
+			notAsShown: (files: string) => `Not what this page showed: ${files}. Read the tests again.`,
+			noTestLeft: 'No test of this session is left.',
+			notRemoved: (reason: string) => `A test could not be removed: ${reason}`,
+			notKept: 'The tests could not be kept.',
+			badAddress:
+				'The address must start with http:// or https:// and hold no user name or password.',
+			giveAddress: 'Give the address of the application.',
+			noAddressYet: (system: string, setting: string) =>
+				`${system} has no address yet (${setting}, Settings page).`,
+			onHost: (host: string, system: string) =>
+				`The address must be on ${host}, the host of ${system}.`,
+			startsWith: (origin: string, system: string) =>
+				`The address must start with ${origin}, the address of ${system}.`,
+			generatorBusy: 'The generator is writing tests in an application. Wait or stop it first.',
+			plannerBusy: 'The planner is exploring an application. Wait or stop it first.',
+			unknownRunTest: 'Unknown run or test.',
+			detailsGone: 'The details of this run are no longer kept.',
+			testFileGone: (file: string) => `The test file ${file} no longer exists.`,
+			healerNoAddress: (system: string, setting: string) =>
+				`${system} has no address yet (${setting}, Settings page), so the healer cannot keep the test's browser on it.`,
+			runGone: 'This run no longer exists.',
+			runStillGoing: 'The run is still going.',
+			filesGone: 'The files of this run are no longer kept.',
+			notInRun: 'This test is not part of the run.',
+			notSignIn: 'The healer repairs tests, not the sign-in.',
+			onlyFailed: 'The healer works on tests that failed.',
+			healerNotOnTest: 'The healer did not work on this test.',
+			healerStillWorking: 'The healer is still working.',
+			originalsMissing:
+				'The record of the files before the repair is missing; nothing was put back.',
+			repairDiscarded: 'The repair was discarded.'
 		}
 	},
 

@@ -1,5 +1,8 @@
 // The run the healer is working on, for the retention rules: they leave its files alone until the
 // session ends. A module of its own, since the healer itself depends on the run store.
+import { requestLang } from './request-lang.js';
+import { texts } from '#lib/shared/i18n/catalogue.js';
+
 let current: string | null = null;
 
 export function setHealingRun(runId: string | null) {
@@ -22,5 +25,5 @@ export const planningBlock = () =>
 	plan === null
 		? undefined
 		: plan.writing
-			? 'The generator is writing tests in an application. Wait or stop it first.'
-			: 'The planner is exploring an application. Wait or stop it first.';
+			? texts(requestLang()).server.assistant.generatorBusy
+			: texts(requestLang()).server.assistant.plannerBusy;

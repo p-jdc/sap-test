@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { currentUser, isAdmin, recordActivity, requireAdmin } from '#lib/server/auth/access.js';
 import { askForReview as ask, openReviews } from '#lib/server/healer-review.js';
 import type { OpenReview } from '#lib/shared/types.js';
+import { requestLang } from '#lib/server/request-lang.js';
+import { texts } from '#lib/shared/i18n/catalogue.js';
 
 /**
  * Code an AI assistant wrote that nobody has read yet, each with who asked for a review: for the
@@ -50,7 +52,7 @@ export const askForReview = command(
 				`The review could not be asked for: ${e instanceof Error ? e.message : String(e)}`
 			);
 		}
-		if (!asked) error(409, 'Nothing of this is waiting to be read.');
+		if (!asked) error(409, texts(requestLang()).server.commands.nothingWaiting);
 		await recordActivity('Asked for a review of AI-written tests', `${runId} ${testId}`);
 		await getOpenReviews().refresh();
 	}

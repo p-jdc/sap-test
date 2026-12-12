@@ -92,7 +92,7 @@ export const getImportedProcesses = query((): ImportedProcess[] => importedProce
 /** One stored process with its steps, as they were when it was imported. */
 export const getImportedProcess = query(id, (model): ImportedProcessDetail => {
 	const found = importedProcess(model);
-	if (!found) error(404, 'This process is not imported.');
+	if (!found) error(404, texts(requestLang()).server.signavio.notImported);
 	return found;
 });
 
@@ -120,7 +120,7 @@ export const importSignavioProcess = command(id, async (model): Promise<Signavio
 		return { before: first, model: info, xml, outline: processOutline(xml) };
 	});
 	if (before.revision !== read.model.revision || before.revisionId !== read.model.revisionId)
-		error(409, 'The diagram was saved in Signavio during the import. Import it again.');
+		error(409, texts(requestLang()).server.signavio.savedDuringImport);
 	const result = storeProcess(read, currentUser()?.name);
 	await recordActivity('Imported a process from Signavio', `${read.model.name} (${model})`);
 	await getImportedProcesses().refresh();
@@ -132,7 +132,7 @@ export const importSignavioProcess = command(id, async (model): Promise<Signavio
 /** Removes a stored process from the app. Nothing changes in Signavio. */
 export const removeImportedProcess = command(id, async (model) => {
 	const found = importedProcess(model);
-	if (!found || !removeProcess(model)) error(404, 'This process is not imported.');
+	if (!found || !removeProcess(model)) error(404, texts(requestLang()).server.signavio.notImported);
 	await recordActivity('Removed an imported process', `${found.model.name} (${model})`);
 	await getImportedProcesses().refresh();
 	await getSignavioCoverage().refresh();
@@ -152,7 +152,7 @@ export const writePlanOfProcess = command(
 		// another text in its place. Writing a plan that is new is open to every member.
 		if (replace) requireAdmin();
 		const found = importedProcess(model);
-		if (!found) error(404, 'This process is not imported.');
+		if (!found) error(404, texts(requestLang()).server.signavio.notImported);
 		const result = writeProcessPlan(found, replace);
 		if (result.outcome !== 'kept')
 			await recordActivity(

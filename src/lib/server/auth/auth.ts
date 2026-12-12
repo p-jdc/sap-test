@@ -120,7 +120,7 @@ function createAuth(db: AppDatabase, store: Store, setup: { token: string | null
 			if (invite) return invite;
 		}
 		throw new APIError('FORBIDDEN', {
-			message: 'This link is not valid (any more). Ask an admin for an invite.'
+			message: texts(requestLang()).server.auth.linkInvalid
 		});
 	}
 

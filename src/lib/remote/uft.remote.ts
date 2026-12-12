@@ -18,6 +18,8 @@ import {
 } from '#lib/server/uft-source.js';
 import { getSpecs } from './specs.remote.js';
 import type { UftFile } from '#lib/shared/uft.js';
+import { requestLang } from '#lib/server/request-lang.js';
+import { texts } from '#lib/shared/i18n/catalogue.js';
 
 /** A refusal of the importer (no such upload, Git failed, …) reaches the page as its message. */
 async function act<T>(action: () => T | Promise<T>): Promise<T> {
@@ -143,7 +145,7 @@ export const importUft = command(
 			// another text in its place. Importing tests that are new is open to every member.
 			if (input.replacePlans) requireAdmin();
 			const found = await filesOf(input.source);
-			if (!found) throw new UftSourceError('Read the tests from Git first.');
+			if (!found) throw new UftSourceError(texts(requestLang()).server.uft.readGitFirst);
 			const folders: { webgui?: string; fiori?: string } = {};
 			if (input.folders?.webgui) folders.webgui = input.folders.webgui;
 			if (input.folders?.fiori) folders.fiori = input.folders.fiori;

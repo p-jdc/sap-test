@@ -10,6 +10,8 @@ import {
 } from './uft-translate.js';
 import { scriptLines } from './uft-vbscript.js';
 import type { UftFile, UftTarget } from '#lib/shared/uft.js';
+import { texts } from '#lib/shared/i18n/catalogue.js';
+import type { Lang } from '#lib/shared/i18n/lang.js';
 
 /**
  * The UFT tests of a source (an uploaded folder or a Git checkout) and their translation into one
@@ -33,7 +35,24 @@ export interface UftTest {
 	/** Action0: the order in which the test runs its actions. */
 	flow?: string;
 	actions: UftAction[];
-	notes: string[];
+	notes: UftNote[];
+}
+
+/**
+ * Something a person should know about a translated test. Kept as what it is: the plan in Git gets
+ * it in English, the import page in the language of the person importing (uftNoteText).
+ */
+export type UftNote =
+	| { kind: 'actionsByNumber' }
+	| { kind: 'repositoryNotRead'; problem: string }
+	| { kind: 'iterations'; action: string; rows: string }
+	| { kind: 'dataSheet' };
+
+export function uftNoteText(note: UftNote, lang: Lang): string {
+	const say = texts(lang).server.uftNote;
+	if (note.kind === 'repositoryNotRead') return say.repositoryNotRead(note.problem);
+	if (note.kind === 'iterations') return say.iterations(note.action, note.rows);
+	return say[note.kind];
 }
 
 const posix = (p: string) => p.replaceAll('\\', '/').replace(/^\.?\//, '');
@@ -63,7 +82,7 @@ export function findTests(files: UftFile[]): UftTest[] {
 	const tests: UftTest[] = [];
 	for (const [path, scripts] of byTest) {
 		const name = baseOf(path) || 'UFT test';
-		const notes: string[] = [];
+		const notes: UftNote[] = [];
 		const folders = [...scripts.keys()]
 			.filter((f) => number(f) !== 0)
 			.toSorted((a, b) => number(a) - number(b));
@@ -92,10 +111,7 @@ export function findTests(files: UftFile[]): UftTest[] {
 				guessed = true;
 			}
 		}
-		if (guessed)
-			notes.push(
-				'The flow calls its actions by name; which folder holds which action is in the binary Test.tsp, so they were matched in the order of their numbers. Check that each step holds the right action.'
-			);
+		if (guessed) notes.push({ kind: 'actionsByNumber' });
 		tests.push({
 			path,
 			name,
@@ -187,7 +203,7 @@ export interface Translation {
 	statements: number;
 	translated: number;
 	target: UftTarget;
-	notes: string[];
+	notes: UftNote[];
 	repositories: string[];
 }
 
@@ -215,8 +231,12 @@ const MAX_DEPTH = 8;
 export function translateTest(test: UftTest, all: UftTest[], index: SourceIndex): Translation {
 	const { repo, used } = repositoryFor(index, test);
 	const ctx = newContext(repo, index.functions, index.secretFunctions);
-	const notes = [...test.notes, ...index.problems.map((p) => `Object repository not read: ${p}`)];
-	const iterationNotes = new Set<string>();
+	const notes: UftNote[] = [
+		...test.notes,
+		...index.problems.map((problem): UftNote => ({ kind: 'repositoryNotRead', problem }))
+	];
+	// One note for each action and its rows, however often it is called.
+	const iterationNotes = new Map<string, UftNote>();
 
 	const actionItems = (
 		owner: UftTest,
@@ -271,9 +291,11 @@ export function translateTest(test: UftTest, all: UftTest[], index: SourceIndex)
 			if (seen.has(key) || depth >= MAX_DEPTH)
 				return unresolved(`calls the action "${item.name}" again from inside itself`);
 			if (item.iterations)
-				iterationNotes.add(
-					`UFT runs the action "${item.name}" for the rows ${item.iterations} of its data sheet; the test runs it once.`
-				);
+				iterationNotes.set(`${item.name}\n${item.iterations}`, {
+					kind: 'iterations',
+					action: item.name,
+					rows: item.iterations
+				});
 			const title = testOf === test ? action.name : `${action.name} (from ${testOf.name})`;
 			return { title, items: actionItems(testOf, action, depth + 1, new Set([...seen, key])) };
 		});
@@ -289,11 +311,8 @@ export function translateTest(test: UftTest, all: UftTest[], index: SourceIndex)
 		ctx.action = 'Action0';
 		body = expand(translateLines(scriptLines(test.flow), ctx), test, 0, new Set());
 	}
-	notes.push(...iterationNotes);
-	if (ctx.data.has('DATA'))
-		notes.push(
-			'UFT runs a test once per row of its global data sheet (unless set to one iteration); the test file runs it once, with the values in DATA.'
-		);
+	notes.push(...iterationNotes.values());
+	if (ctx.data.has('DATA')) notes.push({ kind: 'dataSheet' });
 	const { statements, translated } = count(body);
 	const { sapgui, fiori } = ctx.surface;
 	const target: UftTarget =
@@ -499,7 +518,8 @@ export function renderPlan(input: RenderInput): string {
 			'**No object repository** was read (only exported XML can be): objects known only by their logical name could not be translated.',
 			''
 		);
-	for (const note of t.notes) lines.push(`- ${note}`);
+	// The plan is kept in Git and read by others: in English.
+	for (const note of t.notes) lines.push(`- ${uftNoteText(note, 'en')}`);
 	if (t.notes.length > 0) lines.push('');
 	lines.push(
 		'## Test Scenarios',

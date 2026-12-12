@@ -1,7 +1,14 @@
 import { describe, expect, test } from 'vitest';
 import { readRepository, descriptive } from './uft-repository.js';
 import { newContext, sendKeyName, sidLocator, translateLines, type Item } from './uft-translate.js';
-import { findTests, indexSource, renderPlan, renderSpec, translateTest } from './uft-tests.js';
+import {
+	findTests,
+	indexSource,
+	renderPlan,
+	renderSpec,
+	translateTest,
+	uftNoteText
+} from './uft-tests.js';
 import { MAX_SCRIPT_LINES, parseStatement, scriptLines } from './uft-vbscript.js';
 import { growth, LINEAR } from '../../test/growth.js';
 import { REPOSITORY_XML, SAP_GUI_ACTION, uftSource } from '../../test/uft/fixtures.js';
@@ -193,7 +200,10 @@ describe('translateTest', () => {
 		expect(t.target).toBe('mixed');
 		expect([t.translated, t.statements]).toEqual([10, 15]);
 		expect(t.repositories).toEqual(['UFT/Sales/VA01_Create/ObjectRepository.xml']);
-		expect(t.notes.join(' ')).toContain('matched in the order of their numbers');
+		expect(t.notes).toContainEqual({ kind: 'actionsByNumber' });
+		expect(uftNoteText({ kind: 'actionsByNumber' }, 'en')).toContain(
+			'matched in the order of their numbers'
+		);
 
 		const spec = renderSpec({
 			translation: t,

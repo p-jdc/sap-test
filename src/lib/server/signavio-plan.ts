@@ -2,6 +2,8 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { slug } from './octane-import.js';
 import { TESTS_ROOT, within } from './paths.js';
+import { requestLang } from './request-lang.js';
+import { texts } from '#lib/shared/i18n/catalogue.js';
 import { BLANK_SEED, PLAN_NAME, SIGNED_IN_SEED } from './planner-rules.js';
 import { signInSystems } from './systems.js';
 import { processPaths, type ProcessPath } from '#lib/shared/process-paths.js';
@@ -296,7 +298,7 @@ export function writeProcessPlan(
 		) + '.plan.md';
 	const full = within(TESTS_ROOT, rel);
 	if (!full || !PLAN_NAME.test(rel.slice('specs/'.length)))
-		throw new Error(`No plan can be named after the model ${process.model.id}.`);
+		throw new Error(texts(requestLang()).server.signavio.noPlanName(process.model.id));
 	const plan = renderProcessPlan({
 		process,
 		systems: signInSystems(),

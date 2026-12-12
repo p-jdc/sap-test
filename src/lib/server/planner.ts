@@ -77,6 +77,9 @@ import { signInSystems, systemOfTest, testFolders } from './systems.js';
 import type { GeneratedTest, PlannerState } from '#lib/shared/types.js';
 
 /** The planner's definition, the same file Claude Code uses for its subagent. */
+/** What the assistants say back, in the language of the person asking (request-lang.ts). */
+const say = () => texts(requestLang()).server.assistant;
+
 const PLANNER_AGENT = resolve(APP_ROOT, '.claude/agents/playwright-test-planner.md');
 /** The generator's: it walks through a plan in the application and writes its tests. */
 const GENERATOR_AGENT = resolve(APP_ROOT, '.claude/agents/playwright-test-generator.md');
@@ -392,7 +395,7 @@ export function startPlanning(input: PlanningInput): Promise<Started> {
 			planHash: sha256(text)
 		});
 	}
-	if (!flow) return Promise.resolve({ ok: false, error: 'Describe the business process to plan.' });
+	if (!flow) return Promise.resolve({ ok: false, error: say().describeProcess });
 	return startSession(input, { ...planner, flow, task: (start) => plannerTask(flow, start) });
 }
 
@@ -444,23 +447,18 @@ export function savePlan(
 	text: string,
 	hash: string
 ): { ok: true; hash: string } | { ok: false; error: string } {
-	if (!PLAN_NAME.test(name)) return { ok: false, error: 'This is no plan of sap-tests/specs.' };
-	if (text.length > PLAN_MAX) return { ok: false, error: 'The plan is too long to save here.' };
-	if (!text.trim()) return { ok: false, error: 'An empty plan is not saved.' };
+	if (!PLAN_NAME.test(name)) return { ok: false, error: say().notAPlan };
+	if (text.length > PLAN_MAX) return { ok: false, error: say().planTooLong };
+	if (!text.trim()) return { ok: false, error: say().planEmptyNotSaved };
 	const working = active?.state;
 	if (working?.status === 'running' && working.plan === `${PLANS_DIR}/${name}`)
 		return {
 			ok: false,
-			error: `The ${working.kind === 'write' ? 'generator' : 'planner'} is working on this plan. Save once it has finished.`
+			error: say().workingOnPlan(working.kind === 'write' ? 'generator' : 'planner')
 		};
 	const now = planToRead(name);
-	if (!now) return { ok: false, error: 'The plan is no longer there.' };
-	if (now.hash !== hash)
-		return {
-			ok: false,
-			error:
-				'The plan was changed since you opened it. Your text is still in the field: copy it, and open the plan again.'
-		};
+	if (!now) return { ok: false, error: say().planGone };
+	if (now.hash !== hash) return { ok: false, error: say().planChanged };
 	const file = resolve(APP_ROOT, PLANS_DIR, name);
 	const temp = `${file}.${process.pid}.saving`;
 	writeFileSync(temp, text);
@@ -518,20 +516,18 @@ export function startGenerating(input: GeneratingInput): Promise<Started> {
  * its hash. Otherwise why an assistant cannot work from it.
  */
 function planAsRead(name: string, hash: string): { plan: string; text: string } | string {
-	if (!PLAN_NAME.test(name)) return 'Choose a plan from sap-tests/specs.';
+	if (!PLAN_NAME.test(name)) return say().choosePlan;
 	const plan = `${PLANS_DIR}/${name}`;
 	let text: string;
 	try {
 		text = readFileSync(resolve(APP_ROOT, plan), 'utf8');
 	} catch {
-		return `The plan ${plan} cannot be read.`;
+		return say().planUnreadable(plan);
 	}
-	if (!text.trim()) return `The plan ${plan} is empty.`;
-	if (text.length > MAX_PLAN)
-		return `The plan ${plan} is longer than ${MAX_PLAN} characters; split it.`;
+	if (!text.trim()) return say().planEmpty(plan);
+	if (text.length > MAX_PLAN) return say().planTooLongToUse(plan, MAX_PLAN);
 	// The person confirmed a text: an import or another person may have replaced the file since.
-	if (sha256(text) !== hash)
-		return `The plan ${plan} is not the text you read: it was changed or replaced since this page showed it. Read it again.`;
+	if (sha256(text) !== hash) return say().planNotAsRead(plan);
 	return { plan, text };
 }
 
@@ -575,11 +571,10 @@ async function startSession(
 	try {
 		agent = parseAgentFile(readFileSync(assistant.agentFile, 'utf8'));
 	} catch (e) {
-		return { ok: false, error: `The ${who}'s definition cannot be read: ${errorText(e)}` };
+		return { ok: false, error: say().definitionUnreadable(who, errorText(e)) };
 	}
 	const chosen = input.system ? signInSystems().find((s) => s.id === input.system) : undefined;
-	if (input.system && !chosen)
-		return { ok: false, error: `There is no system "${input.system}" in sap-tests/systems.json.` };
+	if (input.system && !chosen) return { ok: false, error: say().noSuchSystem(input.system) };
 	const target = sessionTarget(
 		input,
 		chosen && {
@@ -610,7 +605,7 @@ async function startSession(
 			})
 		);
 	} catch (e) {
-		return { ok: false, error: `The ${who}'s proxy could not start: ${errorText(e)}` };
+		return { ok: false, error: say().proxyFailed(who, errorText(e)) };
 	}
 	const refuse = (error: string) => {
 		proxy.close();
@@ -621,17 +616,13 @@ async function startSession(
 	const unknown = [...target.endpoints]
 		.map((at) => hostOf(at))
 		.filter((host) => proxy.unresolved.includes(host));
-	if (unknown.length > 0)
-		return refuse(
-			`This computer finds no address for ${unknown.join(', ')}. Check the address; the ${who} reaches an application only directly, not through a company proxy.`
-		);
+	if (unknown.length > 0) return refuse(say().hostUnknown(unknown.join(', '), who));
 	// Checked after the last await: nothing below yields, so two requests cannot both start.
 	const working = activePlanning();
-	if (working)
-		return refuse(`The ${working.kind === 'write' ? 'generator' : 'planner'} is working already.`);
+	if (working) return refuse(say().working(working.kind === 'write' ? 'generator' : 'planner'));
 	const healing = activeHealing();
-	if (healing) return refuse(`The healer is working on "${healing.title}".`);
-	if (activeRunId()) return refuse(`A run is going; start the ${who} when it has finished.`);
+	if (healing) return refuse(say().healerWorking(healing.title));
+	if (activeRunId()) return refuse(say().runGoing(who));
 	// Its seed test and the tests it runs are test code: code other tests load holds up everything;
 	// the test files of open reviews its server leaves out.
 	const unread = reviewGate();
@@ -639,7 +630,7 @@ async function startSession(
 
 	const id = newId();
 	const files = sessionFiles(id);
-	if (!files) return refuse('The session could not be created.');
+	if (!files) return refuse(say().noSession);
 	// A generator without sign-in works inside the run boundary, where this computer has one
 	// (run-boundary.ts): its browser, and any test its server runs, reach only the session's proxy,
 	// the test project and the session's own folder. A session that signs in needs the system's
@@ -656,7 +647,7 @@ async function startSession(
 				node: playwrightCommand([]).cmd
 			});
 		} catch (e) {
-			return refuse(`The run boundary of the ${who} could not be set up: ${errorText(e)}`);
+			return refuse(say().boundaryFailed(who, errorText(e)));
 		}
 	}
 	const redact = redactor(settings.secrets);
@@ -686,7 +677,7 @@ async function startSession(
 	try {
 		save(state);
 	} catch (e) {
-		return refuse(`The session could not be saved: ${errorText(e)}`);
+		return refuse(say().notSaved(errorText(e)));
 	}
 	active = { state, abort };
 	setPlanning(state.flow, assistant.kind === 'write');
@@ -995,7 +986,7 @@ async function startSession(
 		});
 	} catch (e) {
 		finish('failed', errorText(e));
-		return { ok: false, error: `The ${who} could not start: ${redact(errorText(e))}` };
+		return { ok: false, error: say().couldNotStart(who, redact(errorText(e))) };
 	}
 
 	void (async () => {
@@ -1088,24 +1079,19 @@ function removeCheckCopies(state: PlannerState) {
 /** A finished generator session whose tests a person is about to run, keep or discard. */
 function reviewable(id: string): { ok: true; state: PlannerState } | { ok: false; error: string } {
 	const state = planningState(id);
-	if (state?.kind !== 'write') return { ok: false, error: 'This is no session of the generator.' };
-	if (state.status === 'running') return { ok: false, error: 'The generator is still working.' };
+	if (state?.kind !== 'write') return { ok: false, error: say().notGenerator };
+	if (state.status === 'running') return { ok: false, error: say().generatorWorking };
 	// A write the gate allowed may still land while the session's server closes. After that, one
 	// that never ended is closed as the file is now (the timer in finish, or here after a restart).
 	try {
 		const key = { runId: id, testId: GENERATED };
 		if (openChanges(key)) {
 			const ended = Date.parse(state.finishedAt ?? state.startedAt);
-			if (Date.now() - ended < LATE_RESULTS_MS)
-				return {
-					ok: false,
-					error:
-						'The generator has only just stopped and a test may still be written. Try again in a few seconds.'
-				};
+			if (Date.now() - ended < LATE_RESULTS_MS) return { ok: false, error: say().justStopped };
 			afterChange(key);
 		}
 	} catch (e) {
-		return { ok: false, error: `The record of unread code cannot be read: ${errorText(e)}` };
+		return { ok: false, error: say().unreadRecord(errorText(e)) };
 	}
 	return { ok: true, state };
 }
@@ -1122,7 +1108,7 @@ function notAsRead(id: string, read: ReadTests): string | undefined {
 		(test) => test.unread && test.code !== null && read[test.file] !== test.hash
 	);
 	return changed.length > 0
-		? `Not what this page showed: ${changed.map((t) => t.file).join(', ')}. Read the tests again.`
+		? say().notAsShown(changed.map((test) => test.file).join(', '))
 		: undefined;
 }
 
@@ -1142,9 +1128,7 @@ export function generatedToRun(
 	const files = generatedTests(id)
 		.filter((t) => t.code !== null)
 		.map((t) => t.file.slice(TESTS_DIR.length + 1));
-	return files.length > 0
-		? { ok: true, files }
-		: { ok: false, error: 'No test of this session is left.' };
+	return files.length > 0 ? { ok: true, files } : { ok: false, error: say().noTestLeft };
 }
 
 /** A person has read the tests of a session: they are run or kept, and no longer hold up runs. */
@@ -1187,7 +1171,7 @@ export function discardGenerated(
 			else kept.push(test.file);
 		}
 	} catch (e) {
-		return { ok: false, error: `A test could not be removed: ${errorText(e)}` };
+		return { ok: false, error: say().notRemoved(errorText(e)) };
 	}
 	removeCheckCopies(session.state);
 	settleRepair(id, GENERATED);

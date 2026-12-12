@@ -6,6 +6,8 @@ import { changeSetting } from '#lib/server/env-file.js';
 import { settingProblem } from '#lib/server/setting-value.js';
 import { secretSettings, settingNames } from '#lib/server/systems.js';
 import { getEnvStatus } from './specs.remote.js';
+import { requestLang } from '#lib/server/request-lang.js';
+import { texts } from '#lib/shared/i18n/catalogue.js';
 
 // The list comes from sap-tests/systems.json, so it is checked on each call, not at import.
 const name = z.string().refine((n) => settingNames().includes(n), { message: 'Unknown setting' });
@@ -30,7 +32,7 @@ export const saveSetting = command(
 			await getEnvStatus().refresh();
 			return result;
 		} catch (e) {
-			return error(500, `Could not save ${input.name}: ${message(e)}`);
+			return error(500, texts(requestLang()).server.commands.couldNotSave(input.name, message(e)));
 		}
 	}
 );
@@ -43,6 +45,6 @@ export const removeSetting = command(name, async (setting) => {
 		await getEnvStatus().refresh();
 		return result;
 	} catch (e) {
-		return error(500, `Could not remove ${setting}: ${message(e)}`);
+		return error(500, texts(requestLang()).server.commands.couldNotRemove(setting, message(e)));
 	}
 });

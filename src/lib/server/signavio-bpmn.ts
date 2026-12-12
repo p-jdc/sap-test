@@ -1,5 +1,7 @@
 import { XMLParser } from 'fast-xml-parser';
+import { requestLang } from './request-lang.js';
 import { SignavioError } from './signavio-error.js';
+import { texts as catalogue } from '#lib/shared/i18n/catalogue.js';
 import type {
 	MessageEnd,
 	ProcessMessage,
@@ -9,6 +11,9 @@ import type {
 	StepData,
 	StepDetails
 } from '#lib/shared/signavio.js';
+
+/** The texts of the errors below, in the language of the person asking (request-lang.ts). */
+const say = () => catalogue(requestLang()).server.signavio;
 
 /**
  * Reads a BPMN 2.0 diagram, as Signavio exports it, into a list: the pools with their lanes, and
@@ -359,17 +364,16 @@ const add = (to: Map<string, string[]>, from: string, id: string) =>
 /** The steps of a BPMN 2.0 diagram, or an error that says why it cannot be read. */
 export function processOutline(xml: string): ProcessOutline {
 	// A diagram from Signavio declares no entities; one that does is not read.
-	if (/<!DOCTYPE|<!ENTITY/i.test(xml))
-		throw new SignavioError('The diagram declares a document type, which the app does not read.');
+	if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new SignavioError(say().doctype);
 	let root: unknown;
 	try {
 		root = parser.parse(xml);
 	} catch (e) {
 		const reason = e instanceof Error ? e.message : String(e);
-		throw new SignavioError(`The diagram is not well-formed XML: ${reason}`);
+		throw new SignavioError(say().notXml(reason));
 	}
 	const [definitions] = isNode(root) ? children(root, 'definitions') : [];
-	if (!definitions) throw new SignavioError('The diagram is not BPMN 2.0 XML: no definitions.');
+	if (!definitions) throw new SignavioError(say().noDefinitions);
 
 	// The name of each pool by the process it shows, and by its own ID for the messages.
 	const poolNames = new Map<string, string>();
@@ -442,8 +446,7 @@ export function processOutline(xml: string): ProcessOutline {
 		}
 	}
 
-	if (steps.length === 0)
-		throw new SignavioError('The diagram has no steps: no task, gateway or event was found in it.');
+	if (steps.length === 0) throw new SignavioError(say().noSteps);
 	for (const [from, events] of attached) for (const id of events) follow(from, id);
 
 	// A message goes from a step or a pool to a step or a pool of another pool.

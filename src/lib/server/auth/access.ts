@@ -1,6 +1,8 @@
 import { error } from '@sveltejs/kit';
 import { getRequestEvent } from '$app/server';
 import { authMode } from './policy.js';
+import { requestLang } from '../request-lang.js';
+import { texts } from '#lib/shared/i18n/catalogue.js';
 
 /**
  * Who is asking, for remote functions. With sign-in off the app is reached from this computer
@@ -17,7 +19,7 @@ export function isAdmin(): boolean {
 
 /** Stops a request from anyone but an admin, when sign-in is on. */
 export function requireAdmin() {
-	if (!isAdmin()) error(403, 'Only an admin can do this.');
+	if (!isAdmin()) error(403, texts(requestLang()).server.auth.adminOnly);
 }
 
 /** Notes an action in the activity log (Settings), with sign-in on. Never pass a secret value. */

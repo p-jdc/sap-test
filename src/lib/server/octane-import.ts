@@ -318,19 +318,21 @@ export async function importOctane(
 	now: Date = new Date()
 ): Promise<OctaneImportResult[]> {
 	if (!importFolders().includes(input.folder))
-		throw new OctaneError(`No system in systems.json records into tests/${input.folder}.`);
+		throw new OctaneError(texts(requestLang()).server.octane.noSystem(input.folder));
 	const cfg = await config();
 	const fetched = await withOctane(cfg, async (session: OctaneSession) => {
 		// Only the tests asked for, whatever else the answer holds.
 		const tests = (await session.byIds(input.ids)).filter((t) => input.ids.includes(t.id));
 		const missing = input.ids.filter((id) => !tests.some((t) => t.id === id));
 		if (missing.length > 0)
-			throw new OctaneError(`Octane has no test ${missing.join(', ')} in this workspace.`);
+			throw new OctaneError(texts(requestLang()).server.octane.unknownTests(missing.join(', ')));
 		const other = tests.filter((t) => !testKind(t));
-		if (other.length > 0)
+		if (other.length > 0) {
+			const { onlyManual, unknownKind } = texts(requestLang()).server.octane;
 			throw new OctaneError(
-				`Only manual and Gherkin tests have steps to import, not ${other.map((t) => `${t.id} (${t.subtype ?? 'unknown'})`).join(', ')}.`
+				onlyManual(other.map((t) => `${t.id} (${t.subtype ?? unknownKind})`).join(', '))
 			);
+		}
 		// One after the other: a few dozen small requests, and Octane is a shared server.
 		const scripts: string[] = [];
 		for (const test of tests) {
@@ -357,7 +359,8 @@ export async function importOctane(
 		const specRel = existing?.spec ?? `tests/${input.folder}/${name}.spec.ts`;
 		const planFull = within(TESTS_ROOT, planRel);
 		const specFull = within(TESTS_ROOT, specRel);
-		if (!planFull || !specFull) throw new OctaneError('Invalid file name.');
+		if (!planFull || !specFull)
+			throw new OctaneError(texts(requestLang()).server.octane.invalidName);
 		const render: RenderInput = {
 			test,
 			parsed,

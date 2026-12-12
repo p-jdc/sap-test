@@ -71,6 +71,9 @@ import {
 	type StepWords
 } from '#lib/shared/types.js';
 
+/** What the healer says back, in the language of the person asking (request-lang.ts). */
+const say = () => texts(requestLang()).server.assistant;
+
 /** The healer's definition, the same file Claude Code uses for its subagent. */
 const HEALER_AGENT = resolve(APP_ROOT, '.claude/agents/playwright-test-healer.md');
 /** Masks what the MCP server answers before the model sees it; runs on Bun, like the app. */
@@ -155,12 +158,12 @@ export function healerProblem(): string | undefined {
 export function agentProblem(name: AiSwitch, agentFile: string): string | undefined {
 	const access = modelAccess();
 	if ('problem' in access) return access.problem;
-	const say = texts(requestLang()).server.ai;
+	const ai = texts(requestLang()).server.ai;
 	// The agent file and its paths assume the test project of this repository.
-	if (resolve(TESTS_ROOT) !== resolve(APP_ROOT, 'sap-tests')) return say.otherProject(name);
-	if (!existsSync(agentFile)) return say.definitionMissing(name, agentFile);
-	if (!process.versions.bun || !existsSync(MASK_SCRIPT)) return say.needsBun(name);
-	if (!existsSync(PLAYWRIGHT_PACKAGE)) return say.playwrightMissing;
+	if (resolve(TESTS_ROOT) !== resolve(APP_ROOT, 'sap-tests')) return ai.otherProject(name);
+	if (!existsSync(agentFile)) return ai.definitionMissing(name, agentFile);
+	if (!process.versions.bun || !existsSync(MASK_SCRIPT)) return ai.needsBun(name);
+	if (!existsSync(PLAYWRIGHT_PACKAGE)) return ai.playwrightMissing;
 	return undefined;
 }
 
@@ -355,15 +358,14 @@ function changesOf(originals: Map<string, Original>) {
 
 function failedTest(runId: string, testId: string): RunTest | string {
 	const run = getLiveState(runId) ?? readRunState(runId);
-	if (!run) return 'This run no longer exists.';
-	if (run.status === 'running') return 'The run is still going.';
+	if (!run) return say().runGone;
+	if (run.status === 'running') return say().runStillGoing;
 	// Its traces and screenshots would outlive the run's own, which the retention rules removed.
-	if (run.artifactsRemoved) return 'The files of this run are no longer kept.';
+	if (run.artifactsRemoved) return say().filesGone;
 	const test = run.tests.find((t) => t.testId === testId);
-	if (!test) return 'This test is not part of the run.';
-	if (test.setup) return 'The healer repairs tests, not the sign-in.';
-	if (test.status !== 'failed' && test.status !== 'timedOut')
-		return 'The healer works on tests that failed.';
+	if (!test) return say().notInRun;
+	if (test.setup) return say().notSignIn;
+	if (test.status !== 'failed' && test.status !== 'timedOut') return say().onlyFailed;
 	return test;
 }
 
@@ -637,19 +639,19 @@ export async function startHealing(
 	const problem = healerProblem();
 	if (problem) return { ok: false, error: problem };
 	const files = healerFiles(runId, testId);
-	if (!files) return { ok: false, error: 'Unknown run or test.' };
+	if (!files) return { ok: false, error: say().unknownRunTest };
 	const test = failedTest(runId, testId);
 	if (typeof test === 'string') return { ok: false, error: test };
 	// Its report would outlive the run's details, which the retention rules remove with the log.
 	if (!existsSync(join(files.dir, '..', 'output.log')))
-		return { ok: false, error: 'The details of this run are no longer kept.' };
+		return { ok: false, error: say().detailsGone };
 	if (!within(TESTS_DIR, test.file) || !existsSync(resolve(TESTS_DIR, test.file)))
-		return { ok: false, error: `The test file ${test.file} no longer exists.` };
+		return { ok: false, error: say().testFileGone(test.file) };
 	let agent;
 	try {
 		agent = parseAgentFile(readFileSync(HEALER_AGENT, 'utf8'));
 	} catch (e) {
-		return { ok: false, error: `The healer's definition cannot be read: ${errorText(e)}` };
+		return { ok: false, error: say().definitionUnreadable('healer', errorText(e)) };
 	}
 	const settings = await runSettings();
 	// The test's browser reaches only the hosts the test needs, through a proxy of this session
@@ -661,10 +663,7 @@ export async function startHealing(
 	const needed = testHosts(source, system && (await readTestEnv())[system.env.url]);
 	// The one host a test certainly needs and the app cannot name: its system's, not set yet.
 	if (system && needed.system.length === 0)
-		return {
-			ok: false,
-			error: `${system.title} has no address yet (${system.env.url}, Settings page), so the healer cannot keep the test's browser on it.`
-		};
+		return { ok: false, error: say().healerNoAddress(system.title, system.env.url) };
 	const extra = extraHosts(process.env.TEST_APP_PLANNER_HOSTS);
 	// None at all for a test that opens no address (an API, IDoc or Mock PLC test, a page set in
 	// the test): the proxy then refuses everything, which costs such a test nothing.
@@ -677,7 +676,7 @@ export async function startHealing(
 			internalHosts({ local: appIsLocal(), named: extra.endpoints, system: needed.system })
 		);
 	} catch (e) {
-		return { ok: false, error: `The healer's proxy could not start: ${errorText(e)}` };
+		return { ok: false, error: say().proxyFailed('healer', errorText(e)) };
 	}
 	const refuse = (error: string) => {
 		proxy.close();
@@ -694,12 +693,10 @@ export async function startHealing(
 		.map((at) => at.slice(0, at.lastIndexOf(':')))
 		.filter((host) => proxy.unresolved.includes(host));
 	if (systemUnknown.length > 0)
-		return refuse(
-			`This computer finds no address for ${systemUnknown.join(', ')}. Check the address; the healer reaches an application only directly, not through a company proxy.`
-		);
+		return refuse(say().hostUnknown(systemUnknown.join(', '), 'healer'));
 	// Checked after the last await: nothing below yields, so two requests cannot both start.
-	if (activeHealing()) return refuse(`The healer is working on "${activeHealing()?.title}".`);
-	if (activeRunId()) return refuse('A run is going; start the healer when it has finished.');
+	if (activeHealing()) return refuse(say().healerWorking(activeHealing()?.title));
+	if (activeRunId()) return refuse(say().runGoing('healer'));
 	const planning = planningBlock();
 	if (planning) return refuse(planning);
 	// Its test tools would run code nobody has read: code other tests load holds up everything, and
@@ -925,7 +922,7 @@ export async function startHealing(
 		});
 	} catch (e) {
 		finish('failed', errorText(e));
-		return { ok: false, error: `The healer could not start: ${redact(errorText(e))}` };
+		return { ok: false, error: say().couldNotStart('healer', redact(errorText(e))) };
 	}
 
 	void (async () => {
@@ -982,16 +979,12 @@ export function discardRepair(
 ): { ok: true; kept: string[] } | { ok: false; error: string } {
 	const files = healerFiles(runId, testId);
 	const state = healingState(runId, testId);
-	if (!files || !state) return { ok: false, error: 'The healer did not work on this test.' };
-	if (state.status === 'running') return { ok: false, error: 'The healer is still working.' };
+	if (!files || !state) return { ok: false, error: say().healerNotOnTest };
+	if (state.status === 'running') return { ok: false, error: say().healerStillWorking };
 	if (state.discarded) return { ok: true, kept: state.discardKept ?? [] };
 	const originals = readJson(files.originals, originalsSchema);
 	if (!originals) {
-		if (state.changes.length > 0)
-			return {
-				ok: false,
-				error: 'The record of the files before the repair is missing; nothing was put back.'
-			};
+		if (state.changes.length > 0) return { ok: false, error: say().originalsMissing };
 		save({ ...state, discarded: true, discardKept: [] });
 		return { ok: true, kept: [] };
 	}
@@ -1027,9 +1020,9 @@ export function repairToRun(
 	testId: string
 ): { ok: true; file: string; title: string; files: string[] } | { ok: false; error: string } {
 	const state = healingState(runId, testId);
-	if (!state) return { ok: false, error: 'The healer did not work on this test.' };
-	if (state.status === 'running') return { ok: false, error: 'The healer is still working.' };
-	if (state.discarded) return { ok: false, error: 'The repair was discarded.' };
+	if (!state) return { ok: false, error: say().healerNotOnTest };
+	if (state.status === 'running') return { ok: false, error: say().healerStillWorking };
+	if (state.discarded) return { ok: false, error: say().repairDiscarded };
 	const [file = ''] = state.location.split(':');
 	return { ok: true, file, title: state.title, files: state.unreviewed ?? [] };
 }

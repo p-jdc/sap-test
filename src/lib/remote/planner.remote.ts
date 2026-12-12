@@ -204,7 +204,7 @@ export const runGeneratedTests = command(reviewInput, async ({ id, read }) => {
 export const keepGeneratedTests = command(reviewInput, async ({ id, read }) => {
 	requireAdmin();
 	const result = settleGenerated(id, 'kept', read, currentUser()?.name);
-	if (!result.ok) error(409, result.error ?? 'The tests could not be kept.');
+	if (!result.ok) error(409, result.error ?? texts(requestLang()).server.assistant.notKept);
 	await recordActivity('Read and kept tests of the generator', id);
 	await reviewed(id);
 });
