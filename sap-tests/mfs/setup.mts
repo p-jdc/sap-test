@@ -72,6 +72,8 @@ const ViewSchema = z.object({
 });
 
 export const SetupSchema = z.object({
+	/** For the editor: the JSON Schema of this file (schemas/setup.schema.json). */
+	$schema: z.string().optional(),
 	name: key,
 	description: z.string(),
 	telegramLayout: key,
@@ -119,15 +121,27 @@ function fileName(name: string, what: string): string {
 	return encodeURIComponent(name);
 }
 
+/** The telegram layout of this name in layouts/, checked. */
+export function loadLayout(name: string): TelegramLayout {
+	return readJson(
+		new URL(`layouts/${fileName(name, 'telegram layout')}.telegram.json`, mfsDir),
+		TelegramLayoutSchema
+	);
+}
+
 export function loadSetup(name: string): LoadedSetup {
 	const setup = readJson(
 		new URL(`setups/${fileName(name, 'mock setup')}/setup.json`, mfsDir),
 		SetupSchema
 	);
-	const layout = readJson(
-		new URL(`layouts/${fileName(setup.telegramLayout, 'telegram layout')}.telegram.json`, mfsDir),
-		TelegramLayoutSchema
-	);
+	const layout = loadLayout(setup.telegramLayout);
+	const errors = setupProblems(setup, layout);
+	if (errors.length > 0) throw new Error(`setup ${name} is invalid:\n- ${errors.join('\n- ')}`);
+	return { ...setup, layout };
+}
+
+/** What is wrong with a setup, in itself and with the telegram layout it names. */
+export function setupProblems(setup: Setup, layout: TelegramLayout): string[] {
 	const errors = validateSetup(setup);
 	const idLength = layout.header.find((def) => def.name === layout.roles.senderField)?.length ?? 0;
 	for (const id of [setup.ewm, ...setup.plcs.map((plc) => plc.id)])
@@ -137,8 +151,7 @@ export function loadSetup(name: string): LoadedSetup {
 		errors.push(
 			`telegram layout ${setup.telegramLayout} has no scan telegram, but the setup has an identification point`
 		);
-	if (errors.length > 0) throw new Error(`setup ${name} is invalid:\n- ${errors.join('\n- ')}`);
-	return { ...setup, layout };
+	return errors;
 }
 
 /** Reads a JSON file and checks it against a schema; the error names the file and every wrong field. */

@@ -1,4 +1,5 @@
 {
+	"$schema": "../schemas/scenario.schema.json",
 	"title": "Transfer car confirms twice",
 	"description": "The PLC of the transfer car reports the same move twice, each time with its own sequence number. EWM must take the second confirmation for what it is: the HU is stored once, and the crane gets one task, not two.",
 	"setup": "sap-example",

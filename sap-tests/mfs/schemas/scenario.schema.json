@@ -1,0 +1,869 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"type": "object",
+	"properties": {
+		"$schema": {
+			"type": "string"
+		},
+		"title": {
+			"type": "string",
+			"minLength": 1
+		},
+		"description": {
+			"type": "string"
+		},
+		"setup": {
+			"type": "string",
+			"minLength": 1
+		},
+		"modes": {
+			"minItems": 1,
+			"type": "array",
+			"items": {
+				"type": "string",
+				"enum": ["demo", "ewm"]
+			}
+		},
+		"fresh": {
+			"default": true,
+			"type": "boolean"
+		},
+		"steps": {
+			"minItems": 1,
+			"type": "array",
+			"items": {
+				"anyOf": [
+					{
+						"type": "object",
+						"properties": {
+							"title": {
+								"type": "string",
+								"minLength": 1
+							},
+							"enter": {
+								"type": "string",
+								"pattern": "^[A-Z][A-Z0-9]{0,3}$"
+							},
+							"at": {
+								"type": "string"
+							},
+							"idPoint": {
+								"type": "string",
+								"enum": ["OK", "NORD", "CONT", "WGHT"]
+							},
+							"binOccupied": {
+								"type": "boolean"
+							}
+						},
+						"required": ["enter"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"title": {
+								"type": "string",
+								"minLength": 1
+							},
+							"wait": {
+								"anyOf": [
+									{
+										"type": "object",
+										"properties": {
+											"hu": {
+												"type": "string",
+												"pattern": "^[A-Z][A-Z0-9]{0,3}$"
+											},
+											"at": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 100
+											},
+											"notAt": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 100
+											},
+											"movingOn": {
+												"type": "string"
+											},
+											"left": {
+												"type": "boolean"
+											},
+											"ewm": {
+												"type": "string"
+											}
+										},
+										"required": ["hu"],
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"properties": {
+											"telegram": {
+												"type": "object",
+												"properties": {
+													"from": {
+														"type": "string"
+													},
+													"to": {
+														"type": "string"
+													},
+													"type": {
+														"type": "string"
+													},
+													"fields": {
+														"type": "object",
+														"propertyNames": {
+															"type": "string"
+														},
+														"additionalProperties": {
+															"type": "string"
+														}
+													},
+													"note": {
+														"type": "string"
+													}
+												},
+												"required": ["type"],
+												"additionalProperties": false
+											},
+											"count": {
+												"type": "integer",
+												"minimum": 0,
+												"maximum": 9007199254740991
+											}
+										},
+										"required": ["telegram"],
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"properties": {
+											"event": {
+												"type": "object",
+												"properties": {
+													"kind": {
+														"type": "string",
+														"enum": [
+															"hu-entered",
+															"hu-left",
+															"task-taken",
+															"task-refused",
+															"delivered",
+															"bin-occupied",
+															"scanned",
+															"device-status",
+															"ewm-connected",
+															"ewm-disconnected",
+															"connection-refused",
+															"connection-replaced",
+															"connection-dropped",
+															"telegrams-kept",
+															"telegram-queued",
+															"telegrams-dropped",
+															"telegram-not-sent",
+															"telegram-ignored",
+															"no-telegram",
+															"reset"
+														]
+													},
+													"hu": {
+														"type": "string",
+														"pattern": "^[A-Z][A-Z0-9]{0,3}$"
+													},
+													"plc": {
+														"type": "string"
+													},
+													"device": {
+														"type": "string"
+													},
+													"from": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 100
+													},
+													"to": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 100
+													},
+													"point": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 100
+													},
+													"task": {
+														"type": "string"
+													},
+													"result": {
+														"type": "string"
+													},
+													"status": {
+														"type": "string",
+														"enum": ["UP", "DOWN"]
+													},
+													"telegram": {
+														"type": "string"
+													},
+													"message": {
+														"type": "string"
+													}
+												},
+												"required": ["kind"],
+												"additionalProperties": false
+											},
+											"count": {
+												"type": "integer",
+												"minimum": 0,
+												"maximum": 9007199254740991
+											}
+										},
+										"required": ["event"],
+										"additionalProperties": false
+									}
+								]
+							},
+							"timeout": {
+								"type": "string",
+								"pattern": "^\\d+(\\.\\d+)?(ms|s)$"
+							},
+							"since": {
+								"type": "string",
+								"enum": ["start", "last-step"]
+							}
+						},
+						"required": ["wait"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"title": {
+								"type": "string",
+								"minLength": 1
+							},
+							"device": {
+								"type": "string"
+							},
+							"status": {
+								"type": "string",
+								"enum": ["UP", "DOWN"]
+							}
+						},
+						"required": ["device", "status"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"title": {
+								"type": "string",
+								"minLength": 1
+							},
+							"faults": {
+								"type": "string"
+							},
+							"dropAcks": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 9007199254740991
+							},
+							"stopLife": {
+								"type": "boolean"
+							},
+							"disconnect": {
+								"type": "boolean"
+							},
+							"rules": {
+								"type": "array",
+								"items": {
+									"oneOf": [
+										{
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"minLength": 1
+												},
+												"fields": {
+													"type": "object",
+													"propertyNames": {
+														"type": "string"
+													},
+													"additionalProperties": {
+														"type": "string"
+													}
+												},
+												"times": {
+													"default": 1,
+													"type": "integer",
+													"exclusiveMinimum": 0,
+													"maximum": 10000
+												},
+												"id": {
+													"type": "integer",
+													"exclusiveMinimum": 0,
+													"maximum": 9007199254740991
+												},
+												"action": {
+													"type": "string",
+													"const": "drop"
+												}
+											},
+											"required": ["type", "action"],
+											"additionalProperties": false
+										},
+										{
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"minLength": 1
+												},
+												"fields": {
+													"type": "object",
+													"propertyNames": {
+														"type": "string"
+													},
+													"additionalProperties": {
+														"type": "string"
+													}
+												},
+												"times": {
+													"default": 1,
+													"type": "integer",
+													"exclusiveMinimum": 0,
+													"maximum": 10000
+												},
+												"id": {
+													"type": "integer",
+													"exclusiveMinimum": 0,
+													"maximum": 9007199254740991
+												},
+												"action": {
+													"type": "string",
+													"const": "delay"
+												},
+												"delayMs": {
+													"type": "integer",
+													"exclusiveMinimum": 0,
+													"maximum": 600000
+												}
+											},
+											"required": ["type", "action", "delayMs"],
+											"additionalProperties": false
+										},
+										{
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"minLength": 1
+												},
+												"fields": {
+													"type": "object",
+													"propertyNames": {
+														"type": "string"
+													},
+													"additionalProperties": {
+														"type": "string"
+													}
+												},
+												"times": {
+													"default": 1,
+													"type": "integer",
+													"exclusiveMinimum": 0,
+													"maximum": 10000
+												},
+												"id": {
+													"type": "integer",
+													"exclusiveMinimum": 0,
+													"maximum": 9007199254740991
+												},
+												"action": {
+													"type": "string",
+													"const": "duplicate"
+												},
+												"sameSeq": {
+													"type": "boolean"
+												}
+											},
+											"required": ["type", "action"],
+											"additionalProperties": false
+										},
+										{
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"minLength": 1
+												},
+												"fields": {
+													"type": "object",
+													"propertyNames": {
+														"type": "string"
+													},
+													"additionalProperties": {
+														"type": "string"
+													}
+												},
+												"times": {
+													"default": 1,
+													"type": "integer",
+													"exclusiveMinimum": 0,
+													"maximum": 10000
+												},
+												"id": {
+													"type": "integer",
+													"exclusiveMinimum": 0,
+													"maximum": 9007199254740991
+												},
+												"action": {
+													"type": "string",
+													"const": "change"
+												},
+												"set": {
+													"type": "object",
+													"propertyNames": {
+														"type": "string"
+													},
+													"additionalProperties": {
+														"type": "string"
+													}
+												}
+											},
+											"required": ["type", "action", "set"],
+											"additionalProperties": false
+										}
+									]
+								}
+							}
+						},
+						"required": ["faults"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"title": {
+								"type": "string",
+								"minLength": 1
+							},
+							"send": {
+								"type": "string"
+							},
+							"type": {
+								"type": "string",
+								"minLength": 1
+							},
+							"fields": {
+								"type": "object",
+								"propertyNames": {
+									"type": "string"
+								},
+								"additionalProperties": {
+									"type": "string"
+								}
+							}
+						},
+						"required": ["send", "type"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"title": {
+								"type": "string",
+								"minLength": 1
+							},
+							"send": {
+								"type": "string"
+							},
+							"raw": {
+								"type": "string",
+								"minLength": 1
+							}
+						},
+						"required": ["send", "raw"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"title": {
+								"type": "string",
+								"minLength": 1
+							},
+							"ewm": {
+								"type": "string",
+								"enum": ["retrieve", "picked"]
+							},
+							"hu": {
+								"type": "string",
+								"pattern": "^[A-Z][A-Z0-9]{0,3}$"
+							},
+							"to": {
+								"type": "string"
+							}
+						},
+						"required": ["ewm", "hu"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"title": {
+								"type": "string",
+								"minLength": 1
+							},
+							"pause": {
+								"type": "string",
+								"pattern": "^\\d+(\\.\\d+)?(ms|s)$"
+							}
+						},
+						"required": ["pause"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"title": {
+								"type": "string",
+								"minLength": 1
+							},
+							"check": {
+								"anyOf": [
+									{
+										"type": "object",
+										"properties": {
+											"hu": {
+												"type": "string",
+												"pattern": "^[A-Z][A-Z0-9]{0,3}$"
+											},
+											"at": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 100
+											},
+											"notAt": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 100
+											},
+											"movingOn": {
+												"type": "string"
+											},
+											"left": {
+												"type": "boolean"
+											},
+											"ewm": {
+												"type": "string"
+											}
+										},
+										"required": ["hu"],
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"properties": {
+											"telegram": {
+												"type": "object",
+												"properties": {
+													"from": {
+														"type": "string"
+													},
+													"to": {
+														"type": "string"
+													},
+													"type": {
+														"type": "string"
+													},
+													"fields": {
+														"type": "object",
+														"propertyNames": {
+															"type": "string"
+														},
+														"additionalProperties": {
+															"type": "string"
+														}
+													},
+													"note": {
+														"type": "string"
+													}
+												},
+												"required": ["type"],
+												"additionalProperties": false
+											},
+											"count": {
+												"type": "integer",
+												"minimum": 0,
+												"maximum": 9007199254740991
+											}
+										},
+										"required": ["telegram"],
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"properties": {
+											"event": {
+												"type": "object",
+												"properties": {
+													"kind": {
+														"type": "string",
+														"enum": [
+															"hu-entered",
+															"hu-left",
+															"task-taken",
+															"task-refused",
+															"delivered",
+															"bin-occupied",
+															"scanned",
+															"device-status",
+															"ewm-connected",
+															"ewm-disconnected",
+															"connection-refused",
+															"connection-replaced",
+															"connection-dropped",
+															"telegrams-kept",
+															"telegram-queued",
+															"telegrams-dropped",
+															"telegram-not-sent",
+															"telegram-ignored",
+															"no-telegram",
+															"reset"
+														]
+													},
+													"hu": {
+														"type": "string",
+														"pattern": "^[A-Z][A-Z0-9]{0,3}$"
+													},
+													"plc": {
+														"type": "string"
+													},
+													"device": {
+														"type": "string"
+													},
+													"from": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 100
+													},
+													"to": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 100
+													},
+													"point": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 100
+													},
+													"task": {
+														"type": "string"
+													},
+													"result": {
+														"type": "string"
+													},
+													"status": {
+														"type": "string",
+														"enum": ["UP", "DOWN"]
+													},
+													"telegram": {
+														"type": "string"
+													},
+													"message": {
+														"type": "string"
+													}
+												},
+												"required": ["kind"],
+												"additionalProperties": false
+											},
+											"count": {
+												"type": "integer",
+												"minimum": 0,
+												"maximum": 9007199254740991
+											}
+										},
+										"required": ["event"],
+										"additionalProperties": false
+									}
+								]
+							}
+						},
+						"required": ["check"],
+						"additionalProperties": false
+					}
+				]
+			}
+		},
+		"expect": {
+			"default": [],
+			"type": "array",
+			"items": {
+				"anyOf": [
+					{
+						"type": "object",
+						"properties": {
+							"hu": {
+								"type": "string",
+								"pattern": "^[A-Z][A-Z0-9]{0,3}$"
+							},
+							"at": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 100
+							},
+							"notAt": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 100
+							},
+							"movingOn": {
+								"type": "string"
+							},
+							"left": {
+								"type": "boolean"
+							},
+							"ewm": {
+								"type": "string"
+							}
+						},
+						"required": ["hu"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"telegram": {
+								"type": "object",
+								"properties": {
+									"from": {
+										"type": "string"
+									},
+									"to": {
+										"type": "string"
+									},
+									"type": {
+										"type": "string"
+									},
+									"fields": {
+										"type": "object",
+										"propertyNames": {
+											"type": "string"
+										},
+										"additionalProperties": {
+											"type": "string"
+										}
+									},
+									"note": {
+										"type": "string"
+									}
+								},
+								"required": ["type"],
+								"additionalProperties": false
+							},
+							"count": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 9007199254740991
+							}
+						},
+						"required": ["telegram"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"event": {
+								"type": "object",
+								"properties": {
+									"kind": {
+										"type": "string",
+										"enum": [
+											"hu-entered",
+											"hu-left",
+											"task-taken",
+											"task-refused",
+											"delivered",
+											"bin-occupied",
+											"scanned",
+											"device-status",
+											"ewm-connected",
+											"ewm-disconnected",
+											"connection-refused",
+											"connection-replaced",
+											"connection-dropped",
+											"telegrams-kept",
+											"telegram-queued",
+											"telegrams-dropped",
+											"telegram-not-sent",
+											"telegram-ignored",
+											"no-telegram",
+											"reset"
+										]
+									},
+									"hu": {
+										"type": "string",
+										"pattern": "^[A-Z][A-Z0-9]{0,3}$"
+									},
+									"plc": {
+										"type": "string"
+									},
+									"device": {
+										"type": "string"
+									},
+									"from": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 100
+									},
+									"to": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 100
+									},
+									"point": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 100
+									},
+									"task": {
+										"type": "string"
+									},
+									"result": {
+										"type": "string"
+									},
+									"status": {
+										"type": "string",
+										"enum": ["UP", "DOWN"]
+									},
+									"telegram": {
+										"type": "string"
+									},
+									"message": {
+										"type": "string"
+									}
+								},
+								"required": ["kind"],
+								"additionalProperties": false
+							},
+							"count": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 9007199254740991
+							}
+						},
+						"required": ["event"],
+						"additionalProperties": false
+					}
+				]
+			}
+		}
+	},
+	"required": ["title", "description", "setup", "modes", "steps"],
+	"additionalProperties": false,
+	"title": "Scenario of the Mock PLC",
+	"description": "A situation the Mock PLC plays through step by step, with what is expected at the end. See sap-tests/mfs/README.md, \"Scenarios\". `bun run mfs:check <file>` checks what this schema cannot."
+}

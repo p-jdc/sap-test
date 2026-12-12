@@ -1,4 +1,5 @@
 {
+	"$schema": "../schemas/scenario.schema.json",
 	"title": "Bin occupied on putaway",
 	"description": "The stacker crane finds the destination bin full and refuses the putaway. EWM must pick another bin in the same aisle and send the crane there.",
 	"setup": "sap-example",

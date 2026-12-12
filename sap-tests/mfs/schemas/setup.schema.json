@@ -1,0 +1,292 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"type": "object",
+	"properties": {
+		"$schema": {
+			"type": "string"
+		},
+		"name": {
+			"type": "string",
+			"minLength": 1
+		},
+		"description": {
+			"type": "string"
+		},
+		"telegramLayout": {
+			"type": "string",
+			"minLength": 1
+		},
+		"ewm": {
+			"type": "string",
+			"minLength": 1
+		},
+		"plcs": {
+			"minItems": 1,
+			"type": "array",
+			"items": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string",
+						"minLength": 1
+					},
+					"description": {
+						"type": "string"
+					}
+				},
+				"required": ["id", "description"]
+			}
+		},
+		"points": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string",
+						"minLength": 1
+					},
+					"role": {
+						"type": "string",
+						"enum": [
+							"gr",
+							"id-point",
+							"clearing",
+							"infeed",
+							"outfeed",
+							"gi",
+							"pick-point",
+							"transfer"
+						]
+					}
+				},
+				"required": ["id", "role"]
+			}
+		},
+		"devices": {
+			"type": "array",
+			"items": {
+				"oneOf": [
+					{
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string",
+								"minLength": 1
+							},
+							"plc": {
+								"type": "string",
+								"minLength": 1
+							},
+							"type": {
+								"type": "string",
+								"const": "conveyor"
+							},
+							"from": {
+								"type": "string",
+								"minLength": 1
+							},
+							"to": {
+								"type": "string",
+								"minLength": 1
+							},
+							"travelMs": {
+								"type": "number",
+								"exclusiveMinimum": 0
+							},
+							"capacity": {
+								"type": "integer",
+								"exclusiveMinimum": 0,
+								"maximum": 9007199254740991
+							},
+							"automatic": {
+								"type": "boolean"
+							}
+						},
+						"required": ["id", "plc", "type", "from", "to", "travelMs", "capacity"]
+					},
+					{
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string",
+								"minLength": 1
+							},
+							"plc": {
+								"type": "string",
+								"minLength": 1
+							},
+							"type": {
+								"type": "string",
+								"const": "id-point"
+							},
+							"point": {
+								"type": "string",
+								"minLength": 1
+							},
+							"checks": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
+							}
+						},
+						"required": ["id", "plc", "type", "point", "checks"]
+					},
+					{
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string",
+								"minLength": 1
+							},
+							"plc": {
+								"type": "string",
+								"minLength": 1
+							},
+							"type": {
+								"type": "string",
+								"const": "transfer-car"
+							},
+							"stops": {
+								"minItems": 2,
+								"type": "array",
+								"items": {
+									"type": "string",
+									"minLength": 1
+								}
+							},
+							"msPerStop": {
+								"type": "number",
+								"exclusiveMinimum": 0
+							}
+						},
+						"required": ["id", "plc", "type", "stops", "msPerStop"]
+					},
+					{
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string",
+								"minLength": 1
+							},
+							"plc": {
+								"type": "string",
+								"minLength": 1
+							},
+							"type": {
+								"type": "string",
+								"const": "stacker-crane"
+							},
+							"aisle": {
+								"type": "string",
+								"minLength": 1
+							},
+							"infeed": {
+								"type": "string",
+								"minLength": 1
+							},
+							"outfeed": {
+								"type": "string",
+								"minLength": 1
+							},
+							"stacks": {
+								"type": "integer",
+								"exclusiveMinimum": 0,
+								"maximum": 99
+							},
+							"levels": {
+								"type": "integer",
+								"exclusiveMinimum": 0,
+								"maximum": 99
+							},
+							"travelMs": {
+								"type": "number",
+								"exclusiveMinimum": 0
+							}
+						},
+						"required": [
+							"id",
+							"plc",
+							"type",
+							"aisle",
+							"infeed",
+							"outfeed",
+							"stacks",
+							"levels",
+							"travelMs"
+						]
+					}
+				]
+			}
+		},
+		"view": {
+			"type": "object",
+			"properties": {
+				"width": {
+					"type": "number",
+					"exclusiveMinimum": 0
+				},
+				"height": {
+					"type": "number",
+					"exclusiveMinimum": 0
+				},
+				"points": {
+					"type": "object",
+					"propertyNames": {
+						"type": "string"
+					},
+					"additionalProperties": {
+						"type": "object",
+						"properties": {
+							"x": {
+								"type": "number"
+							},
+							"y": {
+								"type": "number"
+							}
+						},
+						"required": ["x", "y"]
+					}
+				},
+				"racks": {
+					"type": "object",
+					"propertyNames": {
+						"type": "string"
+					},
+					"additionalProperties": {
+						"type": "object",
+						"properties": {
+							"x": {
+								"type": "number"
+							},
+							"y": {
+								"type": "number"
+							}
+						},
+						"required": ["x", "y"]
+					}
+				},
+				"rails": {
+					"type": "object",
+					"propertyNames": {
+						"type": "string"
+					},
+					"additionalProperties": {
+						"type": "object",
+						"properties": {
+							"y": {
+								"type": "number"
+							}
+						},
+						"required": ["y"]
+					}
+				}
+			},
+			"required": ["width", "height", "points", "racks"]
+		}
+	},
+	"required": ["name", "description", "telegramLayout", "ewm", "plcs", "points", "devices"],
+	"title": "Setup of the Mock PLC",
+	"description": "A warehouse the Mock PLC runs: its PLCs, communication points and devices, and the telegram layout they speak. `bun run mfs:check <file>` checks what this schema cannot."
+}

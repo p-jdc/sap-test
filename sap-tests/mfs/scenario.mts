@@ -128,6 +128,8 @@ const StepSchema = z.union([
 ]);
 
 export const ScenarioSchema = z.strictObject({
+	/** For the editor: the JSON Schema of this file (schemas/scenario.schema.json). */
+	$schema: z.string().optional(),
 	title: z.string().min(1),
 	description: z.string(),
 	setup: z.string().min(1),

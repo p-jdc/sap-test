@@ -109,12 +109,32 @@ A path that is not absolute counts from the repository root, wherever the comman
   file holds no telegrams.
 - Keep the spaces at the end of a line in that file: they are part of the telegram, and many editors remove them.
 
-`layouts/telegram-layout.schema.json` is the JSON Schema of a layout file. A layout that names it
-(`"$schema": "./telegram-layout.schema.json"`, as the demo layout does) is checked in the editor while it is
-written: unknown or missing keys, wrong types. What takes two values to tell (a reference to a field that does not
-exist, a code too long for its field) only `mfs:check` and the Mock PLC say. After a change to the layout's schema
-in `telegram.mts`, `bun run mfs:schema` writes the file again, formatted as the project's formatter wants it; a
-test fails while it is out of step.
+### Checking setups and scenarios, and all files at once
+
+The same command takes a setup or a scenario, by its name or the path of its file:
+
+```bash
+bun run mfs:check sap-example                # a setup: in itself, and with the telegram layout it names
+bun run mfs:check retrieval-pick-point       # a scenario: in itself, and against the setup it is written for
+bun run mfs:check my/own/scenario.json       # a file anywhere; what it is shows by what it holds
+bun run mfs:check --all                      # every layout, setup and scenario of the repository
+```
+
+It lists everything that is wrong (a mistyped key, a point or device the setup does not have, an HU used before it
+enters, a PLC id too long for the layout's sender field) or sums up what the file holds, and ends with an error
+when something is wrong. A scenario is checked as the Mock PLC checks it at the start of a run, only earlier: no
+Mock PLC needs to run. A name that is more than one of the three asks for the path.
+
+### In the editor: JSON Schemas
+
+`schemas/` holds the JSON Schema of each kind of file: `telegram-layout.schema.json`, `setup.schema.json` and
+`scenario.schema.json`. A file that names its schema (`"$schema": "../schemas/scenario.schema.json"`, as every
+file here does) is checked in the editor while it is written: unknown or missing keys, wrong types, a step that is
+none of the known ones. A setup file is read leniently (keys the Mock PLC does not know are ignored), so there the
+editor flags missing keys and wrong types, not unknown keys. What takes two values to tell (a reference to a field
+or point that does not exist, a code too long for its field) only `mfs:check` and the Mock PLC say. After a change
+to one of the schemas in the code, `bun run mfs:schema` writes the files again, formatted as the project's
+formatter wants them; a test fails while one is out of step.
 
 Not covered yet: acknowledgements that send back only the header, telegrams in both directions of one type with
 different fields, and binary fields.
