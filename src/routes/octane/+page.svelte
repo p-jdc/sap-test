@@ -124,7 +124,7 @@
 					oninput={(e: Event) => (draft = (e.target as HTMLInputElement).value)}
 					onkeydown={(e: KeyboardEvent) => e.key === 'Enter' && find()}
 				></ui5-input>
-				<ui5-button icon="search" onclick={find}>{t().octane.search}</ui5-button>
+				<ui5-button icon="search" onclick={find}>{t().common.search}</ui5-button>
 			</div>
 
 			{#if results?.error}
@@ -192,21 +192,21 @@
 				</ui5-table>
 				<div class="row pager">
 					<span class="muted">
-						{t().octane.range(found.offset + 1, found.offset + found.tests.length, found.total)}
+						{t().common.range(found.offset + 1, found.offset + found.tests.length, found.total)}
 					</span>
 					<ui5-button
 						design="Transparent"
 						disabled={found.offset === 0 || undefined}
 						onclick={() => page(Math.max(0, found.offset - pageSize))}
 					>
-						{t().octane.previous}
+						{t().common.previous}
 					</ui5-button>
 					<ui5-button
 						design="Transparent"
 						disabled={found.offset + pageSize >= found.total || undefined}
 						onclick={() => page(found.offset + pageSize)}
 					>
-						{t().octane.next}
+						{t().common.next}
 					</ui5-button>
 				</div>
 			{/if}

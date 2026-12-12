@@ -1,0 +1,50 @@
+{
+	"title": "Putaway, then retrieval to goods issue (real EWM)",
+	"description": "An HU that EWM already knows is put away, then called off: while the scenario waits, the test or the tester creates the outbound warehouse task in EWM. The Mock PLC takes the HU out of its bin and to goods issue, and confirms every task. The HU number comes from the test or the tester. What EWM booked is checked in EWM afterwards.",
+	"setup": "sap-example",
+	"modes": ["ewm"],
+	"steps": [
+		{
+			"enter": "A"
+		},
+		{
+			"wait": {
+				"hu": "A",
+				"at": "bin"
+			},
+			"timeout": "90s"
+		},
+		{
+			"title": "Wait until EWM calls A off to goods issue: create the outbound warehouse task in EWM now",
+			"wait": {
+				"event": {
+					"kind": "task-taken",
+					"hu": "A",
+					"to": "A*-OUT"
+				}
+			},
+			"timeout": "300s"
+		},
+		{
+			"wait": {
+				"hu": "A",
+				"left": true
+			},
+			"timeout": "90s"
+		}
+	],
+	"expect": [
+		{
+			"hu": "A",
+			"left": true
+		},
+		{
+			"event": {
+				"kind": "hu-left",
+				"hu": "A",
+				"point": "GI"
+			},
+			"count": 1
+		}
+	]
+}

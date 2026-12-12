@@ -4,13 +4,14 @@
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import Sentence from '#lib/components/Sentence.svelte';
 	import StatusTag from '#lib/components/StatusTag.svelte';
 	import LaneNode from '#lib/components/process/LaneNode.svelte';
 	import ProcessNode from '#lib/components/process/ProcessNode.svelte';
 	import { flowHref, processesHref, recorderHref, signavioHref } from '#lib/client/links.js';
 	import { errorMessage, runAndOpen } from '#lib/client/run-actions.js';
 	import { getRuns } from '#lib/remote/runs.remote.js';
-	import { view } from '#lib/client/view.svelte.js';
+	import { lang, t, view } from '#lib/client/view.svelte.js';
 	import {
 		getImportedProcess,
 		getImportedProcesses,
@@ -27,12 +28,11 @@
 		coverageTally,
 		testsOfProcess,
 		layoutProcess,
-		stepState,
-		type StepState
+		stepState
 	} from '#lib/shared/process-view.js';
 	import {
-		STEP_KIND_LABEL,
 		stepFacts,
+		stepKind,
 		stepTitle,
 		type LinkedTest,
 		type ProcessPlanResult
@@ -87,7 +87,7 @@
 				position: { x: placed.get(step.id)?.x ?? 0, y: placed.get(step.id)?.y ?? 0 },
 				data: {
 					step,
-					title: stepTitle(step),
+					title: stepTitle(step, lang()),
 					state: stepState(step, testsByStep.get(step.id) ?? []),
 					tests: testsByStep.get(step.id)?.length ?? 0
 				},
@@ -117,13 +117,7 @@
 	let written = $state.raw<{ model: string; result?: ProcessPlanResult; error?: string }>();
 
 	async function writePlan(model: string, replace: boolean) {
-		if (
-			replace &&
-			!confirm(
-				'Write the plan again from the diagram? What was added to it by hand or by the planner is lost.'
-			)
-		)
-			return;
+		if (replace && !confirm(t().processes.rewriteConfirm)) return;
 		writing = true;
 		try {
 			written = { model, result: await writePlanOfProcess({ model, replace }) };
@@ -150,24 +144,16 @@
 		void goto(processesHref(model));
 	}
 
-	const count = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
-
-	const STATE_TEXT: Record<StepState, string> = {
-		passed: 'Every test linked to this step passed in its latest run.',
-		failed: 'A test linked to this step did not pass in its latest run.',
-		open: 'A test linked to this step has not run yet.',
-		gap: 'No test is linked to this task.',
-		plain: 'No test is linked to this step.'
-	};
-
 	// The tests that name no process, so that none disappears from the picture.
 	const unlinked = $derived(
 		(specs.current ?? [])
 			.filter((f) => view.technical || !isInternal(f.file))
 			.flatMap((f) => f.tests)
-			.filter((t) => !t.covers || t.covers.length === 0)
+			.filter((test) => !test.covers || test.covers.length === 0)
 	);
 </script>
+
+{#snippet signavioLink()}<a href={signavioHref()}>{t().nav.signavio}</a>{/snippet}
 
 {#snippet testLine(test: LinkedTest)}
 	<li>
@@ -177,18 +163,15 @@
 {/snippet}
 
 <div class="page-head">
-	<ui5-title level="H2">Processes</ui5-title>
+	<ui5-title level="H2">{t().nav.processes}</ui5-title>
 </div>
 
 <ui5-message-strip design="Information" hide-close-button>
 	{#if view.technical}
-		The processes imported from Signavio, drawn by the app from their steps and connections (not
-		with the positions of Signavio's editor). A step shows the tests whose annotation of type
-		"signavio" names its BPMN ID, with each test's latest result. The line to copy for a step is on
-		the <a href={signavioHref()}>Processes from Signavio</a> page.
+		<Sentence text={t().processes.technical} parts={{ signavio: signavioLink }} />
 	{:else}
-		Which steps of a process have a test, and how those tests went last time. The processes come
-		from <a href={signavioHref()}>Signavio</a>; a task marked "No test" is a gap.
+		{#snippet signavio()}<a href={signavioHref()}>Signavio</a>{/snippet}
+		<Sentence text={t().processes.plain} parts={{ signavio }} />
 	{/if}
 </ui5-message-strip>
 
@@ -201,22 +184,22 @@
 {:else if imported.current.length === 0}
 	<ui5-illustrated-message
 		name="NoData"
-		title-text="No process imported yet"
-		subtitle-text="Import the processes you test from Signavio; they show up here with their steps."
+		title-text={t().processes.emptyTitle}
+		subtitle-text={t().processes.emptyText}
 	>
 		<ui5-button design="Emphasized" onclick={() => goto(signavioHref())}>
-			Open Processes from Signavio
+			{t().processes.openSignavio}
 		</ui5-button>
 	</ui5-illustrated-message>
 {:else}
 	<ui5-card class="block">
 		<div class="card-body">
-			<ui5-table accessible-name="Imported processes">
+			<ui5-table accessible-name={t().process.imported}>
 				<ui5-table-header-row slot="headerRow">
-					<ui5-table-header-cell min-width="16rem">Process</ui5-table-header-cell>
-					<ui5-table-header-cell min-width="12rem">Tasks with a test</ui5-table-header-cell>
-					<ui5-table-header-cell min-width="12rem">Latest results</ui5-table-header-cell>
-					<ui5-table-header-cell min-width="10rem">Imported</ui5-table-header-cell>
+					<ui5-table-header-cell min-width="16rem">{t().process.process}</ui5-table-header-cell>
+					<ui5-table-header-cell min-width="12rem">{t().processes.withTest}</ui5-table-header-cell>
+					<ui5-table-header-cell min-width="12rem">{t().processes.latest}</ui5-table-header-cell>
+					<ui5-table-header-cell min-width="10rem">{t().imports.imported}</ui5-table-header-cell>
 				</ui5-table-header-row>
 				{#each imported.current as stored (stored.model.id)}
 					{@const tests = coverage.current?.processes[stored.model.id]}
@@ -225,7 +208,7 @@
 						<ui5-table-cell>
 							<ui5-button
 								design={stored.model.id === current?.model.id ? 'Emphasized' : 'Default'}
-								accessible-name="Show {stored.model.name}"
+								accessible-name={t().processes.show(stored.model.name)}
 								onclick={() => show(stored.model.id)}
 							>
 								{stored.model.name}
@@ -233,31 +216,34 @@
 						</ui5-table-cell>
 						<ui5-table-cell>
 							<div>
-								{tests?.tasks ?? 0} of {stored.tasks}
+								{t().processes.tasksOf(tests?.tasks ?? 0, stored.tasks)}
 								{#if stored.tasks > (tests?.tasks ?? 0)}
 									<ui5-tag design="Critical">
-										{count(stored.tasks - (tests?.tasks ?? 0), 'gap', 'gaps')}
+										{t().processes.gaps(stored.tasks - (tests?.tasks ?? 0))}
 									</ui5-tag>
 								{/if}
 							</div>
 						</ui5-table-cell>
 						<ui5-table-cell>
 							{#if results.tests === 0}
-								<span class="muted">No test linked</span>
+								<span class="muted">{t().processes.noTest}</span>
 							{:else if results.failed > 0}
 								<ui5-tag design="Negative">
-									{count(results.failed, 'test', 'tests')} failed
+									{t().processes.failed(results.failed)}
 								</ui5-tag>
 							{:else if results.open > 0}
 								<ui5-tag design="Information">
-									{count(results.open, 'test', 'tests')} not run yet
+									{t().processes.notRun(results.open)}
 								</ui5-tag>
 							{:else}
-								<ui5-tag design="Positive">All passed</ui5-tag>
+								<ui5-tag design="Positive">{t().processes.allPassed}</ui5-tag>
 							{/if}
 						</ui5-table-cell>
 						<ui5-table-cell>
-							Revision {stored.model.revision ?? '–'}, {when(stored.importedAt)}
+							{t().processes.revision(
+								String(stored.model.revision ?? '–'),
+								when(stored.importedAt, lang())
+							)}
 						</ui5-table-cell>
 					</ui5-table-row>
 				{/each}
@@ -266,23 +252,21 @@
 	</ui5-card>
 
 	{#if current}
-		<div class="row legend" aria-label="What the colours mean">
+		<div class="row legend" aria-label={t().processes.legend}>
 			<ui5-title level="H4">{current.model.name}</ui5-title>
-			<ui5-tag design="Positive">Passed</ui5-tag>
-			<ui5-tag design="Negative">Failed</ui5-tag>
-			<ui5-tag design="Information">Not run yet</ui5-tag>
-			<ui5-tag design="Critical">No test</ui5-tag>
-			<ui5-link href={current.model.link} target="_blank">Open in Signavio</ui5-link>
+			<ui5-tag design="Positive">{t().process.note.passed}</ui5-tag>
+			<ui5-tag design="Negative">{t().process.note.failed}</ui5-tag>
+			<ui5-tag design="Information">{t().process.note.open}</ui5-tag>
+			<ui5-tag design="Critical">{t().process.note.gap}</ui5-tag>
+			<ui5-link href={current.model.link} target="_blank">{t().process.open}</ui5-link>
 			<ui5-button
 				design="Emphasized"
 				icon="play"
 				disabled={running || processTests === 0 || undefined}
-				tooltip={processTests === 0
-					? 'No test is linked to this process yet'
-					: 'Runs every test linked to this process or to one of its steps'}
+				tooltip={processTests === 0 ? t().processes.runNone : t().processes.runAll}
 				onclick={() => run(current.model.id)}
 			>
-				Run its {count(processTests, 'test', 'tests')}
+				{t().processes.run(processTests)}
 			</ui5-button>
 		</div>
 		{#if runError}
@@ -294,34 +278,30 @@
 		<div class="row plan">
 			{#if plan?.current}
 				<span>
-					Plan: <span class="mono">sap-tests/{plan.current}</span>
+					{t().processes.plan} <span class="mono">sap-tests/{plan.current}</span>
 				</span>
 				<ui5-link href={recorderHref('plan', planName(plan.current))}>
-					Let the planner complete this plan
+					{t().processes.completePlan}
 				</ui5-link>
 				<ui5-link href={recorderHref('write', planName(plan.current))}>
-					Write tests from this plan
+					{t().processes.writeTests}
 				</ui5-link>
 				<ui5-button
 					design="Transparent"
 					disabled={writing || !outline || undefined}
-					tooltip="For admins: replaces the plan with one written from the diagram as it is imported now"
+					tooltip={t().processes.rewriteHint}
 					onclick={() => writePlan(current.model.id, true)}
 				>
-					Write plan again
+					{t().processes.rewrite}
 				</ui5-button>
 			{:else}
 				<ui5-button
 					disabled={writing || !outline || !plan || plan.current === undefined || undefined}
 					onclick={() => writePlan(current.model.id, false)}
 				>
-					Write plan
+					{t().processes.write}
 				</ui5-button>
-				<span class="muted">
-					A plan to start from in sap-tests/specs: {count(scenarios, 'scenario', 'scenarios')}, one
-					per path through the diagram, with the tasks as steps. Screens, data and expected results
-					are added by exploring the system.
-				</span>
+				<span class="muted">{t().processes.writeHint(scenarios)}</span>
 			{/if}
 		</div>
 		{#if written?.model === current.model.id}
@@ -333,15 +313,13 @@
 					hide-close-button
 				>
 					{#if written.result.outcome === 'kept'}
-						The plan is there already and was kept: sap-tests/{written.result.file}.
+						{t().processes.kept(written.result.file)}
 					{:else}
-						{written.result.outcome === 'replaced' ? 'Replaced' : 'Wrote'}
-						sap-tests/{written.result.file} with {count(
-							written.result.scenarios,
-							'scenario',
-							'scenarios'
-						)}. Its steps are the diagram's tasks: read it and add what the system shows before
-						tests are written from it.
+						{t().processes.wrote({
+							replaced: written.result.outcome === 'replaced',
+							file: written.result.file,
+							scenarios: written.result.scenarios
+						})}
 					{/if}
 				</ui5-message-strip>
 			{/if}
@@ -377,13 +355,13 @@
 				<aside class="side">
 					<section>
 						{#if selected}
-							<ui5-title level="H5">{stepTitle(selected)}</ui5-title>
+							<ui5-title level="H5">{stepTitle(selected, lang())}</ui5-title>
 							<span class="muted">
-								{STEP_KIND_LABEL[selected.kind]}{selected.lane ? ` · ${selected.lane}` : ''}
+								{stepKind(selected.kind, lang())}{selected.lane ? ` · ${selected.lane}` : ''}
 							</span>
 							{#if view.technical}<span class="muted mono">{selected.id}</span>{/if}
 							{#if selected.details}
-								{@const facts = stepFacts(selected.details)}
+								{@const facts = stepFacts(selected.details, lang())}
 								{#if selected.details.documentation}
 									<p class="described">{selected.details.documentation}</p>
 								{/if}
@@ -396,7 +374,7 @@
 									</dl>
 								{/if}
 							{/if}
-							<p>{STATE_TEXT[stepState(selected, selectedTests)]}</p>
+							<p>{t().processes.state[stepState(selected, selectedTests)]}</p>
 							{#if selectedTests.length > 0}
 								<ul class="tests">
 									{#each selectedTests as test (`${test.key}:${test.line}`)}
@@ -408,25 +386,23 @@
 									disabled={running || undefined}
 									onclick={() => run(current.model.id, selected.id)}
 								>
-									Run {selectedTests.length === 1 ? 'this test' : 'these tests'}
+									{t().processes.runStep(selectedTests.length)}
 								</ui5-button>
 							{:else}
 								<span class="muted">
-									To link a test, copy the step's line on the
-									<a href={signavioHref()}>Processes from Signavio</a> page into the test.
+									<Sentence text={t().processes.toLink} parts={{ signavio: signavioLink }} />
 								</span>
 							{/if}
 						{:else}
-							<ui5-title level="H5">Steps</ui5-title>
+							<ui5-title level="H5">{t().processes.steps}</ui5-title>
 							<span class="muted">
-								Select a step to see its tests.
-								{count(current.tasks, 'task', 'tasks')}, {covered?.tasks ?? 0} with a test.
+								{t().processes.selectStep(current.tasks, covered?.tasks ?? 0)}
 							</span>
 						{/if}
 					</section>
 					{#if covered && covered.whole.length > 0}
 						<section>
-							<ui5-title level="H5">Tests for the process as a whole</ui5-title>
+							<ui5-title level="H5">{t().process.whole}</ui5-title>
 							<ul class="tests">
 								{#each covered.whole as test (`${test.key}:${test.line}`)}
 									{@render testLine(test)}
@@ -436,7 +412,7 @@
 					{/if}
 					{#if covered && covered.lost.length > 0}
 						<section>
-							<ui5-title level="H5">Links to steps the process does not have</ui5-title>
+							<ui5-title level="H5">{t().processes.lost}</ui5-title>
 							<ul class="tests">
 								{#each covered.lost.flatMap((l) => l.tests) as test, index (index)}
 									{@render testLine(test)}
@@ -452,23 +428,18 @@
 
 {#if coverage.current && coverage.current.elsewhere.length > 0}
 	<ui5-message-strip design="Critical" hide-close-button>
-		Tests are linked to a process that is not imported, so they show on no drawing:
+		{t().processes.elsewhere}
 		<ul class="tests">
 			{#each coverage.current.elsewhere.flatMap((e) => e.tests) as test, index (index)}
 				{@render testLine(test)}
 			{/each}
 		</ul>
-		Import the process on the<a href={signavioHref()}>Processes from Signavio</a> page, or correct the
-		link in the test.
+		<Sentence text={t().processes.elsewhereFix} parts={{ signavio: signavioLink }} />
 	</ui5-message-strip>
 {/if}
 
 {#if specs.current && unlinked.length > 0}
-	<ui5-panel
-		class="block"
-		collapsed
-		header-text="{count(unlinked.length, 'test names', 'tests name')} no process"
-	>
+	<ui5-panel class="block" collapsed header-text={t().processes.unlinked(unlinked.length)}>
 		<ul class="tests">
 			{#each unlinked as test (`${test.key}:${test.line}`)}
 				<li>

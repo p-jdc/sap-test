@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { issueText } from '#lib/shared/i18n/finding.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import QualityHelp from '#lib/components/QualityHelp.svelte';
@@ -178,7 +179,7 @@
 		{/if}
 		{#each file.issues as issue (issue.rule + issue.line)}
 			<ui5-message-strip design="Critical" hide-close-button>
-				{view.technical ? t().common.line(issue.line) : ''}{issue.message}
+				{view.technical ? t().common.line(issue.line) : ''}{issueText(issue, lang())}
 			</ui5-message-strip>
 		{/each}
 		<ui5-table overflow-mode="Popin">

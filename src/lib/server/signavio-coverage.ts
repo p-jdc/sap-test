@@ -1,10 +1,11 @@
 import { testsOfProcess } from '#lib/shared/process-view.js';
-import { stepTitle } from '#lib/shared/signavio.js';
-import type {
-	LinkedTest,
-	ProcessCoverage,
-	ProcessOutline,
-	SignavioCoverage
+import {
+	stepTitle,
+	type LinkAbout,
+	type LinkedTest,
+	type ProcessCoverage,
+	type ProcessOutline,
+	type SignavioCoverage
 } from '#lib/shared/signavio.js';
 import type { SpecFile, TestStatus } from '#lib/shared/types.js';
 
@@ -98,7 +99,7 @@ export function linkedSelection(
 	process: { model: { id: string; name: string }; outline: ProcessOutline },
 	specs: SpecFile[],
 	step?: string
-): { files: string[]; about: string } {
+): { files: string[]; about: string; link: LinkAbout } {
 	const { id, name } = process.model;
 	const coverage = signavioCoverage([{ id, outline: process.outline }], specs);
 	const tests = testsOfProcess(coverage.processes[id], step);
@@ -113,7 +114,19 @@ export function linkedSelection(
 	});
 	return {
 		files,
+		// For the activity list, which stays English (#169); `link` for a sentence in any language.
 		about:
-			step === undefined ? `the process "${name}"` : `the step ${stepName} of the process "${name}"`
+			step === undefined
+				? `the process "${name}"`
+				: `the step ${stepName} of the process "${name}"`,
+		link:
+			step === undefined
+				? { process: name }
+				: {
+						process: name,
+						step: inStep
+							? { name: stepTitle(inStep), labelled: true }
+							: { name: step, labelled: false }
+					}
 	};
 }

@@ -1,3 +1,5 @@
+import { requestLang } from '#lib/server/request-lang.js';
+import { texts } from '#lib/shared/i18n/catalogue.js';
 import { authMode, listensLocally } from '../auth/policy.js';
 import type { AiProvider, AiStatus } from '#lib/shared/types.js';
 
@@ -43,36 +45,27 @@ function localOnly(env: Env) {
 export function aiStatus(env: Env = process.env): AiStatus {
 	const chosen = value(env, 'TEST_APP_AI') ?? 'off';
 	if (chosen === 'off') return { provider: 'off', missing: [] };
-	if (!isProvider(chosen)) {
-		return {
-			provider: 'off',
-			missing: [],
-			problem: `TEST_APP_AI must be off, vertex or foundry (or anthropic for local tests). The AI is used only through the company's Vertex AI or Microsoft Foundry.`
-		};
-	}
+	const say = texts(requestLang()).server.aiStatus;
+	if (!isProvider(chosen)) return { provider: 'off', missing: [], problem: say.badProvider };
 	const model = value(env, 'TEST_APP_AI_MODEL') ?? DEFAULT_AI_MODEL;
 	const missing = NEEDS[chosen].filter((name) => !value(env, name));
 	const status: AiStatus = { provider: chosen, model, missing };
 	if (!MODEL.test(model)) {
-		status.problem = 'TEST_APP_AI_MODEL may only contain letters, digits and . - _ @.';
+		status.problem = say.badModel;
 	}
 	if (chosen === 'vertex') {
 		const project = value(env, 'GOOGLE_VERTEX_PROJECT');
 		const location = value(env, 'GOOGLE_VERTEX_LOCATION');
-		status.where = `Vertex AI, project ${project ?? '?'}, location ${location ?? '?'}`;
+		status.where = say.vertex(project ?? '?', location ?? '?');
 	} else if (chosen === 'foundry') {
 		const resource = value(env, 'ANTHROPIC_FOUNDRY_RESOURCE');
 		if (resource && !RESOURCE.test(resource)) {
-			status.problem =
-				'ANTHROPIC_FOUNDRY_RESOURCE must be the name of the Foundry resource (letters, digits and hyphens), not its address.';
+			status.problem = say.badResource;
 		}
-		status.where = `Microsoft Foundry, resource ${resource ?? '?'}`;
+		status.where = say.foundry(resource ?? '?');
 	} else {
-		status.where = 'Anthropic API, for local tests only';
-		if (!localOnly(env)) {
-			status.problem =
-				'TEST_APP_AI=anthropic is for local tests only: not with sign-in on or with HOST on the network. Use vertex or foundry there.';
-		}
+		status.where = say.anthropic;
+		if (!localOnly(env)) status.problem = say.anthropicLocal;
 	}
 	return status;
 }

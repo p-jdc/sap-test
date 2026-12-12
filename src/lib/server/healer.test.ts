@@ -4,6 +4,7 @@ import { join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { z } from 'zod';
 import type { HealerState, RunState, StepChange } from '#lib/shared/types.js';
+import type { ToolInput } from './healer-rules.js';
 
 // paths.ts reads TEST_APP_DATA_DIR and SAP_TESTS_DIR when it is first imported, so each test gets
 // fresh folders and a fresh copy of the module.
@@ -465,12 +466,20 @@ async function* silentSession(ended: Promise<void>): AsyncGenerator<never> {
 }
 
 /** What the healer hands Claude Code, as far as these tests look at it. */
+/** A hook of the session, called as Claude Code calls it. */
+type Hook = (
+	input: { hook_event_name: string; tool_name: string; tool_input: ToolInput },
+	id: undefined,
+	o: { signal: AbortSignal }
+) => unknown;
+const hook = z.custom<Hook>((value) => typeof value === 'function');
 const sessionInput = z.object({
 	prompt: z.string(),
 	options: z.object({
 		mcpServers: z.object({
 			'playwright-test': z.object({ env: z.record(z.string(), z.string()) })
-		})
+		}),
+		hooks: z.object({ PreToolUse: z.array(z.object({ hooks: z.array(hook) })) })
 	})
 });
 
@@ -488,6 +497,8 @@ describe('startHealing on a failed test', () => {
 	let runGoing: string | null = null;
 	/** The sessions handed to Claude Code. */
 	let queries: { prompt: string; hosts: string | undefined; proxy: string | undefined }[] = [];
+	/** The check of each tool call of the latest session, before the call. */
+	let gate: Hook | undefined;
 	/** Ends the sessions: until then the healer is at work. */
 	let end: () => void = nothing;
 
@@ -600,6 +611,7 @@ describe('startHealing on a failed test', () => {
 				const { prompt, options } = sessionInput.parse(input);
 				const { env } = options.mcpServers['playwright-test'];
 				queries.push({ prompt, hosts: env.SAP_AGENT_HOSTS, proxy: env.SAP_AGENT_PROXY });
+				gate = options.hooks.PreToolUse[0]?.hooks[0];
 				return silentSession(ended);
 			}
 		}));
@@ -711,6 +723,48 @@ describe('startHealing on a failed test', () => {
 		expect(healer.healingState(RUN, TEST)?.activity).toContain(
 			'Not reachable in this session, as this computer finds no address: ui5.example'
 		);
+	});
+
+	test('refuses an edit that changes what an assertion expects, and allows a repaired locator', async () => {
+		spec(
+			'fiori/a.spec.ts',
+			"test('a test', async ({ page }) => {",
+			"	await page.getByRoleUI5('Button', { key: 'save' }).click();",
+			"	await expect(page.getByRoleUI5('Text', { text: 'Saved' })).toBeVisible();",
+			'});'
+		);
+		expect(await healer.startHealing(RUN, TEST)).toEqual({ ok: true });
+		const testFile = join(root, 'sap-tests/tests/fiori/a.spec.ts');
+		const edit = async (from: string, to: string) =>
+			z
+				.object({
+					hookSpecificOutput: z.object({
+						permissionDecision: z.string(),
+						permissionDecisionReason: z.string().optional()
+					})
+				})
+				.parse(
+					await gate?.(
+						{
+							hook_event_name: 'PreToolUse',
+							tool_name: 'Edit',
+							tool_input: { file_path: testFile, old_string: from, new_string: to }
+						},
+						undefined,
+						{ signal: new AbortController().signal }
+					)
+				).hookSpecificOutput;
+
+		const value = await edit("{ text: 'Saved' }", "{ text: 'Done' }");
+		expect(value.permissionDecision).toBe('deny');
+		expect(value.permissionDecisionReason).toContain("{ text: 'Saved' }");
+		expect(healer.healingState(RUN, TEST)?.activity.at(-1)).toMatch(
+			/^Not allowed: .* \(it loses an assertion\)$/
+		);
+		expect(await edit("{ key: 'save' }", "{ key: 'saveButton' }")).toEqual({
+			permissionDecision: 'allow'
+		});
+		end();
 	});
 
 	test('closes the proxy on every refusal after it started', async () => {

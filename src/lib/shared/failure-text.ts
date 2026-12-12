@@ -22,6 +22,7 @@ const ANSI = new RegExp(String.raw`${String.fromCodePoint(27)}\[[0-9;]*m`, 'g');
 
 /** `"Fill all fields"` → `“Fill all fields”`; anything unquoted (3, visible, /re/) as it is. */
 function shown(raw: string, lang: Lang): string {
+	// oxlint-disable-next-line secure-coding/detect-object-injection -- lang is one of the app's languages
 	const quote = QUOTES[lang];
 	let text = raw;
 	if (/^".*"$/s.test(raw)) {

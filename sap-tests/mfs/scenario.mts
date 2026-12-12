@@ -388,7 +388,7 @@ export class ScenarioRunner {
 	#waitTimeoutMs: number;
 	#settleMs: number;
 	#run: ScenarioRun | undefined;
-	/** The run token of the newest run: made up at its start, known only to whoever started it. */
+	/** The run token of the newest run: chosen by whoever started it or made up at the start, known only to them. */
 	#token: string | undefined;
 	/**
 	 * The last runs by their token. `#run` is replaced by the next start, which on a shared Mock PLC can come the
@@ -483,9 +483,11 @@ export class ScenarioRunner {
 
 	/**
 	 * Starts a scenario (by file name, or given) and returns at once; the run goes on in the background. Returns
-	 * the run's first state. `hus` gives HUs their numbers (see HuNumbersSchema).
+	 * the run's first state. `hus` gives HUs their numbers (see HuNumbersSchema). `token` is the run token the
+	 * caller chose for this run; without it one is made up. A caller that knows the token beforehand can still
+	 * stop the run when the answer to its start got lost.
 	 */
-	start(nameOrScenario: string | Scenario, hus: HuNumbers = {}): ScenarioRun {
+	start(nameOrScenario: string | Scenario, hus: HuNumbers = {}, token?: string): ScenarioRun {
 		// 423, not 409: the Mock PLC is taken for now, and a caller can wait for it (the mfs fixture does).
 		if (this.#run && this.active)
 			throw new UserError(`scenario "${this.#run.title}" is still running; stop it first`, 423);
@@ -515,7 +517,9 @@ export class ScenarioRunner {
 			startedAt: new Date(this.#clock.now()).toISOString()
 		};
 		this.#run = run;
-		this.#token = randomUUID();
+		this.#token = token ?? randomUUID();
+		// A caller may use its token again: its earlier run gives way, and the new one counts as the newest.
+		this.#runs.delete(this.#token);
 		this.#runs.set(this.#token, run);
 		// Enough for everyone still following a run; a Mock PLC stays up for weeks.
 		for (const old of [...this.#runs.keys()].slice(0, -KEPT_RUNS)) this.#runs.delete(old);

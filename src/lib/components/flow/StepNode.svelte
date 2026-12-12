@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { issueText } from '#lib/shared/i18n/finding.js';
 	import { Handle, Position, type NodeProps } from '@xyflow/svelte';
 	import { lang, t, view } from '#lib/client/view.svelte.js';
 	import { duration, LOCATOR_LABEL, locatorColor } from '#lib/shared/format.js';
@@ -49,7 +50,7 @@
 			<ui5-icon
 				name={worst === 'error' ? 'error' : 'warning'}
 				class="issue {worst}"
-				title={step.issues.map((i) => i.message).join('\n')}
+				title={step.issues.map((i) => issueText(i, lang())).join('\n')}
 			></ui5-icon>
 		{/if}
 	</div>

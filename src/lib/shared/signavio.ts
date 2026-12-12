@@ -3,6 +3,8 @@
  * The server side is src/lib/server/signavio.ts (the API) and signavio-bpmn.ts (the diagram).
  */
 
+import { texts } from './i18n/catalogue.js';
+import type { Lang } from './i18n/lang.js';
 import type { TestStatus } from './types.js';
 
 /**
@@ -126,17 +128,18 @@ export interface StepFact {
 const names = (of: StepData[]) => of.map((d) => d.name).join(', ');
 
 /** What a diagram says about a step, in the order a person reads it; the description comes apart. */
-export function stepFacts(details: StepDetails): StepFact[] {
+export function stepFacts(details: StepDetails, lang: Lang = 'en'): StepFact[] {
 	const data = details.data ?? [];
 	const other = data.filter((d) => d.kind !== 'system');
+	const label = texts(lang).process.facts;
 	const facts: StepFact[] = [
 		...(details.attributes ?? []).map((a) => ({ label: a.key, value: a.value, technical: true })),
-		{ label: 'IT system', value: names(data.filter((d) => d.kind === 'system')) },
-		{ label: 'Reads', value: names(other.filter((d) => d.direction === 'in')) },
-		{ label: 'Writes', value: names(other.filter((d) => d.direction === 'out')) },
-		{ label: 'Data', value: names(other.filter((d) => d.direction === undefined)) },
-		...(details.notes ?? []).map((value) => ({ label: 'Note', value })),
-		{ label: 'Calls the process', value: details.calls ?? '' }
+		{ label: label.system, value: names(data.filter((d) => d.kind === 'system')) },
+		{ label: label.reads, value: names(other.filter((d) => d.direction === 'in')) },
+		{ label: label.writes, value: names(other.filter((d) => d.direction === 'out')) },
+		{ label: label.data, value: names(other.filter((d) => d.direction === undefined)) },
+		...(details.notes ?? []).map((value) => ({ label: label.note, value })),
+		{ label: label.calls, value: details.calls ?? '' }
 	];
 	return facts.filter((f) => f.value !== '');
 }
@@ -154,19 +157,22 @@ export interface ProcessMessage {
 	label?: string;
 }
 
+/**
+ * What a run of linked tests is about: a process, or one of its steps, named by its label or, for
+ * a step the process no longer has, by its ID (`labelled` false).
+ */
+export interface LinkAbout {
+	process: string;
+	step?: { name: string; labelled: boolean };
+}
+
 /** What a kind of step is called on the pages. */
-export const STEP_KIND_LABEL: Record<ProcessStepKind, string> = {
-	task: 'Task',
-	subprocess: 'Sub-process',
-	gateway: 'Decision',
-	start: 'Start',
-	end: 'End',
-	event: 'Event'
-};
+export const stepKind = (kind: ProcessStepKind, lang: Lang = 'en') =>
+	texts(lang).process.kind[kind];
 
 /** What a step is called in a list: its label, or what it is where the diagram gives none. */
-export const stepTitle = (step: Pick<ProcessStep, 'name' | 'kind'>) =>
-	step.name || `(${STEP_KIND_LABEL[step.kind].toLowerCase()} without a label)`;
+export const stepTitle = (step: Pick<ProcessStep, 'name' | 'kind'>, lang: Lang = 'en') =>
+	step.name || texts(lang).process.unnamed(step.kind);
 
 /** A BPMN diagram as a list: its pools with their lanes, and its steps in the order of the flow. */
 export interface ProcessOutline {

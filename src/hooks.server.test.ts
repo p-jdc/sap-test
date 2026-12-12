@@ -1,5 +1,6 @@
 import type { RequestEvent } from '@sveltejs/kit';
 import { expect, test } from 'vitest';
+import { requestLang } from '#lib/server/request-lang.js';
 import { handle } from './hooks.server.js';
 
 const PAGE = new Response('the app');
@@ -11,20 +12,38 @@ function request(
 	{
 		from = '127.0.0.1',
 		headers = {},
+		app = () => PAGE.clone(),
 		...init
-	}: Omit<RequestInit, 'headers'> & { from?: string; headers?: Record<string, string> } = {}
+	}: Omit<RequestInit, 'headers'> & {
+		from?: string;
+		headers?: Record<string, string>;
+		app?: () => Response;
+	} = {}
 ) {
+	const cookies = new URLSearchParams((headers.cookie ?? '').replaceAll('; ', '&'));
 	const event = {
 		url: new URL(url),
 		request: new Request(url, { ...init, headers: { ...headers, ...(host ? { host } : {}) } }),
+		cookies: { get: (name: string) => cookies.get(name) ?? undefined },
 		getClientAddress: () => from
 	};
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the hook reads only these
-	return handle({ event: event as RequestEvent, resolve: () => Promise.resolve(PAGE.clone()) });
+	return handle({ event: event as RequestEvent, resolve: () => Promise.resolve(app()) });
 }
 
 test('a request to localhost reaches the app', async () => {
 	expect(await (await request('http://localhost:4180/', 'localhost:4180')).text()).toBe('the app');
+});
+
+/** An app that answers with the language it was asked in. */
+const speaksBack = () => new Response(requestLang());
+
+const askIn = (headers: Record<string, string>) =>
+	request('http://localhost:4180/', 'localhost:4180', { headers, app: speaksBack });
+
+test('the app answers in the language the page sent', async () => {
+	expect(await (await askIn({ cookie: 'sap-test-lab.language=de' })).text()).toBe('de');
+	expect(await (await askIn({})).text()).toBe('en');
 });
 
 test('a request under another name is refused before it reaches the app', async () => {

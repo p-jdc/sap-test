@@ -40,6 +40,11 @@ plain http to another computer: give `MFS_EMULATOR_URL` as https, or set `MFS_EM
 network encrypts the connection itself (a service mesh). Without a token the control API answers this computer
 only: a request that names another host, or comes from a web page of another site, gets 403.
 
+The app and the test fixture give every call to the control API 10 seconds. A Mock PLC that takes the connection
+and does not answer then shows as an error that names the call ("no answer within 10 s"), not as a test that runs
+into its own timeout or a page that stands still. `MFS_EMULATOR_TIMEOUT_MS` sets another limit, for a slow network
+(up to 600000, ten minutes; anything else is ignored).
+
 MFS has no sign-in: whoever reaches a PLC port is taken for EWM. `MFS_ALLOWED_PEERS` lists the addresses that may
 connect (EWM's application servers, comma-separated, exact addresses); on the cluster, restrict the PLC ports
 with a NetworkPolicy as well. A value that names no address (a stray comma) stops the start. With
@@ -244,6 +249,9 @@ would always pass. The event's own `count` (how many telegrams were kept or drop
   checks that in EWM) and refuses an HU number that still stands in the Mock PLC's warehouse. Stock that is
   already in EWM's bins cannot be loaded into the Mock PLC yet, so retrieval scenarios against a real EWM have to
   put their HUs away first.
+- `scenarios/retrieval-ewm.json` does that: it puts HU A away, then waits up to five minutes at a step of its own
+  until EWM calls the HU off to goods issue, and follows it out. The scenario cannot act in EWM, so the outbound
+  warehouse task is created there while it waits: by the tester, or by the test (see below).
 
 Control API: `GET /scenarios` (what this Mock PLC can run), `GET /scenario` (current or last run),
 `POST /scenario/start {"name":…, "hus": {"A": "<HU number>"}}` (`hus` is optional in the demo), `POST /scenario/pause`, `/resume`, `/stop`.
@@ -252,6 +260,9 @@ A Mock PLC runs one scenario at a time, and the run belongs to whoever started i
 share one Mock PLC (one per EWM system on the cluster):
 
 - `POST /scenario/start` answers with the run and a `token`. Only this answer carries it; `GET /scenario` does not.
+  A caller may choose the token itself and send it with the start as `x-mfs-run` (16 to 128 letters, digits, `-`
+  or `_`; a random one, like a UUID). It then knows the token before the answer, and can stop a run whose start
+  was carried out but not answered in time. The fixture and the app do this.
 - While the run goes on (running or paused), every request that changes something needs the header
   `x-mfs-run: <token>`: pause, resume, stop, and also HUs, device states, faults, telegrams and the fake EWM's
   actions. Without it the answer is `423`, also for a second `POST /scenario/start`. Reading is open to all.
@@ -288,12 +299,31 @@ test('putaway against EWM Dev', async ({ mfs, page }) => {
 });
 ```
 
+A scenario that waits for something to happen in EWM (`retrieval-ewm`) is started without `await`, so that the test
+can act in EWM while it runs:
+
+```ts
+test('retrieval against EWM Dev', async ({ mfs, page }) => {
+  test.setTimeout(600_000);
+  const hu = '…'; // created in EWM first, in the test
+  const run = mfs.runScenario('retrieval-ewm', { hus: { A: hu }, timeout: 540_000 });
+  // … wait in EWM until the HU is in its bin, then create the outbound warehouse task there …
+  await run;
+  // then check in EWM: the HU is booked out at goods issue.
+});
+```
+
 - `runScenario(name | scenario, { timeout, expectPass, hus })` starts the scenario (a file in `scenarios/`, or one written
   in the test), follows it and returns the run: status, steps, expected results, HU numbers.
 - `hus` gives the scenario's HUs their numbers. Against a real EWM every HU needs one, and the whole run is
   refused at the start when one is missing or does not fit the telegram's HU field.
 - `timeout` (default 120 s) is for the whole run. A wait step's own `timeout` in the scenario should fit within
-  it, and the test's timeout (`test.setTimeout`) must leave room for both.
+  it, and the test's timeout (`test.setTimeout`) must leave room for both. `retrieval-ewm` waits up to 480 s in
+  its steps (90 s, 300 s, 90 s), hence 540 s for the run and 600 s for the test above: with less, a slow run ends
+  in the fixture's timeout and not with the scenario's own result.
+- A run started without `await` needs no `try … finally`: when the test fails before `await run`, the fixture
+  stops the scenario at the end of the test and waits until the run has ended, and the test fails with its own
+  error only. A test that ends without ever waiting for the run fails: its scenario was stopped half-way.
 - Each scenario step is a step in the Playwright report. The run is attached to the test.
 - The test fails with the failed step or the unmet expectation. `{ expectPass: false }` returns the failed run
   instead.

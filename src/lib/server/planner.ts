@@ -52,6 +52,8 @@ import { parseAgentFile, toolInput } from './healer-rules.js';
 import { setPlanning } from './healing-run.js';
 import { idocTestEnv } from './idoc.js';
 import { APP_ROOT, DATA_DIR, TESTS_ROOT, toPosix, within } from './paths.js';
+import { requestLang } from './request-lang.js';
+import { texts } from '#lib/shared/i18n/catalogue.js';
 import {
 	MCP,
 	text as inputText,
@@ -101,8 +103,7 @@ export const plannerOn = () => aiSwitch('planner').on;
  * TEST_APP_PLANNER is `on`.
  */
 export function plannerProblem(): string | undefined {
-	if (!plannerOn())
-		return 'The planner is off. It explores the application on its own, with a test user\'s rights, and sends what the screens show to the app\'s AI provider (TEST_APP_AI), so an admin turns it on once that is approved: Settings, "AI assistants" (or TEST_APP_PLANNER=on where the app is started).';
+	if (!plannerOn()) return texts(requestLang()).server.ai.plannerOff;
 	// Its seed test is test code, and none runs while a repair of the healer has not been read.
 	return reviewBlock() ?? agentProblem('planner', PLANNER_AGENT);
 }
@@ -116,8 +117,7 @@ export const generatorOn = () => aiSwitch('generator').on;
  * it writes run only after a person has read them (healer-review.ts).
  */
 export function generatorProblem(): string | undefined {
-	if (!generatorOn())
-		return 'The generator is off. It walks through the application on its own, with a test user\'s rights, and sends what the screens show to the app\'s AI provider (TEST_APP_AI), so an admin turns it on once that is approved: Settings, "AI assistants" (or TEST_APP_GENERATOR=on where the app is started).';
+	if (!generatorOn()) return texts(requestLang()).server.ai.generatorOff;
 	return reviewBlock() ?? agentProblem('generator', GENERATOR_AGENT);
 }
 

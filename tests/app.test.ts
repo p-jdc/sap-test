@@ -187,7 +187,9 @@ test('a test an AI assistant wrote runs nowhere until someone has read it, and w
 		await expect(page.getByText(/have not been read yet/)).toBeVisible();
 		// With the rest of the demo it is left out.
 		await page.goto('/');
-		await page.locator('ui5-button', { hasText: 'Try the demo' }).click();
+		// The button at the top: while there are no runs yet, the first step of "getting started" has one
+		// with the same text, which comes into the page a moment later.
+		await page.locator('ui5-button[icon="lab"]', { hasText: 'Try the demo' }).click();
 		await expect(page).toHaveURL(/\/runs\/\d{8}-/);
 		// The demo's three tests run to the end (one of them fails on purpose), and not this one.
 		await expect(page.getByText('3 of 3 tests')).toBeVisible({ timeout: 60_000 });
@@ -366,9 +368,20 @@ test('the recorder and the AI assistants speak German once it is chosen', async 
 	await page.goto('/recorder?way=plan');
 	await expect(page.getByRole('heading', { name: 'Einen Test planen' })).toBeVisible();
 	await expect(page.locator('ui5-button', { hasText: 'Tests planen' })).toBeVisible();
+	// The server words why the planner is off in the language the browser sends.
+	await expect(page.getByText(/^Der Planner ist aus\./)).toBeVisible();
 	await page.goto('/recorder?way=write');
 	await expect(page.getByRole('heading', { name: 'Tests aus einem Plan schreiben' })).toBeVisible();
 	await expect(page.locator('ui5-button', { hasText: 'Tests schreiben' })).toBeVisible();
+});
+
+test('what the server says changes language with the page, without a reload', async ({ page }) => {
+	await page.goto('/recorder?way=plan');
+	await expect(page.getByText(/^The planner is off\./)).toBeVisible();
+	await page.locator('ui5-select[data-language]').click();
+	await page.locator('ui5-option[data-lang="de"]').click();
+	await expect(page.getByText(/^Der Planner ist aus\./)).toBeVisible();
+	await expect(page.getByText(/^The planner is off\./)).toBeHidden();
 });
 
 // Not /octane: with Octane set up on this computer its page searches the real server.
@@ -398,6 +411,25 @@ test('Move from UFT speaks German once it is chosen', async ({ page }) => {
 	} finally {
 		rmSync(folder, { recursive: true, force: true });
 	}
+});
+
+// Processes reads only what the app has stored; the Signavio page would search a real workspace.
+test('Processes speaks German once it is chosen', async ({ page }) => {
+	await page.addInitScript(() => {
+		localStorage.setItem('sap-test-lab.language', 'de');
+	});
+	await page.goto('/processes');
+	await expect(page.getByRole('heading', { name: 'Prozesse', exact: true })).toBeVisible();
+	await expect(
+		page.locator('ui5-message-strip').getByRole('link', { name: 'Signavio' })
+	).toBeVisible();
+	await expect(page.locator('ui5-illustrated-message')).toHaveAttribute(
+		'title-text',
+		'Noch kein Prozess importiert'
+	);
+	await expect(
+		page.locator('ui5-button', { hasText: 'Prozesse aus Signavio öffnen' })
+	).toBeVisible();
 });
 
 test('running a demo test streams to a finished, passed run', async ({ page }) => {
@@ -578,6 +610,21 @@ test('settings page lists the settings without showing values', async ({ page })
 		'type',
 		'Password'
 	);
+});
+
+// Only texts that are the same whatever is set on this computer: the e2e server reads its settings.
+test('Settings speaks German once it is chosen', async ({ page }) => {
+	await page.addInitScript(() => {
+		localStorage.setItem('sap-test-lab.language', 'de');
+	});
+	await page.goto('/settings');
+	await expect(page.getByRole('heading', { name: 'Einstellungen', exact: true })).toBeVisible();
+	await expect(page.getByText('Sag der App, wo dein SAP-Testsystem ist')).toBeVisible();
+	await expect(page.locator('ui5-card-header[title-text="SAP-Services (API)"]')).toBeVisible();
+	await expect(page.locator('ui5-card-header[title-text="KI-Anbieter"]')).toBeVisible();
+	await expect(page.locator('ui5-card-header[title-text="KI-Assistenten"]')).toBeVisible();
+	await expect(page.locator('[data-setting="SAP_API_URL"] ui5-label')).toHaveText('Webadresse');
+	await expect(page.locator('ui5-switch[accessible-name="Healer"]')).toBeVisible();
 });
 
 test('settings page shows the setting names and the browser settings with technical details', async ({

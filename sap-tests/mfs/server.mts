@@ -113,6 +113,8 @@ const scenarios = new ScenarioRunner({ emulator, ewm, speed });
  * on a shared Mock PLC cannot stop the run or move HUs under it. Reading stays open to all.
  */
 const RUN_HEADER = 'x-mfs-run';
+/** A run token a caller may choose: long enough not to be guessed, and nothing that needs escaping. */
+const RUN_TOKEN = /^[\w-]{16,128}$/;
 const StopBody = z.strictObject({ force: z.boolean().optional() });
 function runToken(request: Parameters<typeof readBody>[0]): string | undefined {
 	const value = request.headers[RUN_HEADER];
@@ -149,9 +151,18 @@ async function scenarioRoute(
 	}
 	if (method === 'POST' && path === '/scenario/start') {
 		const body = await readBody(request, StartScenarioBody);
+		// A caller may choose the run token itself by sending it with the start. It then holds the token
+		// before the answer arrives, and can stop the run when that answer is lost (a timeout on its side).
+		const chosen = runToken(request);
+		if (chosen !== undefined && !RUN_TOKEN.test(chosen))
+			throw new UserError(
+				`the run token in ${RUN_HEADER} must be 16 to 128 letters, digits, "-" or "_"`,
+				400
+			);
 		const run = scenarios.start(
 			'scenario' in body ? { name: body.name ?? 'inline', ...body.scenario } : body.name,
-			body.hus
+			body.hus,
+			chosen
 		);
 		// Only this answer carries the run token; GET /scenario shows the run to everyone without it.
 		return json(response, 201, { ...run, token: scenarios.token });
