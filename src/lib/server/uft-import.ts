@@ -1,3 +1,5 @@
+import { requestLang } from '#lib/server/request-lang.js';
+import { texts } from '#lib/shared/i18n/catalogue.js';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
@@ -284,15 +286,10 @@ export function scan(files: UftFile[], source: UftSourceKind, origin?: string): 
 	const { planned } = plan(files);
 	const streaks = streaksByFile();
 	const notes: string[] = [];
-	if (files.some((f) => /\.mts$/i.test(f.path)) && planned.length === 0)
-		notes.push(
-			'No UFT test found: a test is a folder with Action0, Action1, … folders, each with a Script.mts.'
-		);
+	const say = texts(requestLang()).server.notes;
+	if (files.some((f) => /\.mts$/i.test(f.path)) && planned.length === 0) notes.push(say.uftNoTest);
 	const repositories = [...new Set(planned.flatMap((p) => p.translation.repositories))];
-	if (planned.length > 0 && repositories.length === 0)
-		notes.push(
-			'No object repository in XML found. UFT keeps them in binary files (ObjectRepository.bdb, *.tsr) that the import cannot read: export them in UFT (Object Repository Manager › File › Export to XML) next to the tests, then the import knows the technical names of the fields.'
-		);
+	if (planned.length > 0 && repositories.length === 0) notes.push(say.uftNoRepository);
 	const tests = planned.map((p): UftTestSummary => {
 		const t = p.translation;
 		const summary: UftTestSummary = {
@@ -409,7 +406,7 @@ export async function importTests(
 		}
 		let specOutcome: ImportedFile = 'kept';
 		if (existsSync(specFull)) {
-			notes.push(`The test file was imported before and is kept as it is: ${specRel}.`);
+			notes.push(texts(requestLang()).server.notes.uftKept(specRel));
 		} else {
 			specOutcome = 'written';
 			// oxlint-disable-next-line no-await-in-loop -- as above

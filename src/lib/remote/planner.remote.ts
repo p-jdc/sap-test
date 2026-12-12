@@ -2,6 +2,8 @@ import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
 import { currentUser, isAdmin, recordActivity, requireAdmin } from '#lib/server/auth/access.js';
+import { requestLang } from '#lib/server/request-lang.js';
+import { texts } from '#lib/shared/i18n/catalogue.js';
 import { runGate } from '#lib/server/healer.js';
 import { GENERATED, openReview } from '#lib/server/healer-review.js';
 import {
@@ -32,10 +34,6 @@ import { getRuns } from './runs.remote.js';
 
 const sessionId = z.string().regex(/^[0-9]{8}-[0-9]{6}-[a-z0-9]{4}$/);
 
-/** What a member is told instead of the sessions: they show the application's screens. */
-const ADMINS_ONLY =
-	"Only an admin can use the AI assistants and see their sessions: they show what the application's screens hold.";
-
 /**
  * Whether the planner can be started here, the session it is working on, and the earlier ones.
  * The sessions, their reports and the plans quote the application's screens: with sign-in on they
@@ -43,13 +41,15 @@ const ADMINS_ONLY =
  */
 export const getPlanner = query(() => {
 	const admin = isAdmin();
+	// What a member is told instead of the sessions: they show the application's screens.
+	const adminsOnly = texts(requestLang()).server.ai.adminsOnly;
 	return {
 		on: plannerOn(),
-		problem: admin ? (plannerProblem() ?? null) : ADMINS_ONLY,
+		problem: admin ? (plannerProblem() ?? null) : adminsOnly,
 		active: admin ? (activePlanning()?.id ?? null) : null,
 		sessions: admin ? listPlannings() : [],
 		/** The generator, which writes tests from one of the plans. */
-		generator: { on: generatorOn(), problem: admin ? (generatorProblem() ?? null) : ADMINS_ONLY },
+		generator: { on: generatorOn(), problem: admin ? (generatorProblem() ?? null) : adminsOnly },
 		plans: admin ? listPlans() : []
 	};
 });

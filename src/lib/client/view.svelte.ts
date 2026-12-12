@@ -11,9 +11,10 @@
 // can watch the test work. Without it tests run unseen. It is offered with sign-in off only, and
 // kept in the browser.
 import { setLanguage as setUi5Language } from '@ui5/webcomponents-base/dist/config/Language.js';
+import { refreshAll } from '$app/navigation';
 import { getMe, setMyLanguage, setMyTechnical } from '#lib/remote/people.remote.js';
 import { texts, type Catalogue } from '#lib/shared/i18n/catalogue.js';
-import { isLang, type Lang } from '#lib/shared/i18n/lang.js';
+import { isLang, LANGUAGE_COOKIE, type Lang } from '#lib/shared/i18n/lang.js';
 
 const TECHNICAL = 'sap-test-lab.technical';
 const SHOW_BROWSER = 'sap-test-lab.show-browser';
@@ -50,12 +51,31 @@ export const t = (): Catalogue => texts(view.language);
 /** The language chosen now, for the shared helpers that word dates, durations and sentences. */
 export const lang = (): Lang => view.language;
 
-/** UI5's own texts (dates in pickers, "No data") and the page's language follow the choice. */
+/**
+ * UI5's own texts (dates in pickers, "No data") and the page's language follow the choice, and so
+ * does the server: the cookie goes with every request, and what the server words (why a run cannot
+ * start, a setup problem) comes in the same language.
+ */
 function applyLanguage(language: Lang) {
 	document.documentElement.lang = language;
+	document.cookie = `${LANGUAGE_COOKIE}=${language}; path=/; max-age=31536000; samesite=lax`;
 	void setUi5Language(language);
 }
 applyLanguage(view.language);
+
+/** After a change: the server's texts already on the page are fetched again in the new language. */
+function refetchServerTexts() {
+	void refreshAll().catch(() => null);
+}
+
+// The cookie is one for the whole browser: a language chosen in another tab is taken over here too,
+// or this tab would show the server's texts in a language its page does not speak.
+window.addEventListener('storage', (event) => {
+	if (event.key !== LANGUAGE || !isLang(event.newValue) || event.newValue === view.language) return;
+	view.language = event.newValue;
+	applyLanguage(event.newValue);
+	refetchServerTexts();
+});
 
 /** Whether the choice is also kept with the signed-in person. */
 let personal = false;
@@ -79,9 +99,11 @@ export async function loadPersonView() {
 		}
 		if (touched.language) void setMyLanguage(view.language).catch(() => null);
 		else if (isLang(me.language)) {
+			const changed = view.language !== me.language;
 			view.language = me.language;
 			store(LANGUAGE, me.language);
 			applyLanguage(me.language);
+			if (changed) refetchServerTexts();
 		}
 	} catch {
 		// Signed out (401): the sign-in page shows, and the app loads again after it.
@@ -101,6 +123,7 @@ export function setLanguage(language: Lang) {
 	view.language = language;
 	store(LANGUAGE, language);
 	applyLanguage(language);
+	refetchServerTexts();
 	if (personal) void setMyLanguage(language).catch(() => null);
 }
 

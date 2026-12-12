@@ -1,3 +1,5 @@
+import { requestLang } from '#lib/server/request-lang.js';
+import { texts } from '#lib/shared/i18n/catalogue.js';
 import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
@@ -36,12 +38,9 @@ const id = z.string().regex(/^[A-Za-z0-9]{1,64}$/);
 /** Runs `work` signed in to Signavio. What Signavio refuses reaches the page as its message. */
 async function signedIn<T>(work: (session: SignavioSession) => Promise<T>): Promise<T> {
 	const result = signavioConfig(await readTestEnv());
-	if (result.problem) error(409, `${result.problem} Correct it on the Settings page.`);
-	if (result.missing)
-		error(
-			409,
-			`Signavio is not set up yet. Set ${result.missing.join(', ')} on the Settings page.`
-		);
+	const say = texts(requestLang()).server.setup;
+	if (result.problem) error(409, say.correctIt(result.problem));
+	if (result.missing) error(409, say.signavioNotSetUp(result.missing.join(', ')));
 	try {
 		return await withSignavio(result.config, work);
 	} catch (e) {

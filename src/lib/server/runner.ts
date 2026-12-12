@@ -9,6 +9,7 @@ import { childEnv, PLAYWRIGHT_PACKAGE, playwrightCommand } from './node-cli.js';
 import { LIVE_REPORTER, PACKAGES_DIR, RUNS_DIR, TESTS_DIR, TESTS_ROOT, within } from './paths.js';
 import { type ReviewGate, unreadEnv, withoutUnread } from './healer-review.js';
 import { redactor } from './redact.js';
+import { requestLang } from './request-lang.js';
 import { systemsProblem } from './systems.js';
 import {
 	ANSI,
@@ -35,6 +36,7 @@ import {
 	saveRun
 } from './runs-store.js';
 import { isSignOut } from '#lib/shared/format.js';
+import { texts } from '#lib/shared/i18n/catalogue.js';
 import type { LiveView, RunState, RunStatus, RunStep } from '#lib/shared/types.js';
 
 const LOG_TAIL = LOG_LINES;
@@ -117,7 +119,9 @@ export async function startRun(
 	// Playwright writes typed values into step titles (`Fill "…"`) and errors; a password must not
 	// reach the run state, the log or the UI that way.
 	const redact = redactor(settings.secrets, settings.logins);
-	if (activeRunId()) return { ok: false, error: `Run ${activeRunId()} is still running.` };
+	const say = texts(requestLang()).server.run;
+	const running = activeRunId();
+	if (running) return { ok: false, error: say.stillRunning(running) };
 	const named = (input.files ?? []).filter((f) => {
 		const [path = ''] = f.split(':');
 		return within(TESTS_DIR, path) !== null;
@@ -130,10 +134,7 @@ export async function startRun(
 	const odataProblem = odataTestProblem();
 	if (odataProblem) return { ok: false, error: odataProblem };
 	if (!existsSync(PLAYWRIGHT_PACKAGE)) {
-		return {
-			ok: false,
-			error: `Playwright is not installed in ${PACKAGES_DIR}. Run "bun run setup" in the repo root.`
-		};
+		return { ok: false, error: say.playwrightMissing(PACKAGES_DIR) };
 	}
 	const id = newId();
 	const dir = join(RUNS_DIR, id);

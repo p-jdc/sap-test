@@ -25,6 +25,9 @@ import { lineSplitter } from './lines.js';
 import { importedPackages, missingPackages } from './mfs.js';
 import { childEnv } from './node-cli.js';
 import { PACKAGES_DIR, TESTS_ROOT } from './paths.js';
+import { requestLang } from './request-lang.js';
+import { texts } from '#lib/shared/i18n/catalogue.js';
+import type { Lang } from '#lib/shared/i18n/lang.js';
 
 const MOCK_DIR = resolve(TESTS_ROOT, 'odata', 'mock');
 /** Loaded with `require` in mock.mts, so the import scan doesn't see it. */
@@ -63,16 +66,9 @@ let lastError: string | undefined;
  * confirms that the tests may call the system (`allowTestsOnSystem`). A new start alone must never lift the block
  * and leave the tests on the system: starting and stopping the mock is open to everyone, the confirmation is not.
  */
-let testsBlocked: string | undefined;
-const UNBLOCK =
-	'Start the mock again on the Mock OData page, which puts the API tests back on it, or have an admin confirm there that they may call the SAP system.';
-const blocked = (what: string) =>
-	`${what} while the API tests were set to call it, so no run starts: they would call the SAP system in the settings instead. ${UNBLOCK}`;
-const LOST_FOR_TESTS = blocked('The OData mock stopped');
-const STOPPED_FOR_TESTS = blocked('The OData mock was stopped');
-// The mock is still running here, so "start it again" would name a button the page does not show.
-const SWITCHED_OFF_FOR_TESTS =
-	'The API tests were switched from the OData mock to the SAP system in the settings, so no run starts until that is confirmed. Have an admin switch them back to the mock on the Mock OData page or confirm there that they may call the SAP system; stopping the mock and starting it again also puts the API tests back on it.';
+// Kept as what happened, and worded when someone asks, in their language. While the mock still runs
+// (`switchedOff`), "start it again" would name a button the page does not show.
+let testsBlocked: 'lost' | 'stopped' | 'switchedOff' | undefined;
 
 // The mock belongs to the app that started it: it must not keep its ports open after the app is gone.
 process.once('exit', () => {
@@ -101,7 +97,13 @@ export function odataTestEnv(): Record<string, string> {
 
 /** Why no run may start now, because of the mock; undefined when runs may start. */
 export function odataTestProblem(): string | undefined {
-	return testsBlocked;
+	return blockedText(requestLang());
+}
+
+function blockedText(lang: Lang): string | undefined {
+	if (testsBlocked === undefined) return undefined;
+	const say = texts(lang).server.odata;
+	return testsBlocked === 'switchedOff' ? say.switchedOff : say.blocked(say[testsBlocked]);
 }
 
 /** An admin's confirmation that the API tests may call the SAP system in the settings: runs start again. */
@@ -123,7 +125,7 @@ export function useOdataMockForTests(use: boolean): void {
 	// the mock would then go away without one.
 	if (!running || running.stopping) throw new Error('The OData mock is not running.');
 	if (use) testsBlocked = undefined;
-	else if (running.forTests) testsBlocked = SWITCHED_OFF_FOR_TESTS;
+	else if (running.forTests) testsBlocked = 'switchedOff';
 	running.forTests = use;
 }
 
@@ -230,8 +232,10 @@ async function launch(): Promise<void> {
 		if (current.stopping) return;
 		lastError = `The OData mock stopped unexpectedly (exit code ${code}).`;
 		if (current.forTests) {
-			testsBlocked = LOST_FOR_TESTS;
-			lastError += ` ${LOST_FOR_TESTS}`;
+			testsBlocked = 'lost';
+			// The Mock OData page is a technical tool and speaks English (#169).
+			const { odata } = texts('en').server;
+			lastError += ` ${odata.blocked(odata.lost)}`;
 		}
 	});
 }
@@ -240,7 +244,7 @@ export function stopOdataMock(): boolean {
 	if (!running) return false;
 	running.stopping = true;
 	// A deliberate stop sends the next API tests to the SAP system just as an unexpected one would.
-	if (running.forTests) testsBlocked = STOPPED_FOR_TESTS;
+	if (running.forTests) testsBlocked = 'stopped';
 	running.proc.kill('SIGTERM');
 	return true;
 }
@@ -317,7 +321,8 @@ export async function* watchOdata(): AsyncGenerator<OdataSnapshot, void, void> {
 			requests: [],
 			answers: {},
 			forTests: false,
-			testsBlocked
+			// The Mock OData page is a technical tool and speaks English.
+			testsBlocked: blockedText('en')
 		};
 		if (status.running) {
 			try {
@@ -349,7 +354,8 @@ export async function* watchOdata(): AsyncGenerator<OdataSnapshot, void, void> {
 					requests,
 					answers,
 					forTests: running?.forTests ?? false,
-					testsBlocked
+					// The Mock OData page is a technical tool and speaks English.
+					testsBlocked: blockedText('en')
 				};
 			} catch (error) {
 				snapshot = {

@@ -157,6 +157,15 @@ export interface ProcessMessage {
 	label?: string;
 }
 
+/**
+ * What a run of linked tests is about: a process, or one of its steps, named by its label or, for
+ * a step the process no longer has, by its ID (`labelled` false).
+ */
+export interface LinkAbout {
+	process: string;
+	step?: { name: string; labelled: boolean };
+}
+
 /** What a kind of step is called on the pages. */
 export const stepKind = (kind: ProcessStepKind, lang: Lang = 'en') =>
 	texts(lang).process.kind[kind];

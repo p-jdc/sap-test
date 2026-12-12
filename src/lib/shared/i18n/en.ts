@@ -3,12 +3,18 @@
 // joined in code, so that a language can order them its own way. `{name}` in a text marks where a
 // page puts a link (segments in catalogue.ts).
 import type { StepState } from '../process-view.js';
-import type { ProcessStepKind, StepDifference } from '../signavio.js';
+import type { LinkAbout, ProcessStepKind, StepDifference } from '../signavio.js';
 import type { ImportedFile, UftTarget } from '../uft.js';
 import type { AiSwitch, Recorder, SettingSource } from '../types.js';
 import { cap, ended, targetEn, valueEn, type Target, type Value } from './grammar.js';
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** A process, or one of its steps, that tests are linked to: "the step "Check" of the process "Order"". */
+const linkedTo = (about: LinkAbout) =>
+	about.step === undefined
+		? `the process "${about.process}"`
+		: `the step ${about.step.labelled ? `"${about.step.name}"` : about.step.name} of the process "${about.process}"`;
 
 const PROCESS_KIND = {
 	task: 'Task',
@@ -1302,6 +1308,140 @@ export const en = {
 		needsSetup:
 			"Nobody is registered yet. The server's log shows a link to create the first account.",
 		signIn: 'Sign in with a passkey',
-		noPasskey: 'No passkey yet? Ask an admin for an invite link.'
+		noPasskey: 'No passkey yet? Ask an admin for an invite link.',
+		/** Better Auth's answer for a blocked person (code BANNED_USER); auth.ts words it the same. */
+		banned: 'Your access is blocked. Ask an admin of SAP Test Lab.'
+	},
+
+	/**
+	 * What the app's server says, in the language the browser sends with each request
+	 * (server/request-lang.ts). Plans and test files the app writes stay English.
+	 */
+	server: {
+		run: {
+			stillRunning: (id: string) => `Run ${id} is still running.`,
+			playwrightMissing: (dir: string) =>
+				`Playwright is not installed in ${dir}. Run "bun run setup" in the repo root.`,
+			notImported: 'This process is not imported.',
+			noTestLinked: (about: LinkAbout) => `No test is linked to ${linkedTo(about)}.`,
+			tooManyLinked: (max: number, about: LinkAbout) =>
+				`More than ${max} tests in files that are only partly linked to ${linkedTo(about)}: run a step of it, or the files on the Tests page.`
+		},
+		review: {
+			generatorWaits: (title: string, files: string) =>
+				`The tests the generator wrote from ${title} (${files}) have not been read yet. Open "Record a test", "Let the AI write tests", read them and run, keep or discard them`,
+			healerWaits: (title: string, files: string, runId: string) =>
+				`The healer's repair of "${title}" (${files}) has not been read yet. Open its run (${runId}), read the diff and press "Run the repaired test", or discard the repair`,
+			unreadable: (record: string, problem: string) =>
+				`The record of unread test code an AI assistant wrote (${record}) cannot be read, so no test code runs: ${problem}`,
+			loadedByOthers: (waiting: string, file: string) =>
+				`${waiting}. It changed ${file}, which other tests load too, so until then no test runs.`,
+			notReadYet: (file: string) => `${file} has not been read yet`,
+			namedBy: (waiting: string, file: string, names: string) =>
+				`${waiting}. ${file} names ${names}, so it could load that code: until then no test runs.`,
+			untilThen: (waiting: string, file: string) => `${waiting}; until then ${file} does not run.`,
+			nobodyRead: (file: string) => `${file} holds code nobody has read yet, so it does not run.`
+		},
+		odata: {
+			lost: 'The OData mock stopped',
+			stopped: 'The OData mock was stopped',
+			blocked: (what: string) =>
+				`${what} while the API tests were set to call it, so no run starts: they would call the SAP system in the settings instead. Start the mock again on the Mock OData page, which puts the API tests back on it, or have an admin confirm there that they may call the SAP system.`,
+			switchedOff:
+				'The API tests were switched from the OData mock to the SAP system in the settings, so no run starts until that is confirmed. Have an admin switch them back to the mock on the Mock OData page or confirm there that they may call the SAP system; stopping the mock and starting it again also puts the API tests back on it.'
+		},
+		ai: {
+			adminsOnly:
+				"Only an admin can use the AI assistants and see their sessions: they show what the application's screens hold.",
+			healerAdminsOnly: 'Only an admin can use the healer.',
+			plannerOff:
+				'The planner is off. It explores the application on its own, with a test user\'s rights, and sends what the screens show to the app\'s AI provider (TEST_APP_AI), so an admin turns it on once that is approved: Settings, "AI assistants" (or TEST_APP_PLANNER=on where the app is started).',
+			generatorOff:
+				'The generator is off. It walks through the application on its own, with a test user\'s rights, and sends what the screens show to the app\'s AI provider (TEST_APP_AI), so an admin turns it on once that is approved: Settings, "AI assistants" (or TEST_APP_GENERATOR=on where the app is started).',
+			healerOff:
+				'The healer is off. It sends the test, its error and what the SAP screens show to the app\'s AI provider (TEST_APP_AI), so an admin turns it on once that is approved: Settings, "AI assistants" (or TEST_APP_HEALER=on where the app is started).',
+			healerNeedsProvider:
+				"The healer reaches Claude through the app's AI provider: set TEST_APP_AI to vertex or foundry. Only a local app may use the Claude login of its computer.",
+			needs: (names: string[]) => `The AI needs ${names.join(' and ')}.`,
+			otherProject: (name: AiSwitch) =>
+				`The ${name} works only on the test project in this repository (SAP_TESTS_DIR points elsewhere).`,
+			definitionMissing: (name: AiSwitch, file: string) =>
+				`The ${name}'s definition is missing: ${file}.`,
+			needsBun: (name: AiSwitch) =>
+				`The ${name} needs the app to run on Bun from this repository (it starts src/lib/server/healer-mask.ts).`,
+			playwrightMissing: 'Playwright is not installed. Run "bun run setup" in the repository root.'
+		},
+		aiStatus: {
+			badProvider:
+				"TEST_APP_AI must be off, vertex or foundry (or anthropic for local tests). The AI is used only through the company's Vertex AI or Microsoft Foundry.",
+			badModel: 'TEST_APP_AI_MODEL may only contain letters, digits and . - _ @.',
+			badResource:
+				'ANTHROPIC_FOUNDRY_RESOURCE must be the name of the Foundry resource (letters, digits and hyphens), not its address.',
+			anthropicLocal:
+				'TEST_APP_AI=anthropic is for local tests only: not with sign-in on or with HOST on the network. Use vertex or foundry there.',
+			vertex: (project: string, location: string) =>
+				`Vertex AI, project ${project}, location ${location}`,
+			foundry: (resource: string) => `Microsoft Foundry, resource ${resource}`,
+			anthropic: 'Anthropic API, for local tests only'
+		},
+		setup: {
+			octaneUrl: 'OCTANE_URL is not a web address such as https://octane.example.com.',
+			octaneHttps:
+				'OCTANE_URL must start with https://. Over http:// the API access key would cross the network unencrypted; only an address on this computer (localhost) may use http://.',
+			octaneNumber: (name: string) =>
+				`${name} must be a number: in a link to Octane, ?p=<shared space>/<workspace>.`,
+			signavioUrl: 'SIGNAVIO_URL is not a web address such as https://editor.signavio.com.',
+			signavioHttps:
+				'SIGNAVIO_URL must start with https://. Over http:// the password would cross the network unencrypted; only an address on this computer may use http://.',
+			signavioTenant:
+				'SIGNAVIO_TENANT must be the workspace ID, letters and digits only: in Signavio, Help > Workspace information.',
+			gitUrl:
+				'UFT_GIT_URL must be the HTTPS address of the repository, e.g. https://github.com/org/uft-tests.git.',
+			gitHttps:
+				'UFT_GIT_URL must start with https://: the access token would otherwise cross the network unencrypted.',
+			gitCredentials:
+				'UFT_GIT_URL must not hold a user or token: put them into UFT_GIT_USER and UFT_GIT_TOKEN.',
+			correctIt: (problem: string) => `${problem} Correct it on the Settings page.`,
+			octaneNotSetUp: (names: string) =>
+				`Octane is not set up yet. Set ${names} on the Settings page.`,
+			signavioNotSetUp: (names: string) =>
+				`Signavio is not set up yet. Set ${names} on the Settings page.`
+		},
+		notes: {
+			uftNoTest:
+				'No UFT test found: a test is a folder with Action0, Action1, … folders, each with a Script.mts.',
+			uftNoRepository:
+				'No object repository in XML found. UFT keeps them in binary files (ObjectRepository.bdb, *.tsr) that the import cannot read: export them in UFT (Object Repository Manager › File › Export to XML) next to the tests, then the import knows the technical names of the fields.',
+			uftKept: (file: string) => `The test file was imported before and is kept as it is: ${file}.`,
+			octaneCalls: (calls: string) => `Calls ${calls}: those steps are not imported.`,
+			octaneNoSteps: 'The test has no steps in Octane.',
+			octaneImportedBefore: (file: string) => `Its test file was imported before: ${file}.`
+		},
+		auth: {
+			inviteUsed: 'This invite was used already.',
+			recoveryUsed: 'This recovery link was used already.'
+		}
+	},
+
+	/** What the check of a test file found, by its rule (spec-parser.ts); the page words it. */
+	finding: {
+		'no-fixed-wait': 'Fixed wait. Wait for a control or status message instead.',
+		'no-css-xpath': (selector: string) =>
+			`${selector.toUpperCase()} selector on an SAP screen. Use getByRoleUI5 / getByRoleSID / locateSID.`,
+		'prefer-role-ui5':
+			'Path through the UI5 control tree. Prefer getByRoleUI5 where a property identifies the control.',
+		'avoid-nth': '.nth() only when no property identifies the control uniquely.',
+		'prefer-sap-locator': 'Standard locator on an SAP screen. Prefer the SAP locator or a helper.',
+		'no-literal-secret': 'Password typed as a literal. Read it from .env.',
+		'no-secret-fill':
+			'fill writes the password into the report and the step list. Use fillSecret from sap-plugin.',
+		'assert-after-change': 'Data-changing step without an assertion right after it.',
+		'has-assertion': 'Test has no assertion.',
+		'process-link':
+			'This link to a Signavio process cannot be read. Write the description as text in the file: the model ID, "#" and the BPMN ID of the step, as the Processes from Signavio page copies it.',
+		'ai-review':
+			'AI-generated test without a named reviewer. Whoever reviewed it puts their name in the comment at the top of the file.',
+		'uft-review':
+			'Test translated from UFT without a named reviewer. Whoever checked the translation puts their name in the comment at the top of the file.'
 	}
 };

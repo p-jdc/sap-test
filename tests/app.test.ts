@@ -368,9 +368,20 @@ test('the recorder and the AI assistants speak German once it is chosen', async 
 	await page.goto('/recorder?way=plan');
 	await expect(page.getByRole('heading', { name: 'Einen Test planen' })).toBeVisible();
 	await expect(page.locator('ui5-button', { hasText: 'Tests planen' })).toBeVisible();
+	// The server words why the planner is off in the language the browser sends.
+	await expect(page.getByText(/^Der Planner ist aus\./)).toBeVisible();
 	await page.goto('/recorder?way=write');
 	await expect(page.getByRole('heading', { name: 'Tests aus einem Plan schreiben' })).toBeVisible();
 	await expect(page.locator('ui5-button', { hasText: 'Tests schreiben' })).toBeVisible();
+});
+
+test('what the server says changes language with the page, without a reload', async ({ page }) => {
+	await page.goto('/recorder?way=plan');
+	await expect(page.getByText(/^The planner is off\./)).toBeVisible();
+	await page.locator('ui5-select[data-language]').click();
+	await page.locator('ui5-option[data-lang="de"]').click();
+	await expect(page.getByText(/^Der Planner ist aus\./)).toBeVisible();
+	await expect(page.getByText(/^The planner is off\./)).toBeHidden();
 });
 
 // Not /octane: with Octane set up on this computer its page searches the real server.

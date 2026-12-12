@@ -2,6 +2,8 @@ import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
 import { currentUser, isAdmin, recordActivity, requireAdmin } from '#lib/server/auth/access.js';
+import { requestLang } from '#lib/server/request-lang.js';
+import { texts } from '#lib/shared/i18n/catalogue.js';
 import {
 	activeHealing,
 	discardRepair,
@@ -31,7 +33,7 @@ const target = z.object({
  */
 export const getHealer = query(() => ({
 	on: healerOn(),
-	problem: isAdmin() ? (healerProblem() ?? null) : 'Only an admin can use the healer.',
+	problem: isAdmin() ? (healerProblem() ?? null) : texts(requestLang()).server.ai.healerAdminsOnly,
 	active: activeHealing(),
 	unread: reviewBlock() ?? null
 }));

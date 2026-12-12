@@ -1,3 +1,5 @@
+import { requestLang } from '#lib/server/request-lang.js';
+import { texts } from '#lib/shared/i18n/catalogue.js';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { readTestEnv } from './env-file.js';
@@ -76,11 +78,9 @@ function importedFiles(): Map<string, { plan?: string; spec?: string }> {
 /** The importer's settings, or an error that names those missing. */
 async function config(): Promise<OctaneConfig> {
 	const result = octaneConfig(await readTestEnv());
-	if (result.problem) throw new OctaneError(`${result.problem} Correct it on the Settings page.`);
-	if (result.missing)
-		throw new OctaneError(
-			`Octane is not set up yet. Set ${result.missing.join(', ')} on the Settings page.`
-		);
+	const say = texts(requestLang()).server.setup;
+	if (result.problem) throw new OctaneError(say.correctIt(result.problem));
+	if (result.missing) throw new OctaneError(say.octaneNotSetUp(result.missing.join(', ')));
 	return result.config;
 }
 
@@ -347,10 +347,9 @@ export async function importOctane(
 			testKind(test) === 'gherkin'
 				? parseGherkinScript(test.name, script)
 				: parseManualScript(test.name, script);
-		if (parsed.calls.length > 0)
-			notes.push(`Calls ${parsed.calls.join(', ')}: those steps are not imported.`);
-		if (parsed.scenarios.every((s) => s.steps.length === 0))
-			notes.push('The test has no steps in Octane.');
+		const say = texts(requestLang()).server.notes;
+		if (parsed.calls.length > 0) notes.push(say.octaneCalls(parsed.calls.join(', ')));
+		if (parsed.scenarios.every((s) => s.steps.length === 0)) notes.push(say.octaneNoSteps);
 
 		const existing = files.get(test.id);
 		const name = `${prefix(test.id)}${slug(test.name)}`;
@@ -380,7 +379,7 @@ export async function importOctane(
 			spec = 'written';
 			write(specFull, renderSpec(render));
 		} else if (existing?.spec && existing.spec !== `tests/${input.folder}/${name}.spec.ts`) {
-			notes.push(`Its test file was imported before: ${existing.spec}.`);
+			notes.push(say.octaneImportedBefore(existing.spec));
 		}
 		return {
 			id: test.id,

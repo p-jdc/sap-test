@@ -22,6 +22,8 @@ import {
 	stability
 } from '#lib/server/runs-store.js';
 import { linkedSelection } from '#lib/server/signavio-coverage.js';
+import { requestLang } from '#lib/server/request-lang.js';
+import { texts } from '#lib/shared/i18n/catalogue.js';
 import { importedProcess } from '#lib/server/signavio-store.js';
 import { listSpecs } from '#lib/server/specs.js';
 import { RUN_NAME_MAX, RUN_NOTE_MAX } from '#lib/shared/types.js';
@@ -86,16 +88,13 @@ const MAX_FILES = 200;
  * test starts no run: without files Playwright would run every test.
  */
 function testsOfLinks(model: string, step?: string): { files: string[]; about: string } {
+	const say = texts(requestLang()).server.run;
 	const found = importedProcess(model);
-	if (!found) error(404, 'This process is not imported.');
+	if (!found) error(404, say.notImported);
 	const chosen = linkedSelection(found, listSpecs(), step);
-	if (chosen.files.length === 0) error(409, `No test is linked to ${chosen.about}.`);
+	if (chosen.files.length === 0) error(409, say.noTestLinked(chosen.link));
 	// The same limit as for files a page names: the run can then be started again from its page.
-	if (chosen.files.length > MAX_FILES)
-		error(
-			409,
-			`More than ${MAX_FILES} tests in files that are only partly linked to ${chosen.about}: run a step of it, or the files on the Tests page.`
-		);
+	if (chosen.files.length > MAX_FILES) error(409, say.tooManyLinked(MAX_FILES, chosen.link));
 	return chosen;
 }
 

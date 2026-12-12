@@ -1,3 +1,5 @@
+import { requestLang } from '#lib/server/request-lang.js';
+import { texts } from '#lib/shared/i18n/catalogue.js';
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import {
@@ -200,17 +202,16 @@ export interface GitConfig {
 
 /** What is wrong with a repository address, or undefined. */
 export function gitUrlProblem(value: string, allowLocal = false): string | undefined {
+	const say = texts(requestLang()).server.setup;
 	let url: URL;
 	try {
 		url = new URL(value);
 	} catch {
-		return 'UFT_GIT_URL must be the HTTPS address of the repository, e.g. https://github.com/org/uft-tests.git.';
+		return say.gitUrl;
 	}
 	if (allowLocal && url.protocol === 'file:') return undefined;
-	if (url.protocol !== 'https:')
-		return 'UFT_GIT_URL must start with https://: the access token would otherwise cross the network unencrypted.';
-	if (url.username || url.password)
-		return 'UFT_GIT_URL must not hold a user or token: put them into UFT_GIT_USER and UFT_GIT_TOKEN.';
+	if (url.protocol !== 'https:') return say.gitHttps;
+	if (url.username || url.password) return say.gitCredentials;
 	return undefined;
 }
 

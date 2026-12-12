@@ -13,7 +13,9 @@ import { withPeer } from '#lib/server/auth/peer.js';
 import { backupFromEnv, startBackups } from '#lib/server/db/backup.js';
 import { configuredHosts, hostAllowed, namedHost } from '#lib/server/host-check.js';
 import { oldLayoutProblem } from '#lib/server/paths.js';
+import { withRequestLang } from '#lib/server/request-lang.js';
 import { applyRetention } from '#lib/server/runs-store.js';
+import { LANGUAGE_COOKIE } from '#lib/shared/i18n/lang.js';
 
 const allowed = configuredHosts();
 const mode = authMode();
@@ -134,12 +136,16 @@ const requireSession: Handle = async ({ event, resolve }) => {
 	return auth.handler(withPeer(event.request, () => event.getClientAddress(), clientIpHeader));
 };
 
+/** What the server words for this request is in the language its page shows (request-lang.ts). */
+const language: Handle = ({ event, resolve }) =>
+	withRequestLang(event.cookies.get(LANGUAGE_COOKIE), () => resolve(event));
+
 /**
- * The host check first: a request to an unknown name gets no further, not even to sign-in. Then
+ * The language around everything, so the refusals of Better Auth have it too. Then the host check: a request to an unknown name gets no further, not even to sign-in. Then
  * where it came from (the computer, the page), then who sent it.
  */
 export const handle: Handle = ({ event, resolve }) =>
-	[secureHeaders, checkHost, checkPeer, checkOrigin, requireSession].reduceRight<
+	[language, secureHeaders, checkHost, checkPeer, checkOrigin, requireSession].reduceRight<
 		Parameters<Handle>[0]['resolve']
 	>(
 		(next, step) => (checked) => Promise.resolve(step({ event: checked, resolve: next })),
