@@ -17,7 +17,6 @@ export type HelperMap = Record<string, { locator?: LocatorKind; isAction: boolea
 const LOCATOR_METHODS: Record<string, LocatorKind> = {
 	getByRoleUI5: 'ui5',
 	locateUI5Control: 'ui5',
-	locateUI5: 'ui5-xpath',
 	getByRoleSID: 'sid',
 	locateSID: 'sid-path',
 	getByRole: 'role',
@@ -94,6 +93,8 @@ type Facts = {
 	/** A password typed with fill, which writes it into the step titles (report, run data). */
 	secretFill: boolean;
 	nth: boolean;
+	/** Calls `locateUI5`, which sap-plugin no longer has, itself or through a locator constant. */
+	locateUI5: boolean;
 	/** Steps inside a control-flow statement, which the flow shows as one opaque node. */
 	inner: FlowStep[];
 };
@@ -107,6 +108,8 @@ type Ctx = {
 	seq: number;
 	/** Keyed by step id. */
 	facts: Map<string, Facts>;
+	/** Constants that hold a `locateUI5` locator (`const nav = page.locateUI5('//A')`). */
+	locateUI5Names: Set<string>;
 	/**
 	 * The recorder's name for the element of the last step that had one. The recorder writes it
 	 * once for a run of steps on the same element; the steps after the first share it.
@@ -167,6 +170,26 @@ function callsNth(node: ts.Node): boolean {
 		return true;
 	}
 	return ts.forEachChild(node, callsNth) ?? false;
+}
+
+/** Whether `node` calls `locateUI5` or reads one of `names`, the constants that hold such a locator. */
+function usesLocateUI5(node: ts.Node, names: Set<string>): boolean {
+	if (
+		ts.isCallExpression(node) &&
+		ts.isPropertyAccessExpression(node.expression) &&
+		node.expression.name.text === 'locateUI5'
+	) {
+		return true;
+	}
+	if (ts.isIdentifier(node) && names.has(node.text)) {
+		// `data.row` and `{ row: 1 }` only share the name with a constant `row`.
+		const parent = node.parent;
+		const label =
+			(ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent)) &&
+			parent.name === node;
+		if (!label) return true;
+	}
+	return ts.forEachChild(node, (child) => usesLocateUI5(child, names)) ?? false;
 }
 
 /** `node` is absent for property-access segments such as `keyboard` in `page.keyboard.press()`. */
@@ -284,7 +307,8 @@ function makeStep(
 		literalSecret: facts.literalSecret ?? false,
 		secretFill: facts.secretFill ?? false,
 		inner: facts.inner ?? [],
-		nth: !container && callsNth(stmt)
+		nth: !container && callsNth(stmt),
+		locateUI5: !container && usesLocateUI5(stmt, ctx.locateUI5Names)
 	});
 	const display = partial.locator?.display;
 	const above = partial.locator && shownAbove(ctx, stmt);
@@ -491,8 +515,15 @@ function collectStatements(ctx: Ctx, statements: readonly ts.Statement[], out: F
 	for (const stmt of statements) {
 		let expr: ts.Expression | undefined;
 		if (ts.isExpressionStatement(stmt)) expr = stmt.expression;
-		else if (ts.isVariableStatement(stmt)) expr = stmt.declarationList.declarations[0]?.initializer;
-		else if (isControlFlow(stmt)) {
+		else if (ts.isVariableStatement(stmt)) {
+			const declaration = stmt.declarationList.declarations[0];
+			expr = declaration?.initializer;
+			if (declaration && expr && ts.isIdentifier(declaration.name)) {
+				// The same name declared again, in another block, holds what it is given there.
+				if (usesLocateUI5(expr, ctx.locateUI5Names)) ctx.locateUI5Names.add(declaration.name.text);
+				else ctx.locateUI5Names.delete(declaration.name.text);
+			}
+		} else if (isControlFlow(stmt)) {
 			// Control flow inside a test is rare in recordings; show it as one opaque node. Its steps
 			// are still collected, so the rule check sees what the node hides.
 			const inner: FlowStep[] = [];
@@ -558,8 +589,7 @@ function fnArg(call: ts.CallExpression) {
 function detectSurface(file: string, steps: FlowStep[]): Surface {
 	const byPath = surfaceFromPath(file);
 	if (byPath) return byPath;
-	if (steps.some((s) => s.locator?.kind === 'ui5' || s.locator?.kind === 'ui5-xpath'))
-		return 'fiori';
+	if (steps.some((s) => s.locator?.kind === 'ui5')) return 'fiori';
 	if (steps.some((s) => s.locator?.kind === 'sid' || s.locator?.kind === 'sid-path'))
 		return 'webgui';
 	if (steps.some((s) => s.action.startsWith('odata.'))) return 'api';
@@ -598,19 +628,19 @@ function checkRules(ctx: Ctx, test: Pick<SpecTest, 'surface' | 'steps'>): Issue[
 			if (step.action === 'waitForTimeout') {
 				add('no-fixed-wait', 'error', 'Fixed wait. Wait for a control or status message instead.');
 			}
+			if (facts?.locateUI5) {
+				add(
+					'no-locate-ui5',
+					'error',
+					'locateUI5 is no longer part of the SAP plugin. Use getByRoleUI5 or locateUI5Control.'
+				);
+			}
 			if (sap && (kind === 'css' || kind === 'xpath')) {
 				add(
 					'no-css-xpath',
 					'error',
 					`${kind.toUpperCase()} selector on an SAP screen. Use getByRoleUI5 / getByRoleSID / locateSID.`,
 					kind
-				);
-			}
-			if (kind === 'ui5-xpath') {
-				add(
-					'prefer-role-ui5',
-					'info',
-					'Path through the UI5 control tree. Prefer getByRoleUI5 where a property identifies the control.'
 				);
 			}
 			if (facts?.nth) {
@@ -864,7 +894,8 @@ export function parseSpec(file: string, source: string, helpers: HelperMap = {})
 		arrays: collectArrays(sf),
 		helpers,
 		seq: 0,
-		facts: new Map()
+		facts: new Map(),
+		locateUI5Names: new Set()
 	};
 	const tests: SpecTest[] = [];
 	const fileIssues: Issue[] = [];
@@ -886,6 +917,7 @@ export function parseSpec(file: string, source: string, helpers: HelperMap = {})
 			if (!ts.isExpressionStatement(stmt) || !ts.isCallExpression(stmt.expression)) continue;
 			if (testCallKind(ctx, stmt.expression) === 'beforeEach') {
 				const steps: FlowStep[] = [];
+				ctx.locateUI5Names.clear();
 				collectSteps(ctx, fnArg(stmt.expression)?.body, steps);
 				// Copies on purpose: every test gets its own step objects (checkRules mutates issues).
 				// oxlint-disable-next-line oxc/no-map-spread
@@ -940,6 +972,8 @@ export function parseSpec(file: string, source: string, helpers: HelperMap = {})
 				const title = titleText(ctx, first);
 				// oxlint-disable-next-line oxc/no-map-spread -- per-test copies, see scopeHooks above
 				const steps: FlowStep[] = scopeHooks.map((h) => ({ ...h, issues: [] }));
+				// A constant belongs to the test that declares it.
+				ctx.locateUI5Names.clear();
 				collectSteps(ctx, fnArg(call)?.body, steps);
 				const titlePath = [...titles, title.text];
 				const surface = detectSurface(file, steps);

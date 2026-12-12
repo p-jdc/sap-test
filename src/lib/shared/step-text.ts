@@ -89,13 +89,7 @@ export function targetOf(locator: LocatorInfo | undefined): Target | undefined {
 	// What the recording person saw, as the recorder noted it: `the "Go" button`.
 	if (locator.shown) return shownTarget(locator.shown);
 	const { kind, display } = locator;
-	if (
-		kind === 'css' ||
-		kind === 'xpath' ||
-		kind === 'ui5-xpath' ||
-		kind === 'sid-path' ||
-		kind === 'testid'
-	) {
+	if (kind === 'css' || kind === 'xpath' || kind === 'sid-path' || kind === 'testid') {
 		return undefined;
 	}
 	// A variable that holds a locator: `reviewsTile` → the reviews tile.

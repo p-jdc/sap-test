@@ -60,7 +60,7 @@ this file disagree, `sap-tests/CLAUDE.md` wins.
   - **On an SAP screen, execute the step with `browser_run_code_unsafe` and the SAP locator**, so the locator is
     proven on the running application and the log holds the code you will write:
     `async (page) => { await page.getByRoleUI5('Button', { text: 'Save' }).click(); }`.
-    The page has every method of the SAP plugin (`getByRoleUI5`, `locateUI5`, `getByRoleSID`, `locateSID`,
+    The page has every method of the SAP plugin (`getByRoleUI5`, `getByRoleSID`, `locateSID`,
     `waitForUI5`, the `ui5*` model reads). The `browser_click`, `browser_type` and `browser_verify_*` tools record
     standard locators (`getByRole`, `getByText`); use them only on Ariba and non-SAP pages, or to look around.
   - If the plan does not name the UI5 control of a step, read it with `browser_evaluate` and the element's snapshot
