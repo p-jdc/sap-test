@@ -570,7 +570,7 @@ const RECORDING_LIMIT_MS = 60 * 60_000;
  */
 const recordingFile = (file: string) => file.replace(/\.spec\.ts$/, '.recording.ts');
 
-const LOCATE_UI5 = /\.locateUI5\(/;
+const LOCATE_UI5 = '.locateUI5(';
 /** A line after which a statement has ended: it closes with `;`, `{` or `}`, or is blank. */
 const ENDS_STATEMENT = /(?:[;{}]|^)\s*$/;
 
@@ -581,7 +581,7 @@ const ENDS_STATEMENT = /(?:[;{}]|^)\s*$/;
  * comment under a FIXME that says what to write instead.
  */
 export function withoutLocateUI5(source: string): string {
-	if (!LOCATE_UI5.test(source)) return source;
+	if (!source.includes(LOCATE_UI5)) return source;
 	const lines = source.split('\n');
 	const out: string[] = [];
 	let at = 0;
@@ -590,7 +590,7 @@ export function withoutLocateUI5(source: string): string {
 		let end = at;
 		while (end < lines.length - 1 && !ENDS_STATEMENT.test(lines[end] ?? '')) end += 1;
 		const statement = lines.slice(at, end + 1);
-		if (statement.some((line) => LOCATE_UI5.test(line) && !/^\s*\/\//.test(line))) {
+		if (statement.some((line) => line.includes(LOCATE_UI5) && !/^\s*\/\//.test(line))) {
 			const indent = /^\s*/.exec(statement[0] ?? '')?.[0] ?? '';
 			out.push(
 				`${indent}// FIXME: this step was recorded with locateUI5, a locator the SAP plugin no longer has. Write it with getByRoleUI5 or locateUI5Control, or record it again as a Fiori test.`,
