@@ -676,6 +676,10 @@ describe('startHealing on a failed test', () => {
 		expect(queries[0]).toMatchObject({ hosts: 'sap.example:44300,ui5.example', proxy: PROXY });
 		expect(queries[0]?.prompt).toMatch(/reaches only sap\.example:44300, ui5\.example:/);
 		expect(queries[0]?.prompt).toContain(`${join(root, 'sap-tests/tests/fiori/a.spec.ts')}:2`);
+		// The test tools print the paths of its results from sap-tests: the task says where they are.
+		expect(queries[0]?.prompt).toContain(
+			`The results of your test runs are in ${join(String(process.env.TEST_APP_DATA_DIR), 'runs', RUN, 'healer', `${TEST}-results`)}.`
+		);
 		const state = healer.healingState(RUN, TEST);
 		expect(state?.activity[0]).toBe(
 			"The test's browser reaches only: sap.example:44300, ui5.example"
