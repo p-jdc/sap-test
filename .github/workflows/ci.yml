@@ -30,7 +30,7 @@ jobs:
           node-version: 22
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       # The hook that keeps Claude Code's shell commands away from .env files, and the step of
       # `bun run setup` that brings an older checkout to the current layout.
@@ -79,7 +79,7 @@ jobs:
           node-version: 22
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
 
       # One install for the app and sap-tests: the e2e suite starts a real run of the offline _demo
       # tests through the app.
