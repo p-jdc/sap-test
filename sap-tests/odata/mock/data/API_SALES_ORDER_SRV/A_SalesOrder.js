@@ -8,6 +8,8 @@
 // - Deleting an order deletes its parts. An order with a delivery cannot be deleted, and a delete
 //   without If-Match is refused (428), as S/4HANA refuses it.
 // - An order for a sold-to party with an order block in its sales area is refused (400).
+// - An item without a pricing date gets the order's (PricingDate), as S/4HANA copies it. The mock
+//   prices nothing: an item has no pricing elements.
 // The mock loads this file with `require` when it starts or is reset.
 
 /**
@@ -118,6 +120,8 @@ async function storeParts(base, parent, keys, parts, odataRequest) {
 				entry.SalesOrderItem ||= String((index + 1) * 10);
 				// A main item: S/4HANA sends the empty item number as "0".
 				entry.HigherLevelItem ||= '0';
+				// Priced on the order's pricing date unless the item names its own, as S/4HANA does.
+				entry.PricingDate ||= parent.PricingDate ?? null;
 				await storeParts(
 					base,
 					entry,

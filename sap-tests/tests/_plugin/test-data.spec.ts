@@ -60,6 +60,30 @@ test('a file with part of the catalog is read; keys and fields outside it are re
 			'f.json'
 		)
 	).toThrow(/material-no-stock\.material/);
+	const price = {
+		customer: 'C',
+		salesOrganization: '1010',
+		distributionChannel: '10',
+		division: '00',
+		material: 'M',
+		unit: 'PC',
+		conditionType: 'PPR0'
+	};
+	for (const validTo of ['2030-02-31', '2030-13-01', '31.12.2030'])
+		expect(
+			() =>
+				parseTestData(
+					JSON.stringify({ 'material-price-valid-until': { ...price, validTo } }),
+					'f.json'
+				),
+			validTo
+		).toThrow(/material-price-valid-until\.validTo/);
+	expect(
+		parseTestData(
+			JSON.stringify({ 'material-price-valid-until': { ...price, validTo: '2032-02-29' } }),
+			'f.json'
+		)['material-price-valid-until']?.validTo
+	).toBe('2032-02-29');
 	expect(() => parseTestData('{ "customer-blocked": ', 'f.json')).toThrow(
 		/f\.json is not valid JSON/
 	);
