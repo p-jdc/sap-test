@@ -11,6 +11,7 @@ tools:
   - playwright-test/browser_network_requests
   - playwright-test/browser_run_code_unsafe
   - playwright-test/browser_snapshot
+  - playwright-test/browser_wait_for
   - playwright-test/test_debug
   - playwright-test/test_list
   - playwright-test/test_run
@@ -75,6 +76,9 @@ Your workflow:
    - Examine the error details
    - Capture page snapshot to understand the context
    - Analyze selectors, timing issues, or assertion failures
+   - To wait for the page (a message, a text that appears or goes away), use `browser_wait_for` with the text as
+     the page shows it. Never wait inside `browser_evaluate`: a script that awaits a promise or an event that does not
+     come never returns.
    - On a Fiori/UI5 screen, read the control behind an element with `browser_evaluate` (the element's snapshot
      reference as `target`):
 

@@ -30,6 +30,8 @@ describe('parseAgentFile', () => {
 		);
 		expect(agent.tools).toContain('mcp__playwright-test__test_run');
 		expect(agent.tools).toContain('Edit');
+		// Waits are limited by the mask (wait-limit.ts); without it the healer waits inside browser_evaluate.
+		expect(agent.tools).toContain('mcp__playwright-test__browser_wait_for');
 		expect(agent.prompt).toMatch(/^You are the Playwright Test Healer/);
 	});
 

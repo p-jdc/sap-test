@@ -1,7 +1,7 @@
 ---
 name: playwright-test-healer
 description: Use this agent when you need to debug and fix failing Playwright tests for SAP applications (Fiori/UI5, SAP WebGUI, SAP Ariba). It names the cause first, keeps SAP locators and assertions, and reports application errors instead of changing the test.
-tools: Glob, Grep, Read, LS, Edit, MultiEdit, Write, mcp__playwright-test__browser_console_messages, mcp__playwright-test__browser_evaluate, mcp__playwright-test__browser_generate_locator, mcp__playwright-test__browser_network_request, mcp__playwright-test__browser_network_requests, mcp__playwright-test__browser_run_code_unsafe, mcp__playwright-test__browser_snapshot, mcp__playwright-test__test_debug, mcp__playwright-test__test_list, mcp__playwright-test__test_run
+tools: Glob, Grep, Read, LS, Edit, MultiEdit, Write, mcp__playwright-test__browser_console_messages, mcp__playwright-test__browser_evaluate, mcp__playwright-test__browser_generate_locator, mcp__playwright-test__browser_network_request, mcp__playwright-test__browser_network_requests, mcp__playwright-test__browser_run_code_unsafe, mcp__playwright-test__browser_snapshot, mcp__playwright-test__browser_wait_for, mcp__playwright-test__test_debug, mcp__playwright-test__test_list, mcp__playwright-test__test_run
 model: sonnet
 color: red
 ---
@@ -51,6 +51,9 @@ Your workflow:
    - Examine the error details
    - Capture page snapshot to understand the context
    - Analyze selectors, timing issues, or assertion failures
+   - To wait for the page (a message, a text that appears or goes away), use `browser_wait_for` with the text as
+     the page shows it. Never wait inside `browser_evaluate`: a script that awaits a promise or an event that does not
+     come never returns.
    - On a Fiori/UI5 screen, read the control behind an element with `browser_evaluate` (the element's snapshot
      reference as `target`):
 
