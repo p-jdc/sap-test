@@ -277,7 +277,7 @@ test('the navigation is short in plain view, and the tools come with technical d
 }) => {
 	await page.goto('/');
 	const top = page.locator('ui5-side-navigation > ui5-side-navigation-item:not([slot])');
-	await expect(top).toHaveCount(6);
+	await expect(top).toHaveCount(7);
 	const group = (id: string) => page.locator(`ui5-side-navigation-item[data-group="${id}"]`);
 	await expect(group('import')).toHaveAttribute('text', 'Bring tests in');
 	// One line until it is opened: its pages are listed only then.
