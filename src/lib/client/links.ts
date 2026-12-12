@@ -58,3 +58,9 @@ export const traceHref = (id: string, tracePath: string) =>
 		`/runs/[id]/files/[...path]?trace=${encodeURIComponent(`${location.origin}${runFileHref(id, tracePath)}`)}`,
 		{ id, path: 'report/trace/index.html' }
 	);
+
+export const octaneHref = () => resolve('/octane');
+export const uftHref = () => resolve('/uft');
+export const workflowsHref = () => resolve('/workflows');
+/** One workflow, with its steps and its approvals. */
+export const workflowHref = (id: string) => resolve('/workflows/[id]', { id });

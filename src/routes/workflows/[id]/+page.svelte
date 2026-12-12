@@ -1,0 +1,398 @@
+<script lang="ts">
+	import { page } from '$app/state';
+	import PlanEditor from '#lib/components/PlanEditor.svelte';
+	import { recorderHref, workflowsHref } from '#lib/client/links.js';
+	import { errorMessage } from '#lib/client/run-actions.js';
+	import { lang, t } from '#lib/client/view.svelte.js';
+	import { duration, when } from '#lib/shared/format.js';
+	import { getPlan, getPlanning, stopPlanner } from '#lib/remote/planner.remote.js';
+	import { getEnvStatus } from '#lib/remote/specs.remote.js';
+	import {
+		approveWorkflowPlan,
+		cancelWorkflowNow,
+		getWorkflow,
+		sendWorkflowBack
+	} from '#lib/remote/workflow.remote.js';
+	import { workflowTitle } from '#lib/shared/workflow.js';
+
+	/**
+	 * One workflow: its steps, what the planner does or did, and the approval of its plan. The
+	 * person reads the plan here, corrects it, approves it, or sends it back with a comment.
+	 */
+	const id = $derived(page.params.id ?? '');
+	const found = $derived(getWorkflow(id));
+	const workflow = $derived(found.current);
+	const env = getEnvStatus();
+
+	const planning = $derived(workflow?.session ? getPlanning(workflow.session) : null);
+	const session = $derived(planning?.current?.state);
+	const working = $derived(workflow?.step === 'planning');
+
+	// The plan as it is now: what a person approves or sends back is this text, by its hash.
+	const toRead = $derived(workflow?.plan ? getPlan(workflow.plan) : null);
+	const plan = $derived(toRead?.current ?? null);
+	let readHash = $state<string | null>(null);
+	const readPlan = $derived(readHash !== null && readHash === plan?.hash);
+
+	let note = $state('');
+	let error = $state<string | null>(null);
+	let acting = $state(false);
+
+	const system = $derived(
+		env.current?.systems.find((s) => s.id === workflow?.system)?.title ?? workflow?.system
+	);
+	const application = $derived([system, workflow?.address].filter(Boolean).join(' · '));
+
+	/** The four steps, and which of them is done or the one to act on. */
+	const steps = $derived.by(() => {
+		const step = workflow?.step;
+		const planned = step === 'review' || step === 'approved';
+		return [
+			{ name: t().workflows.steps.source, state: 'done' },
+			{ name: t().workflows.steps.plan, state: planned ? 'done' : 'now' },
+			{
+				name: t().workflows.steps.approval,
+				state: step === 'approved' ? 'done' : step === 'review' ? 'now' : 'later'
+			},
+			{
+				name: t().workflows.steps.tests,
+				state: step === 'approved' && workflow?.approved?.current ? 'now' : 'later'
+			}
+		];
+	});
+
+	// While the planner works: what it does, and the step once it has ended. The plan is read
+	// again then, because the planner has replaced it.
+	$effect(() => {
+		if (!working) return;
+		const watched = { found, planning, toRead };
+		const timer = setInterval(() => {
+			void watched.found.refresh();
+			void watched.planning?.refresh();
+		}, 2000);
+		return () => {
+			clearInterval(timer);
+			void watched.planning?.refresh();
+			void watched.toRead?.refresh();
+		};
+	});
+
+	const elapsed = $derived(
+		session
+			? Date.parse(session.finishedAt ?? new Date().toISOString()) - Date.parse(session.startedAt)
+			: 0
+	);
+
+	/** One decision of the person; what the page shows is read again whatever came of it. */
+	async function act(decide: () => Promise<unknown>) {
+		error = null;
+		acting = true;
+		try {
+			await decide();
+			readHash = null;
+		} catch (e) {
+			error = errorMessage(e);
+			await Promise.all([found.refresh(), toRead?.refresh()]);
+		} finally {
+			acting = false;
+		}
+	}
+	const approve = () => act(() => approveWorkflowPlan({ id, read: true, hash: readHash ?? '' }));
+	const sendBack = () =>
+		act(async () => {
+			await sendWorkflowBack({ id, note, ...(plan ? { hash: plan.hash } : {}) });
+			note = '';
+		});
+	const cancel = () => act(() => cancelWorkflowNow(id));
+	const stop = () =>
+		act(() => (workflow?.session ? stopPlanner(workflow.session) : Promise.resolve()));
+
+	/** What the person told the planner, each time they sent the plan back. */
+	const sentBack = $derived((workflow?.rounds ?? []).filter((round) => round.note));
+</script>
+
+<div class="page-head">
+	<ui5-title level="H2">{workflow ? workflowTitle(workflow) : t().workflows.title}</ui5-title>
+	<span class="spacer"></span>
+	<a href={workflowsHref()}>{t().workflows.all}</a>
+</div>
+
+{#if found.current === undefined}
+	<ui5-busy-indicator active size="L" class="page-busy"></ui5-busy-indicator>
+{:else if !workflow}
+	<ui5-message-strip design="Critical" hide-close-button>
+		{t().workflows.notFound}
+	</ui5-message-strip>
+{:else}
+	<ol class="steps" data-step={workflow.step}>
+		{#each steps as step (step.name)}
+			<li class={step.state} aria-current={step.state === 'now' ? 'step' : undefined}>
+				{step.name}
+			</li>
+		{/each}
+	</ol>
+
+	{#if error}
+		<ui5-message-strip design="Negative" onclose={() => (error = null)}>{error}</ui5-message-strip>
+	{/if}
+
+	<ui5-card class="part">
+		<ui5-card-header
+			slot="header"
+			title-text={t().workflows.steps.source}
+			subtitle-text={t().workflows.sources[workflow.source]}
+		></ui5-card-header>
+		<div class="card-body">
+			{#if application}
+				<div><span class="muted">{t().workflows.application}:</span> {application}</div>
+			{/if}
+			{#if workflow.goal}<p class="text">{workflow.goal}</p>{/if}
+			<span class="muted">
+				{t().workflows.startedBy(when(workflow.createdAt, lang()), workflow.createdBy)}
+			</span>
+		</div>
+	</ui5-card>
+
+	<ui5-card class="part">
+		<ui5-card-header slot="header" title-text={t().workflows.steps.plan}></ui5-card-header>
+		<div class="card-body">
+			{#if session}
+				<div class="row">
+					{#if working}
+						<ui5-busy-indicator active size="S"></ui5-busy-indicator>
+						<span class="muted">{t().ai.working(duration(elapsed, lang()))}</span>
+						<span class="spacer"></span>
+						<ui5-button
+							design="Transparent"
+							icon="stop"
+							disabled={acting || undefined}
+							onclick={stop}
+						>
+							{t().planner.stop(false)}
+						</ui5-button>
+					{:else}
+						<span class="muted">
+							{t().ai.after(
+								t().ai.status[session.status],
+								duration(elapsed, lang()),
+								session.costUsd
+							)}
+						</span>
+					{/if}
+				</div>
+				{#if working}<span class="muted">{t().workflows.planningNow}</span>{/if}
+				{#if session.error}
+					<ui5-message-strip design="Negative" hide-close-button>{session.error}</ui5-message-strip>
+				{/if}
+				{#if session.report}<pre class="report">{session.report}</pre>{/if}
+				{#if session.activity.length}
+					<details open={working || undefined}>
+						<summary>{t().planner.did(false, session.activity.length)}</summary>
+						<ol class="activity">
+							{#each session.activity as line, n (n)}<li>{line}</li>{/each}
+						</ol>
+					</details>
+				{/if}
+			{/if}
+			{#if sentBack.length > 0}
+				<div>
+					<strong>{t().workflows.sentBack}</strong>
+					<ul class="rounds">
+						{#each sentBack as round (round.session)}
+							<li>
+								<span class="muted">{t().workflows.round(when(round.at, lang()), round.by)}</span>
+								<p class="text">{round.note}</p>
+							</li>
+						{/each}
+					</ul>
+				</div>
+			{/if}
+			{#if workflow.step === 'stopped' && !plan}
+				<ui5-message-strip design="Critical" hide-close-button>
+					{t().workflows.stoppedNoPlan}
+				</ui5-message-strip>
+				<ui5-textarea
+					value={note}
+					rows={2}
+					maxlength={4000}
+					accessible-name={t().workflows.hint}
+					placeholder={t().workflows.hint}
+					oninput={(e: Event & { currentTarget: HTMLTextAreaElement }) =>
+						(note = e.currentTarget.value)}
+				></ui5-textarea>
+				<div class="row">
+					<ui5-button
+						design="Emphasized"
+						icon="ai"
+						disabled={acting || undefined}
+						onclick={sendBack}
+					>
+						{t().workflows.startAgain}
+					</ui5-button>
+				</div>
+			{/if}
+		</div>
+	</ui5-card>
+
+	{#if workflow.plan && plan && !working}
+		<ui5-card class="part" data-approval>
+			<ui5-card-header slot="header" title-text={t().workflows.steps.approval}></ui5-card-header>
+			<div class="card-body">
+				{#if workflow.step === 'stopped'}
+					<ui5-message-strip design="Critical" hide-close-button>
+						{t().workflows.stoppedPlan}
+					</ui5-message-strip>
+				{:else if workflow.approved}
+					<ui5-message-strip
+						design={workflow.approved.current ? 'Positive' : 'Critical'}
+						hide-close-button
+					>
+						{t().workflows.approvedBy(when(workflow.approved.at, lang()), workflow.approved.by)}
+						{#if !workflow.approved.current}{t().workflows.changedSince}{/if}
+					</ui5-message-strip>
+				{:else if workflow.step === 'review'}
+					<ui5-message-strip design="Information" hide-close-button>
+						{t().workflows.toApprove}
+					</ui5-message-strip>
+				{/if}
+
+				<PlanEditor name={workflow.plan} mark={workflow.plan} />
+
+				{#if workflow.step !== 'cancelled'}
+					{#if !workflow.approved?.current}
+						<div class="row">
+							<ui5-checkbox
+								text={t().workflows.readTick}
+								checked={readPlan || undefined}
+								onchange={(e: Event) =>
+									(readHash = (e.target as HTMLInputElement).checked ? plan.hash : null)}
+							></ui5-checkbox>
+							<ui5-button
+								design="Emphasized"
+								icon="accept"
+								disabled={!readPlan || acting || undefined}
+								onclick={approve}
+							>
+								{t().workflows.approve}
+							</ui5-button>
+						</div>
+					{/if}
+					<ui5-label for="workflow-change" show-colon>{t().workflows.change}</ui5-label>
+					<ui5-textarea
+						id="workflow-change"
+						value={note}
+						rows={2}
+						maxlength={4000}
+						placeholder={t().workflows.changePlaceholder}
+						oninput={(e: Event & { currentTarget: HTMLTextAreaElement }) =>
+							(note = e.currentTarget.value)}
+					></ui5-textarea>
+					<div class="row">
+						<ui5-button icon="ai" disabled={!note.trim() || acting || undefined} onclick={sendBack}>
+							{t().workflows.sendBack}
+						</ui5-button>
+						<span class="muted">{t().workflows.sendBackHint}</span>
+					</div>
+				{/if}
+			</div>
+		</ui5-card>
+	{/if}
+
+	{#if workflow.step === 'approved' && workflow.approved?.current && workflow.plan}
+		<ui5-card class="part" data-next>
+			<ui5-card-header slot="header" title-text={t().workflows.next}></ui5-card-header>
+			<div class="card-body">
+				<span>{t().workflows.nextHint}</span>
+				<div class="row links">
+					<a href={recorderHref('write', workflow.plan)}>{t().workflows.write}</a>
+					<a href={recorderHref()}>{t().workflows.record}</a>
+				</div>
+			</div>
+		</ui5-card>
+	{/if}
+
+	{#if workflow.step === 'cancelled'}
+		<ui5-message-strip design="Information" hide-close-button>
+			{t().workflows.wasCancelled}
+		</ui5-message-strip>
+	{:else}
+		<div class="row">
+			<ui5-button design="Negative" disabled={acting || undefined} onclick={cancel}>
+				{t().workflows.cancel}
+			</ui5-button>
+		</div>
+	{/if}
+{/if}
+
+<style>
+	.steps {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+		margin: 0 0 1rem;
+		padding: 0;
+		list-style: none;
+		counter-reset: step;
+	}
+	.steps li {
+		counter-increment: step;
+		padding: 0.25rem 0.75rem;
+		border: 1px solid var(--sapGroup_ContentBorderColor);
+		border-radius: 1rem;
+		color: var(--sapContent_LabelColor);
+	}
+	.steps li::before {
+		content: counter(step) '. ';
+	}
+	.steps li.done {
+		border-color: var(--sapPositiveColor);
+		color: var(--sapTextColor);
+	}
+	.steps li.now {
+		border-color: var(--sapInformativeColor);
+		color: var(--sapTextColor);
+		font-weight: bold;
+	}
+	.part {
+		max-width: 60rem;
+		margin-bottom: 1rem;
+	}
+	.part .card-body {
+		padding-top: 0.5rem;
+	}
+	.part ui5-textarea {
+		width: 100%;
+	}
+	.spacer {
+		flex: 1;
+	}
+	.text {
+		margin: 0;
+		white-space: pre-wrap;
+	}
+	.report {
+		white-space: pre-wrap;
+		margin: 0;
+		padding: 0.75rem;
+		border: 1px solid var(--sapGroup_ContentBorderColor);
+		border-radius: 0.5rem;
+		font-family: var(--sapFontFamily);
+		font-size: var(--sapFontSize);
+	}
+	.activity {
+		margin: 0;
+		padding-left: 1.5rem;
+		font-size: 0.8125rem;
+	}
+	.rounds {
+		margin: 0.25rem 0 0;
+		padding-left: 1.25rem;
+	}
+	.links {
+		gap: 0.25rem 1.5rem;
+	}
+	summary {
+		cursor: pointer;
+		color: var(--sapLinkColor);
+	}
+</style>

@@ -57,6 +57,13 @@
 			"when": 1797076569171,
 			"tag": "0007_activity_event",
 			"breakpoints": true
+		},
+		{
+			"idx": 8,
+			"version": "6",
+			"when": 1797098950185,
+			"tag": "0008_workflow",
+			"breakpoints": true
 		}
 	]
 }

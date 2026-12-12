@@ -1,0 +1,29 @@
+import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import type { WorkflowRound, WorkflowSource } from '#lib/shared/workflow.js';
+
+/**
+ * The workflows (lib/server/workflow.ts): per test case where it comes from, the plan the planner
+ * wrote for it, and what a person decided at each approval. The planner's sessions and the plans
+ * themselves are kept where they always are (the data folder, sap-tests/specs).
+ */
+export const appWorkflow = sqliteTable('app_workflow', {
+	id: text('id').primaryKey(),
+	source: text('source').$type<WorkflowSource>().notNull(),
+	/** The id of the system the planner signs in to; null without sign-in. */
+	system: text('system'),
+	/** The address the planner opens, with passwords masked. */
+	address: text('address'),
+	/** What to test, in the person's words, with passwords masked. */
+	goal: text('goal').notNull(),
+	/** The plan's file name in sap-tests/specs, once it is known. */
+	plan: text('plan'),
+	/** Every start of the planner, the latest last. */
+	rounds: text('rounds', { mode: 'json' }).$type<WorkflowRound[]>().notNull(),
+	/** The SHA-256 of the plan a person approved. */
+	approvedHash: text('approved_hash'),
+	approvedBy: text('approved_by'),
+	approvedAt: integer('approved_at', { mode: 'timestamp_ms' }),
+	cancelledAt: integer('cancelled_at', { mode: 'timestamp_ms' }),
+	createdBy: text('created_by'),
+	createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull()
+});

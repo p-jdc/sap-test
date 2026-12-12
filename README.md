@@ -267,7 +267,7 @@ starts on for admins and off for members; without sign-in it is remembered per b
 The language box in the top bar switches between English and German (Deutsch). It is remembered
 like the switch: per person with sign-in on, per browser without. The app starts in English. So far
 German covers Home, Tests, Results, a run and its summary, the steps view, Record a test with the
-AI planner and generator, the healer, Move from UFT, Import from Octane, Processes, Processes from
+AI planner and generator, Workflows, the healer, Move from UFT, Import from Octane, Processes, Processes from
 Signavio, Settings with People and the AI panels, sign-in, and the sentences for steps, failures and
 skipped tests. The server words its messages in the language of the browser that asks (it sends it
 in a cookie): why a run cannot start, why an AI assistant is off, the AI status line, setup problems,
@@ -1378,6 +1378,55 @@ same place. It walks through each scenario in the application and writes one tes
   is in the activity log. `TEST_APP_GENERATOR_BUDGET_USD` (default 5) is the most one session may
   cost. The tests are files of the repository: nothing is committed, and they still need
   `bun run format` and the reviewer's name in their first line.
+
+#### Workflows: from a source to an approved plan
+
+The **Workflows** page ties the steps to a new test together, with a person deciding at each
+approval. A workflow is one test case: where it comes from, the plan the planner writes for it,
+and who approved which text. Nothing in it goes on without a person.
+
+1. **Source.** Choose where the test case comes from:
+   - _An address (URL)_: the planner opens it and proposes scenarios from what the application
+     offers. "What to test" is optional. Without it nobody said what the application should do,
+     so the planner is told to write into the plan that each expected result is what the
+     application did, for the reader to confirm.
+   - _A description of the business process_, as on the planner's own page.
+   - _A test case imported from Octane_, _a test moved from UFT_, _a process from Signavio_, or
+     _another plan_: a plan of `sap-tests/specs`, listed by the name its import gave it
+     (`octane-…`, `uft-…`, `signavio-…`). You read it first, as before any planner session that
+     starts from a plan, and the planner completes it. A source without a plan yet links to the
+     page that brings one in.
+
+   The application is chosen as for the planner: a system of `sap-tests/systems.json` to sign in
+   to, or an address without sign-in. A recording is not a source: it is a finished test, and the
+   way to write the tests by hand once the plan is approved.
+
+2. **Plan.** The workflow starts the planner at once; a workflow whose planner does not start is
+   not kept. Its page shows what the planner does, its report and its cost.
+3. **Approval.** When the planner has saved its plan, the workflow waits. On its page you read
+   the plan and
+   - **correct** it in place ("Correct the plan"),
+   - **approve** it: the tick counts for the text the page showed, by its hash, and the approval
+     is kept with your name (sign-in on) and the time. A plan changed afterwards shows as changed
+     since the approval and is approved again before tests are written from it;
+   - or **send it back** with a comment. The planner starts from the plan as you read it, with
+     your comment, and replaces it with the plan it completes, which you read again. An approval
+     given before is taken back. The comments stay listed on the workflow.
+
+   A planner that ended without a plan (it failed, was stopped, or did not save) can be started
+   again, with a hint. "Cancel the workflow" ends it and stops a planner at work for it; the plan
+   stays in `sap-tests/specs`.
+
+4. **Tests.** An approved plan links to the two ways to its tests: the generator ("Let the AI
+   write the tests"), whose tests you read before they run, or the recorder. These are the
+   existing pages; the workflow does not follow them yet.
+
+A workflow adds no rights and lifts no limit: each start of the planner is a planner session with
+its rules (admins only with sign-in on, one AI session at a time, the host limit, the masked
+answers), started through `src/lib/server/workflow.ts`. The record is a row of the app's database
+(`app_workflow`); what a person typed is kept with passwords masked. The workflows list shows
+where each one stands, the newest first, and each start, approval, send-back and cancellation is
+in the activity log.
 
 ## Development
 

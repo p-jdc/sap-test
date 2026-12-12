@@ -1,0 +1,58 @@
+import { expect, test } from 'vitest';
+import { sourceOfPlan, workflowStep, workflowTitle, type WorkflowFacts } from './workflow.js';
+
+const facts = (over: Partial<WorkflowFacts>): WorkflowFacts => ({
+	cancelled: false,
+	approved: false,
+	session: { status: 'finished', completed: true },
+	plan: true,
+	...over
+});
+
+test('a plan is the source its import named it for', () => {
+	expect(sourceOfPlan('octane-1001-create-order.plan.md')).toBe('octane');
+	expect(sourceOfPlan('uft-post-goods-issue.plan.md')).toBe('uft');
+	expect(sourceOfPlan('signavio-a1-order-to-cash.plan.md')).toBe('signavio');
+	expect(sourceOfPlan('shopping-cart.plan.md')).toBe('plan');
+	// Only at the start of the name.
+	expect(sourceOfPlan('my-octane-notes.plan.md')).toBe('plan');
+});
+
+test('a workflow waits for a person once the planner has finished its plan', () => {
+	expect(workflowStep(facts({ session: { status: 'running', completed: false } }))).toBe(
+		'planning'
+	);
+	expect(workflowStep(facts({}))).toBe('review');
+});
+
+test('a planner that ended without a plan to read is not a plan to approve', () => {
+	expect(workflowStep(facts({ session: { status: 'failed', completed: true } }))).toBe('stopped');
+	expect(workflowStep(facts({ session: { status: 'stopped', completed: true } }))).toBe('stopped');
+	// It started from a plan and did not save: the plan is there, but as it was.
+	expect(workflowStep(facts({ session: { status: 'finished', completed: false } }))).toBe(
+		'stopped'
+	);
+	expect(workflowStep(facts({ plan: false }))).toBe('stopped');
+});
+
+test('a session the app no longer keeps leaves the plan to read', () => {
+	expect(workflowStep(facts({ session: null }))).toBe('review');
+	expect(workflowStep(facts({ session: null, plan: false }))).toBe('stopped');
+});
+
+test('an approval and a cancellation stand whatever the planner did', () => {
+	expect(workflowStep(facts({ approved: true, session: null }))).toBe('approved');
+	expect(
+		workflowStep(
+			facts({ cancelled: true, approved: true, session: { status: 'running', completed: false } })
+		)
+	).toBe('cancelled');
+});
+
+test('a workflow is called by its plan, else by what to test, else by its address', () => {
+	const base = { id: 'abc', goal: '' };
+	expect(workflowTitle({ ...base, plan: 'cart.plan.md', goal: 'Check out' })).toBe('cart.plan.md');
+	expect(workflowTitle({ ...base, goal: '\n Check out \nwith a voucher' })).toBe('Check out');
+	expect(workflowTitle({ ...base, address: 'https://example.org' })).toBe('https://example.org');
+	expect(workflowTitle(base)).toBe('abc');
+});
