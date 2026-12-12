@@ -2,7 +2,14 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { readSystems, systemsOfFiles } from './systems.js';
+import {
+	readSystems,
+	secretSettings,
+	settingNames,
+	signInPasswords,
+	systemsOfFiles,
+	userSettings
+} from './systems.js';
 import { copySystems } from '../../test/systems.js';
 
 /** This repository's systems.json, in a folder of its own. */
@@ -81,5 +88,62 @@ describe('systemsOfFiles', () => {
 		expect(
 			systemsOfFiles(['fiori/a.spec.ts'], join(dir, 'systems.json')).get('fiori/a.spec.ts')
 		).toBeUndefined();
+	});
+});
+
+describe('test users per role', () => {
+	test('their user and password settings are settings of their system, and the passwords are secrets', () => {
+		const { systems } = readSystems(repoSystems());
+		const sap = systems.find((s) => s.id === 'sap');
+		expect(sap?.users.map((u) => [u.id, u.roles])).toEqual([
+			['sales-1', ['sales']],
+			['sales-2', ['sales']],
+			['no-role', []]
+		]);
+		const names = settingNames(systems);
+		// Right after the system's own, so the Settings page shows them in its group.
+		const own = names.indexOf('SAP_PASSWORD');
+		expect(names.slice(own + 1, own + 7)).toEqual([
+			'SAP_SALES_1_USERNAME',
+			'SAP_SALES_1_PASSWORD',
+			'SAP_SALES_2_USERNAME',
+			'SAP_SALES_2_PASSWORD',
+			'SAP_NO_ROLE_USERNAME',
+			'SAP_NO_ROLE_PASSWORD'
+		]);
+		// Stored as typed and masked in everything a run records; the user names are not secrets.
+		const secrets = secretSettings(systems);
+		for (const id of ['SALES_1', 'SALES_2', 'NO_ROLE']) {
+			expect(secrets).toContain(`SAP_${id}_PASSWORD`);
+			expect(secrets).not.toContain(`SAP_${id}_USERNAME`);
+		}
+		expect(signInPasswords(systems)).toEqual([
+			'SAP_PASSWORD',
+			'ARIBA_PASS',
+			'SAP_SALES_1_PASSWORD',
+			'SAP_SALES_2_PASSWORD',
+			'SAP_NO_ROLE_PASSWORD'
+		]);
+	});
+
+	test('a system without users has none', () => {
+		const file = join(mkdtempSync(join(tmpdir(), 'systems-')), 'systems.json');
+		writeFileSync(
+			file,
+			JSON.stringify({
+				systems: [
+					{
+						id: 'sf',
+						title: 'SuccessFactors',
+						signIn: { method: 'ias' },
+						env: { url: 'SF_URL', user: 'SF_USER', password: 'SF_PASSWORD' },
+						tests: ['successfactors']
+					}
+				]
+			})
+		);
+		const { systems } = readSystems(file);
+		expect(systems[0]?.users).toEqual([]);
+		expect(userSettings(systems[0]!)).toEqual([]);
 	});
 });

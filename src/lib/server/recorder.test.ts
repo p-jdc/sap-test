@@ -37,6 +37,13 @@ async function recorderWith(envFile: string, systemsJson?: string) {
 const BLANK = {
 	SAP_USERNAME: '',
 	SAP_PASSWORD: '',
+	// The test users of the SAP system (systems.json, "users"): a recorder never gets them.
+	SAP_SALES_1_USERNAME: '',
+	SAP_SALES_1_PASSWORD: '',
+	SAP_SALES_2_USERNAME: '',
+	SAP_SALES_2_PASSWORD: '',
+	SAP_NO_ROLE_USERNAME: '',
+	SAP_NO_ROLE_PASSWORD: '',
 	ARIBA_USER: '',
 	ARIBA_PASS: '',
 	SAP_API_USERNAME: '',

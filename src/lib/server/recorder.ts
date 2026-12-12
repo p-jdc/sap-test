@@ -20,7 +20,7 @@ import {
 	ui5RecorderCommand
 } from './node-cli.js';
 import { PACKAGES_DIR, TESTS_DIR, TESTS_ROOT, toPosix, within } from './paths.js';
-import { API_SYSTEM, readSystems } from './systems.js';
+import { API_SYSTEM, readSystems, signInPasswords, userSettings } from './systems.js';
 import type { RecordTarget, SignInSystemInfo } from '#lib/shared/types.js';
 
 export type RecorderState = {
@@ -435,7 +435,7 @@ export function savedSession(systemId: string): string | undefined {
  */
 function blankLogins(systems: SignInSystemInfo[]): Record<string, string> {
 	const names = [
-		...systems.flatMap((s) => [s.env.user, s.env.password]),
+		...systems.flatMap((s) => [s.env.user, s.env.password, ...userSettings(s)]),
 		API_SYSTEM.user,
 		API_SYSTEM.password,
 		// The names the Playwright-SAP recorder reads (recorder/codegen.cjs).
@@ -709,9 +709,9 @@ export async function startRecording(
 	if (!existsSync(invocation.needs.path)) return { ok: false, error: invocation.needs.hint };
 	mkdirSync(dirname(full), { recursive: true });
 	// Every password in the settings: none may stay in a spec, whichever field it was typed into.
-	const passwords = [...systems.map((s) => env[s.env.password]), env[API_SYSTEM.password]].filter(
-		(value): value is string => !!value
-	);
+	const passwords = [...signInPasswords(systems), API_SYSTEM.password]
+		.map((name) => env[name])
+		.filter((value): value is string => !!value);
 	// What an earlier recording that never finished left behind: under this name it goes, under
 	// another it stays, without what was typed into password fields.
 	rmSync(recordingFull, { force: true });

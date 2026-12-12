@@ -112,6 +112,10 @@ this file disagree, `sap-tests/CLAUDE.md` wins.
     - A negative test (SAP refuses something) also does the same step once with valid data, so the refusal comes
       from the value under test, and checks SAP's message number when the catalog entry gives it (`message`);
       `tests/api/sales-order-negative.spec.ts` shows it for the API, with `odataError` instead of try/catch.
+    - A test that needs a user with or without a role (permissions, locks) picks it by role:
+      `test.use({ user: { role } })` for its page, `await userPage({ role, without: true })` for a second one, as
+      `tests/webgui/authorization-sales-order.spec.ts` does. Use only roles of the system's `users` in
+      `sap-tests/systems.json`; if the role is missing, do not write the test and say which role is missing.
     - Other values the test types (quantities, texts) go into constants at the top of the file.
   - The test stands on its own: it opens the application itself. A test behind the SAP login calls
     `page.SAPLogin(…)` with the values from the environment, as tests/_reference/gold-standard.spec.ts does; under

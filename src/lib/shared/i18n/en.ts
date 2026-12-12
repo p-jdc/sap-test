@@ -1146,7 +1146,13 @@ export const en = {
 		},
 		system: {
 			urlHint: 'https://your-test-system.example.com',
-			userHint: 'A test user that logs in with just a password'
+			userHint: 'A test user that logs in with just a password',
+			testUser: (id: string) => `Test user ${id}`,
+			testUserPassword: (id: string) => `Password of ${id}`,
+			testUserHint: (roles: string[]) =>
+				roles.length > 0
+					? `Optional: a user with the role ${roles.join(', ')}`
+					: 'Optional: a user with no test role'
 		},
 		api: {
 			title: 'SAP services (API)',

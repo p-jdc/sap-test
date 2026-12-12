@@ -7,6 +7,7 @@ import { defineConfig, devices } from '@playwright/test';
 import type { SapOptions } from './sap-plugin';
 import { acceptsSelfSigned, SELF_SIGNED_SETTING } from './sap-plugin/self-signed';
 import { withoutPasswords } from './sap-plugin/sign-in-broker';
+import { signInAccounts } from './sap-plugin/systems-schema';
 import {
 	signInProject,
 	signInSystems,
@@ -159,7 +160,7 @@ const webServers: WebServer[] = [
 const systems = signInSystems();
 // A worker loads this file, and with it the environment file, again: the systems' passwords, which
 // the main process holds since the global setup (sap-plugin/sign-in-broker.ts), stay out of it.
-withoutPasswords(systems);
+withoutPasswords(signInAccounts(systems));
 const SIGNED_IN_SEED = /[\\/]tests[\\/]_agents[\\/]seed-signed-in\.spec\.ts$/;
 // Test files an AI assistant of the Test Lab app wrote that nobody has read yet: no project loads
 // them (sap-plugin/unread.ts). A project with an ignore list of its own names them there too.

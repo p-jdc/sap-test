@@ -59,6 +59,27 @@ export type SignInSystem = {
 	exclude?: string[];
 	/** The hosts and client the tests may run on. Without it nothing checks where they run. */
 	target?: Target;
+	/**
+	 * Further test users of the system, besides the one in `env`, each with the test roles it has.
+	 * A test picks one by role (sap-plugin/users.ts); the sign-in signs in each that is set up.
+	 */
+	users?: SystemUser[];
+};
+
+/**
+ * A test user of a system, chosen by its roles. Only the names of its settings are in the file:
+ * the user names and passwords are settings like the system's own.
+ */
+export type SystemUser = {
+	/** Unique in its system: lower case letters, digits and dashes, like "sales-1". */
+	id: string;
+	/**
+	 * The test roles the user has, as keys of this project ("sales"), not the SAP role names. Empty
+	 * for a user with none of them, for tests that need a user without a role.
+	 */
+	roles: string[];
+	/** The settings with its user name and password. */
+	env: { user: string; password: string };
 };
 
 const ID = /^[a-z][a-z0-9-]*$/;
@@ -135,6 +156,48 @@ function target(value: unknown, where: string, fail: Fail): Target {
 		...(isText(t.client) ? { client: t.client } : {}),
 		role
 	};
+}
+
+/** The name of a system's or user's setting, checked for its kind (`key`). */
+function settingName(value: unknown, key: keyof typeof VAR, where: string, fail: Fail): string {
+	if (!isText(value)) return fail(`${where}.${key} is missing`);
+	// Before the shape: a name like NODE_OPTIONS gets the reason that matters.
+	if (RESERVED.test(value))
+		fail(`${where}.${key}: "${value}" is a variable other programs read, not a setting`);
+	if (!VAR[key].test(value)) fail(`${where}.${key} must be ${VAR_HINT[key]}`);
+	return value;
+}
+
+function users(value: unknown, where: string, fail: Fail): SystemUser[] {
+	if (value === undefined) return [];
+	if (!Array.isArray(value)) return fail(`${where} must be a list of users`);
+	const list = value.map((raw, i): SystemUser => {
+		const at = `${where}[${i}]`;
+		knownKeys(raw, ['id', 'roles', 'env'], at, fail);
+		const u = record(raw);
+		if (!isText(u.id) || !ID.test(u.id))
+			fail(`${at}.id must be lower case letters, digits and dashes, like "sales-1"`);
+		const { roles } = u;
+		if (!Array.isArray(roles) || !roles.every((r) => isText(r) && ID.test(r)))
+			fail(
+				`${at}.roles must be a list of role keys (lower case letters, digits and dashes, like "sales"), or [] for a user with none`
+			);
+		knownKeys(u.env, ['user', 'password'], `${at}.env`, fail);
+		const env = record(u.env);
+		return {
+			id: u.id,
+			roles: roles.map(String),
+			env: {
+				user: settingName(env.user, 'user', `${at}.env`, fail),
+				password: settingName(env.password, 'password', `${at}.env`, fail)
+			}
+		};
+	});
+	list.forEach((a, i) => {
+		if (list.slice(i + 1).some((b) => b.id === a.id))
+			fail(`${where}: the id "${a.id}" is used twice`);
+	});
+	return list;
 }
 
 function method(value: unknown, where: string, fail: Fail): SignInMethod {
@@ -259,7 +322,18 @@ export function parseSystems(text: string, file: string): SignInSystem[] {
 		const where = `systems[${i}]`;
 		knownKeys(
 			raw,
-			['id', 'title', 'description', 'optional', 'signIn', 'env', 'tests', 'exclude', 'target'],
+			[
+				'id',
+				'title',
+				'description',
+				'optional',
+				'signIn',
+				'env',
+				'tests',
+				'exclude',
+				'target',
+				'users'
+			],
 			where,
 			fail
 		);
@@ -274,14 +348,14 @@ export function parseSystems(text: string, file: string): SignInSystem[] {
 		if (/[@\r\n]/.test(s.title)) fail(`${where}.title must not contain "@" or a line break`);
 		knownKeys(s.env, ['url', 'user', 'password'], `${where}.env`, fail);
 		const env = record(s.env);
-		for (const key of ['url', 'user', 'password'] as const) {
-			const name = env[key];
-			if (!isText(name)) fail(`${where}.env.${key} is missing`);
-			// Before the shape: a name like NODE_OPTIONS gets the reason that matters.
-			if (RESERVED.test(name))
-				fail(`${where}.env.${key}: "${name}" is a variable other programs read, not a setting`);
-			if (!VAR[key].test(name)) fail(`${where}.env.${key} must be ${VAR_HINT[key]}`);
-		}
+		for (const key of ['url', 'user', 'password'] as const)
+			settingName(env[key], key, `${where}.env`, fail);
+		const signIn = method(s.signIn, `${where}.signIn`, fail);
+		const systemUsers = users(s.users, `${where}.users`, fail);
+		// Only the SAP login has a sign-out (setup/sign-out.setup.ts): another system's users would
+		// leave their sessions in sap-tests/.auth after every run.
+		if (systemUsers.length > 0 && signIn.method !== 'sapLogin')
+			fail(`${where}.users: test users need signIn method "sapLogin"`);
 		const tests = folders(s.tests, `${where}.tests`, fail);
 		if (tests.length === 0) fail(`${where}.tests needs at least one folder`);
 		const exclude = folders(s.exclude, `${where}.exclude`, fail);
@@ -293,11 +367,12 @@ export function parseSystems(text: string, file: string): SignInSystem[] {
 			title: s.title,
 			...(isText(s.description) ? { description: s.description } : {}),
 			...(s.optional === true ? { optional: true } : {}),
-			signIn: method(s.signIn, `${where}.signIn`, fail),
+			signIn,
 			env: { url: String(env.url), user: String(env.user), password: String(env.password) },
 			tests,
 			...(exclude.length > 0 ? { exclude } : {}),
-			...(s.target === undefined ? {} : { target: target(s.target, `${where}.target`, fail) })
+			...(s.target === undefined ? {} : { target: target(s.target, `${where}.target`, fail) }),
+			...(systemUsers.length > 0 ? { users: systemUsers } : {})
 		};
 	});
 	systems.forEach((a, i) => {
@@ -313,9 +388,21 @@ export function parseSystems(text: string, file: string): SignInSystem[] {
 	// One name for two values would hand one system's user or password to another.
 	const names: string[] = [...FIXED_SETTINGS];
 	for (const system of systems)
-		for (const name of [system.env.url, system.env.user, system.env.password]) {
+		for (const name of [
+			system.env.url,
+			system.env.user,
+			system.env.password,
+			...(system.users ?? []).flatMap((u) => [u.env.user, u.env.password])
+		]) {
 			if (names.includes(name)) fail(`the setting ${name} is used twice`);
 			names.push(name);
 		}
 	return systems;
 }
+
+/**
+ * Every account of these systems that signs in with a password: each system's own user and its
+ * further users. Their passwords are held away from the test workers (sign-in-broker.ts).
+ */
+export const signInAccounts = (systems: readonly SignInSystem[]) =>
+	systems.flatMap((s): { env: { user: string; password: string } }[] => [s, ...(s.users ?? [])]);

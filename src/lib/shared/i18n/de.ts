@@ -1193,7 +1193,13 @@ export const de: Translation<Catalogue> = {
 		},
 		system: {
 			urlHint: 'https://dein-testsystem.example.com',
-			userHint: 'Ein Testbenutzer, der sich nur mit einem Passwort anmeldet'
+			userHint: 'Ein Testbenutzer, der sich nur mit einem Passwort anmeldet',
+			testUser: (id: string) => `Testbenutzer ${id}`,
+			testUserPassword: (id: string) => `Passwort von ${id}`,
+			testUserHint: (roles: string[]) =>
+				roles.length > 0
+					? `Optional: ein Benutzer mit der Rolle ${roles.join(', ')}`
+					: 'Optional: ein Benutzer ohne Testrolle'
 		},
 		api: {
 			title: 'SAP-Services (API)',

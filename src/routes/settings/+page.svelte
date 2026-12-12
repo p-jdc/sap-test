@@ -23,7 +23,17 @@
 			fields: [
 				{ name: system.env.url, label: words.field.url, hint: words.system.urlHint },
 				{ name: system.env.user, label: words.field.user, hint: words.system.userHint },
-				{ name: system.env.password, label: words.field.password, secret: true }
+				{ name: system.env.password, label: words.field.password, secret: true },
+				// The test users tests pick by role (systems.json, "users"). Optional: a test that needs
+				// one that is not set up is skipped.
+				...system.users.flatMap((user): Field[] => [
+					{
+						name: user.env.user,
+						label: words.system.testUser(user.id),
+						hint: words.system.testUserHint(user.roles)
+					},
+					{ name: user.env.password, label: words.system.testUserPassword(user.id), secret: true }
+				])
 			]
 		};
 	}

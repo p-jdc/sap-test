@@ -16,7 +16,8 @@ import {
 	settingNames,
 	SIGNAVIO_SYSTEM,
 	signInSystems,
-	UFT_GIT_SYSTEM
+	UFT_GIT_SYSTEM,
+	userSettings
 } from './systems.js';
 import { IDOC_SAP_SETTINGS } from '#lib/shared/idoc.js';
 import { OCTANE_SETTINGS } from '#lib/shared/octane.js';
@@ -43,19 +44,36 @@ type Resolved = {
 	withheld: Map<SettingName, SettingSource>;
 };
 
-/** The URL setting of each system (systems.json, the OData system, the IDoc targets, Octane, the UFT repository and Signavio) and the credentials that belong to it. */
-function credentialGroups(): { url: SettingName; credentials: SettingName[] }[] {
+/** A user setting with the password setting that goes with it. */
+type LoginSettings = { user: SettingName; password: SettingName };
+
+/**
+ * The URL setting of each system (systems.json, the OData system, the IDoc targets, Octane, the
+ * UFT repository and Signavio), the credentials that belong to it, and its logins: a system of
+ * systems.json has its own and one for each of its test users.
+ */
+function credentialGroups(): {
+	url: SettingName;
+	credentials: SettingName[];
+	logins: LoginSettings[];
+}[] {
 	return [
-		...signInSystems().map((s) => s.env),
-		API_SYSTEM,
-		...IDOC_SYSTEMS,
-		OCTANE_SYSTEM,
-		UFT_GIT_SYSTEM,
-		SIGNAVIO_SYSTEM
-	].map(({ url, user, password }) => ({
-		url,
-		credentials: [user, password]
-	}));
+		...signInSystems().map((s) => ({
+			url: s.env.url,
+			credentials: [s.env.user, s.env.password, ...userSettings(s)],
+			logins: [s.env, ...s.users.map((u) => u.env)].map(({ user, password }) => ({
+				user,
+				password
+			}))
+		})),
+		...[API_SYSTEM, ...IDOC_SYSTEMS, OCTANE_SYSTEM, UFT_GIT_SYSTEM, SIGNAVIO_SYSTEM].map(
+			({ url, user, password }) => ({
+				url,
+				credentials: [user, password],
+				logins: [{ user, password }]
+			})
+		)
+	];
 }
 
 /**
@@ -213,12 +231,13 @@ export async function runSettings(
 		)
 	];
 	const secrets = secretSettings().flatMap((name) => everywhere(name));
-	// Each system's user with its password, to mask what HTTP Basic makes of the two.
-	const logins = credentialGroups().flatMap(({ credentials: [user, password] }) =>
-		user && password
-			? everywhere(user).flatMap((u) => everywhere(password).map((p) => ({ user: u, password: p })))
-			: []
-	);
+	// Each user (a system's own and its test users) with its password, to mask what HTTP Basic
+	// makes of the two.
+	const logins = credentialGroups()
+		.flatMap((group) => group.logins)
+		.flatMap(({ user, password }) =>
+			everywhere(user).flatMap((u) => everywhere(password).map((p) => ({ user: u, password: p })))
+		);
 	return { env: childVars(resolved), secrets: [...new Set(secrets)], logins };
 }
 

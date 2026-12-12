@@ -8,6 +8,9 @@ import { targetProblem, withClient } from './target';
 
 type Form = { user: Locator; password: Locator; submit: Locator };
 
+/** The settings with the user name and password to sign in with: the system's own, or a test user's. */
+export type Account = { user: string; password: string };
+
 /**
  * SAP Cloud Identity Services. Found by the fields' names, which stay the same in every language
  * and with a tenant's own texts.
@@ -53,10 +56,13 @@ async function fillForm(
 	system: SignInSystem,
 	home: string,
 	user: string,
-	password: string
+	password: string,
+	account: Account
 ) {
-	const { env } = system;
-	await expect(form.user, `No login page of ${system.title} found at ${env.url}`).toBeVisible({
+	await expect(
+		form.user,
+		`No login page of ${system.title} found at ${system.env.url}`
+	).toBeVisible({
 		timeout: 30_000
 	});
 	const loginOrigin = new URL(page.url()).origin;
@@ -68,7 +74,7 @@ async function fillForm(
 		await form.submit.click();
 		await expect(
 			form.password,
-			`No password field after the user name: check ${env.user}`
+			`No password field after the user name: check ${account.user}`
 		).toBeVisible();
 	}
 	// Again: the step after the user name can be another page.
@@ -77,7 +83,7 @@ async function fillForm(
 	await form.submit.click();
 	await expect(
 		form.password,
-		`Still on the login page: check ${env.user} and ${env.password}`
+		`Still on the login page: check ${account.user} and ${account.password}`
 	).toBeHidden();
 	// Signed in at an identity service (another host than the system): wait until it has sent the
 	// browser back, so the system's own session is in the saved state.
@@ -87,28 +93,33 @@ async function fillForm(
 }
 
 /**
- * Signs in with the address and user from the system's environment variables. The password is the
- * one the caller got for the sign-in (sign-in-broker.ts), or the system's variable.
+ * Signs in with the address from the system's environment variables and the user of `account`:
+ * the system's own unless a test user's is given. The password is the one the caller got for the
+ * sign-in (sign-in-broker.ts), or else the account's variable.
  */
 export async function signIn(
 	page: Page,
 	system: SignInSystem,
-	password: string | undefined = process.env[system.env.password]
+	given?: string,
+	account: Account = system.env
 ) {
 	const { env, signIn: how } = system;
+	// The account's own variable, never another's: a test user's name with the system's password
+	// would be a sign-in as someone else, or a lock of that user.
+	const password = given ?? process.env[account.password];
 	const address = process.env[env.url]!;
-	const user = process.env[env.user]!;
+	const user = process.env[account.user]!;
 	// Before anything is opened or typed: the address must be one this system's tests may run on.
 	const problem = targetProblem(system, address);
 	if (problem) throw new Error(problem);
 	// oxlint-disable-next-line secure-coding/no-sensitive-data-exposure -- the name of the setting, not its value
-	if (!password) throw new Error(`${env.password} is not set.`);
+	if (!password) throw new Error(`${account.password} is not set.`);
 	const url = withClient(address, system);
 	if (how.method === 'sapLogin') {
 		await sapLogin(page, user, password, url, { loginHosts: how.loginHosts });
 		await expect(
 			sapLoginPage(page),
-			`Still on the login page: check ${env.user} and ${env.password}`
+			`Still on the login page: check ${account.user} and ${account.password}`
 		).toBeHidden();
 		return;
 	}
@@ -119,7 +130,8 @@ export async function signIn(
 		system,
 		url,
 		user,
-		password
+		password,
+		account
 	);
 }
 

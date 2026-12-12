@@ -9,7 +9,10 @@ import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:
 import { dirname, resolve } from 'node:path';
 import type { Page } from '@playwright/test';
 
-/** Where a system's session is saved: sap-tests/.auth (gitignored), separate from recordings. */
+/**
+ * Where a system's session is saved: sap-tests/.auth (gitignored), separate from recordings. A test
+ * user's session is saved under `<system>.<user>` (users.ts), with the same rules.
+ */
 export function sessionFile(system: string): string {
 	return resolve(import.meta.dirname, '..', '.auth', `${system}-session.json`);
 }
@@ -43,6 +46,43 @@ export function clearSession(system: string, env: NodeJS.ProcessEnv = process.en
 	// The owner first: from here on the file is this run's, also while its sign-in is under way.
 	writePrivate(ownerFile(system), thisRun(env));
 	writePrivate(sessionFile(system), JSON.stringify({ cookies: [], origins: [] }));
+	rmSync(failureFile(system), { force: true });
+}
+
+/** Beside a test user's session: why its sign-in failed (users.ts). */
+const failureFile = (key: string) => `${sessionFile(key)}.failed`;
+
+/**
+ * Notes why a test user's sign-in failed, for the tests that would use the user: they fail with
+ * this reason instead of starting signed out. The text names settings, never their values.
+ */
+export function noteSignInFailure(key: string, reason: string) {
+	writePrivate(failureFile(key), reason);
+}
+
+/** Why the sign-in of this session failed in this run, if it did. */
+export function signInFailure(key: string): string | undefined {
+	try {
+		return readFileSync(failureFile(key), 'utf8');
+	} catch {
+		return undefined;
+	}
+}
+
+/** True when the saved session holds a sign-in: it has cookies, not the empty one of clearSession. */
+export function hasSession(key: string): boolean {
+	try {
+		const state: unknown = JSON.parse(readFileSync(sessionFile(key), 'utf8'));
+		return (
+			typeof state === 'object' &&
+			state !== null &&
+			'cookies' in state &&
+			Array.isArray(state.cookies) &&
+			state.cookies.length > 0
+		);
+	} catch {
+		return false;
+	}
 }
 
 /** Saves the signed-in state of the page's browser context for the tests. */
@@ -74,6 +114,7 @@ export function ownsSession(system: string, env: NodeJS.ProcessEnv = process.env
 export function removeSession(system: string) {
 	rmSync(sessionFile(system), { force: true });
 	rmSync(ownerFile(system), { force: true });
+	rmSync(failureFile(system), { force: true });
 }
 
 /**

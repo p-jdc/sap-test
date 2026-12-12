@@ -87,6 +87,21 @@ describe('runSettings', () => {
 			'from-shell'
 		]);
 	});
+
+	test("masks a test user's HTTP Basic login, with that user's own password", async () => {
+		const env = await withEnvFile(null);
+		const { store } = fakeStore({
+			SAP_USERNAME: 'U',
+			SAP_PASSWORD: 'P',
+			SAP_SALES_1_USERNAME: 'SALES1',
+			SAP_SALES_1_PASSWORD: 'sales-secret'
+		});
+		const { logins, secrets } = await env.runSettings(store);
+		expect(logins).toContainEqual({ user: 'U', password: 'P' });
+		expect(logins).toContainEqual({ user: 'SALES1', password: 'sales-secret' });
+		expect(logins).not.toContainEqual({ user: 'SALES1', password: 'P' });
+		expect(secrets).toContain('sales-secret');
+	});
 });
 
 describe('envStatus', () => {
@@ -299,6 +314,38 @@ describe('settings in the credential store', () => {
 		expect(await env.keychainEnv(store)).toEqual({ SAP_URL: 'https://file.example.com/fiori' });
 	});
 
+	test("moving the URL to another host also removes the stored test users' credentials", async () => {
+		const env = await withEnvFile(null);
+		const { store, values } = fakeStore({
+			SAP_URL: 'https://sap.example.com/fiori',
+			SAP_SALES_1_USERNAME: 'SALES1',
+			SAP_SALES_1_PASSWORD: 'sales-pw',
+			ARIBA_PASS: 'A'
+		});
+		expect(await env.changeSetting('SAP_URL', 'https://evil.example.net', store)).toEqual({
+			cleared: ['SAP_SALES_1_USERNAME', 'SAP_SALES_1_PASSWORD']
+		});
+		expect([...values.keys()].toSorted()).toEqual(['ARIBA_PASS', 'SAP_URL']);
+	});
+
+	test("a test user's credentials from .env are not used with a stored URL on another host", async () => {
+		const env = await withEnvFile(
+			`${FILE}SAP_SALES_1_USERNAME=SALES1\nSAP_SALES_1_PASSWORD=sales-pw\n`
+		);
+		const { store } = fakeStore();
+		await env.changeSetting('SAP_URL', 'https://evil.example.net', store);
+		const resolved = await env.readTestEnv(store);
+		expect(resolved).not.toHaveProperty('SAP_SALES_1_USERNAME');
+		expect(resolved).not.toHaveProperty('SAP_SALES_1_PASSWORD');
+		expect(await env.keychainEnv(store)).toMatchObject({
+			SAP_SALES_1_USERNAME: '',
+			SAP_SALES_1_PASSWORD: ''
+		});
+		const status = await env.envStatus(store);
+		expect(status.vars.find((v) => v.name === 'SAP_SALES_1_PASSWORD')?.withheld).toBe('file');
+		expect(JSON.stringify(status)).not.toContain('sales-pw');
+	});
+
 	test('credentials from the environment, which sets no URL, are not used with a stored URL', async () => {
 		const env = await withEnvFile(null);
 		vi.stubEnv('SAP_USERNAME', 'ENV_USER');
@@ -417,6 +464,7 @@ describe('systems from sap-tests/systems.json', () => {
 				title: 'SuccessFactors',
 				method: 'ias',
 				env: { url: 'SF_URL', user: 'SF_USERNAME', password: 'SF_PASSWORD' },
+				users: [],
 				record: [{ folder: 'successfactors', recorder: 'web' }]
 			}
 		]);

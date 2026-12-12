@@ -26,6 +26,7 @@ import {
 } from '../../sap-plugin/sign-in-broker';
 import { apiTarget, targetProblem, targetWarning, withClient } from '../../sap-plugin/target';
 import { requireEnv } from '../../helpers/env';
+import { signInAccounts } from '../../sap-plugin/systems-schema';
 
 const html = (body: string) => ({ contentType: 'text/html', body: `<!doctype html>${body}` });
 const PASSWORD_FIELD = '<input id="password" type="password" />';
@@ -35,9 +36,9 @@ const mode = (path: string) => statSync(path).mode & 0o777;
 const one = { env: { password: 'ONE_PASS' } };
 const two = { env: { password: 'TWO_PASS' } };
 
-test('this worker has no password of a system and no way to ask for one', () => {
-	for (const system of signInSystems())
-		expect(process.env[system.env.password], system.env.password).toBeUndefined();
+test('this worker has no password of a system or a test user and no way to ask for one', () => {
+	for (const account of signInAccounts(signInSystems()))
+		expect(process.env[account.env.password], account.env.password).toBeUndefined();
 	expect(process.env.SAP_SIGNIN_BROKER).toBeUndefined();
 });
 

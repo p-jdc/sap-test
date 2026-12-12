@@ -104,8 +104,8 @@ file or `--grep` filter). If it fails, the tests that need it do not run, and th
 so. Without a saved session (`--no-deps`, a browser context the test opens itself, a test in a
 folder of no system) `page.SAPLogin` types nothing in a test that records a trace and says why. A
 test against a stand-in login page with a made-up password allows it with
-`test.use({ allowPasswordInTrace: true })`. A second test user needs a row of its own in
-`systems.json`.
+`test.use({ allowPasswordInTrace: true })`. Further test users of a system, chosen by role, are in
+its row (see "Test users per role").
 
 **The tests get no password.** Before the first worker starts, Playwright's main process takes the
 systems' passwords out of the environment (`sap-plugin/global-setup.ts`) and holds them; only the
@@ -195,6 +195,54 @@ with stock Playwright's codegen: their tests use standard locators. The app star
 recorder for "Record a test"; for both codegens it then points the recorded spec's import at
 `sap-plugin`. The app never imports
 Playwright itself; it starts the CLIs with real Node.
+
+#### Test users per role
+
+Permission tests need a user with a role and one without it, and lock tests need two users with
+the same role. A system's row lists such users besides its own, each with the test roles it has:
+
+```json
+"users": [
+  { "id": "sales-1", "roles": ["sales"], "env": { "user": "SAP_SALES_1_USERNAME", "password": "SAP_SALES_1_PASSWORD" } },
+  { "id": "sales-2", "roles": ["sales"], "env": { "user": "SAP_SALES_2_USERNAME", "password": "SAP_SALES_2_PASSWORD" } },
+  { "id": "no-role", "roles": [], "env": { "user": "SAP_NO_ROLE_USERNAME", "password": "SAP_NO_ROLE_PASSWORD" } }
+]
+```
+
+A role is a key of this project (`sales`), not the name of an SAP role: which SAP roles make a
+"sales" user is set up in the system, and the repository is public. Only the names of the settings
+are in the file; the user names and passwords are settings like the system's own, on the Settings
+page in the system's group or in `sap-tests/.env`. The app masks the passwords in everything a run
+records, a recorder never gets them, and like the system's own the tests' workers never see them.
+`systems.json` holds the example above for the SAP system; change it to the roles your tests need.
+Two users per role let tests run side by side as different users, and lock tests use both.
+
+The system's sign-in project signs in every user that is set up, once per run and without a trace,
+and saves each session as `sap-tests/.auth/<system>.<user>-session.json`; the sign-out ends them.
+Test users are only for systems with the SAP login (`"signIn": { "method": "sapLogin" }`), the
+ones with a sign-out. A user that is not set up has no sign-in in the run, and the tests that need
+it are skipped with the settings to set. A user whose sign-in fails does not stop the run: only the
+tests that need it fail, with the reason.
+
+A test picks users by role:
+
+```ts
+// The page starts as a user with the role (of several, the one for this worker).
+test.use({ user: { role: 'sales' } });
+
+test('a user without the role is refused', async ({ page, sapUser, userPage }) => {
+  // sapUser: the page's user ({ id, roles, name }).
+  const other = await userPage({ role: 'sales', without: true });
+  // other.page: a page of its own, signed in as other.user.
+});
+```
+
+`userPage` never returns the page's user or one it returned before in the test, so
+`userPage({ role: 'sales' })` in a test that runs as a sales user is a second one, for a test of
+"locked by user …". A test whose user is not set up is skipped; it fails when `systems.json`
+declares no such user or every such user's sign-in failed. Without `user`, a test runs as the
+system's own user, as before. `tests/webgui/authorization-sales-order.spec.ts` is an example: a
+sales user opens VA01, a user without the role gets an error.
 
 ## What the app does
 

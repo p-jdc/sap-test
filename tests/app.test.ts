@@ -572,7 +572,14 @@ test('settings page lists the settings without showing values', async ({ page })
 	await page.goto('/settings');
 	await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
 	// The browser path is for whoever installs the app; it shows with technical details only.
-	await expect(page.locator('[data-setting]')).toHaveCount(31);
+	await expect(page.locator('[data-setting]')).toHaveCount(37);
+	// The SAP system's test users (systems.json, "users"): a user name and a masked password each.
+	await expect(page.locator('[data-setting^="SAP_SALES_"]')).toHaveCount(4);
+	await expect(page.locator('[data-setting^="SAP_NO_ROLE_"]')).toHaveCount(2);
+	await expect(page.locator('[data-setting="SAP_SALES_2_PASSWORD"] ui5-input')).toHaveAttribute(
+		'type',
+		'Password'
+	);
 	// Where the Mock IDoc receiver sends IDocs: four settings each for S/4HANA and EWM.
 	await expect(page.locator('[data-setting^="IDOC_S4_"]')).toHaveCount(4);
 	await expect(page.locator('[data-setting^="IDOC_EWM_"]')).toHaveCount(4);
@@ -626,7 +633,7 @@ test('settings page shows the setting names and the browser settings with techni
 	await technical(page);
 	await page.goto('/settings');
 	// The two browser settings: the Chromium path and the self-signed host.
-	await expect(page.locator('[data-setting]')).toHaveCount(33);
+	await expect(page.locator('[data-setting]')).toHaveCount(39);
 	await expect(page.locator('[data-setting="SAP_SELF_SIGNED_HOST"]')).toBeVisible();
 	await expect(page.getByText('SAP_PASSWORD')).toBeVisible();
 });

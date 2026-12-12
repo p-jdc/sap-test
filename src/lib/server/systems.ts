@@ -96,12 +96,13 @@ export function readSystems(file: string = SYSTEMS_FILE): {
 } {
 	const { systems, error } = parsed(file);
 	const infos = systems.map((s) => {
-		const { id, title, description, optional, signIn, env } = s;
+		const { id, title, description, optional, signIn, env, users = [] } = s;
 		const system: SignInSystemInfo = {
 			id,
 			title,
 			method: signIn.method,
 			env,
+			users,
 			record: recordTargets(s)
 		};
 		if (description) system.description = description;
@@ -156,15 +157,31 @@ export function systemsProblem(file: string = SYSTEMS_FILE): string | undefined 
 	return readSystems(file).error;
 }
 
-/** Every setting the app knows: each system's address, user and password, then the fixed ones. */
+/** The password settings of the systems and of their test users. */
+export const signInPasswords = (systems: readonly SignInSystemInfo[]): SettingName[] => [
+	...systems.map((s) => s.env.password),
+	...systems.flatMap((s) => s.users.map((u) => u.env.password))
+];
+
+/** The user and password settings of a system's test users (systems.json, "users"). */
+export const userSettings = (system: Pick<SignInSystemInfo, 'users'>): SettingName[] =>
+	system.users.flatMap((u) => [u.env.user, u.env.password]);
+
+/**
+ * Every setting the app knows: each system's address, user and password and those of its test
+ * users, then the fixed ones.
+ */
 export function settingNames(systems = signInSystems()): SettingName[] {
-	return [...systems.flatMap((s) => [s.env.url, s.env.user, s.env.password]), ...FIXED_SETTINGS];
+	return [
+		...systems.flatMap((s) => [s.env.url, s.env.user, s.env.password, ...userSettings(s)]),
+		...FIXED_SETTINGS
+	];
 }
 
 /** The settings that hold passwords: stored exactly as typed and masked in everything a run records. */
 export function secretSettings(systems = signInSystems()): SettingName[] {
 	return [
-		...systems.map((s) => s.env.password),
+		...signInPasswords(systems),
 		API_SYSTEM.password,
 		...IDOC_SYSTEMS.map((s) => s.password),
 		OCTANE_SYSTEM.password,
