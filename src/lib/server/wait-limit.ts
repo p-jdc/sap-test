@@ -87,7 +87,7 @@ export function waitLimit(
 				giveUp(
 					script.data.id,
 					evaluateLimitMs,
-					`The script did not end within ${String(evaluateLimitMs / 1000)} seconds and was given up. A script that awaits something that does not come (a promise, an event, a control that is not there) never ends, and waiting for the page this way does not work. Read what the page holds now, or look at it with browser_snapshot.`
+					`The script did not end within ${String(evaluateLimitMs / 1000)} seconds and was given up. A script that awaits something that does not come (a promise, an event, a control that is not there) never ends, and waiting for the page this way does not work. Read what the page holds now, look at it with browser_snapshot, or wait for a text it shows with browser_wait_for.`
 				);
 				return;
 			}
