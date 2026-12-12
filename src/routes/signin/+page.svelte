@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { isIP } from '#lib/client/address.js';
 	import { authClient } from '#lib/client/auth.js';
-	import { t } from '#lib/client/view.svelte.js';
+	import { lang, t } from '#lib/client/view.svelte.js';
 	import { safeRedirect, signInTokens, tokensInFragment } from '#lib/shared/redirect.js';
+	import { signInErrorText } from '#lib/shared/sign-in-error.js';
 	import { replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -73,9 +74,8 @@
 		error = null;
 		try {
 			const result = await action();
-			// Better Auth's own refusal of a blocked person comes in English; the code says which it is.
-			if (result?.error?.code === 'BANNED_USER') error = t().signin.banned;
-			else if (result?.error) error = result.error.message ?? t().signin.failed;
+			// Better Auth's refusals come in English; their code says which it is.
+			if (result?.error) error = signInErrorText(result.error, lang());
 			else done();
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);

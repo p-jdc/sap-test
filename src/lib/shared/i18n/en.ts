@@ -1332,7 +1332,19 @@ export const en = {
 		signIn: 'Sign in with a passkey',
 		noPasskey: 'No passkey yet? Ask an admin for an invite link.',
 		/** Better Auth's answer for a blocked person (code BANNED_USER); auth.ts words it the same. */
-		banned: 'Your access is blocked. Ask an admin of SAP Test Lab.'
+		banned: 'Your access is blocked. Ask an admin of SAP Test Lab.',
+		/** Why a passkey did not work, by Better Auth's code (sign-in-error.ts). */
+		refused: {
+			cancelled: 'The passkey dialog was closed or ran out of time. Try again.',
+			previouslyRegistered: 'This passkey is registered already. Sign in with it.',
+			unknownPasskey:
+				'This app does not know that passkey. Sign in with one you created here, or ask an admin for an invite link.',
+			notChecked: 'The passkey could not be checked. Try again.',
+			tooLong: 'Signing in took too long, or the page was opened again. Try again.',
+			notCreated: 'The passkey could not be created. Try again.',
+			noSession: 'Signing in did not work. Try again.',
+			notAllowed: 'This passkey cannot be registered here. Ask an admin for a new invite link.'
+		}
 	},
 
 	/**
