@@ -69,6 +69,15 @@ test('an amount has the places of its currency', () => {
 	expect(() => formats('1').amount('1234.5', 'JPY')).toThrow(/more than 0 places/);
 });
 
+test('the places are those of ISO 4217, also where the runtime knows others (CLDR)', () => {
+	// Node's Intl gives HUF, IDR, COP and IQD no places; ISO 4217 gives 2, and IQD 3.
+	expect(['HUF', 'IDR', 'COP', 'IQD', 'CLF', 'USD'].map(currencyDecimals)).toEqual([
+		2, 2, 2, 3, 4, 2
+	]);
+	expect(formats('1', ' ').amount('1234', 'HUF')).toBe('1.234,00');
+	expect(() => currencyDecimals('eur')).toThrow(/no currency code of ISO 4217/);
+});
+
 test('the start-up service\'s answer: an empty numberFormat is the notation " "', () => {
 	const read = parseStartUp({ dateFormat: '1', numberFormat: '', language: 'DE', id: 'X' });
 	expect([read.dateFormat, read.decimalNotation, read.language]).toEqual(['1', ' ', 'DE']);

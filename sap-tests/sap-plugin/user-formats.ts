@@ -77,17 +77,44 @@ function dayParts(day: string): { year: string; month: string; dayOfMonth: strin
 }
 
 /**
+ * The currencies of ISO 4217 with other than 2 places (its list of minor units). Not Intl: it
+ * has the places of CLDR, which differ for some (Node gives HUF and IQD none, ISO 2 and 3).
+ */
+const ISO_PLACES: Readonly<Record<string, number>> = {
+	...Object.fromEntries(
+		[
+			'BIF',
+			'CLP',
+			'DJF',
+			'GNF',
+			'ISK',
+			'JPY',
+			'KMF',
+			'KRW',
+			'PYG',
+			'RWF',
+			'UGX',
+			'UYI',
+			'VND',
+			'VUV',
+			'XAF',
+			'XOF',
+			'XPF'
+		].map((code) => [code, 0])
+	),
+	...Object.fromEntries(['BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND'].map((code) => [code, 3])),
+	CLF: 4,
+	UYW: 4
+};
+
+/**
  * The places a currency has: those of ISO 4217 (JPY 0, EUR 2, KWD 3), which SAP's table TCURX
  * follows for most currencies. A currency TCURX gives other places is not covered.
  */
 export function currencyDecimals(currency: string): number {
-	const { maximumFractionDigits } = new Intl.NumberFormat('en', {
-		style: 'currency',
-		currency
-	}).resolvedOptions();
-	if (maximumFractionDigits === undefined)
-		throw new Error(`No places known for the currency "${currency}".`);
-	return maximumFractionDigits;
+	if (!/^[A-Z]{3}$/.test(currency))
+		throw new Error(`"${currency}" is no currency code of ISO 4217 (three capital letters).`);
+	return ISO_PLACES[currency] ?? 2;
 }
 
 const isDateFormat = (key: string): key is DateFormat => Object.hasOwn(DATE_FORMATS, key);
