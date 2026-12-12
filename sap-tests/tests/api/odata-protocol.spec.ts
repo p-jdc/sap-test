@@ -1,13 +1,19 @@
 // KI-generiert, geprüft von: <Name>
 // What every OData service of the landscape must do as the protocol says, checked on the SAP
 // Gateway sample service GWSAMPLE_BASIC, which ships with every ABAP system: optimistic locking
-// with ETags, errors in Gateway's format, empty results of $filter and $expand, and paging. The
-// local mock (bun run test:api:mock) does the same (odata/mock/data/GWSAMPLE_BASIC/ProductSet.js).
-// An atomic changeset in $batch follows with its own test.
+// with ETags, errors in Gateway's format, empty results of $filter and $expand, paging, and a
+// changeset in $batch that is saved whole or not at all. The local mock (bun run test:api:mock)
+// does the same (odata/mock/data/GWSAMPLE_BASIC/ProductSet.js, odata/mock/changesets.mts).
 import { asc } from '@sap-cloud-sdk/odata-v2';
 import { BigNumber } from 'bignumber.js';
 import { test, expect, odataError } from '../../sap-plugin/odata';
-import { createProduct, newProductId } from '../../helpers/products';
+import {
+	createProduct,
+	deleteProductAfterTest,
+	newProductId,
+	productDraft,
+	productTemplate
+} from '../../helpers/products';
 
 const ids = (rows: { productId: string }[]) => rows.map((row) => row.productId);
 
@@ -118,4 +124,58 @@ test('pages with $top and $skip follow each other without gaps or overlaps', asy
 		pages.push(...rows);
 	}
 	expect(pages).toEqual(all);
+});
+
+test('a changeset in $batch is saved whole or not at all', async ({
+	sapApi,
+	gwsample,
+	cleanup
+}) => {
+	const { productSetApi: products } = gwsample;
+	const template = await productTemplate(gwsample, sapApi);
+	const create = (productId: string) =>
+		products.requestBuilder().create(productDraft(gwsample, template, productId));
+	const exists = async (productId: string) =>
+		(
+			await products
+				.requestBuilder()
+				.getAll()
+				.filter(products.schema.PRODUCT_ID.equals(productId))
+				.execute(sapApi)
+		).length > 0;
+	// Parts relative to the service, as in tests/api/gwsample-basic.spec.ts.
+	const changeset = (...productIds: string[]) =>
+		gwsample
+			.batch(gwsample.changeset(...productIds.map(create)))
+			.withSubRequestPathType('noPath')
+			.execute(sapApi);
+
+	await test.step('two new products: both are saved', async () => {
+		const [first, second] = [newProductId(), newProductId()];
+		deleteProductAfterTest(gwsample, sapApi, cleanup, first);
+		deleteProductAfterTest(gwsample, sapApi, cleanup, second);
+		const [answer] = await changeset(first, second);
+		expect(answer?.isWriteResponses(), 'the changeset was refused').toBe(true);
+		expect(await exists(first)).toBe(true);
+		expect(await exists(second)).toBe(true);
+	});
+
+	await test.step('a new product and one whose ID exists: neither is saved', async () => {
+		const taken = await createProduct(gwsample, sapApi, cleanup);
+		const fresh = newProductId();
+		// Only needed when the service saves the first part although the second fails; then the
+		// test fails below, and the cleanup removes the product.
+		cleanup(`delete product ${fresh} if it was saved`, () =>
+			products
+				.requestBuilder()
+				.delete(fresh)
+				.execute(sapApi)
+				.catch(() => undefined)
+		);
+		const [answer] = await changeset(fresh, taken);
+		expect(answer?.isError(), 'the changeset with a taken ID went through').toBe(true);
+		if (!answer?.isError()) return;
+		expect(answer.httpCode).toBeGreaterThanOrEqual(400);
+		expect(await exists(fresh), 'the first part of the changeset was saved').toBe(false);
+	});
 });
