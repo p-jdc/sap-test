@@ -295,21 +295,20 @@ export function toolDecision(
 		const path = repoPath(root, raw);
 		if (!path || secretName(path.rel) || closedPath(path.rel))
 			return { allow: false, reason: `${raw} is not something the healer may read.` };
-		// A search of a folder searches the closed folders in it too, once they exist.
+		const ok =
+			READ_DIRS.some((d) => inside(path.rel, d)) || (tool === 'Read' && READ_FILES.has(path.rel));
+		if (!ok) return { allow: false, reason: `Read only inside ${READ_DIRS.join(', ')}.` };
+		// A search of an allowed folder searches the closed folders in it too, once they exist.
 		const holds = READ_CLOSED.filter(
 			(d) =>
 				tool !== 'Read' && inside(d, path.rel.toLowerCase()) && existsSync(nodePath.join(root, d))
 		);
-		if (holds.length > 0)
-			return {
-				allow: false,
-				reason: `A search of ${path.rel} would also search ${holds.join(', ')}, which the healer may not read: search a folder inside it, or read its files one by one.`
-			};
-		const ok =
-			READ_DIRS.some((d) => inside(path.rel, d)) || (tool === 'Read' && READ_FILES.has(path.rel));
-		return ok
-			? { allow: true }
-			: { allow: false, reason: `Read only inside ${READ_DIRS.join(', ')}.` };
+		return holds.length > 0
+			? {
+					allow: false,
+					reason: `A search of ${path.rel} would also search ${holds.join(', ')}, which the healer may not read: search a folder inside it, or read its files one by one.`
+				}
+			: { allow: true };
 	}
 	if (WRITE_TOOLS.has(tool)) {
 		const raw = text(input, 'file_path');

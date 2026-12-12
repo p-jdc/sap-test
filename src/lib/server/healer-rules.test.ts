@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import {
 	describeTool,
 	parseAgentFile,
+	READ_DIRS,
 	TEST_CODE_TOOLS,
 	toolDecision,
 	unifiedDiff,
@@ -255,6 +256,15 @@ describe('toolDecision', () => {
 		['the example of the rule findings', 'sap-tests/tests/fiori/Rule-Findings.example.spec.ts']
 	])('refuses to change %s in another case', (_what, file) => {
 		expect(decide('Edit', { file_path: file }).allow).toBe(false);
+	});
+
+	test('names the allowed folders for a search of the whole project, closed folders or not', () => {
+		mkdirSync(join(root, 'sap-tests/odata/clients'), { recursive: true });
+		expect(decide('Grep', { pattern: 'x', path: 'sap-tests' })).toEqual({
+			allow: false,
+			reason: `Read only inside ${READ_DIRS.join(', ')}.`
+		});
+		rmSync(join(root, 'sap-tests/odata/clients'), { recursive: true });
 	});
 
 	test('searches a folder with a closed one in it only while that one does not exist', () => {
