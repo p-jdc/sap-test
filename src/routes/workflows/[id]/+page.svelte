@@ -135,9 +135,15 @@
 	const write = () => act(() => writeWorkflowTests(id));
 	const record = () => act(() => recordWorkflowTests(id));
 	const finish = () => act(() => finishWorkflowRecording(id));
-	/** Whether the plan can still be approved or sent back: not while its tests are written, or done. */
+	/**
+	 * Whether the plan can still be approved or sent back: not while its tests are written or wait
+	 * to be read, or done.
+	 */
 	const deciding = $derived(
-		workflow?.step !== 'cancelled' && workflow?.step !== 'writing' && workflow?.step !== 'done'
+		workflow?.step !== 'cancelled' &&
+			workflow?.step !== 'writing' &&
+			workflow?.step !== 'reading' &&
+			workflow?.step !== 'done'
 	);
 
 	/** What the person told the planner, each time they sent the plan back. */
@@ -333,7 +339,7 @@
 		</ui5-card>
 	{/if}
 
-	{#if workflow.plan && (workflow.tests || (workflow.step === 'approved' && workflow.approved?.current))}
+	{#if workflow.plan && (workflow.step === 'cancelled' ? workflow.tests?.session : workflow.tests || (workflow.step === 'approved' && workflow.approved?.current))}
 		<ui5-card class="part" data-tests={workflow.step}>
 			<ui5-card-header slot="header" title-text={t().workflows.steps.tests}></ui5-card-header>
 			<div class="card-body">
@@ -425,6 +431,9 @@
 						{/if}
 					{/if}
 					{#if workflow.tests?.session}<GeneratedReview id={workflow.tests.session} />{/if}
+				{:else if workflow.step === 'cancelled' && workflow.tests?.session}
+					<!-- Tests the generator wrote stay to be read or discarded, whatever became of the workflow. -->
+					<GeneratedReview id={workflow.tests.session} onsettled={() => found.refresh()} />
 				{/if}
 			</div>
 		</ui5-card>

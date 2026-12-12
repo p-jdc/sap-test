@@ -1758,7 +1758,9 @@ export const de: Translation<Catalogue> = {
 			approveAgain:
 				'Der Plan wurde nach der Freigabe geändert. Lies ihn und gib ihn noch einmal frei, bevor daraus Tests geschrieben werden.',
 			notRecording: 'Die Tests dieses Workflows werden nicht aufgezeichnet.',
-			noTestsToRead: 'In diesem Workflow warten keine Tests darauf, gelesen zu werden.'
+			noTestsToRead: 'In diesem Workflow warten keine Tests darauf, gelesen zu werden.',
+			readFirst:
+				'Tests dieses Workflows warten darauf, gelesen zu werden. Lies oder verwirf sie zuerst.'
 		},
 		assistant: {
 			describeProcess: 'Beschreibe den Geschäftsprozess, der geplant werden soll.',

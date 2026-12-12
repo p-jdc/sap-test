@@ -491,7 +491,7 @@ describe('the tests of an approved plan', () => {
 	test('are chosen again when the plan goes back to the planner', async () => {
 		const id = await approved();
 		await workflows.writeTests(id);
-		wrote([TEST]);
+		wrote([TEST], 'discarded');
 		await workflows.planAgain(id, { note: 'Add the return', hash: 'hash of the plan' });
 		planned('the plan, with the return');
 		expect(now(id).step).toBe('review');
@@ -525,6 +525,39 @@ describe('the tests of an approved plan', () => {
 		workflows.cancelWorkflow(id);
 		expect(planner.stopped).toEqual(['write-1']);
 		expect(now(id).step).toBe('cancelled');
+	});
+
+	test('are not recorded for a plan that was changed after its approval', async () => {
+		const id = await approved();
+		planner.plans.set(PLAN, 'the plan, changed');
+		expect(errorOf(workflows.recordTests(id))).toMatch(
+			/^The plan was changed after it was approved/
+		);
+		planner.plans.set(PLAN, 'the plan');
+		workflows.recordTests(id);
+		planner.plans.set(PLAN, 'the plan, changed');
+		expect(errorOf(workflows.finishRecording(id))).toMatch(
+			/^The plan was changed after it was approved/
+		);
+		expect(now(id).step).toBe('recording');
+	});
+
+	test('keep the plan from going back to the planner while they wait to be read', async () => {
+		const id = await approved();
+		await workflows.writeTests(id);
+		wrote([TEST]);
+		expect(
+			errorOf(await workflows.planAgain(id, { note: 'Add the return', hash: 'hash of the plan' }))
+		).toBe('Tests of this workflow wait to be read. Read or discard them first.');
+		expect(now(id).step).toBe('reading');
+	});
+
+	test('keep a finished workflow finished: it is not cancelled any more', async () => {
+		const id = await approved();
+		await workflows.writeTests(id);
+		wrote([TEST], 'kept');
+		expect(errorOf(workflows.cancelWorkflow(id))).toBe('This workflow is done.');
+		expect(now(id).step).toBe('done');
 	});
 
 	test('are not started for a workflow that was cancelled while the generator started', async () => {

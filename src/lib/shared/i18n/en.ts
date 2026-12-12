@@ -1699,7 +1699,8 @@ export const en = {
 			approveAgain:
 				'The plan was changed after it was approved. Read it and approve it again before tests are written from it.',
 			notRecording: 'The tests of this workflow are not being recorded.',
-			noTestsToRead: 'This workflow has no tests waiting to be read.'
+			noTestsToRead: 'This workflow has no tests waiting to be read.',
+			readFirst: 'Tests of this workflow wait to be read. Read or discard them first.'
 		},
 		assistant: {
 			describeProcess: 'Describe the business process to plan.',

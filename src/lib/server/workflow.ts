@@ -87,11 +87,13 @@ function testsOf(
 	const session = writing(row);
 	const state = session ? planningState(session) : null;
 	// The tests of the session that are there to read: files a generator may write, still present.
+	// A finished workflow stays finished: its tests are not counted again.
+	const done = row.finishedAt !== null;
 	const count =
-		session && state ? generatedTests(session).filter((t) => t.code !== null).length : 0;
+		!done && session && state ? generatedTests(session).filter((t) => t.code !== null).length : 0;
 	const run = row.run ? { id: row.run, status: readRunState(row.run)?.status } : undefined;
 	const ended =
-		state && state.status !== 'running'
+		!done && state && state.status !== 'running'
 			? state.review === 'discarded'
 				? ('discarded' as const)
 				: count === 0
@@ -297,6 +299,8 @@ export async function planAgain(
 	const found = open(id);
 	if (typeof found === 'string') return { ok: false, error: found };
 	const { row, now } = found;
+	// Tests nobody has read would drop out of the workflow with the plan they were written from.
+	if (now.step === 'reading') return { ok: false, error: say().readFirst };
 	const note = input.note.trim();
 	const plan = now.plan && planToRead(now.plan) ? now.plan : undefined;
 	if (plan && !note) return { ok: false, error: say().sayWhat };
@@ -340,6 +344,7 @@ export function cancelWorkflow(id: string): Result {
 	const row = find(id);
 	if (!row) return { ok: false, error: say().gone };
 	if (row.cancelledAt !== null) return { ok: false, error: say().cancelled };
+	if (view(row).step === 'done') return { ok: false, error: say().done };
 	for (const session of [latest(row), writing(row)])
 		if (session && planningState(session)?.status === 'running') stopPlanning(session);
 	database()
@@ -389,6 +394,7 @@ export function recordTests(id: string): Result {
 	const found = open(id);
 	if (typeof found === 'string') return { ok: false, error: found };
 	if (found.now.step !== 'approved') return { ok: false, error: say().notApproved };
+	if (!found.now.approved?.current) return { ok: false, error: say().approveAgain };
 	change(id, { way: 'record', run: null });
 	return { ok: true, id };
 }
@@ -398,6 +404,7 @@ export function finishRecording(id: string, by?: string): Result {
 	const found = open(id);
 	if (typeof found === 'string') return { ok: false, error: found };
 	if (found.now.step !== 'recording') return { ok: false, error: say().notRecording };
+	if (!found.now.approved?.current) return { ok: false, error: say().approveAgain };
 	change(id, { finishedAt: new Date(), finishedBy: by ?? null });
 	return { ok: true, id };
 }
