@@ -33,9 +33,6 @@
 	"ignoreDependencies": [
 		// Used only through the --tsgo flag of svelte-check (package.json "check").
 		"@typescript/native-preview",
-		// Used by the OData clients generated into sap-tests/odata/clients, which git ignores.
-		"@sap-cloud-sdk/odata-v2",
-		"moment",
 		// The OData mock (sap-tests/odata/mock/mock.mts) loads it with `require`: its type declarations need
 		// packages it does not install, so a plain import would break the type check.
 		"@sap-ux/fe-mockserver-core",
