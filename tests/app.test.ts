@@ -300,8 +300,22 @@ test('a workflow goes on from its approved plan to tests the generator wrote, wh
 	);
 	seedWorkflows({ put: [{ ...written, write: session }, recorded] });
 	try {
+		// Both wait for a person: Home lists them with what they wait for, and leads to them.
+		await page.goto('/');
+		const inbox = page.locator('[data-open-workflows]');
+		await expect(inbox.locator(`[data-workflow="${written.id}"]`)).toContainText(
+			'The AI wrote tests. They wait to be read.'
+		);
+		await expect(inbox.locator(`[data-workflow="${recorded.id}"]`)).toContainText(
+			'The plan is approved. Choose how its tests are written.'
+		);
+		// The tests are also among the code nobody has read: that entry leads to the workflow too.
+		await expect(
+			page.locator(`[data-open-reviews] a[href$="/workflows/${written.id}"]`)
+		).toBeVisible();
 		// The tests wait to be read: the workflow shows them, and the plan can no longer be lost.
-		await page.goto(`/workflows/${written.id}`);
+		await inbox.locator(`[data-workflow="${written.id}"] a`).click();
+		await expect(page).toHaveURL(new RegExp(`/workflows/${written.id}$`));
 		const steps = page.locator('ol.steps');
 		await expect(steps).toHaveAttribute('data-step', 'reading');
 		await expect(page.locator('[data-tests="reading"]')).toContainText('Wrote one test.');
@@ -330,7 +344,15 @@ test('a workflow goes on from its approved plan to tests the generator wrote, wh
 		await page.locator('ui5-button', { hasText: 'The tests are recorded: finish' }).click();
 		await expect(steps).toHaveAttribute('data-step', 'done');
 		await expect(page.getByText('The tests were recorded.')).toBeVisible();
-		// Both are listed as done.
+		// Both are listed as done, and nothing waits on Home any more.
+		await page.goto('/');
+		await expect(page.locator('ui5-title', { hasText: 'Home' })).toBeVisible();
+		await expect(page.locator(`[data-open-workflows] [data-workflow="${written.id}"]`)).toHaveCount(
+			0
+		);
+		await expect(
+			page.locator(`[data-open-workflows] [data-workflow="${recorded.id}"]`)
+		).toHaveCount(0);
 		await page.goto('/workflows');
 		await expect(page.locator(`[data-workflow="${written.id}"]`)).toContainText('Done');
 		await expect(page.locator(`[data-workflow="${recorded.id}"]`)).toContainText('Done');

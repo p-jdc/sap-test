@@ -143,6 +143,32 @@ export interface Workflow {
 	finished?: { at: string; by?: string };
 }
 
+/** What a workflow waits for from a person; nothing while an AI works, and once it is done. */
+export type WorkflowWait = 'plan' | 'stopped' | 'approveAgain' | 'choose' | 'read' | 'record';
+
+/** What each step waits for from a person; an approved plan that was changed since is told apart. */
+const WAITS: Record<WorkflowStep, WorkflowWait | null> = {
+	planning: null,
+	review: 'plan',
+	stopped: 'stopped',
+	approved: 'choose',
+	writing: null,
+	reading: 'read',
+	recording: 'record',
+	done: null,
+	cancelled: null
+};
+
+/**
+ * The decision a workflow waits for: the inbox of open approvals lists the workflows that have
+ * one. Each is a step where nothing goes on until a person has read or decided something.
+ */
+export function workflowWait(workflow: Pick<Workflow, 'step' | 'approved'>): WorkflowWait | null {
+	// A plan changed after its approval is read and approved again before tests are written.
+	if (workflow.step === 'approved' && workflow.approved?.current === false) return 'approveAgain';
+	return WAITS[workflow.step];
+}
+
 /** What a list calls a workflow: its plan, else the first line of what to test, else the address. */
 export function workflowTitle(workflow: Pick<Workflow, 'plan' | 'goal' | 'address' | 'id'>) {
 	const goal = workflow.goal.trim().split('\n')[0]?.trim();

@@ -875,6 +875,17 @@ export const en = {
 			'A test failed. On the page of the run you see what was expected, and can let the healer propose a repair.',
 		cancel: 'Cancel the workflow',
 		wasCancelled: 'This workflow was cancelled. Its plan, if there is one, stays where it is.',
+		inbox: 'Workflows waiting for you',
+		inboxSubtitle: 'Each of these goes on only after someone has read or decided something.',
+		waits: {
+			plan: 'The plan waits to be read and approved.',
+			stopped:
+				'The planner stopped without a finished plan. Start it again or cancel the workflow.',
+			approveAgain: 'The plan was changed after its approval. Read and approve it again.',
+			choose: 'The plan is approved. Choose how its tests are written.',
+			read: 'The AI wrote tests. They wait to be read.',
+			record: 'The tests are being recorded. Finish the workflow when they are there.'
+		},
 		sentBack: 'Sent back to the planner',
 		round: (when: string, by?: string): string => (by ? `${when}, ${by}` : when)
 	},

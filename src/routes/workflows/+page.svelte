@@ -14,6 +14,7 @@
 		sourceOfPlan,
 		WORKFLOW_SOURCES,
 		workflowTitle,
+		workflowWait,
 		type WorkflowSource,
 		type WorkflowStep
 	} from '#lib/shared/workflow.js';
@@ -298,15 +299,19 @@
 			<ui5-table-header-cell width="14rem">{t().workflows.started}</ui5-table-header-cell>
 		</ui5-table-header-row>
 		{#each workflows.current as one (one.id)}
+			{@const wait = workflowWait(one)}
 			<ui5-table-row data-workflow={one.id}>
 				<ui5-table-cell>
 					<a href={workflowHref(one.id)}>{workflowTitle(one)}</a>
 				</ui5-table-cell>
 				<ui5-table-cell>{t().workflows.sourceShort[one.source]}</ui5-table-cell>
 				<ui5-table-cell>
-					<ui5-tag design={DESIGN[one.step]} hide-state-icon>
-						{t().workflows.step[one.step]}
-					</ui5-tag>
+					<div>
+						<ui5-tag design={DESIGN[one.step]} hide-state-icon>
+							{t().workflows.step[one.step]}
+						</ui5-tag>
+						{#if wait}<div class="muted" data-wait={wait}>{t().workflows.waits[wait]}</div>{/if}
+					</div>
 				</ui5-table-cell>
 				<ui5-table-cell>
 					<div>

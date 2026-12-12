@@ -951,6 +951,18 @@ export const de: Translation<Catalogue> = {
 		cancel: 'Workflow abbrechen',
 		wasCancelled:
 			'Dieser Workflow wurde abgebrochen. Sein Plan, wenn es einen gibt, bleibt, wo er ist.',
+		inbox: 'Workflows, die auf dich warten',
+		inboxSubtitle: 'Jeder davon geht erst weiter, wenn jemand etwas gelesen oder entschieden hat.',
+		waits: {
+			plan: 'Der Plan wartet darauf, gelesen und freigegeben zu werden.',
+			stopped:
+				'Der Planner hat ohne fertigen Plan aufgehört. Starte ihn noch einmal oder brich den Workflow ab.',
+			approveAgain:
+				'Der Plan wurde nach der Freigabe geändert. Lies ihn und gib ihn noch einmal frei.',
+			choose: 'Der Plan ist freigegeben. Wähle, wie seine Tests geschrieben werden.',
+			read: 'Die KI hat Tests geschrieben. Sie warten darauf, gelesen zu werden.',
+			record: 'Die Tests werden aufgezeichnet. Schließe den Workflow ab, wenn sie da sind.'
+		},
 		sentBack: 'An den Planner zurückgeschickt',
 		round: (when, by) => (by ? `${when}, ${by}` : when)
 	},
