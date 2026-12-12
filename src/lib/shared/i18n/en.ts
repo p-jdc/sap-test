@@ -1700,7 +1700,9 @@ export const en = {
 		},
 		/**
 		 * A line of the activity list (Settings → People), by its event (activity.ts): the whole line,
-		 * the action and what it was about.
+		 * the action and what it was about. A row is worded from its event only while its English
+		 * here matches the English stored with it (store.ts): a changed line leaves older rows in
+		 * their English.
 		 */
 		activity: {
 			signedIn: () => 'Signed in',

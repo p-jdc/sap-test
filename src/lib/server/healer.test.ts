@@ -823,3 +823,25 @@ describe('startHealing on a failed test', () => {
 		expect(queries).toHaveLength(1);
 	});
 });
+
+describe('why a session ended, in the words of the app', () => {
+	const limits = { budget: 5, setting: 'TEST_APP_HEALER_BUDGET_USD', maxTurns: 80 };
+	test.each([
+		[{ subtype: 'success', is_error: false, result: 'The report' }, undefined],
+		[{ subtype: 'success', is_error: true, result: '' }, { kind: 'providerError' }],
+		// The provider's own text is the error.
+		[{ subtype: 'success', is_error: true, result: 'Quota exceeded' }, undefined],
+		[
+			{ subtype: 'error_max_budget_usd', errors: [] },
+			{ kind: 'budget', usd: 5, setting: 'TEST_APP_HEALER_BUDGET_USD' }
+		],
+		[
+			{ subtype: 'error_max_turns', errors: [] },
+			{ kind: 'turns', max: 80 }
+		],
+		[{ subtype: 'error_during_execution', errors: [] }, { kind: 'stoppedWithError' }],
+		[{ subtype: 'error_during_execution', errors: ['The SDK failed'] }, undefined]
+	] as const)('%o ends with %o', (message, problem) => {
+		expect(healer.endProblem(message, limits)).toEqual(problem);
+	});
+});

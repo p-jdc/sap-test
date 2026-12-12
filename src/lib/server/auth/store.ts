@@ -343,31 +343,30 @@ export function openStore(db: AppDatabase) {
 				.orderBy(desc(appActivity.id))
 				.limit(limit)
 				.all()
-				.map((r) => {
-					const event = storedEvent(r.event);
-					return {
-						at: r.at.toISOString(),
-						who: r.userName,
-						what: event
-							? activityText(event, lang)
-							: r.detail
-								? `${r.action}: ${r.detail}`
-								: r.action
-					};
-				});
+				.map((r) => ({
+					at: r.at.toISOString(),
+					who: r.userName,
+					what: worded(r, lang) ?? (r.detail ? `${r.action}: ${r.detail}` : r.action)
+				}));
 		}
 	};
 }
 
 export type Store = ReturnType<typeof openStore>;
 
-/** The event of a row, or null for a row without one or with one this version cannot word. */
-function storedEvent(json: string | null): ActivityEvent | null {
-	if (!json) return null;
+/**
+ * A row's line from its event, in `lang`; undefined for a row without one, or with one this version
+ * does not read as it was meant: a key it lacks, or values it cannot word (an assistant it does
+ * not know), which its English wording then does not match the English stored with it. Such a
+ * row shows that English. So does a row whose English this version words differently.
+ */
+function worded(row: { action: string; event: string | null }, lang: Lang): string | undefined {
+	if (!row.event) return undefined;
 	try {
-		const event: unknown = JSON.parse(json);
-		return isActivityEvent(event) ? event : null;
+		const event: unknown = JSON.parse(row.event);
+		if (!isActivityEvent(event) || activityText(event, 'en') !== row.action) return undefined;
+		return activityText(event, lang);
 	} catch {
-		return null;
+		return undefined;
 	}
 }

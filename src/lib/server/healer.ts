@@ -297,7 +297,12 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
  * an error whose text came from the AI provider or the SDK.
  */
 export function endProblem(
-	message: Extract<SDKMessage, { type: 'result' }>,
+	message:
+		| { subtype: 'success'; is_error: boolean; result: string }
+		| {
+				subtype: Exclude<Extract<SDKMessage, { type: 'result' }>['subtype'], 'success'>;
+				errors: readonly string[];
+		  },
 	limits: { budget: number; setting: string; maxTurns: number }
 ): SessionProblem | undefined {
 	if (message.subtype === 'success')

@@ -60,4 +60,24 @@ describe('the activity list', () => {
 			'Mock PLC: started: sap-example, manual'
 		]);
 	});
+
+	test('shows the stored English of an event with values this version cannot word', async () => {
+		const { appActivity } = await import('../db/schema.js');
+		// From a newer version with another assistant, and with a field renamed.
+		db.insert(appActivity)
+			.values({
+				at: new Date(),
+				action: 'Turned the reviewer on',
+				event: '{"key":"aiSwitched","who":"reviewer","on":true,"stopped":false}'
+			})
+			.run();
+		db.insert(appActivity)
+			.values({ at: new Date(), action: 'Named a run: r2', event: '{"key":"runNamed","run":"r2"}' })
+			.run();
+		for (const lang of ['en', 'de'] as const)
+			expect(store.activity(lang).map((e) => e.what)).toEqual([
+				'Named a run: r2',
+				'Turned the reviewer on'
+			]);
+	});
 });
