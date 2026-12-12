@@ -21,7 +21,7 @@
 		stopScenario,
 		watchMfsLive
 	} from '#lib/remote/mfs.remote.js';
-	import type { MfsMode, MfsTelegram } from '#lib/shared/mfs.js';
+	import { eventTone, type MfsMode, type MfsTelegram } from '#lib/shared/mfs.js';
 
 	const setups = getMfsSetups();
 	const scenarioFiles = getMfsScenarios();
@@ -144,6 +144,17 @@
 			.toReversed()
 	);
 	const events = $derived((snap?.events ?? []).slice(-60).toReversed());
+	/** Counted over every event the page has, not only the ones shown: a problem can scroll out of the list. */
+	const eventSummary = $derived.by(() => {
+		const tones = (snap?.events ?? []).map((event) => eventTone(event));
+		const problems = tones.filter((tone) => tone === 'Negative').length;
+		const warnings = tones.filter((tone) => tone === 'Critical').length;
+		const counts = [
+			problems && `${problems} problem${problems === 1 ? '' : 's'}`,
+			warnings && `${warnings} warning${warnings === 1 ? '' : 's'}`
+		].filter(Boolean);
+		return counts.length > 0 ? `Newest first · ${counts.join(', ')}` : 'Newest first';
+	});
 	const time = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour12: false });
 	const content = (t: MfsTelegram) =>
 		Object.entries(t.fields)
@@ -578,11 +589,24 @@
 
 	<div class="grid wide">
 		<ui5-card>
-			<ui5-card-header slot="header" title-text="What happened" subtitle-text="Newest first"
+			<ui5-card-header slot="header" title-text="What happened" subtitle-text={eventSummary}
 			></ui5-card-header>
 			<div class="card-body scroll">
 				{#each events as event (event.n)}
-					<div><span class="muted mono">{time(event.at)}</span> {event.text}</div>
+					{@const tone = eventTone(event)}
+					<div class={['event', tone]}>
+						{#if tone}
+							<ui5-icon
+								name={tone === 'Negative' ? 'error' : 'warning'}
+								design={tone}
+								accessible-name={tone === 'Negative' ? 'Problem' : 'Warning'}
+								mode="Image"
+								show-tooltip
+							></ui5-icon>
+						{/if}
+						<span class="muted mono">{time(event.at)}</span>
+						<span>{event.text}</span>
+					</div>
 				{:else}
 					<span class="muted">Nothing yet.</span>
 				{/each}
@@ -674,6 +698,23 @@
 		flex-wrap: wrap;
 	}
 	.telegram.note em {
+		color: var(--sapCriticalTextColor);
+	}
+	.event {
+		display: flex;
+		gap: 0.375rem;
+		align-items: baseline;
+	}
+	.event ui5-icon {
+		flex: none;
+		align-self: center;
+		width: 1rem;
+		height: 1rem;
+	}
+	.event.Negative {
+		color: var(--sapNegativeTextColor);
+	}
+	.event.Critical {
 		color: var(--sapCriticalTextColor);
 	}
 </style>

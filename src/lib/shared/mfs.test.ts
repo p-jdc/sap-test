@@ -1,5 +1,15 @@
 import { describe, expect, test } from 'vitest';
-import { describeFaultRule, MfsStateSchema, NewFaultRuleSchema, telegramChoices } from './mfs.js';
+import { readFileSync } from 'node:fs';
+import {
+	describeFaultRule,
+	eventTone,
+	MfsEventSchema,
+	MfsStateSchema,
+	NewFaultRuleSchema,
+	PROBLEM_EVENTS,
+	telegramChoices,
+	WARNING_EVENTS
+} from './mfs.js';
 
 const ok = (rule: unknown) => NewFaultRuleSchema.safeParse(rule).success;
 
@@ -94,5 +104,38 @@ describe('Mock PLC fault rules', () => {
 		]);
 		expect(Object.getPrototypeOf(choice?.codes)).toBe(Object.prototype);
 		expect(choice?.codes).toEqual({ ['__proto__']: ['OK', 'NORD'] });
+	});
+});
+
+/** The event kinds the Mock PLC reports. The app does not load its code, so they are read from the file. */
+function mockPlcEventKinds(): Set<string> {
+	const source = readFileSync(
+		new URL('../../../sap-tests/mfs/emulator.mts', import.meta.url),
+		'utf8'
+	);
+	const list =
+		source.split('export const EventKindSchema = z.enum([').at(1)?.split(']);').at(0) ?? '';
+	return new Set([...list.matchAll(/'([a-z-]+)'/g)].map((match) => match[1] ?? ''));
+}
+
+describe('Mock PLC events', () => {
+	test('problems and warnings are marked, everything else is not', () => {
+		expect(eventTone({ kind: 'task-refused' })).toBe('Negative');
+		expect(eventTone({ kind: 'telegram-given-up' })).toBe('Negative');
+		expect(eventTone({ kind: 'ewm-disconnected' })).toBe('Critical');
+		expect(eventTone({ kind: 'device-status', status: 'DOWN' })).toBe('Critical');
+		expect(eventTone({ kind: 'device-status', status: 'UP' })).toBeUndefined();
+		expect(eventTone({ kind: 'delivered' })).toBeUndefined();
+		// A Mock PLC older than the app sends no kind: its events are shown as before.
+		expect(eventTone({})).toBeUndefined();
+		expect(
+			MfsEventSchema.parse({ n: 1, at: 0, text: 'x', kind: 'task-refused', plc: 'CONS' })
+		).toEqual({ n: 1, at: 0, text: 'x', kind: 'task-refused' });
+	});
+
+	test('every kind marked is one the Mock PLC reports', () => {
+		const kinds = mockPlcEventKinds();
+		expect(kinds.size).toBeGreaterThan(10);
+		expect([...PROBLEM_EVENTS, ...WARNING_EVENTS].filter((kind) => !kinds.has(kind))).toEqual([]);
 	});
 });

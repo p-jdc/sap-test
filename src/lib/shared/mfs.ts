@@ -209,9 +209,46 @@ export const MfsEventSchema = z.object({
 	n: z.number(),
 	at: z.number(),
 	text,
+	/** What happened, as the Mock PLC names it (`task-refused`, …); missing from a Mock PLC older than the app. */
+	kind: text.optional(),
+	/** `UP` or `DOWN`, for a device-status event. */
+	status: text.optional(),
 	hu: text.optional(),
 	device: text.optional()
 });
+
+/** Went wrong: a task, report or telegram is lost or refused, and nothing recovers it by itself. */
+export const PROBLEM_EVENTS = [
+	'task-refused',
+	'telegram-given-up',
+	'telegrams-dropped',
+	'telegram-not-sent',
+	'no-telegram'
+] as const;
+/** Out of the ordinary, but recovered or handled: a connection lost and made again, a task sent again. */
+export const WARNING_EVENTS = [
+	'ewm-disconnected',
+	'connection-refused',
+	'connection-replaced',
+	'connection-dropped',
+	'telegrams-kept',
+	'telegram-ignored',
+	'task-repeated',
+	'bin-occupied'
+] as const;
+const PROBLEMS = new Set<string>(PROBLEM_EVENTS);
+const WARNINGS = new Set<string>(WARNING_EVENTS);
+
+/** How the page marks an event: a problem, a warning, or not at all. */
+export function eventTone(
+	event: Pick<MfsEvent, 'kind' | 'status'>
+): 'Negative' | 'Critical' | undefined {
+	if (!event.kind) return undefined;
+	if (PROBLEMS.has(event.kind)) return 'Negative';
+	if (WARNINGS.has(event.kind)) return 'Critical';
+	if (event.kind === 'device-status' && event.status === 'DOWN') return 'Critical';
+	return undefined;
+}
 
 export const EwmStateSchema = z.object({
 	hus: z.array(
