@@ -1381,7 +1381,7 @@ same place. It walks through each scenario in the application and writes one tes
   cost. The tests are files of the repository: nothing is committed, and they still need
   `bun run format` and the reviewer's name in their first line.
 
-#### Workflows: from a source to an approved plan
+#### Workflows: from a source to tests
 
 The **Workflows** page ties the steps to a new test together, with a person deciding at each
 approval. A workflow is one test case: where it comes from, the plan the planner writes for it,
@@ -1419,12 +1419,27 @@ and who approved which text. Nothing in it goes on without a person.
    again, with a hint. "Cancel the workflow" ends it and stops a planner at work for it; the plan
    stays in `sap-tests/specs`.
 
-4. **Tests.** An approved plan links to the two ways to its tests: the generator ("Let the AI
-   write the tests"), whose tests you read before they run, or the recorder. These are the
-   existing pages; the workflow does not follow them yet.
+4. **Tests.** On an approved plan you choose how its tests are written:
+   - **Let the AI write the tests** starts the generator on the plan as it was approved (the
+     approval is what says it was read; a plan changed since is approved again first). The
+     workflow's page shows what the generator does. When it has finished, its tests wait there to
+     be read, as on the generator's own page: each test's steps as sentences, its code with
+     "Technical details", and "I have read them: run", "keep without running", "Ask for a review"
+     or "Discard". Until then they run nowhere in the app. The run you start is noted on the
+     workflow, which shows how it ended; a failed test links to the run, where the healer can
+     propose a repair. Discarded tests, or a generator that wrote none, bring back the choice.
+   - **I record them myself** leaves the tests to you: the page links to the recorder, and "The
+     tests are recorded: finish" ends the workflow. Until then you can still hand them to the
+     generator.
 
-A workflow adds no rights and lifts no limit: each start of the planner is a planner session with
-its rules (admins only with sign-in on, one AI session at a time, the host limit, the masked
+   The workflow is done when the tests were read and run or kept, or recorded. While the
+   generator writes, the plan can be neither approved again nor sent back; sending the plan back
+   before that asks for the choice again once it is approved. Where the generator cannot run what
+   it wrote (a session that signs in to a system has no run boundary, see "The generator in the
+   app"), recording is the way that gives tests which have already worked once.
+
+A workflow adds no rights and lifts no limit: each start of the planner or the generator is a
+session of theirs with its rules (admins only with sign-in on, one AI session at a time, the host limit, the masked
 answers), started through `src/lib/server/workflow.ts`. The record is a row of the app's database
 (`app_workflow`); what a person typed is kept with passwords masked. The workflows list shows
 where each one stands, the newest first, and each start, approval, send-back and cancellation is

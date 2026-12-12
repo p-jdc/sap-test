@@ -31,10 +31,29 @@ export function sourceOfPlan(name: string): PlanSource {
  * - `planning`: the planner is at work.
  * - `review`: the planner has finished and its plan waits for a person.
  * - `stopped`: the planner ended without a plan to read (it failed, was stopped, or did not save).
- * - `approved`: a person approved the plan; tests can be written from it.
+ * - `approved`: a person approved the plan; they choose how its tests are written.
+ * - `writing`: the generator is writing the tests.
+ * - `reading`: the generator has finished and its tests wait for a person to read them.
+ * - `recording`: the person records the tests themselves.
+ * - `done`: the tests are read and run or kept, or recorded.
  * - `cancelled`: a person ended the workflow.
  */
-export type WorkflowStep = 'planning' | 'review' | 'stopped' | 'approved' | 'cancelled';
+export type WorkflowStep =
+	| 'planning'
+	| 'review'
+	| 'stopped'
+	| 'approved'
+	| 'writing'
+	| 'reading'
+	| 'recording'
+	| 'done'
+	| 'cancelled';
+
+/** How the tests of an approved plan are written: by the generator, or recorded by a person. */
+export type TestsWay = 'generator' | 'record';
+
+/** What a person did with the tests of a generator session after reading them. */
+type TestsReview = 'run' | 'kept' | 'discarded';
 
 /** What decides the step: the workflow's own record, its planner session and its plan. */
 export type WorkflowFacts = {
@@ -44,11 +63,36 @@ export type WorkflowFacts = {
 	session: { status: 'running' | 'finished' | 'failed' | 'stopped'; completed: boolean } | null;
 	/** Whether the plan's file is there. */
 	plan: boolean;
+	/** Whether the tests are done: read and run or kept, or recorded. */
+	finished?: boolean;
+	/** The way chosen for the tests, with the latest generator session if the app still keeps it. */
+	tests?: {
+		way: TestsWay;
+		session: {
+			status: 'running' | 'finished' | 'failed' | 'stopped';
+			/** How many tests it wrote. */
+			tests: number;
+			review?: TestsReview;
+		} | null;
+	};
 };
+
+/** Where the tests of an approved plan stand. */
+function testsStep(tests: NonNullable<WorkflowFacts['tests']>): WorkflowStep {
+	if (tests.way === 'record') return 'recording';
+	const session = tests.session;
+	// Without the session nobody can read its tests here: the person chooses again.
+	if (!session) return 'approved';
+	if (session.status === 'running') return 'writing';
+	if (session.review === 'run' || session.review === 'kept') return 'done';
+	// Discarded, or a generator that wrote nothing: the person chooses again.
+	return session.review === 'discarded' || session.tests === 0 ? 'approved' : 'reading';
+}
 
 export function workflowStep(facts: WorkflowFacts): WorkflowStep {
 	if (facts.cancelled) return 'cancelled';
-	if (facts.approved) return 'approved';
+	if (facts.finished) return 'done';
+	if (facts.approved) return facts.tests ? testsStep(facts.tests) : 'approved';
 	if (facts.session?.status === 'running') return 'planning';
 	if (!facts.plan) return 'stopped';
 	// A session the app no longer keeps ended long ago: what counts is the plan that is there.
@@ -85,6 +129,18 @@ export interface Workflow {
 	rounds: WorkflowRound[];
 	/** The approval of the plan; `current` is false once the plan was changed after it. */
 	approved?: { at: string; by?: string; current: boolean };
+	/** The tests step, once a way was chosen. */
+	tests?: {
+		way: TestsWay;
+		/** The latest generator session. */
+		session?: string;
+		/** How that session ended when the person has to choose again. */
+		ended?: 'discarded' | 'nothing';
+		/** The run of the tests a person read, with its result so far. */
+		run?: { id: string; status?: string };
+	};
+	/** When the tests were done, and who read or recorded them. */
+	finished?: { at: string; by?: string };
 }
 
 /** What a list calls a workflow: its plan, else the first line of what to test, else the address. */

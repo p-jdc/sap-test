@@ -816,7 +816,11 @@ export const en = {
 			planning: 'The planner is working',
 			review: 'Waiting for an approval',
 			stopped: 'The planner stopped',
-			approved: 'Plan approved',
+			approved: 'Plan approved: choose how to write the tests',
+			writing: 'The generator is writing the tests',
+			reading: 'Tests wait to be read',
+			recording: 'You record the tests',
+			done: 'Done',
 			cancelled: 'Cancelled'
 		},
 		all: 'All workflows',
@@ -846,11 +850,29 @@ export const en = {
 			by ? `Approved ${when} by ${by}.` : `Approved ${when}.`,
 		changedSince:
 			'The plan was changed after it was approved. Read it and approve it again before tests are written from it.',
-		next: 'Next: the tests',
 		nextHint:
 			'Tests are written from the approved plan: by the AI generator, whose tests you read before they run, or by you, recording the steps.',
 		write: 'Let the AI write the tests',
-		record: 'Record them yourself',
+		record: 'I record them myself',
+		endedDiscarded: 'The tests the generator wrote were discarded. Choose again.',
+		endedNothing: 'The generator ended without a test. Choose again.',
+		writingNow:
+			'The generator walks through the plan in the application and writes its tests. This page shows what it does; you can leave it and come back.',
+		toRead:
+			'Read the tests. They run nowhere in the app until you have; "I have read them: run" starts their run.',
+		recordingNow:
+			'Record the tests of the plan on the recorder page, then come back and finish the workflow.',
+		openRecorder: 'Open the recorder',
+		recorded: 'The tests are recorded: finish',
+		writeInstead: 'Let the AI write them instead',
+		finishedBy: (when: string, by?: string): string =>
+			by ? `Done ${when}, by ${by}.` : `Done ${when}.`,
+		doneRun: 'The tests were read and run.',
+		doneKept: 'The tests were read and kept without a run.',
+		doneRecorded: 'The tests were recorded.',
+		theRun: 'The run of the tests',
+		runFailed:
+			'A test failed. On the page of the run you see what was expected, and can let the healer propose a repair.',
 		cancel: 'Cancel the workflow',
 		wasCancelled: 'This workflow was cancelled. Its plan, if there is one, stays where it is.',
 		sentBack: 'Sent back to the planner',
@@ -1669,7 +1691,16 @@ export const en = {
 			noPlan: 'This workflow has no plan to approve.',
 			notAsRead:
 				'The plan is not the text you read: it was changed since. It is shown again; read it before you approve it.',
-			sayWhat: 'Say what the planner should change.'
+			sayWhat: 'Say what the planner should change.',
+			writing:
+				'The generator is writing the tests of this workflow. Wait until it has finished, or stop it.',
+			done: 'This workflow is done.',
+			notApproved: 'The plan of this workflow is not approved, or its tests are already under way.',
+			approveAgain:
+				'The plan was changed after it was approved. Read it and approve it again before tests are written from it.',
+			notRecording: 'The tests of this workflow are not being recorded.',
+			noTestsToRead: 'This workflow has no tests waiting to be read.',
+			readFirst: 'Tests of this workflow wait to be read. Read or discard them first.'
 		},
 		assistant: {
 			describeProcess: 'Describe the business process to plan.',
@@ -1871,6 +1902,12 @@ export const en = {
 			workflowSentBack: (e: { plan: string }) =>
 				`Sent the plan of a workflow back to the planner: ${e.plan}`,
 			workflowCancelled: (e: { id: string }) => `Cancelled a workflow: ${e.id}`,
+			workflowWrites: (e: { plan: string }) =>
+				`Started the generator on the approved plan of a workflow: ${e.plan}`,
+			workflowRecords: (e: { plan: string }) =>
+				`Chose to record the tests of a workflow: ${e.plan}`,
+			workflowRecorded: (e: { plan: string }) =>
+				`Finished a workflow with recorded tests: ${e.plan}`,
 			reviewAsked: (e: { runId: string; testId: string }) =>
 				`Asked for a review of AI-written tests: ${e.runId} ${e.testId}`,
 			healerStarted: (e: { runId: string; testId: string }) =>

@@ -56,3 +56,39 @@ test('a workflow is called by its plan, else by what to test, else by its addres
 	expect(workflowTitle({ ...base, address: 'https://example.org' })).toBe('https://example.org');
 	expect(workflowTitle(base)).toBe('abc');
 });
+
+const writes = (session: NonNullable<WorkflowFacts['tests']>['session']) =>
+	facts({ approved: true, tests: { way: 'generator', session } });
+
+test('an approved plan waits for the choice of how its tests are written', () => {
+	expect(workflowStep(facts({ approved: true }))).toBe('approved');
+	expect(workflowStep(facts({ approved: true, tests: { way: 'record', session: null } }))).toBe(
+		'recording'
+	);
+});
+
+test('the tests of the generator are written, then read, then done', () => {
+	expect(workflowStep(writes({ status: 'running', tests: 0 }))).toBe('writing');
+	expect(workflowStep(writes({ status: 'finished', tests: 2 }))).toBe('reading');
+	// A generator that was stopped after it wrote a test leaves that test to read.
+	expect(workflowStep(writes({ status: 'stopped', tests: 1 }))).toBe('reading');
+	expect(workflowStep(writes({ status: 'finished', tests: 2, review: 'run' }))).toBe('done');
+	expect(workflowStep(writes({ status: 'finished', tests: 2, review: 'kept' }))).toBe('done');
+});
+
+test('the way to the tests is chosen again when the generator left none', () => {
+	expect(workflowStep(writes({ status: 'failed', tests: 0 }))).toBe('approved');
+	expect(workflowStep(writes({ status: 'finished', tests: 2, review: 'discarded' }))).toBe(
+		'approved'
+	);
+	expect(workflowStep(writes(null))).toBe('approved');
+});
+
+test('a workflow that is done stays done, and a cancelled one cancelled', () => {
+	expect(
+		workflowStep(
+			facts({ approved: true, finished: true, tests: { way: 'generator', session: null } })
+		)
+	).toBe('done');
+	expect(workflowStep(facts({ cancelled: true, finished: true }))).toBe('cancelled');
+});

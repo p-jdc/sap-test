@@ -1,9 +1,11 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { choose } from './choose.js';
+import type { SeededWorkflow } from './seed-workflow.js';
 
 /** Switches on "Technical details" (kept in localStorage) before the app loads. */
 async function technical(page: Page) {
@@ -235,6 +237,109 @@ test('a test an AI assistant wrote runs nowhere until someone has read it, and w
 	} finally {
 		rmSync(file, { force: true });
 		rmSync(record, { force: true });
+	}
+});
+
+const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+
+/** Puts workflows into the app's database, or takes them out (seed-workflow.ts, run with Bun). */
+function seedWorkflows(change: { put?: SeededWorkflow[]; remove?: string[] }) {
+	execFileSync('bun', [resolve('tests/seed-workflow.ts'), JSON.stringify(change)], {
+		env: { ...process.env, TEST_APP_DATA_DIR: '.data-e2e' }
+	});
+}
+
+test('a workflow goes on from its approved plan to tests the generator wrote, which are read and run', async ({
+	page
+}) => {
+	await technical(page);
+	const plan = 'e2e-workflow.plan.md';
+	const planText = '# E2E workflow\n\n1. Open the app\n   - expect: it opens\n';
+	// In a folder the generator may write to: only such a file counts as a test of its session.
+	const file = 'sap-tests/tests/fiori/demokit/workflow-e2e.spec.ts';
+	const title = 'e2e: written for a workflow';
+	const code = `import { test, expect } from '../../../sap-plugin';\n\ntest('${title}', () => {\n\texpect(1).toBe(1);\n});\n`;
+	const session = '20260101-000000-e2ef';
+	const record = '.data-e2e/healer-unreviewed.json';
+	const sessionDir = `.data-e2e/planner/${session}`;
+	const written = { id: 'e2e000000001', plan, hash: sha(planText), address: 'https://example.org' };
+	const recorded = { ...written, id: 'e2e000000002' };
+	writeFileSync(`sap-tests/specs/${plan}`, planText);
+	writeFileSync(file, code);
+	// The generator has finished: its session, and its test on the record of unread code.
+	mkdirSync(sessionDir, { recursive: true });
+	writeFileSync(
+		`${sessionDir}/state.json`,
+		JSON.stringify({
+			id: session,
+			flow: `sap-tests/specs/${plan}`,
+			target: written.address,
+			status: 'finished',
+			startedAt: '2026-01-01T00:00:00.000Z',
+			finishedAt: '2026-01-01T00:03:00.000Z',
+			activity: ['Sets up the page', 'Writes the test'],
+			report: 'Wrote one test.',
+			plan: `sap-tests/specs/${plan}`,
+			kind: 'write',
+			tests: [file]
+		})
+	);
+	writeFileSync(
+		record,
+		JSON.stringify({
+			open: [
+				{
+					runId: session,
+					testId: 'generated',
+					title: `sap-tests/specs/${plan}`,
+					by: 'generator',
+					files: { [resolve(file)]: { before: null, healer: sha(code) } }
+				}
+			]
+		})
+	);
+	seedWorkflows({ put: [{ ...written, write: session }, recorded] });
+	try {
+		// The tests wait to be read: the workflow shows them, and the plan can no longer be lost.
+		await page.goto(`/workflows/${written.id}`);
+		const steps = page.locator('ol.steps');
+		await expect(steps).toHaveAttribute('data-step', 'reading');
+		await expect(page.locator('[data-tests="reading"]')).toContainText('Wrote one test.');
+		await expect(page.locator(`[data-test="${file}"]`)).toContainText('expect(1).toBe(1)');
+		// Read and run: the run is the review, and the workflow is done with its result.
+		await page.locator('ui5-button', { hasText: 'I have read it: run' }).click();
+		await expect(page).toHaveURL(/\/runs\/\d{8}-/);
+		await expect(page.getByText('1 of 1 tests')).toBeVisible({ timeout: 60_000 });
+		await page.goto(`/workflows/${written.id}`);
+		await expect(steps).toHaveAttribute('data-step', 'done');
+		await expect(page.getByText('The tests were read and run.')).toBeVisible();
+		await expect(page.locator('[data-run]')).toHaveAttribute('data-run', 'passed');
+		await expect(page.locator('ui5-button', { hasText: 'Cancel the workflow' })).toHaveCount(0);
+
+		// The other way: the person records the tests and finishes the workflow.
+		await page.goto(`/workflows/${recorded.id}`);
+		await expect(steps).toHaveAttribute('data-step', 'approved');
+		// The generator is off: the page says so, and recording is still open.
+		await expect(page.getByText(/^The generator is off\./)).toBeVisible();
+		await expect(
+			page.locator('ui5-button', { hasText: 'Let the AI write the tests' })
+		).toHaveAttribute('disabled');
+		await page.locator('ui5-button', { hasText: 'I record them myself' }).click();
+		await expect(steps).toHaveAttribute('data-step', 'recording');
+		await expect(page.getByRole('link', { name: 'Open the recorder' })).toBeVisible();
+		await page.locator('ui5-button', { hasText: 'The tests are recorded: finish' }).click();
+		await expect(steps).toHaveAttribute('data-step', 'done');
+		await expect(page.getByText('The tests were recorded.')).toBeVisible();
+		// Both are listed as done.
+		await page.goto('/workflows');
+		await expect(page.locator(`[data-workflow="${written.id}"]`)).toContainText('Done');
+		await expect(page.locator(`[data-workflow="${recorded.id}"]`)).toContainText('Done');
+	} finally {
+		seedWorkflows({ remove: [written.id, recorded.id] });
+		rmSync(file, { force: true });
+		rmSync(`sap-tests/specs/${plan}`, { force: true });
+		rmSync(record, { force: true });
+		rmSync(sessionDir, { recursive: true, force: true });
 	}
 });
 

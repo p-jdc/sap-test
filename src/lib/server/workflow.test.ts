@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { must } from '../../test/must.js';
 import type { PlannerState } from '#lib/shared/types.js';
-import type { PlanningInput } from './planner.js';
+import type { GeneratingInput, PlanningInput } from './planner.js';
 
 // The planner is a stand-in: its sessions and the plans of sap-tests/specs are what the tests put
 // here. The workflow's own record is real, in a database of its own per test.
@@ -12,6 +12,10 @@ const planner = vi.hoisted(() => ({
 	sessions: new Map<string, Partial<PlannerState>>(),
 	plans: new Map<string, string>(),
 	started: [] as PlanningInput[],
+	/** What the generator was started on. */
+	generating: [] as GeneratingInput[],
+	/** The runs by id, with their status. */
+	runs: new Map<string, string>(),
 	stopped: [] as string[],
 	refuse: undefined as string | undefined,
 	/** Runs while the planner starts, after the workflow was checked. */
@@ -30,7 +34,17 @@ vi.mock('./planner.js', () => ({
 		});
 		return Promise.resolve({ ok: true, id, flow: input.flow });
 	},
+	startGenerating: (input: GeneratingInput) => {
+		if (planner.refuse) return Promise.resolve({ ok: false, error: planner.refuse });
+		planner.generating.push(input);
+		planner.onStart?.();
+		const id = `write-${planner.generating.length}`;
+		planner.sessions.set(id, { status: 'running', kind: 'write', tests: [] });
+		return Promise.resolve({ ok: true, id, flow: input.plan });
+	},
 	planningState: (id: string) => planner.sessions.get(id) ?? null,
+	generatedTests: (id: string) =>
+		(planner.sessions.get(id)?.tests ?? []).map((file) => ({ file, code: 'code', unread: true })),
 	planToRead: (name: string) => {
 		const text = planner.plans.get(name);
 		return text === undefined ? null : { text, hash: `hash of ${text}`, imported: false };
@@ -38,6 +52,12 @@ vi.mock('./planner.js', () => ({
 	stopPlanning: (id: string) => {
 		planner.stopped.push(id);
 		return true;
+	}
+}));
+vi.mock('./runs-store.js', () => ({
+	readRunState: (id: string) => {
+		const status = planner.runs.get(id);
+		return status === undefined ? null : { status };
 	}
 }));
 vi.mock('./env-file.js', () => ({
@@ -53,6 +73,8 @@ beforeEach(async () => {
 	planner.sessions.clear();
 	planner.plans.clear();
 	planner.started.length = 0;
+	planner.generating.length = 0;
+	planner.runs.clear();
 	planner.stopped.length = 0;
 	planner.refuse = undefined;
 	planner.onStart = undefined;
@@ -358,5 +380,194 @@ describe('cancelling a workflow', () => {
 		planned('the plan');
 		workflows.cancelWorkflow(id);
 		expect(planner.stopped).toEqual([]);
+	});
+});
+
+/** A workflow whose plan is approved; returns its id. */
+async function approved() {
+	const id = await started();
+	planned('the plan');
+	workflows.approvePlan(id, 'hash of the plan', 'Ada');
+	return id;
+}
+/** The generator of the latest session ends, having written `tests`, and a person did `review`. */
+function wrote(
+	tests: string[],
+	review?: 'run' | 'kept' | 'discarded',
+	status: PlannerState['status'] = 'finished'
+) {
+	planner.sessions.set(`write-${planner.generating.length}`, {
+		status,
+		kind: 'write',
+		tests,
+		...(review ? { review, reviewedBy: 'Grace' } : {})
+	});
+}
+const TEST = 'sap-tests/tests/fiori/demokit/open-an-order.spec.ts';
+
+describe('the tests of an approved plan', () => {
+	test('are written by the generator from the plan as it was approved', async () => {
+		const id = await approved();
+		expect(await workflows.writeTests(id, 'Ada')).toEqual({ ok: true, id });
+		expect(planner.generating).toEqual([{ address: CART, plan: PLAN, hash: 'hash of the plan' }]);
+		expect(now(id)).toMatchObject({
+			step: 'writing',
+			tests: { way: 'generator', session: 'write-1' }
+		});
+	});
+
+	test('are not written from a plan that was changed after its approval, or not approved', async () => {
+		const id = await started();
+		planned('the plan');
+		expect(errorOf(await workflows.writeTests(id))).toMatch(
+			/^The plan of this workflow is not approved/
+		);
+		workflows.approvePlan(id, 'hash of the plan');
+		planner.plans.set(PLAN, 'the plan, changed');
+		expect(errorOf(await workflows.writeTests(id))).toMatch(
+			/^The plan was changed after it was approved/
+		);
+		expect(planner.generating).toEqual([]);
+		expect(now(id).step).toBe('approved');
+	});
+
+	test('wait to be read once the generator has finished, and end the workflow when run', async () => {
+		const id = await approved();
+		await workflows.writeTests(id);
+		wrote([TEST]);
+		expect(now(id).step).toBe('reading');
+		expect(workflows.testsToRead(id)).toEqual({ ok: true, session: 'write-1' });
+		// Read and run, through the session's review; the workflow notes the run.
+		wrote([TEST], 'run');
+		workflows.noteRun(id, 'run-1');
+		planner.runs.set('run-1', 'running');
+		expect(now(id)).toMatchObject({
+			step: 'done',
+			finished: { by: 'Grace' },
+			tests: { run: { id: 'run-1', status: 'running' } }
+		});
+		planner.runs.set('run-1', 'failed');
+		expect(now(id).tests?.run).toEqual({ id: 'run-1', status: 'failed' });
+		// Done stays done after the app dropped the session, and takes no more decisions.
+		planner.sessions.clear();
+		expect(now(id).step).toBe('done');
+		expect(workflows.testsToRead(id)).toHaveProperty('ok', false);
+		expect(await workflows.planAgain(id, { note: 'x', hash: 'hash of the plan' })).toEqual({
+			ok: false,
+			error: 'This workflow is done.'
+		});
+	});
+
+	test('end the workflow when they are read and kept without a run', async () => {
+		const id = await approved();
+		await workflows.writeTests(id);
+		wrote([TEST], 'kept');
+		expect(now(id)).toMatchObject({ step: 'done', finished: { by: 'Grace' } });
+		expect(now(id).tests?.run).toBeUndefined();
+	});
+
+	test('are chosen again after they were discarded, or when the generator wrote none', async () => {
+		const id = await approved();
+		await workflows.writeTests(id);
+		wrote([TEST], 'discarded');
+		expect(now(id)).toMatchObject({ step: 'approved', tests: { ended: 'discarded' } });
+		await workflows.writeTests(id);
+		expect(now(id)).toMatchObject({ step: 'writing', tests: { session: 'write-2' } });
+		wrote([], undefined, 'failed');
+		expect(now(id)).toMatchObject({ step: 'approved', tests: { ended: 'nothing' } });
+	});
+
+	test('hold the plan while the generator writes them', async () => {
+		const id = await approved();
+		await workflows.writeTests(id);
+		const writing = /^The generator is writing the tests of this workflow/;
+		expect(errorOf(workflows.approvePlan(id, 'hash of the plan'))).toMatch(writing);
+		expect(errorOf(await workflows.planAgain(id, { note: 'x', hash: 'hash of the plan' }))).toMatch(
+			writing
+		);
+		expect(errorOf(await workflows.writeTests(id))).toMatch(writing);
+	});
+
+	test('are chosen again when the plan goes back to the planner', async () => {
+		const id = await approved();
+		await workflows.writeTests(id);
+		wrote([TEST], 'discarded');
+		await workflows.planAgain(id, { note: 'Add the return', hash: 'hash of the plan' });
+		planned('the plan, with the return');
+		expect(now(id).step).toBe('review');
+		workflows.approvePlan(id, 'hash of the plan, with the return');
+		expect(now(id).step).toBe('approved');
+		expect(now(id).tests).toBeUndefined();
+	});
+
+	test('can be recorded by the person, who then finishes the workflow', async () => {
+		const id = await approved();
+		expect(errorOf(workflows.finishRecording(id))).toBe(
+			'The tests of this workflow are not being recorded.'
+		);
+		expect(workflows.recordTests(id)).toEqual({ ok: true, id });
+		expect(now(id)).toMatchObject({ step: 'recording', tests: { way: 'record' } });
+		expect(planner.generating).toEqual([]);
+		expect(workflows.finishRecording(id, 'Ada')).toEqual({ ok: true, id });
+		expect(now(id)).toMatchObject({ step: 'done', finished: { by: 'Ada' } });
+	});
+
+	test('can go to the generator after recording was chosen', async () => {
+		const id = await approved();
+		workflows.recordTests(id);
+		expect(await workflows.writeTests(id)).toEqual({ ok: true, id });
+		expect(now(id)).toMatchObject({ step: 'writing', tests: { way: 'generator' } });
+	});
+
+	test('stop with the workflow: a generator at work is stopped by a cancellation', async () => {
+		const id = await approved();
+		await workflows.writeTests(id);
+		workflows.cancelWorkflow(id);
+		expect(planner.stopped).toEqual(['write-1']);
+		expect(now(id).step).toBe('cancelled');
+	});
+
+	test('are not recorded for a plan that was changed after its approval', async () => {
+		const id = await approved();
+		planner.plans.set(PLAN, 'the plan, changed');
+		expect(errorOf(workflows.recordTests(id))).toMatch(
+			/^The plan was changed after it was approved/
+		);
+		planner.plans.set(PLAN, 'the plan');
+		workflows.recordTests(id);
+		planner.plans.set(PLAN, 'the plan, changed');
+		expect(errorOf(workflows.finishRecording(id))).toMatch(
+			/^The plan was changed after it was approved/
+		);
+		expect(now(id).step).toBe('recording');
+	});
+
+	test('keep the plan from going back to the planner while they wait to be read', async () => {
+		const id = await approved();
+		await workflows.writeTests(id);
+		wrote([TEST]);
+		expect(
+			errorOf(await workflows.planAgain(id, { note: 'Add the return', hash: 'hash of the plan' }))
+		).toBe('Tests of this workflow wait to be read. Read or discard them first.');
+		expect(now(id).step).toBe('reading');
+	});
+
+	test('keep a finished workflow finished: it is not cancelled any more', async () => {
+		const id = await approved();
+		await workflows.writeTests(id);
+		wrote([TEST], 'kept');
+		expect(errorOf(workflows.cancelWorkflow(id))).toBe('This workflow is done.');
+		expect(now(id).step).toBe('done');
+	});
+
+	test('are not started for a workflow that was cancelled while the generator started', async () => {
+		const id = await approved();
+		planner.onStart = () => workflows.cancelWorkflow(id);
+		expect(await workflows.writeTests(id)).toEqual({
+			ok: false,
+			error: 'This workflow was cancelled.'
+		});
+		expect(planner.stopped).toEqual(['write-1']);
+		expect(now(id).tests).toBeUndefined();
 	});
 });

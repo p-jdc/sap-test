@@ -112,7 +112,11 @@
 		planning: 'Information',
 		review: 'Critical',
 		stopped: 'Negative',
-		approved: 'Positive',
+		approved: 'Critical',
+		writing: 'Information',
+		reading: 'Critical',
+		recording: 'Critical',
+		done: 'Positive',
 		cancelled: 'Neutral'
 	};
 </script>

@@ -1,23 +1,33 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import GeneratedReview from '#lib/components/GeneratedReview.svelte';
 	import PlanEditor from '#lib/components/PlanEditor.svelte';
-	import { recorderHref, workflowsHref } from '#lib/client/links.js';
+	import SettingsLink from '#lib/components/SettingsLink.svelte';
+	import StatusTag from '#lib/components/StatusTag.svelte';
+	import { recorderHref, runHref, workflowsHref } from '#lib/client/links.js';
 	import { errorMessage } from '#lib/client/run-actions.js';
 	import { lang, t } from '#lib/client/view.svelte.js';
 	import { duration, when } from '#lib/shared/format.js';
-	import { getPlan, getPlanning, stopPlanner } from '#lib/remote/planner.remote.js';
+	import { getPlan, getPlanner, getPlanning, stopPlanner } from '#lib/remote/planner.remote.js';
 	import { getEnvStatus } from '#lib/remote/specs.remote.js';
 	import {
 		approveWorkflowPlan,
 		cancelWorkflowNow,
+		finishWorkflowRecording,
 		getWorkflow,
-		sendWorkflowBack
+		recordWorkflowTests,
+		runWorkflowTests,
+		sendWorkflowBack,
+		writeWorkflowTests
 	} from '#lib/remote/workflow.remote.js';
+	import type { PlannerState } from '#lib/shared/types.js';
 	import { workflowTitle } from '#lib/shared/workflow.js';
 
 	/**
-	 * One workflow: its steps, what the planner does or did, and the approval of its plan. The
-	 * person reads the plan here, corrects it, approves it, or sends it back with a comment.
+	 * One workflow: its steps, what the planner does or did, the approval of its plan, and its
+	 * tests. The person reads the plan here, corrects it, approves it, or sends it back with a
+	 * comment; then they let the generator write the tests, which they read here too, or record
+	 * them.
 	 */
 	const id = $derived(page.params.id ?? '');
 	const found = $derived(getWorkflow(id));
@@ -27,6 +37,17 @@
 	const planning = $derived(workflow?.session ? getPlanning(workflow.session) : null);
 	const session = $derived(planning?.current?.state);
 	const working = $derived(workflow?.step === 'planning');
+
+	// The generator's session, once it writes the tests of the approved plan.
+	const generating = $derived(
+		workflow?.tests?.session ? getPlanning(workflow.tests.session) : null
+	);
+	const written = $derived(generating?.current?.state);
+	const writing = $derived(workflow?.step === 'writing');
+	const planner = getPlanner();
+	const generator = $derived(planner.current?.generator);
+	/** The run of the tests, while it is going: its result is read again until it has ended. */
+	const running = $derived(workflow?.tests?.run?.status === 'running');
 
 	// The plan as it is now: what a person approves or sends back is this text, by its hash.
 	const toRead = $derived(workflow?.plan ? getPlan(workflow.plan) : null);
@@ -48,42 +69,46 @@
 	/** The four steps, and which of them is done or the one to act on. */
 	const steps = $derived.by(() => {
 		const step = workflow?.step;
-		const planned = step === 'review' || step === 'approved';
+		const approved =
+			step === 'approved' ||
+			step === 'writing' ||
+			step === 'reading' ||
+			step === 'recording' ||
+			step === 'done';
+		const tests =
+			step === 'done' ? 'done' : approved && workflow?.approved?.current ? 'now' : 'later';
 		return [
 			{ name: t().workflows.steps.source, state: 'done' },
-			{ name: t().workflows.steps.plan, state: planned ? 'done' : 'now' },
+			{ name: t().workflows.steps.plan, state: approved || step === 'review' ? 'done' : 'now' },
 			{
 				name: t().workflows.steps.approval,
-				state: step === 'approved' ? 'done' : step === 'review' ? 'now' : 'later'
+				state: approved ? 'done' : step === 'review' ? 'now' : 'later'
 			},
-			{
-				name: t().workflows.steps.tests,
-				state: step === 'approved' && workflow?.approved?.current ? 'now' : 'later'
-			}
+			{ name: t().workflows.steps.tests, state: step === 'done' ? 'done' : tests }
 		];
 	});
 
-	// While the planner works: what it does, and the step once it has ended. The plan is read
-	// again then, because the planner has replaced it.
+	// While the planner or the generator works, or the tests run: what it does, and the step once
+	// it has ended. The plan is read again then, because the planner has replaced it.
 	$effect(() => {
-		if (!working) return;
-		const watched = { found, planning, toRead };
+		if (!working && !writing && !running) return;
+		const watched = { found, planning, generating, toRead };
 		const timer = setInterval(() => {
 			void watched.found.refresh();
 			void watched.planning?.refresh();
+			void watched.generating?.refresh();
 		}, 2000);
 		return () => {
 			clearInterval(timer);
 			void watched.planning?.refresh();
+			void watched.generating?.refresh();
 			void watched.toRead?.refresh();
+			void planner.refresh();
 		};
 	});
 
-	const elapsed = $derived(
-		session
-			? Date.parse(session.finishedAt ?? new Date().toISOString()) - Date.parse(session.startedAt)
-			: 0
-	);
+	const elapsed = (state: PlannerState) =>
+		Date.parse(state.finishedAt ?? new Date().toISOString()) - Date.parse(state.startedAt);
 
 	/** One decision of the person; what the page shows is read again whatever came of it. */
 	async function act(decide: () => Promise<unknown>) {
@@ -106,8 +131,20 @@
 			note = '';
 		});
 	const cancel = () => act(() => cancelWorkflowNow(id));
-	const stop = () =>
-		act(() => (workflow?.session ? stopPlanner(workflow.session) : Promise.resolve()));
+	const stop = (which: string) => act(() => stopPlanner(which));
+	const write = () => act(() => writeWorkflowTests(id));
+	const record = () => act(() => recordWorkflowTests(id));
+	const finish = () => act(() => finishWorkflowRecording(id));
+	/**
+	 * Whether the plan can still be approved or sent back: not while its tests are written or wait
+	 * to be read, or done.
+	 */
+	const deciding = $derived(
+		workflow?.step !== 'cancelled' &&
+			workflow?.step !== 'writing' &&
+			workflow?.step !== 'reading' &&
+			workflow?.step !== 'done'
+	);
 
 	/** What the person told the planner, each time they sent the plan back. */
 	const sentBack = $derived((workflow?.rounds ?? []).filter((round) => round.note));
@@ -118,6 +155,45 @@
 	<span class="spacer"></span>
 	<a href={workflowsHref()}>{t().workflows.all}</a>
 </div>
+
+{#snippet sessionView(state: PlannerState, live: boolean, byGenerator: boolean)}
+	<div class="row">
+		{#if live}
+			<ui5-busy-indicator active size="S"></ui5-busy-indicator>
+			<span class="muted">{t().ai.working(duration(elapsed(state), lang()))}</span>
+			<span class="spacer"></span>
+			<ui5-button
+				design="Transparent"
+				icon="stop"
+				disabled={acting || undefined}
+				onclick={() => stop(state.id)}
+			>
+				{t().planner.stop(byGenerator)}
+			</ui5-button>
+		{:else}
+			<span class="muted">
+				{t().ai.after(t().ai.status[state.status], duration(elapsed(state), lang()), state.costUsd)}
+			</span>
+		{/if}
+	</div>
+	{#if live}
+		<span class="muted">
+			{byGenerator ? t().workflows.writingNow : t().workflows.planningNow}
+		</span>
+	{/if}
+	{#if state.error}
+		<ui5-message-strip design="Negative" hide-close-button>{state.error}</ui5-message-strip>
+	{/if}
+	{#if state.report}<pre class="report">{state.report}</pre>{/if}
+	{#if state.activity.length}
+		<details open={live || undefined}>
+			<summary>{t().planner.did(byGenerator, state.activity.length)}</summary>
+			<ol class="activity">
+				{#each state.activity as line, n (n)}<li>{line}</li>{/each}
+			</ol>
+		</details>
+	{/if}
+{/snippet}
 
 {#if found.current === undefined}
 	<ui5-busy-indicator active size="L" class="page-busy"></ui5-busy-indicator>
@@ -158,44 +234,7 @@
 	<ui5-card class="part">
 		<ui5-card-header slot="header" title-text={t().workflows.steps.plan}></ui5-card-header>
 		<div class="card-body">
-			{#if session}
-				<div class="row">
-					{#if working}
-						<ui5-busy-indicator active size="S"></ui5-busy-indicator>
-						<span class="muted">{t().ai.working(duration(elapsed, lang()))}</span>
-						<span class="spacer"></span>
-						<ui5-button
-							design="Transparent"
-							icon="stop"
-							disabled={acting || undefined}
-							onclick={stop}
-						>
-							{t().planner.stop(false)}
-						</ui5-button>
-					{:else}
-						<span class="muted">
-							{t().ai.after(
-								t().ai.status[session.status],
-								duration(elapsed, lang()),
-								session.costUsd
-							)}
-						</span>
-					{/if}
-				</div>
-				{#if working}<span class="muted">{t().workflows.planningNow}</span>{/if}
-				{#if session.error}
-					<ui5-message-strip design="Negative" hide-close-button>{session.error}</ui5-message-strip>
-				{/if}
-				{#if session.report}<pre class="report">{session.report}</pre>{/if}
-				{#if session.activity.length}
-					<details open={working || undefined}>
-						<summary>{t().planner.did(false, session.activity.length)}</summary>
-						<ol class="activity">
-							{#each session.activity as line, n (n)}<li>{line}</li>{/each}
-						</ol>
-					</details>
-				{/if}
-			{/if}
+			{#if session}{@render sessionView(session, working, false)}{/if}
 			{#if sentBack.length > 0}
 				<div>
 					<strong>{t().workflows.sentBack}</strong>
@@ -260,7 +299,7 @@
 
 				<PlanEditor name={workflow.plan} mark={workflow.plan} />
 
-				{#if workflow.step !== 'cancelled'}
+				{#if deciding}
 					{#if !workflow.approved?.current}
 						<div class="row">
 							<ui5-checkbox
@@ -300,15 +339,102 @@
 		</ui5-card>
 	{/if}
 
-	{#if workflow.step === 'approved' && workflow.approved?.current && workflow.plan}
-		<ui5-card class="part" data-next>
-			<ui5-card-header slot="header" title-text={t().workflows.next}></ui5-card-header>
+	{#if workflow.plan && (workflow.step === 'cancelled' ? workflow.tests?.session : workflow.tests || (workflow.step === 'approved' && workflow.approved?.current))}
+		<ui5-card class="part" data-tests={workflow.step}>
+			<ui5-card-header slot="header" title-text={t().workflows.steps.tests}></ui5-card-header>
 			<div class="card-body">
-				<span>{t().workflows.nextHint}</span>
-				<div class="row links">
-					<a href={recorderHref('write', workflow.plan)}>{t().workflows.write}</a>
-					<a href={recorderHref()}>{t().workflows.record}</a>
-				</div>
+				{#if workflow.step === 'approved'}
+					{#if workflow.tests?.ended}
+						<ui5-message-strip design="Critical" hide-close-button>
+							{workflow.tests.ended === 'discarded'
+								? t().workflows.endedDiscarded
+								: t().workflows.endedNothing}
+						</ui5-message-strip>
+						{#if written}{@render sessionView(written, false, true)}{/if}
+					{/if}
+					{#if !workflow.approved?.current}
+						<span class="muted">{t().workflows.changedSince}</span>
+					{:else}
+						<span>{t().workflows.nextHint}</span>
+						{#if generator?.problem}
+							<ui5-message-strip design="Critical" hide-close-button>
+								{generator.problem}
+								{#if !generator.on}<SettingsLink ask={t().planner.askAdmin} />{/if}
+							</ui5-message-strip>
+						{/if}
+						<div class="row">
+							<ui5-button
+								design="Emphasized"
+								icon="ai"
+								disabled={acting || !!generator?.problem || !!planner.current?.active || undefined}
+								onclick={write}
+							>
+								{t().workflows.write}
+							</ui5-button>
+							<ui5-button disabled={acting || undefined} onclick={record}>
+								{t().workflows.record}
+							</ui5-button>
+						</div>
+					{/if}
+				{:else if workflow.step === 'writing'}
+					{#if written}{@render sessionView(written, true, true)}{/if}
+				{:else if workflow.step === 'reading' && workflow.tests?.session}
+					<ui5-message-strip design="Information" hide-close-button>
+						{t().workflows.toRead}
+					</ui5-message-strip>
+					{#if written}{@render sessionView(written, false, true)}{/if}
+					<GeneratedReview
+						id={workflow.tests.session}
+						run={(read) => runWorkflowTests({ id, read })}
+						onsettled={() => found.refresh()}
+					/>
+				{:else if workflow.step === 'recording'}
+					<span>{t().workflows.recordingNow}</span>
+					<div class="row links">
+						<a href={recorderHref()}>{t().workflows.openRecorder}</a>
+					</div>
+					<div class="row">
+						<ui5-button
+							design="Emphasized"
+							icon="accept"
+							disabled={acting || undefined}
+							onclick={finish}
+						>
+							{t().workflows.recorded}
+						</ui5-button>
+						<ui5-button
+							icon="ai"
+							disabled={acting || !!generator?.problem || !!planner.current?.active || undefined}
+							onclick={write}
+						>
+							{t().workflows.writeInstead}
+						</ui5-button>
+					</div>
+				{:else if workflow.step === 'done' && workflow.finished}
+					<ui5-message-strip design="Positive" hide-close-button>
+						{t().workflows.finishedBy(when(workflow.finished.at, lang()), workflow.finished.by)}
+						{#if workflow.tests?.way === 'record'}
+							{t().workflows.doneRecorded}
+						{:else if workflow.tests?.run}
+							{t().workflows.doneRun}
+						{:else}
+							{t().workflows.doneKept}
+						{/if}
+					</ui5-message-strip>
+					{#if workflow.tests?.run}
+						<div class="row" data-run={workflow.tests.run.status}>
+							<a href={runHref(workflow.tests.run.id)}>{t().workflows.theRun}</a>
+							<StatusTag status={workflow.tests.run.status} />
+						</div>
+						{#if workflow.tests.run.status === 'failed'}
+							<span class="muted">{t().workflows.runFailed}</span>
+						{/if}
+					{/if}
+					{#if workflow.tests?.session}<GeneratedReview id={workflow.tests.session} />{/if}
+				{:else if workflow.step === 'cancelled' && workflow.tests?.session}
+					<!-- Tests the generator wrote stay to be read or discarded, whatever became of the workflow. -->
+					<GeneratedReview id={workflow.tests.session} onsettled={() => found.refresh()} />
+				{/if}
 			</div>
 		</ui5-card>
 	{/if}
@@ -317,7 +443,7 @@
 		<ui5-message-strip design="Information" hide-close-button>
 			{t().workflows.wasCancelled}
 		</ui5-message-strip>
-	{:else}
+	{:else if workflow.step !== 'done'}
 		<div class="row">
 			<ui5-button design="Negative" disabled={acting || undefined} onclick={cancel}>
 				{t().workflows.cancel}

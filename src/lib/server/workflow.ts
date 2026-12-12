@@ -3,20 +3,29 @@ import { desc, eq } from 'drizzle-orm';
 import { database } from './db/database.js';
 import { appWorkflow } from './db/schema.js';
 import { runSettings } from './env-file.js';
-import { planningState, planToRead, startPlanning, stopPlanning } from './planner.js';
+import {
+	generatedTests,
+	planningState,
+	planToRead,
+	startGenerating,
+	startPlanning,
+	stopPlanning
+} from './planner.js';
 import { redactor } from './redact.js';
 import { requestLang } from './request-lang.js';
+import { readRunState } from './runs-store.js';
 import { texts } from '#lib/shared/i18n/catalogue.js';
 import {
 	sourceOfPlan,
 	workflowStep,
 	type Workflow,
+	type WorkflowFacts,
 	type WorkflowRound,
 	type WorkflowSource
 } from '#lib/shared/workflow.js';
 
-// A workflow takes one test case from its source to an approved plan (lib/shared/workflow.ts). It
-// starts the planner and waits for a person at each approval; it does nothing the planner's own
+// A workflow takes one test case from its source to tests (lib/shared/workflow.ts). It starts the
+// planner, and on an approved plan the generator, and waits for a person at each approval; it does nothing the planner's own
 // page could not do, and every limit of a planner session holds (planner.ts). What it adds is the
 // record: where the test case came from, what the person told the planner when they sent a plan
 // back, and who approved which text.
@@ -56,11 +65,74 @@ function planOf(row: Row, state: Session): string | undefined {
 	return saved;
 }
 
+/** The latest generator session of a workflow whose tests the generator writes. */
+const writing = (row: Pick<Row, 'way' | 'writes'>) =>
+	row.way === 'generator' ? row.writes?.at(-1)?.session : undefined;
+
+/** When a workflow was done, and by whom. */
+const finished = (at: Date, by: string | null) => ({
+	at: at.toISOString(),
+	...(by ? { by } : {})
+});
+
+/**
+ * The tests step as the row and the generator's session say. Tests a person has read and run or
+ * kept end the workflow: that is written to the row the first time it is seen, because the app
+ * keeps only its newest sessions, and reading happens through the session's own commands.
+ */
+function testsOf(
+	row: Row
+): Pick<Workflow, 'tests' | 'finished'> & { facts?: WorkflowFacts['tests'] } {
+	if (!row.way) return {};
+	const session = writing(row);
+	const state = session ? planningState(session) : null;
+	// The tests of the session that are there to read: files a generator may write, still present.
+	// A finished workflow stays finished: its tests are not counted again.
+	const done = row.finishedAt !== null;
+	const count =
+		!done && session && state ? generatedTests(session).filter((t) => t.code !== null).length : 0;
+	const run = row.run ? { id: row.run, status: readRunState(row.run)?.status } : undefined;
+	const ended =
+		!done && state && state.status !== 'running'
+			? state.review === 'discarded'
+				? ('discarded' as const)
+				: count === 0
+					? ('nothing' as const)
+					: undefined
+			: undefined;
+	const tests: Workflow['tests'] = {
+		way: row.way,
+		...(session ? { session } : {}),
+		...(ended ? { ended } : {}),
+		...(run ? { run: { id: run.id, ...(run.status ? { status: run.status } : {}) } } : {})
+	};
+	const facts: WorkflowFacts['tests'] = {
+		way: row.way,
+		session: state && {
+			status: state.status,
+			tests: count,
+			...(state.review ? { review: state.review } : {})
+		}
+	};
+	if (row.finishedAt) return { tests, facts, finished: finished(row.finishedAt, row.finishedBy) };
+	if (state?.status === 'running' || (state?.review !== 'run' && state?.review !== 'kept'))
+		return { tests, facts };
+	const at = new Date();
+	const by = state.reviewedBy ?? null;
+	database()
+		.update(appWorkflow)
+		.set({ finishedAt: at, finishedBy: by })
+		.where(eq(appWorkflow.id, row.id))
+		.run();
+	return { tests, facts, finished: finished(at, by) };
+}
+
 function view(row: Row): Workflow {
 	const session = latest(row);
 	const state = session ? planningState(session) : null;
 	const plan = planOf(row, state);
 	const now = plan ? planToRead(plan) : null;
+	const tests = testsOf(row);
 	const shown: Workflow = {
 		id: row.id,
 		source: row.source,
@@ -73,7 +145,9 @@ function view(row: Row): Workflow {
 				// A planner that started from a plan and did not save left the plan as it was.
 				completed: state.plan !== undefined && (state.from === undefined || state.saved === true)
 			},
-			plan: now !== null
+			plan: now !== null,
+			finished: tests.finished !== undefined,
+			...(tests.facts ? { tests: tests.facts } : {})
 		}),
 		createdAt: row.createdAt.toISOString(),
 		rounds: row.rounds
@@ -89,6 +163,8 @@ function view(row: Row): Workflow {
 			...(row.approvedBy ? { by: row.approvedBy } : {}),
 			current: now?.hash === row.approvedHash
 		};
+	if (tests.tests) shown.tests = tests.tests;
+	if (tests.finished) shown.finished = tests.finished;
 	return shown;
 }
 
@@ -187,6 +263,8 @@ function open(id: string): { row: Row; now: Workflow } | string {
 	const now = view(row);
 	if (now.step === 'cancelled') return say().cancelled;
 	if (now.step === 'planning') return say().planning;
+	if (now.step === 'writing') return say().writing;
+	if (now.step === 'done') return say().done;
 	return { row, now };
 }
 
@@ -221,6 +299,8 @@ export async function planAgain(
 	const found = open(id);
 	if (typeof found === 'string') return { ok: false, error: found };
 	const { row, now } = found;
+	// Tests nobody has read would drop out of the workflow with the plan they were written from.
+	if (now.step === 'reading') return { ok: false, error: say().readFirst };
 	const note = input.note.trim();
 	const plan = now.plan && planToRead(now.plan) ? now.plan : undefined;
 	if (plan && !note) return { ok: false, error: say().sayWhat };
@@ -249,7 +329,10 @@ export async function planAgain(
 			rounds: [...row.rounds, round],
 			approvedHash: null,
 			approvedBy: null,
-			approvedAt: null
+			approvedAt: null,
+			// The plan changes: how its tests are written is chosen again once it is approved.
+			way: null,
+			run: null
 		})
 		.where(eq(appWorkflow.id, id))
 		.run();
@@ -261,12 +344,87 @@ export function cancelWorkflow(id: string): Result {
 	const row = find(id);
 	if (!row) return { ok: false, error: say().gone };
 	if (row.cancelledAt !== null) return { ok: false, error: say().cancelled };
-	const session = latest(row);
-	if (session && planningState(session)?.status === 'running') stopPlanning(session);
+	if (view(row).step === 'done') return { ok: false, error: say().done };
+	for (const session of [latest(row), writing(row)])
+		if (session && planningState(session)?.status === 'running') stopPlanning(session);
 	database()
 		.update(appWorkflow)
 		.set({ cancelledAt: new Date() })
 		.where(eq(appWorkflow.id, id))
 		.run();
 	return { ok: true, id };
+}
+
+/** The update of a workflow's row. */
+function change(id: string, values: Partial<typeof appWorkflow.$inferInsert>) {
+	database().update(appWorkflow).set(values).where(eq(appWorkflow.id, id)).run();
+}
+
+/**
+ * The generator writes the tests of the approved plan. The approval is what says the person has
+ * read it: a plan changed since is approved again first. The tests wait for a person to read them
+ * like those of any generator session.
+ */
+export async function writeTests(id: string, by?: string): Promise<Result> {
+	const found = open(id);
+	if (typeof found === 'string') return { ok: false, error: found };
+	const { row, now } = found;
+	if (now.step !== 'approved' && now.step !== 'recording')
+		return { ok: false, error: say().notApproved };
+	if (!now.plan || !row.approvedHash || !now.approved?.current)
+		return { ok: false, error: say().approveAgain };
+	const started = await startGenerating({ ...where(row), plan: now.plan, hash: row.approvedHash });
+	if (!started.ok) return started;
+	// Starting takes a while: a person may have cancelled the workflow meanwhile.
+	if (find(id)?.cancelledAt) {
+		stopPlanning(started.id);
+		return { ok: false, error: say().cancelled };
+	}
+	const round: WorkflowRound = {
+		at: new Date().toISOString(),
+		session: started.id,
+		...(by ? { by } : {})
+	};
+	change(id, { way: 'generator', writes: [...(row.writes ?? []), round], run: null });
+	return { ok: true, id };
+}
+
+/** The person records the tests of the approved plan themselves. */
+export function recordTests(id: string): Result {
+	const found = open(id);
+	if (typeof found === 'string') return { ok: false, error: found };
+	if (found.now.step !== 'approved') return { ok: false, error: say().notApproved };
+	if (!found.now.approved?.current) return { ok: false, error: say().approveAgain };
+	change(id, { way: 'record', run: null });
+	return { ok: true, id };
+}
+
+/** The person has recorded the tests: the workflow is done. */
+export function finishRecording(id: string, by?: string): Result {
+	const found = open(id);
+	if (typeof found === 'string') return { ok: false, error: found };
+	if (found.now.step !== 'recording') return { ok: false, error: say().notRecording };
+	if (!found.now.approved?.current) return { ok: false, error: say().approveAgain };
+	change(id, { finishedAt: new Date(), finishedBy: by ?? null });
+	return { ok: true, id };
+}
+
+/**
+ * The generator session whose tests a person is reading in this workflow, or why there is none.
+ * The caller runs them through the session's own review (planner.ts) and notes the run here.
+ */
+export function testsToRead(
+	id: string
+): { ok: true; session: string } | { ok: false; error: string } {
+	const row = find(id);
+	if (!row) return { ok: false, error: say().gone };
+	const now = view(row);
+	return now.step === 'reading' && now.tests?.session
+		? { ok: true, session: now.tests.session }
+		: { ok: false, error: say().noTestsToRead };
+}
+
+/** The run of the tests a person read: the workflow shows how it ended. */
+export function noteRun(id: string, run: string) {
+	change(id, { run });
 }
