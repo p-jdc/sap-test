@@ -198,7 +198,7 @@
 					<tr>
 						<td>{when(entry.at)}</td>
 						<td>{entry.who ?? '–'}</td>
-						<td>{entry.action}{entry.detail ? `: ${entry.detail}` : ''}</td>
+						<td>{entry.what}</td>
 					</tr>
 				{/each}
 			</tbody>

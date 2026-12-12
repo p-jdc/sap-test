@@ -20,6 +20,7 @@ import { MAX_RUNS, unfitToRun } from './generator-rules.js';
 import { playwrightCommand } from './node-cli.js';
 import { TESTS_ROOT } from './paths.js';
 import type { Boundary } from './run-boundary.js';
+import type { SessionLine } from '#lib/shared/session-line.js';
 import type { GeneratorRuns } from '#lib/shared/types.js';
 
 /** How long the run of a changed copy may take: a test's own limit and the start of the browser. */
@@ -199,30 +200,30 @@ export async function canFail(o: CanFailRun): Promise<CanFail> {
 
 /**
  * What follows from a check: the runs of the test with its result (none when nothing is known),
- * the line for the session's activity, and what the generator is told. `ran` is the run that
+ * the line for the session's activity (as data), and what the generator is told. `ran` is the run that
  * passed; with a run left the generator corrects an assertion that checks nothing.
  */
 export function checked(
 	file: string,
 	ran: GeneratorRuns,
 	found: CanFail
-): { ran?: GeneratorRuns; note: string; tell: string } {
+): { ran?: GeneratorRuns; line: SessionLine; tell: string } {
 	if (found.outcome === 'unknown')
 		return {
-			note: `${file}: not known whether it can fail (${found.why})`,
+			line: { kind: 'canFailUnknown', file, why: found.why },
 			tell: `${file} passed. Whether it fails when its last expected value is changed could not be found out (${found.why}): say so in your report.`
 		};
 	const at = `the expected value in line ${found.line}`;
 	if (found.outcome === 'fails')
 		return {
 			ran: { ...ran, canFail: true, canFailLine: found.line },
-			note: `${file}: fails when ${at} is changed`,
+			line: { kind: 'canFail', file, line: found.line },
 			tell: `${file} passed, and a copy of it with ${at} changed failed at that assertion, as it must.`
 		};
 	const left = MAX_RUNS - ran.runs;
 	return {
 		ran: { ...ran, canFail: false, canFailLine: found.line },
-		note: `${file}: still passes when ${at} is changed`,
+		line: { kind: 'cannotFail', file, line: found.line },
 		tell: `${file} passed, and a copy of it with ${at} changed passed too: the last assertion does not check what the application shows. ${left > 0 ? `Make it check the result of the scenario on the page (a value the application produced, not one the test typed, and a control that is only there on success), keep every other assertion, write the file again and run it again (${left} of ${MAX_RUNS} runs left).` : 'It has no run left: leave it as it is and say in your report that its last assertion checks nothing.'}`
 	};
 }

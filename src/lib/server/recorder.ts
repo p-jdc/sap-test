@@ -20,8 +20,13 @@ import {
 	ui5RecorderCommand
 } from './node-cli.js';
 import { PACKAGES_DIR, TESTS_DIR, TESTS_ROOT, toPosix, within } from './paths.js';
+import { requestLang } from './request-lang.js';
 import { API_SYSTEM, readSystems, signInPasswords, userSettings } from './systems.js';
+import { texts } from '#lib/shared/i18n/catalogue.js';
 import type { RecordTarget, SignInSystemInfo } from '#lib/shared/types.js';
+
+/** Why a recording cannot start, in the language of the person asking (request-lang.ts). */
+const say = () => texts(requestLang()).server.recorder;
 
 export type RecorderState = {
 	status: 'idle' | 'recording' | 'saved' | 'error';
@@ -102,10 +107,8 @@ export function startAddressRefusal(
 	title: string
 ): string | undefined {
 	if (!ownAddressOnly) return undefined;
-	if (!home)
-		return `${urlVar} is not set, and only an admin can record on an address that is not ${title}'s own.`;
-	if (url && !sameOrigin(url, home))
-		return `Only an admin can record on another address: the start URL must be on the same host as ${urlVar}.`;
+	if (!home) return say().ownAddressUnset(urlVar, title);
+	if (url && !sameOrigin(url, home)) return say().ownAddressOnly(urlVar);
 	return undefined;
 }
 
@@ -504,7 +507,7 @@ export function recorderInvocation(
 				: { ...blank, [user]: env[user] ?? '', [password]: env[password] ?? '' },
 			needs: {
 				path: UI5_RECORDER,
-				hint: `The UI5 recorder is missing in ${TESTS_ROOT}/sap-plugin.`
+				hint: say().ui5Missing(TESTS_ROOT)
 			}
 		};
 	}
@@ -524,7 +527,7 @@ export function recorderInvocation(
 			...(session ? { session } : {}),
 			needs: {
 				path: PLAYWRIGHT_PACKAGE,
-				hint: `Playwright is not installed in ${PACKAGES_DIR}. Run "bun run setup" in the repo root.`
+				hint: say().playwrightMissing(PACKAGES_DIR)
 			}
 		};
 	}
@@ -533,7 +536,7 @@ export function recorderInvocation(
 		env: { ...blank, SAP_USERNAME: env[user] ?? '', SAP_PASSWORD: env[password] ?? '' },
 		needs: {
 			path: RECORDER_PACKAGE,
-			hint: `The WebGUI recorder (Playwright-SAP) is not installed in ${PACKAGES_DIR}. Run "bun run setup" in the repo root.`
+			hint: say().webguiMissing(PACKAGES_DIR)
 		}
 	};
 }
@@ -629,25 +632,25 @@ export async function startRecording(
 	if (!system || !target)
 		return {
 			ok: false,
-			error: `No system in systems.json records into tests/${input.folder}.`
+			error: say().noSystem(input.folder)
 		};
 	const env = await readTestEnv();
 	// Checked after the await: nothing below yields, so two requests cannot both start a recording.
-	if (state.status === 'recording') return { ok: false, error: 'A recording is already running.' };
+	if (state.status === 'recording') return { ok: false, error: say().running };
 	const slug = input.name
 		.trim()
 		.toLowerCase()
 		.replaceAll(/[^a-z0-9]+/g, '-')
 		.replaceAll(/^-|-$/g, '');
-	if (!slug) return { ok: false, error: 'Give the flow a name.' };
+	if (!slug) return { ok: false, error: say().giveName };
 	const noLogin = target.noLoginFolder !== undefined && input.noLogin === true;
 	// The tests in a system's folders start from its saved session, which a run first signs in for
 	// (playwright.config.ts). A page recorded without login needs none, so its test goes to a
 	// folder the system excludes.
 	const file = `${noLogin ? target.noLoginFolder : target.folder}/${slug}.spec.ts`;
 	const full = within(TESTS_DIR, file);
-	if (!full) return { ok: false, error: 'Invalid file name.' };
-	if (existsSync(full)) return { ok: false, error: `${file} already exists.` };
+	if (!full) return { ok: false, error: say().invalidName };
+	if (existsSync(full)) return { ok: false, error: say().exists(file) };
 
 	const { url: urlVar, user, password } = system.env;
 	const refusal = startAddressRefusal(
@@ -662,17 +665,16 @@ export async function startRecording(
 	if (!url)
 		return {
 			ok: false,
-			error: `No URL given and ${urlVar} is not set (Settings page or sap-tests/.env).`
+			error: say().noUrl(urlVar)
 		};
 	// Also for an address from the settings file, which no Settings page checked.
-	if (!isWebAddress(url))
-		return { ok: false, error: 'The start URL must start with https:// or http://.' };
+	if (!isWebAddress(url)) return { ok: false, error: say().notWebAddress };
 
 	if (target.recorder !== 'web' && !noLogin) {
 		if (!env[user] || !env[password]) {
 			return {
 				ok: false,
-				error: `${user} / ${password} missing (Settings page or sap-tests/.env).`
+				error: say().credentialsMissing(user, password)
 			};
 		}
 		// The recorder types the credentials into the page it opens, so that page must be the
@@ -681,14 +683,14 @@ export async function startRecording(
 		if (!home || !sameOrigin(url, home)) {
 			return {
 				ok: false,
-				error: `The recorder logs in with the stored credentials of ${system.title}, so the start URL must be on the same host as ${urlVar}.`
+				error: say().sameHost(system.title, urlVar)
 			};
 		}
 		// An address from .env was never checked on a Settings page.
 		if (!allowsCredentials(url)) {
 			return {
 				ok: false,
-				error: `The recorder logs in with the stored credentials of ${system.title}, so the start URL must start with https:// (http:// only on this computer).`
+				error: say().httpsOnly(system.title)
 			};
 		}
 	}
@@ -696,7 +698,7 @@ export async function startRecording(
 	// would overwrite a file that appeared under the spec's name in the meantime.
 	const recording = recordingFile(file);
 	const recordingFull = within(TESTS_DIR, recording);
-	if (!recordingFull) return { ok: false, error: 'Invalid file name.' };
+	if (!recordingFull) return { ok: false, error: say().invalidName };
 	const invocation = recorderInvocation(
 		{ name: input.name, noLogin, recorder: target.recorder },
 		system,

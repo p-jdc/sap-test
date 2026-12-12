@@ -196,11 +196,12 @@ export function locatorCheckBridge() {
  * What a check found, for the session's activity: the counts in the tool's answer, however the
  * answer wraps the text. Undefined when the answer holds none (the code failed).
  */
-export function locatorCheckOutcome(response: unknown): string | undefined {
+export function locatorCheckOutcome(
+	response: unknown
+): { matches: number; visible: number } | undefined {
 	const found = /\\*"matches\\*":(\d+),\\*"visible\\*":(\d+)/.exec(
 		JSON.stringify(response ?? null)
 	);
 	if (!found) return undefined;
-	const [, matches, visible] = found;
-	return `${matches} ${matches === '1' ? 'match' : 'matches'}, ${visible} visible`;
+	return { matches: Number(found[1]), visible: Number(found[2]) };
 }

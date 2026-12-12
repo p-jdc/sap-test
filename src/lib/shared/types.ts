@@ -1,3 +1,5 @@
+import type { SessionLine, SessionProblem } from './session-line.js';
+
 /**
  * What a test drives, as far as the rule check needs it: SAP's UI technologies, OData services,
  * the demo tests, anything else. Which system a test signs in to is `SpecFile.system`.
@@ -411,11 +413,15 @@ export interface HealerState {
 	status: 'running' | 'finished' | 'failed' | 'stopped';
 	startedAt: string;
 	finishedAt?: string;
-	/** What it did, one line per tool call. */
+	/** What it did, one line per tool call, in English. */
 	activity: string[];
+	/** The same lines as data (session-line.ts), from which the page gets them in the reader's language. */
+	lines?: SessionLine[];
 	/** Its closing report: the cause, test or application, what it changed, the last result. */
 	report?: string;
 	error?: string;
+	/** Why it ended, when the app says so itself: `error` in the reader's language. */
+	problem?: SessionProblem;
 	changes: HealerChange[];
 	/** The changes were undone from this app. */
 	discarded?: boolean;
@@ -486,11 +492,15 @@ export interface PlannerState {
 	status: 'running' | 'finished' | 'failed' | 'stopped';
 	startedAt: string;
 	finishedAt?: string;
-	/** What it did, one line per tool call. */
+	/** What it did, one line per tool call, in English. */
 	activity: string[];
+	/** The same lines as data (session-line.ts), from which the page gets them in the reader's language. */
+	lines?: SessionLine[];
 	/** Its closing report: what it planned, what it could not explore. */
 	report?: string;
 	error?: string;
+	/** Why it ended, when the app says so itself: `error` in the reader's language. */
+	problem?: SessionProblem;
 	/**
 	 * The plan it saved, from the repository root: sap-tests/specs/<name>.plan.md. For a generator
 	 * session: the plan it writes tests from.

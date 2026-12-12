@@ -84,6 +84,22 @@ const AGENT_ACC_DE: Record<AiSwitch, string> = {
 	generator: 'den Generator',
 	healer: 'den Healer'
 };
+
+/** Ein Name nach einem Verb, in Anführungszeichen; ohne Namen nichts. */
+const quotedDe = (name?: string) => (name ? ` „${name}“` : '');
+
+/** Die Rollen in der Aktivitätsliste. */
+const ROLE_DE = { admin: 'Admin', member: 'Mitglied' };
+
+/** Was ein Admin an einer Person geändert hat. */
+const PERSON_CHANGE_DE = {
+	madeAdmin: 'Zum Admin gemacht',
+	madeMember: 'Zum Mitglied gemacht',
+	blocked: 'Gesperrt',
+	unblocked: 'Entsperrt',
+	removed: 'Entfernt'
+};
+
 const SSO_HINT_DE =
 	'Wo der Workspace Personen per Single Sign-on anmeldet, braucht die API einen technischen Benutzer mit der Lizenz API Edition und einem eigenen Signavio-Passwort.';
 
@@ -1664,6 +1680,144 @@ export const de: Translation<Catalogue> = {
 			originalsMissing:
 				'Die Liste der Dateien vor der Reparatur fehlt; es wurde nichts zurückgesetzt.',
 			repairDiscarded: 'Die Reparatur wurde verworfen.'
+		},
+		session: {
+			tool: {
+				reads: (path) => `Liest ${path ?? ''}`,
+				searches: (path) => `Durchsucht ${path || 'die Dateien'}`,
+				changes: (path) => `Ändert ${path ?? ''}`,
+				runsTest: (name) => `Führt den Test${quotedDe(name)} aus`,
+				debugsTest: () => 'Führt den Test aus und hält an, wo er fehlschlägt',
+				listsTests: () => 'Listet die Tests auf',
+				looksAtPage: () => 'Sieht sich die Seite an',
+				waitsForPage: () => 'Wartet auf die Seite',
+				inspectsPage: () => 'Untersucht die Seite',
+				inspectsControl: () => 'Untersucht ein Steuerelement',
+				asksLocator: () => 'Fragt Playwright nach einem Locator',
+				readsConsole: () => 'Liest die Browserkonsole',
+				readsNetwork: () => 'Liest die Netzwerkanfragen',
+				opensBrowser: () => 'Öffnet den Browser',
+				readsBrowserLog: () => 'Liest, was er im Browser getan hat',
+				writesTest: (name) => `Schreibt den Test${quotedDe(name)}`,
+				checksLocator: (name) => `Prüft einen Locator${quotedDe(name)}`,
+				savesPlan: (name) => `Speichert den Plan${quotedDe(name)}`,
+				opens: (name) => (name ? `Öffnet${quotedDe(name)}` : 'Öffnet eine Seite'),
+				goesBack: () => 'Geht zurück',
+				takesScreenshot: () => 'Macht einen Screenshot',
+				clicks: (name) => (name ? `Klickt auf${quotedDe(name)}` : 'Klickt'),
+				pointsAt: (name) => (name ? `Zeigt auf${quotedDe(name)}` : 'Zeigt auf ein Element'),
+				typesInto: (name) => (name ? `Tippt in${quotedDe(name)}` : 'Tippt etwas ein'),
+				choosesIn: (name) => (name ? `Wählt in${quotedDe(name)}` : 'Wählt etwas aus'),
+				presses: (name) => (name ? `Drückt${quotedDe(name)}` : 'Drückt eine Taste'),
+				drags: () => 'Zieht ein Element',
+				answersDialog: () => 'Beantwortet einen Dialog',
+				closesBrowser: () => 'Schließt den Browser',
+				readsTestCode: () => 'Liest den Testcode',
+				other: (name) => name ?? ''
+			},
+			notAllowed: (call, reason) => `Nicht erlaubt: ${call} (${reason})`,
+			reaches: (hosts) => `Der Browser des Tests erreicht nur: ${hosts}`,
+			reachesNone:
+				'Der Browser des Tests erreicht keinen Host: Der Test nennt keine Adresse und startet bei keinem System angemeldet.',
+			internalHosts: (hosts) =>
+				`In dieser Sitzung nicht erreichbar, weil es Adressen auf dem Server der App oder in seinem Netzwerk sind: ${hosts}`,
+			unresolvedHosts: (hosts) =>
+				`In dieser Sitzung nicht erreichbar, weil dieser Computer keine Adresse dazu findet: ${hosts}`,
+			modelFailed: (error) => `Der Aufruf des Modells ist fehlgeschlagen: ${error}`,
+			diffNotSaved: (error) => `Der Diff konnte nicht gespeichert werden: ${error}`,
+			notWritten: (file) =>
+				`Nicht geschrieben: ${file} (der Eintrag für ungelesenen Code konnte nicht gespeichert werden)`,
+			outcome: { passed: 'bestanden', failed: 'fehlgeschlagen' },
+			locator: 'Locator',
+			noAnswer: 'keine Antwort',
+			matches: (matches, visible) => `${matches} Treffer, ${visible} sichtbar`,
+			checkFailed: (error) => `Die Prüfung ist fehlgeschlagen: ${error}`,
+			staticSkipped: (why) => `Typprüfung und Linter sind nicht gelaufen (${why})`,
+			staticClean: 'Typprüfung und Linter haben nichts gefunden',
+			staticFound: (n) =>
+				`Typprüfung und Linter haben ${n} ${n === 1 ? 'Problem' : 'Probleme'} gefunden`,
+			canFailUnknown: (why) => `unbekannt, ob er fehlschlagen kann (${why})`,
+			canFail: (line) => `schlägt fehl, wenn der erwartete Wert in Zeile ${line} geändert wird`,
+			cannotFail: (line) =>
+				`besteht weiter, wenn der erwartete Wert in Zeile ${line} geändert wird`,
+			problem: {
+				appStopped: 'Die App wurde beendet.',
+				providerError: 'Der KI-Anbieter hat mit einem Fehler geantwortet.',
+				budget: (usd, setting) => `Beim Budget von ${num(usd)} $ angehalten (${setting}).`,
+				turns: (max) => `Nach ${max} Runden angehalten.`,
+				stoppedWithError: (who) => `${AGENT_DE[who]} hat mit einem Fehler aufgehört.`
+			}
+		},
+		activity: {
+			signedIn: () => 'Angemeldet',
+			signedOut: () => 'Abgemeldet',
+			registered: (e) =>
+				`Registriert: ${e.as === 'recovery' ? 'als Admin mit einem Wiederherstellungslink' : `als ${ROLE_DE[e.as]}`}`,
+			recoveryLinkOpened: (e) => `Wiederherstellungslink geöffnet: gültig bis ${e.until}`,
+			roleMadePlain: (e) =>
+				`Zum Mitglied gemacht: ${e.name}: Die gespeicherte Rolle war keine der einfachen`,
+			invited: (e) => `Eingeladen: ${e.name} als ${ROLE_DE[e.role]}`,
+			inviteRevoked: (e) => `Einladung zurückgezogen: ${e.name} als ${ROLE_DE[e.role]}`,
+			personChanged: (e) =>
+				`${PERSON_CHANGE_DE[e.change]}: ${e.name}${e.revoked ? `; ${e.revoked === 1 ? 'eine offene Einladung' : `${e.revoked} offene Einladungen`} dieser Person zurückgezogen` : ''}`,
+			runNamed: (e) => `Einen Lauf benannt: ${e.id}`,
+			runStarted: (e) =>
+				`Einen Lauf gestartet: ${e.about === undefined ? (e.files ?? 'alle Tests') : `${e.about}: ${e.tests ?? 0} Tests`}`,
+			runStopped: (e) => `Einen Lauf gestoppt: ${e.id}`,
+			octaneImported: (e) => `Tests aus Octane importiert: ${e.ids}`,
+			octanePlansReplaced: (e) => `Pläne durch einen Import aus Octane ersetzt: ${e.files}`,
+			uftRead: (e) => `UFT-Tests aus Git gelesen: ${e.repository} ${e.commit}`,
+			uftImported: (e) => `Tests aus UFT importiert: ${e.names}`,
+			uftPlansReplaced: (e) => `Pläne durch einen Import aus UFT ersetzt: ${e.files}`,
+			processImported: (e) => `Einen Prozess aus Signavio importiert: ${e.name} (${e.model})`,
+			processRemoved: (e) => `Einen importierten Prozess entfernt: ${e.name} (${e.model})`,
+			processPlanWritten: (e) =>
+				`${e.replaced ? 'Einen Plan durch einen aus einem Signavio-Prozess geschriebenen ersetzt' : 'Einen Plan aus einem Signavio-Prozess geschrieben'}: ${e.name} (${e.model}): ${e.file}`,
+			planCorrected: (e) => `Einen Plan korrigiert: ${e.name}`,
+			plannerStarted: (e) => `Den Planner gestartet: ${e.flow}`,
+			generatorStarted: (e) => `Den Generator mit einem gelesenen Plan gestartet: ${e.flow}`,
+			sessionStopped: (e) => `${cap(AGENT_ACC_DE[e.who])} gestoppt: ${e.id}`,
+			generatedRan: (e) => `Tests des Generators gelesen und ausgeführt: ${e.id} ${e.files}`,
+			generatedKept: (e) => `Tests des Generators gelesen und behalten: ${e.id}`,
+			generatedDiscarded: (e) => `Tests des Generators verworfen: ${e.id}`,
+			reviewAsked: (e) =>
+				`Um eine Prüfung von KI-geschriebenen Tests gebeten: ${e.runId} ${e.testId}`,
+			healerStarted: (e) => `Den Healer gestartet: ${e.runId} ${e.testId}`,
+			healerStopped: (e) => `Den Healer gestoppt: ${e.runId} ${e.testId}`,
+			repairRan: (e) => `Eine Reparatur des Healers gelesen und ausgeführt: ${e.runId} ${e.testId}`,
+			repairDiscarded: (e) => `Eine Reparatur des Healers verworfen: ${e.runId} ${e.testId}`,
+			aiChecked: (e) => `Die KI-Verbindung geprüft: ${e.ok ? 'hat geantwortet' : 'fehlgeschlagen'}`,
+			aiSwitched: (e) =>
+				`${cap(AGENT_ACC_DE[e.who])} ${e.on ? 'eingeschaltet' : 'ausgeschaltet'}${e.stopped ? ': und seine Sitzung gestoppt' : ''}`,
+			settingChanged: (e) => `Eine Einstellung geändert: ${e.name}`,
+			settingRemoved: (e) => `Eine Einstellung entfernt: ${e.name}`,
+			recordingStarted: (e) => `Eine Aufzeichnung gestartet: ${e.file}`,
+			recordingStopped: (e) => `Eine Aufzeichnung gestoppt${e.file ? `: ${e.file}` : ''}`
+		},
+		recorder: {
+			noSystem: (folder) => `Kein System in systems.json zeichnet nach tests/${folder} auf.`,
+			running: 'Es läuft schon eine Aufzeichnung.',
+			giveName: 'Gib dem Ablauf einen Namen.',
+			invalidName: 'Ungültiger Dateiname.',
+			exists: (file) => `${file} gibt es schon.`,
+			noUrl: (urlVar) =>
+				`Keine URL angegeben, und ${urlVar} ist nicht gesetzt (Einstellungen oder sap-tests/.env).`,
+			notWebAddress: 'Die Start-URL muss mit https:// oder http:// beginnen.',
+			credentialsMissing: (user, password) =>
+				`${user} / ${password} fehlen (Einstellungen oder sap-tests/.env).`,
+			sameHost: (title, urlVar) =>
+				`Der Recorder meldet sich mit den gespeicherten Zugangsdaten von ${title} an, deshalb muss die Start-URL auf demselben Host liegen wie ${urlVar}.`,
+			httpsOnly: (title) =>
+				`Der Recorder meldet sich mit den gespeicherten Zugangsdaten von ${title} an, deshalb muss die Start-URL mit https:// beginnen (http:// nur auf diesem Computer).`,
+			ownAddressUnset: (urlVar, title) =>
+				`${urlVar} ist nicht gesetzt, und nur ein Admin kann auf einer Adresse aufzeichnen, die nicht die von ${title} ist.`,
+			ownAddressOnly: (urlVar) =>
+				`Nur ein Admin kann auf einer anderen Adresse aufzeichnen: Die Start-URL muss auf demselben Host liegen wie ${urlVar}.`,
+			ui5Missing: (dir) => `Der UI5-Recorder fehlt in ${dir}/sap-plugin.`,
+			playwrightMissing: (dir) =>
+				`Playwright ist in ${dir} nicht installiert. Führe im Hauptordner des Repositorys „bun run setup“ aus.`,
+			webguiMissing: (dir) =>
+				`Der WebGUI-Recorder (Playwright-SAP) ist in ${dir} nicht installiert. Führe im Hauptordner des Repositorys „bun run setup“ aus.`
 		}
 	},
 

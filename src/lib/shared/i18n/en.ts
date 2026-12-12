@@ -10,6 +10,18 @@ import { cap, ended, targetEn, valueEn, type Target, type Value } from './gramma
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+/** A name after a verb, in quotes; nothing without one. */
+const quoted = (name?: string) => (name ? ` “${name}”` : '');
+
+/** What an admin changed about a person (Settings → People). */
+const PERSON_CHANGE = {
+	madeAdmin: 'Made admin',
+	madeMember: 'Made member',
+	blocked: 'Blocked',
+	unblocked: 'Unblocked',
+	removed: 'Removed'
+};
+
 /** A process, or one of its steps, that tests are linked to: "the step "Check" of the process "Order"". */
 /** What to tell a person who signs in through their company's sign-in page, not with a password. */
 const SSO_HINT =
@@ -1614,6 +1626,171 @@ export const en = {
 			originalsMissing:
 				'The record of the files before the repair is missing; nothing was put back.',
 			repairDiscarded: 'The repair was discarded.'
+		},
+		/** What an AI assistant did in a session, a line each (session-line.ts). */
+		session: {
+			/** A tool call: on a path as it is, on a name in quotes. */
+			tool: {
+				reads: (path?: string) => `Reads ${path ?? ''}`,
+				searches: (path?: string) => `Searches ${path || 'the files'}`,
+				changes: (path?: string) => `Changes ${path ?? ''}`,
+				runsTest: (name?: string) => `Runs the test${quoted(name)}`,
+				debugsTest: () => 'Runs the test and pauses where it fails',
+				listsTests: () => 'Lists the tests',
+				looksAtPage: () => 'Looks at the page',
+				waitsForPage: () => 'Waits for the page',
+				inspectsPage: () => 'Inspects the page',
+				inspectsControl: () => 'Inspects a control',
+				asksLocator: () => 'Asks Playwright for a locator',
+				readsConsole: () => 'Reads the browser console',
+				readsNetwork: () => 'Reads the network requests',
+				opensBrowser: () => 'Opens the browser',
+				readsBrowserLog: () => 'Reads what it did in the browser',
+				writesTest: (name?: string) => `Writes the test${quoted(name)}`,
+				checksLocator: (name?: string) => `Checks a locator${quoted(name)}`,
+				savesPlan: (name?: string) => `Saves the plan${quoted(name)}`,
+				opens: (name?: string) => `Opens${quoted(name)}`,
+				goesBack: () => 'Goes back',
+				takesScreenshot: () => 'Takes a screenshot',
+				clicks: (name?: string) => `Clicks${quoted(name)}`,
+				pointsAt: (name?: string) => `Points at${quoted(name)}`,
+				typesInto: (name?: string) => `Types into${quoted(name)}`,
+				choosesIn: (name?: string) => `Chooses in${quoted(name)}`,
+				presses: (name?: string) => `Presses${quoted(name)}`,
+				drags: () => 'Drags an element',
+				answersDialog: () => 'Answers a dialog',
+				closesBrowser: () => 'Closes the browser',
+				readsTestCode: () => 'Reads the test code',
+				/** A tool without words of its own: its name. */
+				other: (name?: string) => name ?? ''
+			},
+			notAllowed: (call: string, reason: string) => `Not allowed: ${call} (${reason})`,
+			reaches: (hosts: string) => `The test's browser reaches only: ${hosts}`,
+			reachesNone:
+				"The test's browser reaches no host: the test names no address and starts signed in to no system.",
+			internalHosts: (hosts: string) =>
+				`Not reachable in this session, as addresses on the app's server or in its network: ${hosts}`,
+			unresolvedHosts: (hosts: string) =>
+				`Not reachable in this session, as this computer finds no address: ${hosts}`,
+			modelFailed: (error: string) => `The model call failed: ${error}`,
+			diffNotSaved: (error: string) => `The diff could not be saved: ${error}`,
+			notWritten: (file: string) =>
+				`Not written: ${file} (the record of unread code could not be saved)`,
+			outcome: { passed: 'passed', failed: 'failed' },
+			locator: 'locator',
+			noAnswer: 'no answer',
+			matches: (matches: number, visible: number) =>
+				`${matches} ${matches === 1 ? 'match' : 'matches'}, ${visible} visible`,
+			checkFailed: (error: string) => `The check failed: ${error}`,
+			staticSkipped: (why: string) => `not type-checked and linted (${why})`,
+			staticClean: 'the type check and the linter found nothing',
+			staticFound: (n: number) => `the type check and the linter found ${plural(n, 'problem')}`,
+			canFailUnknown: (why: string) => `not known whether it can fail (${why})`,
+			canFail: (line: number) => `fails when the expected value in line ${line} is changed`,
+			cannotFail: (line: number) =>
+				`still passes when the expected value in line ${line} is changed`,
+			/** Why a session ended, when the app says so itself. */
+			problem: {
+				appStopped: 'The app stopped.',
+				providerError: 'The AI provider answered with an error.',
+				budget: (usd: number, setting: string) => `Stopped at the budget of $${usd} (${setting}).`,
+				turns: (max: number) => `Stopped after ${max} turns.`,
+				stoppedWithError: (who: AiSwitch) => `The ${who} stopped with an error.`
+			}
+		},
+		/**
+		 * A line of the activity list (Settings → People), by its event (activity.ts): the whole line,
+		 * the action and what it was about.
+		 */
+		activity: {
+			signedIn: () => 'Signed in',
+			signedOut: () => 'Signed out',
+			registered: (e: { as: 'admin' | 'member' | 'recovery' }) =>
+				`Registered: ${e.as === 'recovery' ? 'as admin with a recovery link' : `as ${e.as}`}`,
+			recoveryLinkOpened: (e: { until: string }) => `Recovery link opened: valid until ${e.until}`,
+			roleMadePlain: (e: { name: string }) =>
+				`Made member: ${e.name}: the stored role was not a plain one`,
+			invited: (e: { name: string; role: 'admin' | 'member' }) => `Invited: ${e.name} as ${e.role}`,
+			inviteRevoked: (e: { name: string; role: 'admin' | 'member' }) =>
+				`Revoked invite: ${e.name} as ${e.role}`,
+			personChanged: (e: {
+				change: 'madeAdmin' | 'madeMember' | 'blocked' | 'unblocked' | 'removed';
+				name: string;
+				revoked: number;
+			}) =>
+				`${PERSON_CHANGE[e.change]}: ${e.name}${e.revoked ? `; ${plural(e.revoked, 'unused invite')} of theirs revoked` : ''}`,
+			runNamed: (e: { id: string }) => `Named a run: ${e.id}`,
+			runStarted: (e: { about?: string; tests?: number; files?: string }) =>
+				`Started a run: ${e.about === undefined ? (e.files ?? 'all tests') : `${e.about}: ${e.tests ?? 0} tests`}`,
+			runStopped: (e: { id: string }) => `Stopped a run: ${e.id}`,
+			octaneImported: (e: { ids: string }) => `Imported tests from Octane: ${e.ids}`,
+			octanePlansReplaced: (e: { files: string }) =>
+				`Replaced plans by an Octane import: ${e.files}`,
+			uftRead: (e: { repository: string; commit: string }) =>
+				`Read UFT tests from Git: ${e.repository} ${e.commit}`,
+			uftImported: (e: { names: string }) => `Imported tests from UFT: ${e.names}`,
+			uftPlansReplaced: (e: { files: string }) => `Replaced plans by a UFT import: ${e.files}`,
+			processImported: (e: { name: string; model: string }) =>
+				`Imported a process from Signavio: ${e.name} (${e.model})`,
+			processRemoved: (e: { name: string; model: string }) =>
+				`Removed an imported process: ${e.name} (${e.model})`,
+			processPlanWritten: (e: { name: string; model: string; file: string; replaced: boolean }) =>
+				`${e.replaced ? 'Replaced a plan by one written from a Signavio process' : 'Wrote a plan from a Signavio process'}: ${e.name} (${e.model}): ${e.file}`,
+			planCorrected: (e: { name: string }) => `Corrected a plan: ${e.name}`,
+			plannerStarted: (e: { flow: string }) => `Started the planner: ${e.flow}`,
+			generatorStarted: (e: { flow: string }) =>
+				`Started the generator on a plan they read: ${e.flow}`,
+			sessionStopped: (e: { who: 'planner' | 'generator'; id: string }) =>
+				`Stopped the ${e.who}: ${e.id}`,
+			generatedRan: (e: { id: string; files: string }) =>
+				`Read and ran tests of the generator: ${e.id} ${e.files}`,
+			generatedKept: (e: { id: string }) => `Read and kept tests of the generator: ${e.id}`,
+			generatedDiscarded: (e: { id: string }) => `Discarded tests of the generator: ${e.id}`,
+			reviewAsked: (e: { runId: string; testId: string }) =>
+				`Asked for a review of AI-written tests: ${e.runId} ${e.testId}`,
+			healerStarted: (e: { runId: string; testId: string }) =>
+				`Started the healer: ${e.runId} ${e.testId}`,
+			healerStopped: (e: { runId: string; testId: string }) =>
+				`Stopped the healer: ${e.runId} ${e.testId}`,
+			repairRan: (e: { runId: string; testId: string }) =>
+				`Read and ran a repair of the healer: ${e.runId} ${e.testId}`,
+			repairDiscarded: (e: { runId: string; testId: string }) =>
+				`Discarded a repair of the healer: ${e.runId} ${e.testId}`,
+			aiChecked: (e: { ok: boolean }) =>
+				`Checked the AI connection: ${e.ok ? 'answered' : 'failed'}`,
+			aiSwitched: (e: { who: AiSwitch; on: boolean; stopped: boolean }) =>
+				`Turned the ${e.who} ${e.on ? 'on' : 'off'}${e.stopped ? ': and stopped its session' : ''}`,
+			settingChanged: (e: { name: string }) => `Changed a setting: ${e.name}`,
+			settingRemoved: (e: { name: string }) => `Removed a setting: ${e.name}`,
+			recordingStarted: (e: { file: string }) => `Started a recording: ${e.file}`,
+			recordingStopped: (e: { file?: string }) =>
+				`Stopped a recording${e.file ? `: ${e.file}` : ''}`
+		},
+		/** Why a recording cannot start (recorder.ts). */
+		recorder: {
+			noSystem: (folder: string) => `No system in systems.json records into tests/${folder}.`,
+			running: 'A recording is already running.',
+			giveName: 'Give the flow a name.',
+			invalidName: 'Invalid file name.',
+			exists: (file: string) => `${file} already exists.`,
+			noUrl: (urlVar: string) =>
+				`No URL given and ${urlVar} is not set (Settings page or sap-tests/.env).`,
+			notWebAddress: 'The start URL must start with https:// or http://.',
+			credentialsMissing: (user: string, password: string) =>
+				`${user} / ${password} missing (Settings page or sap-tests/.env).`,
+			sameHost: (title: string, urlVar: string) =>
+				`The recorder logs in with the stored credentials of ${title}, so the start URL must be on the same host as ${urlVar}.`,
+			httpsOnly: (title: string) =>
+				`The recorder logs in with the stored credentials of ${title}, so the start URL must start with https:// (http:// only on this computer).`,
+			ownAddressUnset: (urlVar: string, title: string) =>
+				`${urlVar} is not set, and only an admin can record on an address that is not ${title}'s own.`,
+			ownAddressOnly: (urlVar: string) =>
+				`Only an admin can record on another address: the start URL must be on the same host as ${urlVar}.`,
+			ui5Missing: (dir: string) => `The UI5 recorder is missing in ${dir}/sap-plugin.`,
+			playwrightMissing: (dir: string) =>
+				`Playwright is not installed in ${dir}. Run "bun run setup" in the repo root.`,
+			webguiMissing: (dir: string) =>
+				`The WebGUI recorder (Playwright-SAP) is not installed in ${dir}. Run "bun run setup" in the repo root.`
 		}
 	},
 

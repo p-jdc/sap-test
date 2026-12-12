@@ -19,7 +19,7 @@ import { z } from 'zod';
 import { startHostProxy, type HostProxy } from './agent-proxy.js';
 import { readTestEnv, runSettings } from './env-file.js';
 import {
-	describeTool,
+	toolCallOf,
 	parseAgentFile,
 	TEST_CODE_TOOLS,
 	type AgentFile,
@@ -57,6 +57,14 @@ import { redactor } from './redact.js';
 import { signReviewed } from './review-sign.js';
 import { parseSpec } from './spec-parser.js';
 import { testSteps } from './specs.js';
+import {
+	sessionLinesSchema,
+	sessionLineText,
+	sessionProblemOptional,
+	sessionProblemText,
+	type SessionLine,
+	type SessionProblem
+} from '#lib/shared/session-line.js';
 import { findTest, stepChangeText, stepChanges } from '#lib/shared/step-changes.js';
 import type { Boundary } from './run-boundary.js';
 import { activeRunId, getLiveState } from './runner.js';
@@ -259,8 +267,10 @@ const stateSchema = z.object({
 	startedAt: z.string(),
 	finishedAt: z.string().optional(),
 	activity: z.array(z.string()),
+	lines: sessionLinesSchema,
 	report: z.string().optional(),
 	error: z.string().optional(),
+	problem: sessionProblemOptional,
 	changes: z.array(z.object({ file: z.string(), diff: z.string() })),
 	discarded: z.boolean().optional(),
 	discardKept: z.array(z.string()).optional(),
@@ -281,6 +291,22 @@ function readJson<S extends z.ZodType>(path: string, schema: S): z.infer<S> | nu
 }
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/**
+ * Why a session ended, when the app can say it in its own words: undefined for a report, and for
+ * an error whose text came from the AI provider or the SDK.
+ */
+export function endProblem(
+	message: Extract<SDKMessage, { type: 'result' }>,
+	limits: { budget: number; setting: string; maxTurns: number }
+): SessionProblem | undefined {
+	if (message.subtype === 'success')
+		return message.is_error && !message.result ? { kind: 'providerError' } : undefined;
+	if (message.subtype === 'error_max_budget_usd')
+		return { kind: 'budget', usd: limits.budget, setting: limits.setting };
+	if (message.subtype === 'error_max_turns') return { kind: 'turns', max: limits.maxTurns };
+	return message.errors.length === 0 ? { kind: 'stoppedWithError' } : undefined;
+}
 
 /** What the healer did or is doing for one test of a run, or null if it was never asked. */
 export function healingState(runId: string, testId: string): HealerState | null {
@@ -314,7 +340,8 @@ function storedState(runId: string, testId: string): HealerState | null {
 		return {
 			...state,
 			status: 'stopped',
-			error: 'The app stopped.',
+			error: sessionProblemText({ kind: 'appStopped' }, 'healer'),
+			problem: { kind: 'appStopped' },
 			changes: inTests.length > 0 ? changesOf(new Map(inTests)) : state.changes
 		};
 	}
@@ -729,25 +756,21 @@ export async function startHealing(
 	setHealingRun(runId);
 	save(state);
 
-	const note = (line: string) => {
-		state.activity.push(redact(line));
-		if (state.activity.length > ACTIVITY_TAIL)
+	// In English, and as data for the page to word in the reader's language.
+	const lines: SessionLine[] = [];
+	state.lines = lines;
+	const note = (line: SessionLine) => {
+		state.activity.push(redact(sessionLineText(line)));
+		lines.push(redact(line));
+		if (state.activity.length > ACTIVITY_TAIL) {
 			state.activity.splice(0, state.activity.length - ACTIVITY_TAIL);
+			lines.splice(0, lines.length - ACTIVITY_TAIL);
+		}
 	};
 	// First, what the session can reach: a person sees it before the healer has done anything.
-	note(
-		hosts.length > 0
-			? `The test's browser reaches only: ${hosts.join(', ')}`
-			: "The test's browser reaches no host: the test names no address and starts signed in to no system."
-	);
-	if (proxy.internal.length > 0)
-		note(
-			`Not reachable in this session, as addresses on the app's server or in its network: ${proxy.internal.join(', ')}`
-		);
-	if (proxy.unresolved.length > 0)
-		note(
-			`Not reachable in this session, as this computer finds no address: ${proxy.unresolved.join(', ')}`
-		);
+	note({ kind: 'reaches', hosts });
+	if (proxy.internal.length > 0) note({ kind: 'internalHosts', hosts: proxy.internal });
+	if (proxy.unresolved.length > 0) note({ kind: 'unresolvedHosts', hosts: proxy.unresolved });
 
 	// Every tool call passes here, also the ones the agent file allows: reading stays inside the
 	// test code, changes inside the tests and helpers (healer-rules.ts).
@@ -774,7 +797,11 @@ export async function startHealing(
 			}
 		);
 		if (!decision.allow) {
-			note(`Not allowed: ${describeTool(input.tool_name, args, APP_ROOT)} (${decision.reason})`);
+			note({
+				kind: 'notAllowed',
+				...toolCallOf(input.tool_name, args, APP_ROOT),
+				reason: decision.reason
+			});
 			return Promise.resolve({
 				hookSpecificOutput: {
 					hookEventName: 'PreToolUse',
@@ -790,7 +817,11 @@ export async function startHealing(
 			const known = originals.get(decision.writes);
 			const weakens = weakensTest(input.tool_name, args, known ? known.before : current, current);
 			if (weakens) {
-				note(`Not allowed: ${describeTool(input.tool_name, args, APP_ROOT)} (it ${weakens.why})`);
+				note({
+					kind: 'notAllowed',
+					...toolCallOf(input.tool_name, args, APP_ROOT),
+					reason: `it ${weakens.why}`
+				});
 				return Promise.resolve({
 					hookSpecificOutput: {
 						hookEventName: 'PreToolUse',
@@ -816,7 +847,7 @@ export async function startHealing(
 				save(state, originals);
 			} catch (e) {
 				const reason = `The change could not be recorded, so it is not made: ${errorText(e)}`;
-				note(`Not allowed: ${describeTool(input.tool_name, args, APP_ROOT)} (${reason})`);
+				note({ kind: 'notAllowed', ...toolCallOf(input.tool_name, args, APP_ROOT), reason });
 				return Promise.resolve({
 					hookSpecificOutput: {
 						hookEventName: 'PreToolUse',
@@ -843,7 +874,7 @@ export async function startHealing(
 			state.changes = redact(changesOf(originals));
 			save(state, originals);
 		} catch (e) {
-			note(`The diff could not be saved: ${errorText(e)}`);
+			note({ kind: 'diffNotSaved', error: errorText(e) });
 		}
 	};
 	const afterFailure: HookCallback = (input) => {
@@ -936,27 +967,27 @@ export async function startHealing(
 
 	function onMessage(message: SDKMessage) {
 		if (message.type === 'assistant' && message.parent_tool_use_id === null) {
-			if (message.error) note(`The model call failed: ${message.error}`);
+			if (message.error) note({ kind: 'modelFailed', error: message.error });
 			for (const block of message.message.content) {
 				if (block.type === 'tool_use') {
-					note(describeTool(block.name, toolInput(block.input), APP_ROOT));
+					note({ kind: 'tool', ...toolCallOf(block.name, toolInput(block.input), APP_ROOT) });
 				}
 			}
 		} else if (message.type === 'result') {
 			state.costUsd = message.total_cost_usd;
 			// A turn that ended on an API error (credentials, quota, a missing deployment) is a
 			// 'success' with is_error: its text is the error, not a report.
-			if (message.subtype === 'success' && message.is_error)
-				state.error = redact(message.result || 'The AI provider answered with an error.');
-			else if (message.subtype === 'success') state.report = redact(message.result);
-			else
-				state.error = redact(
-					message.subtype === 'error_max_budget_usd'
-						? `Stopped at the budget of $${budget} (TEST_APP_HEALER_BUDGET_USD).`
-						: message.subtype === 'error_max_turns'
-							? `Stopped after ${MAX_TURNS} turns.`
-							: message.errors.join('\n') || 'The healer stopped with an error.'
-				);
+			const ended = endProblem(message, {
+				budget,
+				setting: 'TEST_APP_HEALER_BUDGET_USD',
+				maxTurns: MAX_TURNS
+			});
+			if (ended) {
+				state.problem = ended;
+				state.error = redact(sessionProblemText(ended, 'healer'));
+			} else if (message.subtype !== 'success') state.error = redact(message.errors.join('\n'));
+			else if (message.is_error) state.error = redact(message.result);
+			else state.report = redact(message.result);
 		}
 	}
 

@@ -50,7 +50,7 @@ export const nameRun = command(
 	}),
 	async ({ id, ...label }) => {
 		if (!labelRun(id, label)) error(404, texts(requestLang()).server.commands.resultGone);
-		await recordActivity('Named a run', id);
+		await recordActivity({ key: 'runNamed', id });
 		await getRuns().refresh();
 		await getRun(id).refresh();
 	}
@@ -126,14 +126,14 @@ export const startTestRun = command(
 		const headed = showsBrowser(input.headed, authMode() !== 'off');
 		const result = await startRun({ ...input, headed }, () => runGate());
 		if (!result.ok) error(409, result.error);
-		await recordActivity(
-			'Started a run',
-			chosen
-				? `${chosen.about}: ${chosen.files.length} tests`
+		await recordActivity({
+			key: 'runStarted',
+			...(chosen
+				? { about: chosen.about, tests: chosen.files.length }
 				: input.files?.length
-					? input.files.join(', ').slice(0, 300)
-					: 'all tests'
-		);
+					? { files: input.files.join(', ').slice(0, 300) }
+					: {})
+		});
 		await getRuns().refresh();
 		return { id: result.id };
 	}
@@ -141,6 +141,6 @@ export const startTestRun = command(
 
 export const stopTestRun = command(runId, async (id) => {
 	const stopped = stopRun(id);
-	if (stopped) await recordActivity('Stopped a run', id);
+	if (stopped) await recordActivity({ key: 'runStopped', id });
 	return { stopped };
 });

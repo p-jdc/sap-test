@@ -63,7 +63,9 @@ test('TEST_APP_RECOVERY=force logs the recovery link all the same', async () => 
 	vi.stubEnv('TEST_APP_RECOVERY', 'force');
 	const { store } = await start();
 	expect(console.log).toHaveBeenCalledWith(expect.stringContaining('/signin#recover='));
-	expect(store.activity().map((a) => a.action)).toContain('Recovery link opened');
+	expect(store.activity().map((a) => a.what)).toContainEqual(
+		expect.stringMatching(/^Recovery link opened: valid until /)
+	);
 });
 
 test('TEST_APP_RECOVERY=on works when the only admin is blocked', async () => {

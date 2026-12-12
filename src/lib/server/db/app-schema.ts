@@ -18,8 +18,11 @@ export const appActivity = sqliteTable('app_activity', {
 	at: integer('at', { mode: 'timestamp_ms' }).notNull(),
 	userId: text('user_id'),
 	userName: text('user_name'),
+	/** In English: what an older version of the app shows, and what a row from before `event` holds. */
 	action: text('action').notNull(),
-	detail: text('detail')
+	detail: text('detail'),
+	/** The event as JSON (lib/shared/activity.ts), which the list words in the reader's language. */
+	event: text('event')
 });
 
 /**

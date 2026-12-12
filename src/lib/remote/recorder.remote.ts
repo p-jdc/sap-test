@@ -37,7 +37,7 @@ export const startRecorder = command(
 			...(user ? { by: { id: user.id, name: user.name } } : {})
 		});
 		if (!result.ok) error(result.refused ? 403 : 400, result.error);
-		await recordActivity('Started a recording', result.file);
+		await recordActivity({ key: 'recordingStarted', file: result.file });
 		await getRecorder().refresh();
 		return { file: result.file };
 	}
@@ -48,6 +48,7 @@ export const stopRecorder = command(async () => {
 	if (!mayStopRecording(currentUser()))
 		error(403, texts(requestLang()).server.commands.onlyStarter(startedBy));
 	stopRecording();
-	if (status === 'recording') await recordActivity('Stopped a recording', file);
+	if (status === 'recording')
+		await recordActivity({ key: 'recordingStopped', ...(file ? { file } : {}) });
 	await getRecorder().refresh();
 });

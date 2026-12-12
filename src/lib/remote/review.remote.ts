@@ -53,7 +53,7 @@ export const askForReview = command(
 			);
 		}
 		if (!asked) error(409, texts(requestLang()).server.commands.nothingWaiting);
-		await recordActivity('Asked for a review of AI-written tests', `${runId} ${testId}`);
+		await recordActivity({ key: 'reviewAsked', runId, testId });
 		await getOpenReviews().refresh();
 	}
 );

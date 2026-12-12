@@ -17,7 +17,7 @@ export const getAiStatus = query(() => aiStatus());
 export const checkAiConnection = command(async () => {
 	requireAdmin();
 	const result = await checkAi();
-	await recordActivity('Checked the AI connection', result.ok ? 'answered' : 'failed');
+	await recordActivity({ key: 'aiChecked', ok: result.ok });
 	return result;
 });
 
@@ -51,10 +51,7 @@ export const switchAi = command(
 			const healing = activeHealing();
 			stopped = healing !== null && stopHealing(healing.runId, healing.testId);
 		}
-		await recordActivity(
-			`Turned the ${name} ${on ? 'on' : 'off'}`,
-			stopped ? 'and stopped its session' : undefined
-		);
+		await recordActivity({ key: 'aiSwitched', who: name, on, stopped });
 		await Promise.all([getAiSwitches().refresh(), getPlanner().refresh(), getHealer().refresh()]);
 	}
 );

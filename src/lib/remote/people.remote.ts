@@ -85,7 +85,7 @@ export const getPeople = query(async () => {
 export const getActivity = query(async () => {
 	requireAdmin();
 	if (authMode() === 'off') return [];
-	return (await signedIn()).store.activity();
+	return (await signedIn()).store.activity(requestLang());
 });
 
 /** The invite links that still work. */
@@ -108,7 +108,7 @@ export const createInvite = command(
 		if (refused) error(403, refused);
 		const me = currentUser() ?? null;
 		const invite = store.createInvite(name, role, me?.id ?? null);
-		store.record(me, 'Invited', `${name} as ${role}`);
+		store.record(me, { key: 'invited', name, role });
 		await Promise.all([getInvites().refresh(), getActivity().refresh()]);
 		return invite;
 	}
@@ -126,7 +126,11 @@ export const revokeInvite = command(
 			await getInvites().refresh();
 			error(404, texts(requestLang()).server.auth.inviteGone);
 		}
-		store.record(currentUser() ?? null, 'Revoked invite', `${invite.name} as ${invite.role}`);
+		store.record(currentUser() ?? null, {
+			key: 'inviteRevoked',
+			name: invite.name,
+			role: invite.role
+		});
 		await Promise.all([getInvites().refresh(), getActivity().refresh()]);
 	}
 );
@@ -143,15 +147,14 @@ function personNamed(people: { id: string; name: string }[], id: string): string
  * Notes the change. With `invitesOf`, also ends the unused invites that person made: someone who
  * is removed, blocked or no admin any more must not come back through a link they kept.
  */
-async function changed(action: string, name: string, invitesOf?: string) {
+async function changed(
+	change: 'madeAdmin' | 'madeMember' | 'blocked' | 'unblocked' | 'removed',
+	name: string,
+	invitesOf?: string
+) {
 	const { store } = await signedIn();
 	const revoked = invitesOf ? store.revokeInvitesBy(invitesOf) : 0;
-	const invites = revoked === 1 ? '1 unused invite' : `${revoked} unused invites`;
-	store.record(
-		currentUser() ?? null,
-		action,
-		revoked ? `${name}; ${invites} of theirs revoked` : name
-	);
+	store.record(currentUser() ?? null, { key: 'personChanged', change, name, revoked });
 	await Promise.all([getPeople().refresh(), getInvites().refresh(), getActivity().refresh()]);
 }
 
@@ -165,7 +168,7 @@ export const setPersonRole = command(
 			adminCall(() => auth.api.setRole({ body: { userId: id, role }, ...asMe() }))
 		);
 		await changed(
-			role === 'admin' ? 'Made admin' : 'Made member',
+			role === 'admin' ? 'madeAdmin' : 'madeMember',
 			name,
 			role === 'admin' ? undefined : id
 		);
@@ -186,7 +189,7 @@ export const blockPerson = command(
 					: auth.api.unbanUser({ body: { userId: id }, ...asMe() })
 			)
 		);
-		await changed(blocked ? 'Blocked' : 'Unblocked', name, blocked ? id : undefined);
+		await changed(blocked ? 'blocked' : 'unblocked', name, blocked ? id : undefined);
 	}
 );
 
@@ -197,5 +200,5 @@ export const removePerson = command(target, async ({ id }) => {
 	const name = personNamed(store.people(), id);
 	// Their sessions and passkeys go with them (the schema deletes them in cascade).
 	await inTurn(() => adminCall(() => auth.api.removeUser({ body: { userId: id }, ...asMe() })));
-	await changed('Removed', name, id);
+	await changed('removed', name, id);
 });

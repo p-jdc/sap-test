@@ -113,10 +113,11 @@ export const fetchUftRepository = command(() =>
 				`Git is not set up yet: set ${missing.join(', ')} on the Settings page.`
 			);
 		const result = await fetchRepository(config);
-		await recordActivity(
-			'Read UFT tests from Git',
-			`${describeRepository(config)} ${result.commit.slice(0, 10)}`
-		);
+		await recordActivity({
+			key: 'uftRead',
+			repository: describeRepository(config),
+			commit: result.commit.slice(0, 10)
+		});
 		return result;
 	})
 );
@@ -154,10 +155,10 @@ export const importUft = command(
 				{ paths: [...new Set(input.paths)], replacePlans: input.replacePlans, folders },
 				found.origin
 			);
-			await recordActivity('Imported tests from UFT', results.map((r) => r.name).join(', '));
+			await recordActivity({ key: 'uftImported', names: results.map((r) => r.name).join(', ') });
 			const replaced = results.filter((r) => r.plan.outcome === 'replaced').map((r) => r.plan.file);
 			if (replaced.length > 0)
-				await recordActivity('Replaced plans by a UFT import', replaced.join(', '));
+				await recordActivity({ key: 'uftPlansReplaced', files: replaced.join(', ') });
 			await getSpecs().refresh();
 			await scanUft(input.source).refresh();
 			return results;
