@@ -1,44 +1,80 @@
 import { defineConfig } from '@playwright/test';
-import { createServer } from 'node:net';
+import { connect, createServer } from 'node:net';
 
 // The app's own end-to-end tests (not the SAP suite in sap-tests/). They build and preview the
 // app, then drive it like a user, including a real run of the offline _demo tests.
 const executablePath = process.env.CHROMIUM_PATH || undefined;
 
-/** Whether nothing listens on the port, on the addresses "localhost" stands for. */
-async function free(port: number): Promise<boolean> {
+/** Whether something answers on the port, on one of the addresses "localhost" stands for. */
+async function taken(port: number): Promise<boolean> {
+	// By connecting, as Playwright checks it: a test bind to 127.0.0.1 succeeds on macOS while another
+	// program listens on the port on all addresses.
 	const tries = ['127.0.0.1', '::1'].map(
 		(host) =>
 			new Promise<boolean>((done) => {
-				const probe = createServer();
-				// A computer without one of the two address families does not make the port taken.
-				probe.once('error', (e: NodeJS.ErrnoException) => {
-					done(e.code !== 'EADDRINUSE');
+				const probe = connect({ port, host });
+				const end = (answer: boolean) => {
+					probe.destroy();
+					done(answer);
+				};
+				probe.setTimeout(1000, () => {
+					end(false);
 				});
-				probe.listen(port, host, () => {
-					probe.close(() => {
-						done(true);
-					});
+				probe.once('connect', () => {
+					end(true);
+				});
+				probe.once('error', () => {
+					end(false);
 				});
 			})
 	);
-	return (await Promise.all(tries)).every(Boolean);
+	return (await Promise.all(tries)).some(Boolean);
+}
+
+/** How far above a pair's first port its reservation lies: 4180 is held on 14180. */
+const RESERVATION = 10_000;
+
+/**
+ * Reserves a pair of ports for this run and says whether it got them. The servers bind their ports
+ * late, the first after the build and the second after the first answers, and a run of another
+ * checkout that starts meanwhile would find the pair free and end up testing this run's server. So
+ * the run listens on a port that stands for the pair for as long as it lives. The system gives a
+ * port to one process only and takes it back when that process ends, however it ends.
+ */
+function reserve(first: number): Promise<boolean> {
+	return new Promise((done) => {
+		const held = createServer();
+		held.once('error', () => {
+			done(false);
+		});
+		held.listen(first + RESERVATION, '127.0.0.1', () => {
+			// Held until the run ends, without keeping it alive.
+			held.unref();
+			done(true);
+		});
+	});
 }
 
 /**
- * The port of the first preview server; the second takes the next one. 4180, or E2E_PORT when set.
- * When 4180 or 4181 is taken, as by the e2e tests of another checkout, the next free pair above
- * is used instead, so that two checkouts can run their e2e tests at the same time. With
- * PW_REUSE_SERVER the port is taken as it is: there the server is meant to be running.
+ * The port of the first preview server; the second takes the next one. 4180, or the next pair above
+ * that no run of another checkout has reserved and nothing listens on, so that two checkouts can run
+ * their e2e tests at the same time. E2E_PORT names the first port by hand, and with PW_REUSE_SERVER
+ * the servers are meant to be running: both take the port as it is, without a reservation.
  */
 async function firstPort(): Promise<number> {
-	const wanted = Number(process.env.E2E_PORT ?? 4180);
-	if (process.env.E2E_PORT || process.env.PW_REUSE_SERVER) return wanted;
+	const given = process.env.E2E_PORT || undefined;
+	const wanted = Number(given ?? 4180);
+	if (!Number.isInteger(wanted) || wanted < 1024 || wanted > 65_534 - RESERVATION)
+		throw new Error(
+			`E2E_PORT is "${given}": it must be a port number from 1024 to ${65_534 - RESERVATION}.`
+		);
+	if (given || process.env.PW_REUSE_SERVER) return wanted;
 	for (let port = wanted; port < wanted + 100; port += 2)
-		// One pair after the other: the first free one is taken.
+		// One pair after the other: the first one that is free is taken. Reserved first, so that of two
+		// runs starting together only one goes on to look at the pair.
 		// oxlint-disable-next-line no-await-in-loop
-		if ((await free(port)) && (await free(port + 1))) return port;
-	return wanted;
+		if ((await reserve(port)) && !(await taken(port)) && !(await taken(port + 1))) return port;
+	throw new Error(`No free pair of ports for the e2e servers from ${wanted} to ${wanted + 99}.`);
 }
 
 const port = await firstPort();
