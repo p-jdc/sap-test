@@ -113,6 +113,14 @@ async function firstPort(): Promise<number> {
 			`E2E_PORT is "${given}": it must be a port number from 1024 to ${65_534 - RESERVATION}.`
 		);
 	if (given || process.env.PW_REUSE_SERVER) return wanted;
+	// A load of this file after the first has the first one's choice in its environment. The workers
+	// of a run, which are other processes, take it. So does a run itself, should it load the file
+	// again: it holds the reservation. A process that reserves nothing (a test server, which lives
+	// long and loads the file for every run it starts) looks again, since the pair it found last
+	// time may be another checkout's by now.
+	const chosen = Number(process.env.E2E_PORT_CHOSEN);
+	const byThisProcess = process.env.E2E_PORT_CHOSEN_BY === String(process.pid);
+	if (chosen && (RUNS_TESTS || !byThisProcess)) return chosen;
 	const pairs = Array.from({ length: 50 }, (_, n) => wanted + 2 * n);
 	if (RUNS_TESTS) {
 		// Every pair is asked, not only the ones this run would come by: the other run of this checkout
@@ -148,7 +156,11 @@ async function firstPort(): Promise<number> {
 
 const port = await firstPort();
 // The workers load this file again and the tests read it: all of them get the port found here.
-process.env.E2E_PORT = String(port);
+// Not in E2E_PORT, which stays what the user gave.
+if (process.env.E2E_PORT_CHOSEN !== String(port)) {
+	process.env.E2E_PORT_CHOSEN = String(port);
+	process.env.E2E_PORT_CHOSEN_BY = String(process.pid);
+}
 
 export default defineConfig({
 	testDir: 'tests',
