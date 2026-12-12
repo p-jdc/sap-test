@@ -215,14 +215,15 @@ test('b', async ({ page }) => {
 	});
 });
 
+const visibleSpec = (subject: string) =>
+	`test('a', async ({ page }) => {\n\tawait expect(${subject}).toBeVisible();\n});\n`;
+
 describe('a locateUI5 locator, which sap-plugin no longer has', () => {
 	it('may be replaced by getByRoleUI5 in an assertion', () => {
-		const spec = (subject: string) =>
-			`test('a', async ({ page }) => {\n\tawait expect(${subject}).toBeVisible();\n});\n`;
 		expect(
 			lostAssertions(
-				spec("page.locateUI5('//ToolPage//SideNavigation')"),
-				spec("page.getByRoleUI5('SideNavigation')")
+				visibleSpec("page.locateUI5('//ToolPage//SideNavigation')"),
+				visibleSpec("page.getByRoleUI5('SideNavigation')")
 			)
 		).toEqual([]);
 	});

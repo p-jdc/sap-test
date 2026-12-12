@@ -511,7 +511,12 @@ function collectStatements(ctx: Ctx, statements: readonly ts.Statement[], out: F
 		else if (ts.isVariableStatement(stmt)) {
 			const declaration = stmt.declarationList.declarations[0];
 			expr = declaration?.initializer;
-			if (expr && ts.isIdentifier(declaration.name) && usesLocateUI5(expr, ctx.locateUI5Names))
+			if (
+				declaration &&
+				expr &&
+				ts.isIdentifier(declaration.name) &&
+				usesLocateUI5(expr, ctx.locateUI5Names)
+			)
 				ctx.locateUI5Names.add(declaration.name.text);
 		} else if (isControlFlow(stmt)) {
 			// Control flow inside a test is rare in recordings; show it as one opaque node. Its steps

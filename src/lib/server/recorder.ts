@@ -599,7 +599,9 @@ export function withoutLocateUI5(source: string): string {
 		) {
 			statements.set(lineOf(statement.getStart(sf)), lineOf(statement.getEnd()));
 		}
-		ts.forEachChild(node, (child) => visit(child, statement));
+		ts.forEachChild(node, (child) => {
+			visit(child, statement);
+		});
 	};
 	visit(sf);
 	const lines = source.split('\n');
