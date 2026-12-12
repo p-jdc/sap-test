@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { WAIT_LIMIT_MS, waitLimit } from './wait-limit.js';
+import { EVALUATE_LIMIT_MS, WAIT_LIMIT_MS, waitLimit } from './wait-limit.js';
 
 const wait = (id: number, args: object) =>
 	JSON.stringify({
@@ -7,6 +7,13 @@ const wait = (id: number, args: object) =>
 		id,
 		method: 'tools/call',
 		params: { name: 'browser_wait_for', arguments: args }
+	});
+const script = (id: number, fn: string) =>
+	JSON.stringify({
+		jsonrpc: '2.0',
+		id,
+		method: 'tools/call',
+		params: { name: 'browser_evaluate', arguments: { intent: 'read', function: fn } }
 	});
 const request = (id: number) => JSON.stringify({ jsonrpc: '2.0', id, method: 'roots/list' });
 const result = (id: number) => JSON.stringify({ jsonrpc: '2.0', id, result: { content: [] } });
@@ -94,5 +101,44 @@ describe('the time limit for a wait for a text', () => {
 		vi.advanceTimersByTime(WAIT_LIMIT_MS);
 		expect(sent.join('')).toContain('Loading');
 		expect(sent.join('')).toContain('Savd');
+	});
+});
+
+describe('the time limit for a script in the page', () => {
+	const sent: string[] = [];
+	beforeEach(() => {
+		vi.useFakeTimers();
+		sent.length = 0;
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+	const guard = () =>
+		waitLimit((line) => {
+			sent.push(line);
+		});
+
+	test('a script the server does not answer gets an error answer, and the late answer is dropped', () => {
+		const limit = guard();
+		limit.fromClient(script(5, '() => new Promise(() => {})'));
+		vi.advanceTimersByTime(EVALUATE_LIMIT_MS - 1);
+		expect(sent).toEqual([]);
+		vi.advanceTimersByTime(1);
+		expect(sent).toHaveLength(1);
+		const answer = sent.join('');
+		expect(JSON.parse(answer)).toMatchObject({ id: 5, result: { isError: true } });
+		expect(answer).toContain('did not end within 30 seconds');
+		// The healer has no browser_wait_for (its agent file): the answer names only what all have.
+		expect(answer).toContain('browser_snapshot');
+		expect(answer).not.toContain('browser_wait_for');
+		expect(limit.fromServer(result(5))).toBe(false);
+	});
+
+	test('a script that ends in time is answered by the server alone', () => {
+		const limit = guard();
+		limit.fromClient(script(6, '() => 1 + 1'));
+		expect(limit.fromServer(result(6))).toBe(true);
+		vi.advanceTimersByTime(EVALUATE_LIMIT_MS * 10);
+		expect(sent).toEqual([]);
 	});
 });
