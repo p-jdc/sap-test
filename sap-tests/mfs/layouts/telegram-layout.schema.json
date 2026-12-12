@@ -1,0 +1,368 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"type": "object",
+	"properties": {
+		"$schema": {
+			"type": "string"
+		},
+		"interfaceType": {
+			"type": "string",
+			"minLength": 1
+		},
+		"description": {
+			"type": "string"
+		},
+		"fill": {
+			"type": "string",
+			"minLength": 1,
+			"maxLength": 1
+		},
+		"start": {
+			"type": "string",
+			"minLength": 1,
+			"maxLength": 1
+		},
+		"end": {
+			"type": "string",
+			"minLength": 1,
+			"maxLength": 1
+		},
+		"length": {
+			"type": "integer",
+			"exclusiveMinimum": 0,
+			"maximum": 9007199254740991
+		},
+		"header": {
+			"minItems": 1,
+			"type": "array",
+			"items": {
+				"type": "object",
+				"properties": {
+					"name": {
+						"type": "string",
+						"minLength": 1
+					},
+					"length": {
+						"type": "integer",
+						"exclusiveMinimum": 0,
+						"maximum": 9007199254740991
+					},
+					"type": {
+						"type": "string",
+						"enum": ["char", "numc"]
+					}
+				},
+				"required": ["name", "length"]
+			}
+		},
+		"telegrams": {
+			"type": "object",
+			"propertyNames": {
+				"type": "string"
+			},
+			"additionalProperties": {
+				"type": "array",
+				"items": {
+					"type": "object",
+					"properties": {
+						"name": {
+							"type": "string",
+							"minLength": 1
+						},
+						"length": {
+							"type": "integer",
+							"exclusiveMinimum": 0,
+							"maximum": 9007199254740991
+						},
+						"type": {
+							"type": "string",
+							"enum": ["char", "numc"]
+						}
+					},
+					"required": ["name", "length"]
+				}
+			}
+		},
+		"roles": {
+			"type": "object",
+			"properties": {
+				"senderField": {
+					"type": "string",
+					"minLength": 1
+				},
+				"receiverField": {
+					"type": "string",
+					"minLength": 1
+				},
+				"seqField": {
+					"type": "string",
+					"minLength": 1
+				},
+				"typeField": {
+					"type": "string",
+					"minLength": 1
+				},
+				"life": {
+					"type": "string",
+					"minLength": 1
+				}
+			},
+			"required": ["senderField", "receiverField", "seqField", "typeField", "life"],
+			"additionalProperties": false
+		},
+		"handshake": {
+			"oneOf": [
+				{
+					"type": "object",
+					"properties": {
+						"mode": {
+							"type": "string",
+							"const": "telegram"
+						},
+						"type": {
+							"type": "string",
+							"minLength": 1
+						},
+						"seqField": {
+							"type": "string",
+							"minLength": 1
+						}
+					},
+					"required": ["mode", "type", "seqField"],
+					"additionalProperties": false
+				},
+				{
+					"type": "object",
+					"properties": {
+						"mode": {
+							"type": "string",
+							"const": "echo"
+						},
+						"field": {
+							"type": "string",
+							"minLength": 1
+						},
+						"request": {
+							"type": "string",
+							"minLength": 1
+						},
+						"confirm": {
+							"type": "string",
+							"minLength": 1
+						},
+						"swapAddresses": {
+							"default": true,
+							"type": "boolean"
+						}
+					},
+					"required": ["mode", "field", "request", "confirm"],
+					"additionalProperties": false
+				}
+			]
+		},
+		"messages": {
+			"type": "object",
+			"properties": {
+				"task": {
+					"type": "object",
+					"properties": {
+						"type": {
+							"type": "string",
+							"minLength": 1
+						},
+						"fields": {
+							"type": "object",
+							"properties": {
+								"source": {
+									"type": "string",
+									"minLength": 1
+								},
+								"destination": {
+									"type": "string",
+									"minLength": 1
+								},
+								"hu": {
+									"type": "string",
+									"minLength": 1
+								},
+								"task": {
+									"type": "string",
+									"minLength": 1
+								}
+							},
+							"required": ["source", "destination"],
+							"additionalProperties": false
+						},
+						"codes": {
+							"type": "object",
+							"properties": {},
+							"additionalProperties": false
+						}
+					},
+					"required": ["type", "fields", "codes"],
+					"additionalProperties": false
+				},
+				"confirmation": {
+					"type": "object",
+					"properties": {
+						"type": {
+							"type": "string",
+							"minLength": 1
+						},
+						"fields": {
+							"type": "object",
+							"properties": {
+								"result": {
+									"type": "string",
+									"minLength": 1
+								},
+								"source": {
+									"type": "string",
+									"minLength": 1
+								},
+								"destination": {
+									"type": "string",
+									"minLength": 1
+								},
+								"hu": {
+									"type": "string",
+									"minLength": 1
+								},
+								"task": {
+									"type": "string",
+									"minLength": 1
+								}
+							},
+							"required": ["result"],
+							"additionalProperties": false
+						},
+						"codes": {
+							"type": "object",
+							"properties": {
+								"ok": {
+									"type": "string"
+								},
+								"error": {
+									"type": "string"
+								},
+								"noRoute": {
+									"type": "string"
+								},
+								"wrongPlc": {
+									"type": "string"
+								},
+								"noHu": {
+									"type": "string"
+								},
+								"occupied": {
+									"type": "string"
+								}
+							},
+							"required": ["ok", "error"],
+							"additionalProperties": false
+						}
+					},
+					"required": ["type", "fields", "codes"],
+					"additionalProperties": false
+				},
+				"scan": {
+					"type": "object",
+					"properties": {
+						"type": {
+							"type": "string",
+							"minLength": 1
+						},
+						"fields": {
+							"type": "object",
+							"properties": {
+								"point": {
+									"type": "string",
+									"minLength": 1
+								},
+								"hu": {
+									"type": "string",
+									"minLength": 1
+								},
+								"result": {
+									"type": "string",
+									"minLength": 1
+								}
+							},
+							"required": ["point", "hu", "result"],
+							"additionalProperties": false
+						},
+						"codes": {
+							"type": "object",
+							"properties": {
+								"ok": {
+									"type": "string"
+								},
+								"error": {
+									"type": "string"
+								},
+								"noRead": {
+									"type": "string"
+								},
+								"contour": {
+									"type": "string"
+								},
+								"overweight": {
+									"type": "string"
+								}
+							},
+							"required": ["ok", "error"],
+							"additionalProperties": false
+						}
+					},
+					"required": ["type", "fields", "codes"],
+					"additionalProperties": false
+				},
+				"status": {
+					"type": "object",
+					"properties": {
+						"type": {
+							"type": "string",
+							"minLength": 1
+						},
+						"fields": {
+							"type": "object",
+							"properties": {
+								"device": {
+									"type": "string",
+									"minLength": 1
+								},
+								"status": {
+									"type": "string",
+									"minLength": 1
+								}
+							},
+							"required": ["device", "status"],
+							"additionalProperties": false
+						},
+						"codes": {
+							"type": "object",
+							"properties": {
+								"up": {
+									"type": "string"
+								},
+								"down": {
+									"type": "string"
+								}
+							},
+							"required": ["up", "down"],
+							"additionalProperties": false
+						}
+					},
+					"required": ["type", "fields", "codes"],
+					"additionalProperties": false
+				}
+			},
+			"required": ["task", "confirmation"],
+			"additionalProperties": false
+		}
+	},
+	"required": ["interfaceType", "fill", "header", "telegrams", "roles", "handshake", "messages"],
+	"additionalProperties": false,
+	"title": "Telegram layout of the Mock PLC",
+	"description": "One PLC interface type: fields, framing and what the telegrams mean. See sap-tests/mfs/README.md, \"Telegram layout\". `bun run mfs:check <file>` checks what this schema cannot."
+}
