@@ -8,6 +8,7 @@ import {
 	NewFaultRuleSchema,
 	PROBLEM_EVENTS,
 	telegramChoices,
+	troubleSummary,
 	WARNING_EVENTS
 } from './mfs.js';
 
@@ -131,6 +132,22 @@ describe('Mock PLC events', () => {
 		expect(
 			MfsEventSchema.parse({ n: 1, at: 0, text: 'x', kind: 'task-refused', plc: 'CONS' })
 		).toEqual({ n: 1, at: 0, text: 'x', kind: 'task-refused' });
+	});
+
+	test('the header counts problems and warnings from the last reset on', () => {
+		const given = { kind: 'telegram-given-up' };
+		const lost = { kind: 'ewm-disconnected' };
+		const fine = { kind: 'delivered' };
+		expect(troubleSummary([])).toBe('');
+		expect(troubleSummary([fine, given, lost, lost])).toBe(' · 1 problem, 2 warnings');
+		// A faulty run, then a reset: the clean run after it reports nothing.
+		expect(troubleSummary([given, given, lost, { kind: 'reset' }, fine])).toBe('');
+		expect(troubleSummary([given, { kind: 'reset' }, fine, lost])).toBe(
+			' · 1 warning since the last reset'
+		);
+		expect(troubleSummary([{ kind: 'reset' }, given, { kind: 'reset' }, given, given])).toBe(
+			' · 2 problems since the last reset'
+		);
 	});
 
 	test('every kind marked is one the Mock PLC reports', () => {

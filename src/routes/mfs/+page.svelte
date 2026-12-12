@@ -21,7 +21,7 @@
 		stopScenario,
 		watchMfsLive
 	} from '#lib/remote/mfs.remote.js';
-	import { eventTone, type MfsMode, type MfsTelegram } from '#lib/shared/mfs.js';
+	import { eventTone, troubleSummary, type MfsMode, type MfsTelegram } from '#lib/shared/mfs.js';
 
 	const setups = getMfsSetups();
 	const scenarioFiles = getMfsScenarios();
@@ -144,17 +144,7 @@
 			.toReversed()
 	);
 	const events = $derived((snap?.events ?? []).slice(-60).toReversed());
-	/** Counted over every event the page has, not only the ones shown: a problem can scroll out of the list. */
-	const eventSummary = $derived.by(() => {
-		const tones = (snap?.events ?? []).map((event) => eventTone(event));
-		const problems = tones.filter((tone) => tone === 'Negative').length;
-		const warnings = tones.filter((tone) => tone === 'Critical').length;
-		const counts = [
-			problems && `${problems} problem${problems === 1 ? '' : 's'}`,
-			warnings && `${warnings} warning${warnings === 1 ? '' : 's'}`
-		].filter(Boolean);
-		return counts.length > 0 ? `Newest first · ${counts.join(', ')}` : 'Newest first';
-	});
+	const eventSummary = $derived(`Newest first${troubleSummary(snap?.events ?? [])}`);
 	const time = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour12: false });
 	const content = (t: MfsTelegram) =>
 		Object.entries(t.fields)
