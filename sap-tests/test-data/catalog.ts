@@ -31,6 +31,12 @@ const materialInPlant = z.strictObject({
 	plant: required
 });
 
+/** A Fiori app, opened at one object by a launchpad intent with the object's key as a parameter. */
+const fioriApp = z.strictObject({
+	intent: required,
+	parameter: required
+});
+
 const entry = <S extends z.ZodType>(schema: S, description: string) => ({ schema, description });
 
 export const catalog = {
@@ -49,6 +55,10 @@ export const catalog = {
 	'material-no-stock': entry(
 		materialInPlant,
 		'A material with plant data in this plant but no unrestricted-use stock, so the availability check confirms nothing and goods issue fails.'
+	),
+	'fiori-draft-app-sales-order': entry(
+		fioriApp,
+		'A Fiori elements app with drafts for sales orders that the role "sales" may use (such as Manage Sales Orders - Version 2): its launchpad intent (semantic object-action, such as SalesOrder-manageV2) and the parameter that opens one sales order on its object page (such as SalesOrder).'
 	)
 };
 

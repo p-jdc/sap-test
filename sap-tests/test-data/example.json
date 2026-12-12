@@ -20,5 +20,9 @@
 	"material-no-stock": {
 		"material": "EXAMPLE-MAT-2",
 		"plant": "1010"
+	},
+	"fiori-draft-app-sales-order": {
+		"intent": "SalesOrder-exampleDrafts",
+		"parameter": "SalesOrder"
 	}
 }
