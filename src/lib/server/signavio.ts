@@ -156,10 +156,15 @@ function model(
 }
 
 /** The names of the folders a workspace starts with, where Signavio's answer carries none. */
-const ROOT_NAMES: Record<string, string> = {
-	public: 'Shared documents',
-	private: 'My documents'
-};
+/** The texts of the errors below, in the language of the person asking (request-lang.ts). */
+const say = () => texts(requestLang()).server.signavio;
+
+/** The name of a folder the workspace starts with, which Signavio leaves without one. */
+function rootName(type: string): string | undefined {
+	if (type === 'public') return say().sharedDocuments;
+	if (type === 'private') return say().myDocuments;
+	return undefined;
+}
 
 function folder(entry: Entry): SignavioFolder | undefined {
 	const id = idOf(entry.href, 'directory');
@@ -167,7 +172,7 @@ function folder(entry: Entry): SignavioFolder | undefined {
 	if (!id || !data.success || data.data.deleted) return undefined;
 	// The trash is a folder too: nothing in it is a process to test.
 	if (data.data.type === 'trash') return undefined;
-	const name = data.data.name?.trim() || ROOT_NAMES[data.data.type ?? ''] || id;
+	const name = data.data.name?.trim() || rootName(data.data.type ?? '') || id;
 	return { id, name };
 }
 
@@ -184,7 +189,7 @@ const MAX_ANSWER = 20_000_000;
  * request's time limit also ends the download) is reported as that, not as a wrong answer.
  */
 async function bodyText(response: Response, what: string): Promise<string> {
-	const tooLarge = () => new SignavioError(`${what}: the answer is larger than the app reads.`);
+	const tooLarge = () => new SignavioError(say().tooLarge(what));
 	if (Number(response.headers.get('content-length') ?? 0) > MAX_ANSWER) throw tooLarge();
 	if (!response.body) return '';
 	const decoder = new TextDecoder();
@@ -199,7 +204,7 @@ async function bodyText(response: Response, what: string): Promise<string> {
 	} catch (e) {
 		if (e instanceof SignavioError) throw e;
 		const reason = e instanceof Error ? e.message : String(e);
-		throw new SignavioError(`${what}: Signavio's answer did not arrive completely (${reason}).`);
+		throw new SignavioError(say().incomplete(what, reason));
 	}
 	parts.push(decoder.decode());
 	return parts.join('');
@@ -231,25 +236,12 @@ async function detail(response: Response, what: string): Promise<string> {
 	return said.slice(0, 300);
 }
 
-/** What to tell a person who signs in through their company's sign-in page, not with a password. */
-const SSO_HINT =
-	'Where the workspace signs people in through single sign-on, the API needs a technical user with the API Edition licence and its own Signavio password.';
-
 async function failure(response: Response, what: string): Promise<SignavioError> {
-	if (response.status === 401)
-		return new SignavioError(
-			`${what}: Signavio did not accept the user and password, or the session expired. ${SSO_HINT}`,
-			401
-		);
-	if (response.status === 403)
-		return new SignavioError(`${what}: the user has no access to this in Signavio (403).`, 403);
-	if (response.status === 404)
-		return new SignavioError(`${what}: Signavio does not know it (404).`, 404);
+	if (response.status === 401) return new SignavioError(say().refused(what), 401);
+	if (response.status === 403) return new SignavioError(say().noAccess(what), 403);
+	if (response.status === 404) return new SignavioError(say().unknown(what), 404);
 	const said = await detail(response, what);
-	return new SignavioError(
-		`${what}: Signavio answered ${response.status}${said ? `: ${said}` : ''}`,
-		response.status
-	);
+	return new SignavioError(say().answered(what, response.status, said), response.status);
 }
 
 /** A signed-in Signavio session. */
@@ -292,15 +284,12 @@ export class SignavioSession {
 			});
 		} catch (e) {
 			const reason = e instanceof Error ? e.message : String(e);
-			throw new SignavioError(`${what}: could not reach ${this.config.url} (${reason}).`);
+			throw new SignavioError(say().unreachable(what, this.config.url, reason));
 		}
 		this.keepCookies(response);
 		if (response.status >= 300 && response.status < 400) {
 			const target = URL.parse(response.headers.get('location') ?? '', this.config.url);
-			throw new SignavioError(
-				`${what}: Signavio sent the request on to ${target?.host ?? 'another page'}, as it does for a sign-in in the browser. ${SSO_HINT} Check the address in Settings as well: the workspace's host alone.`,
-				response.status
-			);
+			throw new SignavioError(say().redirected(what, target?.host), response.status);
 		}
 		if (!response.ok) throw await failure(response, what);
 		return response;
@@ -309,13 +298,12 @@ export class SignavioSession {
 	private async entries(path: string, what: string): Promise<Entry[]> {
 		const response = await this.send(path, what);
 		const parsed = Entries.safeParse(await bodyJson(response, what));
-		if (!parsed.success)
-			throw new SignavioError(`${what}: Signavio's answer is not a list of entries.`);
+		if (!parsed.success) throw new SignavioError(say().notEntries(what));
 		return parsed.data;
 	}
 
 	async signIn(): Promise<void> {
-		const what = 'Signing in to Signavio';
+		const what = say().signIn;
 		const response = await this.send('/p/login', what, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -329,15 +317,14 @@ export class SignavioSession {
 		const token = (await bodyText(response, what)).trim();
 		// A page instead of a token is the sign-in page of the browser.
 		if (!token || token.length > 4096 || /[\s<>]/.test(token))
-			throw new SignavioError(`${what}: the answer is not a session token. ${SSO_HINT}`);
-		if (!this.cookies.has('JSESSIONID'))
-			throw new SignavioError(`${what}: the answer carried no session cookie.`);
+			throw new SignavioError(say().notToken(what));
+		if (!this.cookies.has('JSESSIONID')) throw new SignavioError(say().noCookie(what));
 		this.token = token;
 	}
 
 	/** The folders the workspace starts with: the shared documents and the user's own. */
 	async roots(): Promise<SignavioFolder[]> {
-		const entries = await this.entries('/p/directory', 'Reading the folders of the workspace');
+		const entries = await this.entries('/p/directory', say().readFolders);
 		return entries
 			.filter((e) => e.rel === 'dir')
 			.map((e) => folder(e))
@@ -346,11 +333,11 @@ export class SignavioSession {
 
 	/** A folder with the folders and models directly in it, each sorted by name. */
 	async folder(id: string): Promise<SignavioFolderContent> {
-		if (!ID.test(id)) throw new SignavioError('A Signavio folder ID has letters and digits only.');
-		const entries = await this.entries(`/p/directory/${id}`, 'Reading the folder');
+		if (!ID.test(id)) throw new SignavioError(say().folderId);
+		const entries = await this.entries(`/p/directory/${id}`, say().readFolder);
 		const info = FolderData.safeParse(entries.find((e) => e.rel === 'info')?.rep);
 		const type = info.success ? (info.data.type ?? '') : '';
-		const name = (info.success && info.data.name?.trim()) || ROOT_NAMES[type] || id;
+		const name = (info.success && info.data.name?.trim()) || rootName(type) || id;
 		return {
 			folder: { id, name },
 			folders: entries
@@ -374,7 +361,7 @@ export class SignavioSession {
 			limit: String(SIGNAVIO_PAGE_SIZE),
 			offset: String(offset)
 		});
-		const entries = await this.entries(`/p/search?${query.toString()}`, 'Searching Signavio');
+		const entries = await this.entries(`/p/search?${query.toString()}`, say().search);
 		const models = entries
 			.filter((e) => e.rel === 'mod')
 			.map((e) => model(this.config, e))
@@ -386,8 +373,8 @@ export class SignavioSession {
 
 	/** One model: its name, type and newest revision. */
 	async model(id: string): Promise<SignavioModel> {
-		if (!ID.test(id)) throw new SignavioError('A Signavio model ID has letters and digits only.');
-		const what = 'Reading the model';
+		if (!ID.test(id)) throw new SignavioError(say().modelId);
+		const what = say().readModel;
 		const response = await this.send(`/p/model/${id}/info`, what);
 		const body = await bodyJson(response, what);
 		// The data itself, or wrapped as an entry like those of a folder.
@@ -397,25 +384,21 @@ export class SignavioSession {
 			wrapped.success ? wrapped.data : { rel: 'info', href: '', rep: body },
 			id
 		);
-		if (!found) throw new SignavioError(`${what}: Signavio's answer is not a model.`);
+		if (!found) throw new SignavioError(say().notModel(what));
 		return found;
 	}
 
 	/** A model's newest revision as BPMN 2.0 XML. Only a BPMN diagram has one. */
 	async bpmnXml(id: string): Promise<string> {
-		if (!ID.test(id)) throw new SignavioError('A Signavio model ID has letters and digits only.');
-		const what = 'Reading the diagram';
+		if (!ID.test(id)) throw new SignavioError(say().modelId);
+		const what = say().readDiagram;
 		const response = await this.send(`/p/model/${id}/bpmn2_0_xml`, what).catch((e: unknown) => {
 			if (e instanceof SignavioError && e.status === 400)
-				throw new SignavioError(
-					`${what}: Signavio has no BPMN 2.0 export for this model. Only BPMN diagrams have one.`,
-					400
-				);
+				throw new SignavioError(say().noBpmnExport(what), 400);
 			throw e;
 		});
 		const xml = await bodyText(response, what);
-		if (!xml.includes('definitions'))
-			throw new SignavioError(`${what}: Signavio's answer is not BPMN 2.0 XML.`);
+		if (!xml.includes('definitions')) throw new SignavioError(say().notBpmn(what));
 		return xml;
 	}
 }

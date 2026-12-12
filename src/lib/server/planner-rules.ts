@@ -4,6 +4,11 @@ import nodePath from 'node:path';
 import { endpointOf, type MayBeInternal } from './agent-proxy.js';
 import { toolDecision, type ToolDecision, type ToolInput } from './healer-rules.js';
 import { toPosix, within } from './paths.js';
+import { requestLang } from './request-lang.js';
+import { texts } from '#lib/shared/i18n/catalogue.js';
+
+/** What a session is refused with, in the language of the person asking (request-lang.ts). */
+const say = () => texts(requestLang()).server.assistant;
 
 /** The seed tests the planner starts from (sap-tests/tests/_agents), from the repository root. */
 export const BLANK_SEED = 'sap-tests/tests/_agents/seed.spec.ts';
@@ -260,8 +265,7 @@ function withoutComments(source: string): string {
 }
 
 /** What to tell the person when the proxy refused hosts for their address (HostProxy.internal). */
-export const internalRefusal = (hosts: readonly string[]) =>
-	`${hosts.join(', ')} is an address on the app's own server or in its network, which a session does not reach. If it is the application, an operator adds the host to TEST_APP_PLANNER_HOSTS where the app is started.`;
+export const internalRefusal = (hosts: readonly string[]) => say().internalHosts(hosts.join(', '));
 
 /**
  * The hosts a test's browser needs, as far as the app can know them before the test runs: the
@@ -317,11 +321,10 @@ export function sessionTarget(
 ): SessionTarget | string {
 	const address = input.address?.trim() || undefined;
 	const addressHost = webHost(address);
-	if (address && !addressHost)
-		return 'The address must start with http:// or https:// and hold no user name or password.';
+	if (address && !addressHost) return say().badAddress;
 	if (!system) {
 		const at = endpointOf(address);
-		if (!address || !addressHost || !at) return 'Give the address of the application.';
+		if (!address || !addressHost || !at) return say().giveAddress;
 		const endpoints = new Set([at]);
 		return {
 			target: address,
@@ -337,13 +340,11 @@ export function sessionTarget(
 	}
 	const systemHost = webHost(system.address);
 	const systemAt = endpointOf(system.address);
-	if (!systemHost || !systemAt)
-		return `${system.title} has no address yet (${system.setting}, Settings page).`;
-	if (addressHost && addressHost !== systemHost)
-		return `The address must be on ${systemHost}, the host of ${system.title}.`;
+	if (!systemHost || !systemAt) return say().noAddressYet(system.title, system.setting);
+	if (addressHost && addressHost !== systemHost) return say().onHost(systemHost, system.title);
 	// The same host over http when the system is https would send its session unencrypted.
 	if (address && endpointOf(address) !== systemAt)
-		return `The address must start with ${new URL(system.address ?? '').origin}, the address of ${system.title}.`;
+		return say().startsWith(new URL(system.address ?? '').origin, system.title);
 	const endpoints = new Set([systemAt]);
 	return {
 		target: address ? `${system.title} · ${address}` : system.title,

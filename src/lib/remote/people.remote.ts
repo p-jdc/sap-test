@@ -6,10 +6,12 @@ import { authMode } from '#lib/server/auth/policy.js';
 import { inviteRefusal } from '#lib/server/auth/rules.js';
 import { LANGUAGES } from '#lib/shared/i18n/lang.js';
 import { defaultTechnical } from '#lib/shared/person-view.js';
+import { requestLang } from '#lib/server/request-lang.js';
+import { texts } from '#lib/shared/i18n/catalogue.js';
 
 /** Bun's SQLite and Better Auth, loaded only with sign-in on. */
 async function signedIn() {
-	if (authMode() === 'off') error(400, 'Sign-in is off.');
+	if (authMode() === 'off') error(400, texts(requestLang()).server.auth.signInOff);
 	const { signIn } = await import('#lib/server/auth/auth.js');
 	return signIn();
 }
@@ -122,7 +124,7 @@ export const revokeInvite = command(
 		if (!invite) {
 			// The list this admin sees is out of date: bring it up to date with the refusal.
 			await getInvites().refresh();
-			error(404, 'This invite was used, has expired or was revoked already.');
+			error(404, texts(requestLang()).server.auth.inviteGone);
 		}
 		store.record(currentUser() ?? null, 'Revoked invite', `${invite.name} as ${invite.role}`);
 		await Promise.all([getInvites().refresh(), getActivity().refresh()]);
@@ -133,7 +135,7 @@ const target = z.object({ id: z.string().min(1) });
 
 function personNamed(people: { id: string; name: string }[], id: string): string {
 	const person = people.find((p) => p.id === id);
-	if (!person) error(404, 'No such person.');
+	if (!person) error(404, texts(requestLang()).server.auth.noPerson);
 	return person.name;
 }
 

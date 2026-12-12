@@ -142,6 +142,23 @@ describe('passwords in the UFT scripts', () => {
 });
 
 describe('importTests', () => {
+	test('words the notes in the language of the person importing, and the plan in English', async () => {
+		const { importTests } = await importer();
+		const { withRequestLang } = await import('./request-lang.js');
+		const [result] = await withRequestLang('de', () =>
+			importTests(
+				uftSource(),
+				{ paths: ['UFT/Sales/VA01_Create'], replacePlans: false },
+				'uploaded'
+			)
+		);
+		expect(result?.notes.join(' ')).toContain('in der Reihenfolge ihrer Nummern zugeordnet');
+		// The plan is kept in Git and read by others.
+		const plan = read('specs/uft-va01-create.plan.md');
+		expect(plan).toContain('they were matched in the order of their numbers');
+		expect(plan).not.toContain('Reihenfolge');
+	});
+
 	test('writes the test file and plan, formatted, and keeps the test file on the next import', async () => {
 		const { importTests, scan } = await importer();
 		const results = await importTests(

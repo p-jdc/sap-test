@@ -18,7 +18,8 @@ import {
 	translateTest,
 	type RenderInput,
 	type Translation,
-	type UftTest
+	type UftTest,
+	uftNoteText
 } from './uft-tests.js';
 import { UftSourceError } from './uft-source.js';
 import type {
@@ -370,10 +371,10 @@ export async function importTests(
 	const folders = { ...importFolders(), ...input.folders };
 	for (const folder of Object.values(input.folders ?? {}))
 		if (folder && !allowed.has(folder))
-			throw new UftSourceError(`No SAP system in systems.json records into tests/${folder}.`);
+			throw new UftSourceError(texts(requestLang()).server.uft.noSystem(folder));
 	const chosen = input.paths.map((path) => {
 		const p = planned.find((x) => x.translation.test.path === path);
-		if (!p) throw new UftSourceError(`The source has no UFT test ${path || '(its root folder)'}.`);
+		if (!p) throw new UftSourceError(texts(requestLang()).server.uft.noTest(path));
 		return p;
 	});
 	const importedOn = now.toISOString().slice(0, 10);
@@ -384,7 +385,8 @@ export async function importTests(
 		const specRel = p.existing ? `tests/${p.existing}` : `tests/${folder}/${p.name}.spec.ts`;
 		const planFull = within(SPECS_DIR(), `${p.name}.plan.md`);
 		const specFull = within(TESTS_ROOT, specRel);
-		if (!planFull || !specFull) throw new UftSourceError('Invalid file name.');
+		if (!planFull || !specFull)
+			throw new UftSourceError(texts(requestLang()).server.uft.invalidName);
 		const render: RenderInput = {
 			translation: t,
 			title: t.test.name,
@@ -397,7 +399,7 @@ export async function importTests(
 			seed: seedFor(specRel.slice('tests/'.length)),
 			importedOn
 		};
-		const notes = [...t.notes];
+		const notes = t.notes.map((note) => uftNoteText(note, requestLang()));
 		let planOutcome: ImportedFile = 'kept';
 		if (!existsSync(planFull) || input.replacePlans) {
 			planOutcome = existsSync(planFull) ? 'replaced' : 'written';

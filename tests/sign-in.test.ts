@@ -250,6 +250,14 @@ test('an admin invites a member, who registers once, cannot change settings, is 
 	const refused = { status: 403, text: expect.stringContaining('Use the People settings.') };
 	expect(await setRole('member')).toEqual(refused);
 	expect(await setRole(['member', 'admin'])).toEqual(refused);
+	// In the language the browser sends, as every message of the server.
+	const inGerman = { name: 'sap-test-lab.language', value: 'de', url: APP };
+	await admin.context().addCookies([inGerman]);
+	expect(await setRole('member')).toEqual({
+		status: 403,
+		text: expect.stringContaining('Verwende dafür die Einstellungen unter „Personen“.')
+	});
+	await admin.context().clearCookies({ name: inGerman.name });
 	// Nobody renames themselves: the activity log shows the name an admin invited.
 	const rename = await member.request.post(`${APP}/api/auth/update-user`, {
 		headers: { origin: APP },

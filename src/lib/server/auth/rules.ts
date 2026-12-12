@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import type { Store } from './store.js';
+import { requestLang } from '../request-lang.js';
+import { texts } from '#lib/shared/i18n/catalogue.js';
 
 /**
  * The app's own rules for Better Auth's endpoints, checked before each of them (auth.ts). Better
@@ -39,7 +41,7 @@ export function inviteRefusal(
 	if (role !== 'admin') return null;
 	return sessionAgeMs !== null && sessionAgeMs <= FRESH_SESSION_MS
 		? null
-		: 'Sign in again to invite an admin.';
+		: say().freshForAdminInvite;
 }
 
 /** What the People settings call (people.remote.ts). Every other admin endpoint is refused. */
@@ -58,6 +60,8 @@ const PASSKEY_REGISTRATION = new Set([
 /** The two fields the rules read; what they hold is checked below. */
 const Target = z.object({ userId: z.unknown().optional(), role: z.unknown().optional() });
 
+/** The refusals below, in the language of the person asking (request-lang.ts). */
+const say = () => texts(requestLang()).server.auth;
 const forbidden = (message: string): Refusal => ({ status: 'FORBIDDEN', message });
 const bad = (message: string): Refusal => ({ status: 'BAD_REQUEST', message });
 
@@ -65,30 +69,26 @@ const bad = (message: string): Refusal => ({ status: 'BAD_REQUEST', message });
 export function refusal(store: Store, call: AuthCall): Refusal | null {
 	const { path, body } = call;
 	// The name is the one an admin invited (or the first admin typed); the activity log shows it.
-	if (path === '/update-user') return forbidden('Names cannot be changed.');
+	if (path === '/update-user') return forbidden(say().namesFixed);
 	if (PASSKEY_REGISTRATION.has(path)) {
 		return call.sessionAgeMs !== null && call.sessionAgeMs > FRESH_SESSION_MS
-			? forbidden('Sign in again to add a passkey.')
+			? forbidden(say().freshForPasskey)
 			: null;
 	}
 	if (!path.startsWith('/admin/')) return null;
 	// Only through the People settings, whose commands run one at a time: two admins cannot take
 	// each other's role in the same moment.
-	if (call.direct || !ADMIN_CALLS.has(path)) return forbidden('Use the People settings.');
+	if (call.direct || !ADMIN_CALLS.has(path)) return forbidden(say().usePeople);
 	if (path === '/admin/unban-user') return null;
 
 	const { userId, role } = Target.safeParse(body).data ?? {};
-	if (typeof userId !== 'string') return bad('No such person.');
+	if (typeof userId !== 'string') return bad(say().noPerson);
 	if (path === '/admin/set-role' && role !== 'admin' && role !== 'member')
-		return bad('The role is admin or member.');
+		return bad(say().roleValues);
 	// The last admin who can sign in keeps the role and the access; a blocked admin does not count.
 	const target = store.people().find((p) => p.id === userId);
 	const loses = path !== '/admin/set-role' || role !== 'admin';
 	if (target?.role === 'admin' && !target.blocked && loses && store.activeAdminCount() <= 1)
-		return bad(
-			path === '/admin/set-role'
-				? 'The last admin keeps the role.'
-				: 'The last admin keeps the access.'
-		);
+		return bad(path === '/admin/set-role' ? say().lastAdminRole : say().lastAdminAccess);
 	return null;
 }

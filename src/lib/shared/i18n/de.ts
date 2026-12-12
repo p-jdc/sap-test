@@ -73,6 +73,20 @@ const AGENT_OF_DE: Record<AiSwitch, string> = {
 	healer: 'des Healers'
 };
 
+/** Mitten im Satz, als Subjekt und als Objekt. */
+const AGENT_IN_DE: Record<AiSwitch, string> = {
+	planner: 'der Planner',
+	generator: 'der Generator',
+	healer: 'der Healer'
+};
+const AGENT_ACC_DE: Record<AiSwitch, string> = {
+	planner: 'den Planner',
+	generator: 'den Generator',
+	healer: 'den Healer'
+};
+const SSO_HINT_DE =
+	'Wo der Workspace Personen per Single Sign-on anmeldet, braucht die API einen technischen Benutzer mit der Lizenz API Edition und einem eigenen Signavio-Passwort.';
+
 const CODEGEN_CHECK =
 	'Wähle in der Werkzeugleiste des Recorders oben im Browserfenster einen der „Assert“-Knöpfe (Text, Wert oder Sichtbarkeit) und klicke dann auf das, was der Test prüfen soll.';
 
@@ -1465,7 +1479,191 @@ export const de: Translation<Catalogue> = {
 		},
 		auth: {
 			inviteUsed: 'Diese Einladung wurde schon verwendet.',
-			recoveryUsed: 'Dieser Wiederherstellungslink wurde schon verwendet.'
+			recoveryUsed: 'Dieser Wiederherstellungslink wurde schon verwendet.',
+			signInOff: 'Die Anmeldung ist aus.',
+			inviteGone: 'Diese Einladung wurde schon verwendet, ist abgelaufen oder wurde zurückgezogen.',
+			noPerson: 'Diese Person gibt es nicht.',
+			adminOnly: 'Nur ein Admin kann das tun.',
+			linkInvalid: 'Dieser Link ist nicht (mehr) gültig. Bitte einen Admin um eine Einladung.',
+			namesFixed: 'Namen können nicht geändert werden.',
+			freshForPasskey: 'Melde dich erneut an, um einen Passkey hinzuzufügen.',
+			freshForAdminInvite: 'Melde dich erneut an, um einen Admin einzuladen.',
+			usePeople: 'Verwende dafür die Einstellungen unter „Personen“.',
+			roleValues: 'Die Rolle ist admin oder member.',
+			lastAdminRole: 'Der letzte Admin behält die Rolle.',
+			lastAdminAccess: 'Der letzte Admin behält den Zugang.'
+		},
+		commands: {
+			resultGone: 'Dieses Ergebnis gibt es nicht mehr.',
+			nothingWaiting: 'Davon wartet nichts darauf, gelesen zu werden.',
+			onlyStarter: (name) =>
+				`Nur ${name ?? 'wer sie gestartet hat,'} oder ein Admin kann diese Aufzeichnung stoppen.`,
+			couldNotSave: (name, reason) => `${name} konnte nicht gespeichert werden: ${reason}`,
+			couldNotRemove: (name, reason) => `${name} konnte nicht entfernt werden: ${reason}`
+		},
+		octane: {
+			signIn: 'Anmeldung bei Octane',
+			signOut: 'Abmeldung',
+			search: 'Suche in Octane',
+			readTests: 'Lesen der Tests',
+			readSteps: (id) => `Lesen der Schritte von Test ${id}`,
+			tooLarge: (what, mb) =>
+				`${what}: Die Antwort von Octane ist größer als ${mb} MB und wurde nicht gelesen.`,
+			keyRefused: (what) =>
+				`${what}: Octane hat den API-Zugriffsschlüssel (Client-ID und Secret) nicht angenommen, oder die Sitzung ist abgelaufen.`,
+			noAccess: (what) =>
+				`${what}: Der API-Zugriffsschlüssel hat keinen Zugriff auf Shared Space oder Workspace (403).`,
+			answered: (what, status, detail) =>
+				`${what}: Octane hat mit ${status} geantwortet${detail ? `: ${detail}` : ''}`,
+			unreachable: (what, origin, reason) => `${what}: ${origin} ist nicht erreichbar (${reason}).`,
+			redirected: (what, target) =>
+				`${what}: Octane hat auf ${target ?? 'eine andere Seite'} umgeleitet. Prüfe die Adresse in den Einstellungen: der Server selbst, ohne /ui.`,
+			noCookie: 'Anmeldung bei Octane: Die Antwort enthielt kein Sitzungs-Cookie.',
+			notTests: (what) => `${what}: Die Antwort von Octane ist keine Liste von Tests.`,
+			idsAreNumbers: 'Octane-IDs sind Zahlen.',
+			notScript: (what) => `${what}: Die Antwort von Octane ist kein Skript.`,
+			noSystem: (folder) => `Kein System in systems.json zeichnet in tests/${folder} auf.`,
+			unknownTests: (ids) => `Octane hat in diesem Workspace keinen Test ${ids}.`,
+			onlyManual: (tests) =>
+				`Nur manuelle und Gherkin-Tests haben Schritte zum Importieren, nicht ${tests}.`,
+			unknownKind: 'unbekannt',
+			invalidName: 'Ungültiger Dateiname.'
+		},
+		signavio: {
+			signIn: 'Anmeldung bei Signavio',
+			readFolders: 'Lesen der Ordner des Workspace',
+			readFolder: 'Lesen des Ordners',
+			search: 'Suche in Signavio',
+			readModel: 'Lesen des Modells',
+			readDiagram: 'Lesen des Diagramms',
+			tooLarge: (what) => `${what}: Die Antwort ist größer, als die App liest.`,
+			incomplete: (what, reason) =>
+				`${what}: Die Antwort von Signavio kam nicht vollständig an (${reason}).`,
+			refused: (what) =>
+				`${what}: Signavio hat Benutzer und Passwort nicht angenommen, oder die Sitzung ist abgelaufen. ${SSO_HINT_DE}`,
+			noAccess: (what) => `${what}: Der Benutzer hat in Signavio keinen Zugriff darauf (403).`,
+			unknown: (what) => `${what}: Signavio kennt es nicht (404).`,
+			answered: (what, status, said) =>
+				`${what}: Signavio hat mit ${status} geantwortet${said ? `: ${said}` : ''}`,
+			unreachable: (what, url, reason) => `${what}: ${url} ist nicht erreichbar (${reason}).`,
+			redirected: (what, host) =>
+				`${what}: Signavio hat die Anfrage an ${host ?? 'eine andere Seite'} weitergegeben, wie bei einer Anmeldung im Browser. ${SSO_HINT_DE} Prüfe auch die Adresse in den Einstellungen: nur der Host des Workspace.`,
+			notEntries: (what) => `${what}: Die Antwort von Signavio ist keine Liste von Einträgen.`,
+			notToken: (what) => `${what}: Die Antwort ist kein Sitzungstoken. ${SSO_HINT_DE}`,
+			noCookie: (what) => `${what}: Die Antwort enthielt kein Sitzungs-Cookie.`,
+			folderId: 'Eine Ordner-ID von Signavio hat nur Buchstaben und Ziffern.',
+			modelId: 'Eine Modell-ID von Signavio hat nur Buchstaben und Ziffern.',
+			notModel: (what) => `${what}: Die Antwort von Signavio ist kein Modell.`,
+			noBpmnExport: (what) =>
+				`${what}: Signavio hat für dieses Modell keinen Export als BPMN 2.0. Nur BPMN-Diagramme haben einen.`,
+			notBpmn: (what) => `${what}: Die Antwort von Signavio ist kein BPMN-2.0-XML.`,
+			sharedDocuments: 'Gemeinsame Dokumente',
+			myDocuments: 'Meine Dokumente',
+			doctype: 'Das Diagramm deklariert einen Dokumenttyp, den die App nicht liest.',
+			notXml: (reason) => `Das Diagramm ist kein wohlgeformtes XML: ${reason}`,
+			noDefinitions: 'Das Diagramm ist kein BPMN-2.0-XML: Es hat keine definitions.',
+			noSteps:
+				'Das Diagramm hat keine Schritte: Darin wurde keine Aufgabe, kein Gateway und kein Ereignis gefunden.',
+			notImported: 'Dieser Prozess ist nicht importiert.',
+			savedDuringImport:
+				'Das Diagramm wurde während des Imports in Signavio gespeichert. Importiere es erneut.',
+			noPlanName: (model) => `Nach dem Modell ${model} kann kein Plan benannt werden.`
+		},
+		uft: {
+			tooMuch: (files, millions) =>
+				`Der Ordner enthält mehr, als der Import auf einmal liest (${files} Dateien, ${millions} Millionen Zeichen). Importiere einen Teil davon.`,
+			uploadGone: 'Dieser Upload ist nicht mehr da. Wähle den Ordner erneut.',
+			notInUpload: (path) => `Keine Datei innerhalb des Uploads: ${path}`,
+			uploadTooMuch: (files) =>
+				`Der Ordner enthält mehr, als der Import auf einmal liest (${files} Dateien). Lade einen Teil davon hoch.`,
+			gitMissing:
+				'Git ist auf dem Server nicht installiert: Die App braucht den Befehl git in ihrem PATH.',
+			readGitFirst: 'Lies zuerst die Tests aus Git.',
+			noSystem: (folder) => `Kein SAP-System in systems.json zeichnet in tests/${folder} auf.`,
+			noTest: (path) => `Die Quelle hat keinen UFT-Test ${path || '(ihren Hauptordner)'}.`,
+			invalidName: 'Ungültiger Dateiname.'
+		},
+		uftNote: {
+			actionsByNumber:
+				'Der Ablauf ruft seine Actions über ihren Namen auf; welcher Ordner welche Action enthält, steht in der binären Datei Test.tsp, daher wurden sie in der Reihenfolge ihrer Nummern zugeordnet. Prüfe, dass jeder Schritt die richtige Action enthält.',
+			repositoryNotRead: (problem) => `Objekt-Repository nicht gelesen: ${problem}`,
+			iterations: (action, rows) =>
+				`UFT führt die Action „${action}“ für die Zeilen ${rows} ihres Datenblatts aus; der Test führt sie einmal aus.`,
+			dataSheet:
+				'UFT führt einen Test einmal für jede Zeile seines globalen Datenblatts aus (außer er ist auf eine Iteration eingestellt); die Testdatei führt ihn einmal aus, mit den Werten in DATA.'
+		},
+		assistant: {
+			describeProcess: 'Beschreibe den Geschäftsprozess, der geplant werden soll.',
+			notAPlan: 'Das ist kein Plan aus sap-tests/specs.',
+			planTooLong: 'Der Plan ist zu lang, um ihn hier zu speichern.',
+			planEmptyNotSaved: 'Ein leerer Plan wird nicht gespeichert.',
+			workingOnPlan: (who) =>
+				`${AGENT_DE[who]} arbeitet an diesem Plan. Speichere, sobald er fertig ist.`,
+			planGone: 'Der Plan ist nicht mehr da.',
+			planChanged:
+				'Der Plan wurde geändert, seit du ihn geöffnet hast. Dein Text steht noch im Feld: Kopiere ihn und öffne den Plan erneut.',
+			choosePlan: 'Wähle einen Plan aus sap-tests/specs.',
+			planUnreadable: (plan) => `Der Plan ${plan} kann nicht gelesen werden.`,
+			planEmpty: (plan) => `Der Plan ${plan} ist leer.`,
+			planTooLongToUse: (plan, max) =>
+				`Der Plan ${plan} ist länger als ${max} Zeichen; teile ihn auf.`,
+			planNotAsRead: (plan) =>
+				`Der Plan ${plan} ist nicht der Text, den du gelesen hast: Er wurde geändert oder ersetzt, seit diese Seite ihn gezeigt hat. Lies ihn erneut.`,
+			definitionUnreadable: (who, reason) =>
+				`Die Definition ${AGENT_OF_DE[who]} kann nicht gelesen werden: ${reason}`,
+			noSuchSystem: (id) => `In sap-tests/systems.json gibt es kein System „${id}“.`,
+			proxyFailed: (who, reason) => `Der Proxy ${AGENT_OF_DE[who]} konnte nicht starten: ${reason}`,
+			internalHosts: (hosts) =>
+				`${hosts} ist eine Adresse auf dem Server der App oder in ihrem Netzwerk, die eine Sitzung nicht erreicht. Ist es die Anwendung, trägt ein Betreiber den Host in TEST_APP_PLANNER_HOSTS ein, dort, wo die App gestartet wird.`,
+			hostUnknown: (hosts, who) =>
+				`Dieser Computer findet keine Adresse für ${hosts}. Prüfe die Adresse; ${AGENT_IN_DE[who]} erreicht eine Anwendung nur direkt, nicht über einen Proxy der Firma.`,
+			working: (who) => `${AGENT_DE[who]} arbeitet schon.`,
+			healerWorking: (title) => `Der Healer arbeitet an „${title}“.`,
+			healerBusy: (title) => `Der Healer arbeitet an „${title}“. Warte oder stoppe ihn zuerst.`,
+			runGoing: (who) => `Ein Lauf ist im Gang; starte ${AGENT_ACC_DE[who]}, wenn er fertig ist.`,
+			noSession: 'Die Sitzung konnte nicht angelegt werden.',
+			boundaryFailed: (who, reason) =>
+				`Die Grenzen für die Läufe ${AGENT_OF_DE[who]} konnten nicht eingerichtet werden: ${reason}`,
+			notSaved: (reason) => `Die Sitzung konnte nicht gespeichert werden: ${reason}`,
+			couldNotStart: (who, reason) => `${AGENT_DE[who]} konnte nicht starten: ${reason}`,
+			notGenerator: 'Das ist keine Sitzung des Generators.',
+			generatorWorking: 'Der Generator arbeitet noch.',
+			justStopped:
+				'Der Generator hat gerade erst angehalten, und vielleicht wird noch ein Test geschrieben. Versuche es in ein paar Sekunden erneut.',
+			unreadRecord: (reason) =>
+				`Die Liste des ungelesenen Codes kann nicht gelesen werden: ${reason}`,
+			notAsShown: (files) =>
+				`Nicht das, was diese Seite gezeigt hat: ${files}. Lies die Tests erneut.`,
+			noTestLeft: 'Von dieser Sitzung ist kein Test mehr übrig.',
+			notRemoved: (reason) => `Ein Test konnte nicht entfernt werden: ${reason}`,
+			notKept: 'Die Tests konnten nicht behalten werden.',
+			badAddress:
+				'Die Adresse muss mit http:// oder https:// beginnen und darf keinen Benutzernamen und kein Passwort enthalten.',
+			giveAddress: 'Gib die Adresse der Anwendung an.',
+			noAddressYet: (system, setting) =>
+				`${system} hat noch keine Adresse (${setting}, Seite Einstellungen).`,
+			onHost: (host, system) => `Die Adresse muss auf ${host} liegen, dem Host von ${system}.`,
+			startsWith: (origin, system) =>
+				`Die Adresse muss mit ${origin} beginnen, der Adresse von ${system}.`,
+			generatorBusy:
+				'Der Generator schreibt Tests in einer Anwendung. Warte oder stoppe ihn zuerst.',
+			plannerBusy: 'Der Planner erkundet eine Anwendung. Warte oder stoppe ihn zuerst.',
+			unknownRunTest: 'Unbekannter Lauf oder Test.',
+			detailsGone: 'Die Details dieses Laufs werden nicht mehr aufbewahrt.',
+			testFileGone: (file) => `Die Testdatei ${file} gibt es nicht mehr.`,
+			healerNoAddress: (system, setting) =>
+				`${system} hat noch keine Adresse (${setting}, Seite Einstellungen), daher kann der Healer den Browser des Tests nicht darauf beschränken.`,
+			runGone: 'Diesen Lauf gibt es nicht mehr.',
+			runStillGoing: 'Der Lauf ist noch im Gang.',
+			filesGone: 'Die Dateien dieses Laufs werden nicht mehr aufbewahrt.',
+			notInRun: 'Dieser Test gehört nicht zum Lauf.',
+			notSignIn: 'Der Healer repariert Tests, nicht die Anmeldung.',
+			onlyFailed: 'Der Healer arbeitet an Tests, die fehlgeschlagen sind.',
+			healerNotOnTest: 'Der Healer hat nicht an diesem Test gearbeitet.',
+			healerStillWorking: 'Der Healer arbeitet noch.',
+			originalsMissing:
+				'Die Liste der Dateien vor der Reparatur fehlt; es wurde nichts zurückgesetzt.',
+			repairDiscarded: 'Die Reparatur wurde verworfen.'
 		}
 	},
 

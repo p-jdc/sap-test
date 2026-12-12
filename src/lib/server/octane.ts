@@ -159,13 +159,13 @@ async function readText(
 	return Buffer.concat(chunks).toString('utf8');
 }
 
+/** The texts of the errors below, in the language of the person asking (request-lang.ts). */
+const say = () => texts(requestLang()).server.octane;
+
 /** The JSON of an answer within MAX_ANSWER_BYTES; null when it is not JSON. */
 async function readJson(response: Response, what: string): Promise<unknown> {
 	const text = await readText(response, MAX_ANSWER_BYTES, true);
-	if (text === undefined)
-		throw new OctaneError(
-			`${what}: Octane's answer is larger than ${MAX_ANSWER_BYTES / 1_000_000} MB and was not read.`
-		);
+	if (text === undefined) throw new OctaneError(say().tooLarge(what, MAX_ANSWER_BYTES / 1_000_000));
 	try {
 		return JSON.parse(text) as unknown;
 	} catch {
@@ -186,20 +186,9 @@ async function failure(response: Response, what: string): Promise<OctaneError> {
 	} catch {
 		// Not JSON: an HTML error page from a proxy, say. Its first characters are enough.
 	}
-	if (response.status === 401)
-		return new OctaneError(
-			`${what}: Octane did not accept the API access key (client ID and secret) or the session expired.`,
-			401
-		);
-	if (response.status === 403)
-		return new OctaneError(
-			`${what}: the API access key has no access to shared space or workspace (403).`,
-			403
-		);
-	return new OctaneError(
-		`${what}: Octane answered ${response.status}${detail ? `: ${detail}` : ''}`,
-		response.status
-	);
+	if (response.status === 401) return new OctaneError(say().keyRefused(what), 401);
+	if (response.status === 403) return new OctaneError(say().noAccess(what), 403);
+	return new OctaneError(say().answered(what, response.status, detail), response.status);
 }
 
 /** A signed-in Octane session. */
@@ -241,13 +230,13 @@ export class OctaneSession {
 			});
 		} catch (e) {
 			const reason = e instanceof Error ? e.message : String(e);
-			throw new OctaneError(`${what}: could not reach ${new URL(url).origin} (${reason}).`);
+			throw new OctaneError(say().unreachable(what, new URL(url).origin, reason));
 		}
 		// The session cookie is renewed on the way (Authenticate.htm): keep the newest.
 		this.keepCookies(response);
 		if (response.status >= 300 && response.status < 400)
 			throw new OctaneError(
-				`${what}: Octane redirected to ${response.headers.get('location') ?? 'another page'}. Check the address in Settings: the server itself, without /ui.`,
+				say().redirected(what, response.headers.get('location')),
 				response.status
 			);
 		if (!response.ok) throw await failure(response, what);
@@ -255,7 +244,7 @@ export class OctaneSession {
 	}
 
 	async signIn(): Promise<void> {
-		await this.send(`${this.config.url}/authentication/sign_in`, 'Signing in to Octane', {
+		await this.send(`${this.config.url}/authentication/sign_in`, say().signIn, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({
@@ -263,12 +252,11 @@ export class OctaneSession {
 				client_secret: this.config.clientSecret
 			})
 		});
-		if (this.cookies.size === 0)
-			throw new OctaneError('Signing in to Octane: the answer carried no session cookie.');
+		if (this.cookies.size === 0) throw new OctaneError(say().noCookie);
 	}
 
 	async signOut(): Promise<void> {
-		await this.send(`${this.config.url}/authentication/sign_out`, 'Signing out', {
+		await this.send(`${this.config.url}/authentication/sign_out`, say().signOut, {
 			method: 'POST'
 		}).catch(() => null);
 	}
@@ -280,8 +268,7 @@ export class OctaneSession {
 			const url = `${this.base}/tests?query=${encodeURIComponent(`"${query}"`)}&${search.toString()}`;
 			const response = await this.send(url, what);
 			const parsed = TestCollection.safeParse(await readJson(response, what));
-			if (!parsed.success)
-				throw new OctaneError(`${what}: Octane's answer is not a list of tests.`);
+			if (!parsed.success) throw new OctaneError(say().notTests(what));
 			return parsed.data;
 		};
 		try {
@@ -297,7 +284,7 @@ export class OctaneSession {
 		const collection = await this.tests(
 			searchQuery(text),
 			{ limit: String(PAGE_SIZE), offset: String(offset), order_by: 'name' },
-			'Searching Octane'
+			say().search
 		);
 		return { tests: collection.data, total: collection.total_count ?? collection.data.length };
 	}
@@ -306,21 +293,21 @@ export class OctaneSession {
 	async byIds(ids: string[]): Promise<OctaneTest[]> {
 		if (ids.length === 0) return [];
 		// Written into the query as they are, so digits only.
-		if (!ids.every((id) => /^\d+$/.test(id))) throw new OctaneError('Octane ids are numbers.');
+		if (!ids.every((id) => /^\d+$/.test(id))) throw new OctaneError(say().idsAreNumbers);
 		const collection = await this.tests(
 			`id IN ${ids.join(',')}`,
 			{ limit: String(ids.length) },
-			'Reading the tests'
+			say().readTests
 		);
 		return collection.data;
 	}
 
 	/** The script of a test: the steps of a manual test, the feature file of a Gherkin test. */
 	async script(id: string): Promise<string> {
-		const what = `Reading the steps of test ${id}`;
+		const what = say().readSteps(id);
 		const response = await this.send(`${this.base}/tests/${encodeURIComponent(id)}/script`, what);
 		const parsed = Script.safeParse(await readJson(response, what));
-		if (!parsed.success) throw new OctaneError(`${what}: Octane's answer is not a script.`);
+		if (!parsed.success) throw new OctaneError(say().notScript(what));
 		return parsed.data.script ?? '';
 	}
 }

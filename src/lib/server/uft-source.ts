@@ -59,7 +59,7 @@ const ownerDir = (owner: string) =>
 
 const tooMuch = () =>
 	new UftSourceError(
-		`The folder holds more than the importer reads at once (${UFT_LIMITS.files} files, ${UFT_LIMITS.totalChars / 1_000_000} million characters). Import a part of it.`
+		texts(requestLang()).server.uft.tooMuch(UFT_LIMITS.files, UFT_LIMITS.totalChars / 1_000_000)
 	);
 
 /** Reads the files of a folder that the importer reads (UFT_FILE), within the limits. */
@@ -142,7 +142,7 @@ export function startUpload(now = Date.now(), owner = LOCAL_OWNER): string {
 function uploadDir(id: string, owner: string): string {
 	const dir = UPLOAD_ID.test(id) ? join(ownerDir(owner), id) : undefined;
 	if (!dir || !existsSync(dir))
-		throw new UftSourceError('This upload is no longer there. Choose the folder again.');
+		throw new UftSourceError(texts(requestLang()).server.uft.uploadGone);
 	return dir;
 }
 
@@ -175,13 +175,11 @@ export function addToUpload(
 		if (!UFT_FILE.test(path)) continue;
 		const full = within(dir, path);
 		if (!full || full === dir)
-			throw new UftSourceError(`Not a file inside the upload: ${part.path}`);
+			throw new UftSourceError(texts(requestLang()).server.uft.notInUpload(part.path));
 		if (!existsSync(full)) size.files++;
 		size.chars += Buffer.byteLength(part.text);
 		if (size.files > UFT_LIMITS.files || size.chars > UPLOAD_BYTES)
-			throw new UftSourceError(
-				`The folder holds more than the importer reads at once (${UFT_LIMITS.files} files). Upload a part of it.`
-			);
+			throw new UftSourceError(texts(requestLang()).server.uft.uploadTooMuch(UFT_LIMITS.files));
 		mkdirSync(dirname(full), { recursive: true });
 		appendFileSync(full, part.text);
 	}
@@ -230,11 +228,7 @@ function git(args: string[], env: NodeJS.ProcessEnv, cwd?: string): Promise<stri
 					return;
 				}
 				if ('code' in error && error.code === 'ENOENT') {
-					fail(
-						new UftSourceError(
-							'Git is not installed on the server: the app needs the git command on its PATH.'
-						)
-					);
+					fail(new UftSourceError(texts(requestLang()).server.uft.gitMissing));
 					return;
 				}
 				const detail = stderr

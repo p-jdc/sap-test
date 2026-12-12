@@ -262,9 +262,9 @@ AI planner and generator, the healer, Move from UFT, Import from Octane, Process
 Signavio, Settings with People and the AI panels, sign-in, and the sentences for steps, failures and
 skipped tests. The server words its messages in the language of the browser that asks (it sends it
 in a cookie): why a run cannot start, why an AI assistant is off, the AI status line, setup problems,
-notes from an import, sign-in refusals and the findings in test files. Errors from commands and
-from Octane, Signavio and Git, what the AI assistants report, and the activity list are still in
-English. Names that people gave (tests, groups, systems, processes and their steps) stay as written,
+notes from an import, sign-in refusals, the findings in test files, and the errors of commands and
+of Octane, Signavio and Git. What the AI assistants report, the activity list, the recorder's
+errors and the technical pages (Mock PLC, Mock IDoc, Mock OData) are still in English. Names that people gave (tests, groups, systems, processes and their steps) stay as written,
 and plans the app writes from a process stay in English. The texts are in `src/lib/shared/i18n/` (`en.ts`, `de.ts`); a unit test fails and
 names every English text that has no German one, and the app shows the English text until then.
 

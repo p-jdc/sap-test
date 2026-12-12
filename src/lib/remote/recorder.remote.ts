@@ -8,6 +8,8 @@ import {
 	startRecording,
 	stopRecording
 } from '#lib/server/recorder.js';
+import { requestLang } from '#lib/server/request-lang.js';
+import { texts } from '#lib/shared/i18n/catalogue.js';
 
 export const getRecorder = query(() => recorderState());
 
@@ -44,7 +46,7 @@ export const startRecorder = command(
 export const stopRecorder = command(async () => {
 	const { status, file, startedBy } = recorderState();
 	if (!mayStopRecording(currentUser()))
-		error(403, `Only ${startedBy ?? 'who started it'} or an admin can stop this recording.`);
+		error(403, texts(requestLang()).server.commands.onlyStarter(startedBy));
 	stopRecording();
 	if (status === 'recording') await recordActivity('Stopped a recording', file);
 	await getRecorder().refresh();
