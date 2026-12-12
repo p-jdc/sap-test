@@ -473,6 +473,7 @@ type Hook = (
 		tool_name: string;
 		tool_input: ToolInput;
 		tool_response?: unknown;
+		error?: string;
 	},
 	id: undefined,
 	o: { signal: AbortSignal }
@@ -490,7 +491,8 @@ const sessionInput = z.object({
 		allowedTools: z.array(z.string()),
 		hooks: z.object({
 			PreToolUse: z.array(z.object({ hooks: z.array(hook) })),
-			PostToolUse: z.array(z.object({ hooks: z.array(hook) }))
+			PostToolUse: z.array(z.object({ hooks: z.array(hook) })),
+			PostToolUseFailure: z.array(z.object({ hooks: z.array(hook) }))
 		})
 	})
 });
@@ -518,6 +520,7 @@ describe('startHealing on a failed test', () => {
 	/** The check of each tool call of the latest session, before the call. */
 	let gate: Hook | undefined;
 	let afterTool: Hook | undefined;
+	let afterFailure: Hook | undefined;
 	/** Ends the sessions: until then the healer is at work. */
 	let end: () => void = nothing;
 
@@ -638,6 +641,7 @@ describe('startHealing on a failed test', () => {
 				});
 				gate = options.hooks.PreToolUse[0]?.hooks[0];
 				afterTool = options.hooks.PostToolUse[0]?.hooks[0];
+				afterFailure = options.hooks.PostToolUseFailure[0]?.hooks[0];
 				return silentSession(ended);
 			}
 		}));
@@ -794,6 +798,8 @@ describe('startHealing on a failed test', () => {
 	});
 
 	test('offers the locator check, allows it and notes what it found', async () => {
+		const PASSWORD = 'Pw-of-the-test-user';
+		vi.stubEnv('SAP_PASSWORD', PASSWORD);
 		spec('fiori/a.spec.ts', "test('a test', async ({ page }) => {", '});');
 		expect(await healer.startHealing(RUN, TEST)).toEqual({ ok: true });
 		const CHECK = 'mcp__playwright-test__sap_locator_check';
@@ -826,6 +832,20 @@ describe('startHealing on a failed test', () => {
 		expect(healer.healingState(RUN, TEST)?.activity.at(-1)).toBe(
 			'  page.getByRoleUI5("Button", {"text":"Save"}): 1 match, 1 visible'
 		);
+		// A check that failed says why, with the passwords masked as in every line of the activity.
+		await afterFailure?.(
+			{
+				hook_event_name: 'PostToolUseFailure',
+				tool_name: CHECK,
+				tool_input,
+				error: `page closed\n  while signed in with ${PASSWORD}`
+			},
+			undefined,
+			options
+		);
+		const failed = healer.healingState(RUN, TEST)?.activity.at(-1);
+		expect(failed).toMatch(/^ {2}The check failed: page closed while signed in with /);
+		expect(failed).not.toContain(PASSWORD);
 		end();
 	});
 
