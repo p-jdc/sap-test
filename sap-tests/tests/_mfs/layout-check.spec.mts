@@ -27,6 +27,10 @@ const head = { sender: 'EWM1', receiver: 'CONS', seq: '7' };
 const task = { hu: '112345678000004711', src: 'IP', dst: 'A1-IN', tanum: '42' };
 /** A task telegram as the demo layout sends it, without start and end characters. */
 const wt = encode(demo, 'WT', head, task).slice(1, -1);
+const script = fileURLToPath(new URL('../../mfs/check-layout.mts', import.meta.url));
+/** Runs the command as typed in the repository. */
+const command = (...args: string[]) =>
+	spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
 const problemsOf = (input: unknown) =>
 	TelegramLayoutSchema.safeParse(input).error?.issues.map((issue) => issue.message) ?? [];
 
@@ -178,6 +182,10 @@ test('the JSON Schema file is the one made from the code, and the demo layout na
 
 	// Out of step after a change to the layout's schema: `bun run mfs:schema` writes it again.
 	expect(file).toEqual(JSON.parse(JSON.stringify(layoutJsonSchema())));
+	// What that command writes is the file character by character, so the format check accepts it too.
+	expect(execFileSync(process.execPath, [script, '--print-schema'], { encoding: 'utf8' })).toBe(
+		readFileSync(new URL('telegram-layout.schema.json', layoutsDir), 'utf8')
+	);
 	expect(demoJson).toMatchObject({ $schema: './telegram-layout.schema.json' });
 	expect(file).toMatchObject({
 		type: 'object',
@@ -187,20 +195,24 @@ test('the JSON Schema file is the one made from the code, and the demo layout na
 });
 
 test('the command prints the places, checks a file of telegrams and ends with an error when one does not fit', () => {
-	const script = fileURLToPath(new URL('../../mfs/check-layout.mts', import.meta.url));
 	const dir = mkdtempSync(join(tmpdir(), 'mfs-check-'));
 	const fitting = join(dir, 'fitting.txt');
 	const mixed = join(dir, 'mixed.txt');
 	writeFileSync(fitting, `# a task from the telegram log\n${wt}\n\n`);
 	writeFileSync(mixed, `${wt}\r\n${wt}PAL1\r\n`);
+	// From another folder, and with a caller's folder in the environment as some runners set it: neither counts.
 	const run = (...args: string[]) =>
-		spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', cwd: dir });
+		spawnSync(process.execPath, [script, ...args], {
+			encoding: 'utf8',
+			cwd: dir,
+			env: { ...process.env, INIT_CWD: dir }
+		});
 
 	const plain = execFileSync(process.execPath, [script, 'demo'], { encoding: 'utf8' });
 	expect(plain).toContain('the layout is consistent.');
 	expect(plain).toContain('WT (task): 68 characters');
 
-	const good = run('demo', 'fitting.txt');
+	const good = run('demo', fitting);
 	expect(good.stdout).toContain('All 1 telegrams fit the layout.');
 	expect(good.status).toBe(0);
 
@@ -216,4 +228,31 @@ test('the command prints the places, checks a file of telegrams and ends with an
 	expect(refused.stderr).toContain('start and end must be different characters');
 	expect(refused.status).toBe(1);
 	expect(run('no-such-layout').stderr).toContain('no layout "no-such-layout"');
+
+	// A path that is not absolute counts from the repository root, wherever the command is typed.
+	const relative = run('sap-tests/mfs/layouts/demo.telegram.json');
+	expect(relative.stdout).toContain('the layout is consistent.');
+	expect(relative.status).toBe(0);
+	expect(run('demo', 'fitting.txt').stderr).toMatch(/^no file .*sap-test.*fitting\.txt$/m);
+});
+
+test('a # starts a comment only where it cannot start a telegram, and no telegrams is an error', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'mfs-check-'));
+	const hashed = join(dir, 'hashed.telegram.json');
+	writeFileSync(hashed, JSON.stringify({ ...demoJson, start: '#', end: '$' }));
+	const telegrams = join(dir, 'telegrams.txt');
+	writeFileSync(telegrams, `#${wt}$\n#${wt}PAL1$\n`);
+	const onlyComments = join(dir, 'comments.txt');
+	writeFileSync(onlyComments, '# nothing but a remark\n\n');
+
+	// With # as the start character these lines are telegrams, and the second does not fit.
+	const checked = command(hashed, telegrams);
+	expect(checked.stdout).toContain('1 of 2 telegrams do not fit the layout.');
+	expect(checked.status).toBe(1);
+	// For the demo layout the same lines are comments: nothing is left, which is not a pass.
+	for (const file of [telegrams, onlyComments]) {
+		const nothing = command('demo', file);
+		expect(nothing.stderr, file).toContain('holds no telegrams: nothing was checked');
+		expect(nothing.status, file).toBe(1);
+	}
 });
