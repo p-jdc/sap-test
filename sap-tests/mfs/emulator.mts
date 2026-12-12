@@ -99,6 +99,7 @@ export const EventKindSchema = z.enum([
 	'hu-left', // goods issue
 	'task-taken',
 	'task-refused',
+	'task-repeated', // a task the PLC already has or has finished, sent again
 	'delivered',
 	'bin-occupied', // `to` is the bin
 	'scanned',
@@ -125,6 +126,7 @@ export const EVENT_FIELDS = {
 	'hu-left': ['hu', 'point'],
 	'task-taken': MOVE,
 	'task-refused': ['plc', 'hu', 'from', 'to', 'task', 'result'],
+	'task-repeated': ['plc', 'hu', 'from', 'to', 'task'],
 	delivered: MOVE,
 	'bin-occupied': MOVE,
 	scanned: ['plc', 'device', 'hu', 'point', 'result'],
@@ -183,6 +185,14 @@ interface Job {
 	/** Moved on by the device itself (no warehouse task, no confirmation). */
 	automatic: boolean;
 }
+
+/** How many tasks a PLC remembers having taken, to tell a task sent again from a new one. */
+const REMEMBERED_TASKS = 500;
+/** What makes a task the same task: its number, or, in a layout whose tasks carry none, the HU and the move. */
+const taskKey = (plc: string, task: Record<string, string | undefined>) =>
+	task.task
+		? `${plc} #${task.task}`
+		: `${plc} ${task.hu ?? ''} ${task.source ?? ''} > ${task.destination ?? ''}`;
 
 interface DeviceState {
 	def: DeviceDef;
@@ -265,6 +275,8 @@ export class Emulator {
 	#lastRuleId = 0;
 	#devices = new Map<string, DeviceState>();
 	#hus = new Map<string, HuState>();
+	/** The tasks taken, by taskKey: in the queue, under way or, with a task number, done. */
+	#tasks = new Set<string>();
 	#log: LogEntry[] = [];
 	#events: EmulatorEvent[] = [];
 	#eventCounter = 0;
@@ -460,6 +472,7 @@ export class Emulator {
 		for (const timer of this.#timers) this.clock.clear(timer);
 		this.#timers.clear();
 		this.#hus.clear();
+		this.#tasks.clear();
 		// First, so that the "up again" reports below are not forgotten with the rest.
 		for (const plc of this.#plcs.values()) {
 			delete plc.faults.dropAcks;
@@ -621,6 +634,16 @@ export class Emulator {
 			);
 			this.#send(plcId, 'confirmation', { hu, source: src, destination: dst, task, result });
 		};
+		// EWM sends a task again when it has no acknowledgement for it, for instance after its communication
+		// was restarted. The PLC took the task the first time: it runs it once and confirms it once.
+		if (this.#tasks.has(taskKey(plcId, values))) {
+			this.#event(
+				'task-repeated',
+				`${plcId}: ${label} ${src} → ${dst} came again, the PLC has it already: not run twice`,
+				{ plc: plcId, hu, from: src, to: dst, task }
+			);
+			return;
+		}
 		const device = deviceFor(this.setup, src, dst);
 		if (!device) return refuse('noRoute', `the layout has no connection from ${src} to ${dst}`);
 		if (device.plc !== plcId)
@@ -634,6 +657,7 @@ export class Emulator {
 		const deviceState = this.#devices.get(device.id);
 		if (!deviceState) return refuse('noRoute', `device ${device.id} missing`);
 		deviceState.queue.push({ hu: state, taskHu: hu, src, dst, task, automatic: false });
+		this.#remember(taskKey(plcId, values));
 		this.#event('task-taken', `${device.id} takes ${label}: HU ${state.hu} ${src} → ${dst}`, {
 			plc: plcId,
 			device: device.id,
@@ -643,6 +667,13 @@ export class Emulator {
 			task
 		});
 		this.#pump(deviceState);
+	}
+
+	/** Notes a task as taken. With a task number it stays known after it is done; the oldest make way. */
+	#remember(key: string) {
+		this.#tasks.add(key);
+		const [oldest] = this.#tasks;
+		if (this.#tasks.size > REMEMBERED_TASKS && oldest !== undefined) this.#tasks.delete(oldest);
 	}
 
 	#isQueued(hu: HuState): boolean {
@@ -675,6 +706,12 @@ export class Emulator {
 		this.#later(travelMs(def, job.src, job.dst) / this.#speed, () => {
 			device.active--;
 			job.hu.moving = undefined;
+			// Without a task number the same move may be ordered again later, as a new task: only a task
+			// with a number is still known once it is done.
+			if (!job.automatic && !job.task)
+				this.#tasks.delete(
+					taskKey(def.plc, { hu: job.taskHu, source: job.src, destination: job.dst })
+				);
 			const reply = (result: string) => {
 				if (!job.automatic)
 					this.#send(def.plc, 'confirmation', {

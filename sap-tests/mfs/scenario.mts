@@ -123,6 +123,8 @@ const StepSchema = z.union([
 		hu: Alias,
 		to: z.string().optional()
 	}),
+	/** EWM's communication is restarted: all connections end, EWM is away for `down` (default 5s), then back. */
+	z.strictObject({ title: Title, ewm: z.literal('restart'), down: Duration.optional() }),
 	z.strictObject({ title: Title, pause: Duration }),
 	z.strictObject({ title: Title, check: Condition })
 ]);
@@ -260,12 +262,13 @@ export function validateScenario(scenario: Scenario, setup: LoadedSetup): string
 			}
 		}
 		if ('ewm' in step) {
-			huKnown(where, step.hu);
+			if (step.ewm !== 'restart') huKnown(where, step.hu);
 			if (!scenario.modes.every((mode) => mode === 'demo'))
 				errors.push(
 					`${where}: EWM actions need the simulated EWM, so the scenario must be demo only`
 				);
-			if (step.to && !points.has(step.to)) errors.push(`${where}: unknown point "${step.to}"`);
+			if (step.ewm !== 'restart' && step.to && !points.has(step.to))
+				errors.push(`${where}: unknown point "${step.to}"`);
 		}
 	});
 	scenario.expect.forEach((condition, index) =>
@@ -724,6 +727,10 @@ export class ScenarioRunner {
 		}
 		if ('ewm' in step) {
 			if (!this.#ewm) throw new Error('this step needs the simulated EWM');
+			if (step.ewm === 'restart') {
+				this.#ewm.restart(ms(step.down ?? '5s') / this.#speed);
+				return undefined;
+			}
 			const hu = this.#hu(run, step.hu);
 			if (step.ewm === 'picked') this.#ewm.picked(hu);
 			else this.#ewm.retrieve(hu, step.to ?? 'GI');
@@ -917,6 +924,8 @@ export class ScenarioRunner {
 			return 'raw' in step
 				? `${step.send} sends a raw telegram`
 				: `${step.send} sends ${step.type}${fieldList(step.fields)}`;
+		if ('ewm' in step && step.ewm === 'restart')
+			return `EWM: the communication is restarted, EWM is away for ${step.down ?? '5s'}`;
 		if ('ewm' in step)
 			return step.ewm === 'picked'
 				? `EWM: picking of ${step.hu} is done`
