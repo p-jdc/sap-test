@@ -428,7 +428,12 @@ do and refuse:
   `ChangedAt` as SAP Gateway does (whatever the read selects), and a new one with every change,
   named in the answer's `ETag` header. A change without `If-Match` gets 428, one with an outdated
   ETag 412, whatever `ChangedAt` its body carries; `If-Match: *` changes it anyway. A product
-  expanded under another entity has no ETag on the mock: read it before changing it.
+  expanded under another entity has no ETag on the mock: read it before changing it. A new product
+  with an ID that exists is refused (400).
+- A changeset in a `$batch` is saved whole or not at all, as on SAP Gateway: when one of its writes
+  is refused, the writes before it are undone (`odata/mock/changesets.mts`; SAP's mock server alone
+  keeps them). A changeset runs alone: it waits for the requests already running, and later ones
+  wait for it, so undoing it never undoes a write of a test running next to it.
 - For every service, an entity the mock does not have is answered with 404 in SAP Gateway's error
   format, as SAP sends it, not with an empty body.
 

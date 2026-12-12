@@ -30,11 +30,28 @@ import {
 	requestTarget,
 	UserError
 } from '../../mfs/http.mts';
+import {
+	boundaryOf,
+	changesetFailed,
+	copyData,
+	CoreAccess,
+	joinBatch,
+	onlyPart,
+	restore,
+	splitBatch,
+	type CoreRegistry
+} from './changesets.mts';
 
 type Router = (request: IncomingMessage, response: ServerResponse, next: () => void) => void;
 /** The part of SAP's mock server used here. Its own type declarations need packages it doesn't install, so the
  * package is loaded with `require` and described by this instead. */
-type MockServer = { isReady: Promise<void>; getRouter(): Router; dispose(): Promise<void> };
+type MockServer = {
+	isReady: Promise<void>;
+	getRouter(): Router;
+	dispose(): Promise<void>;
+	/** Where the core holds each service's data; changesets.mts copies and restores it. */
+	serviceRegistry: CoreRegistry;
+};
 type MockServerClass = new (configuration: {
 	services: {
 		urlPath: string;
@@ -370,6 +387,8 @@ export async function startOdataMock(options: OdataMockOptions = {}): Promise<Ru
 		return { mock, router: mock.getRouter() };
 	}
 	let current = await makeRouter();
+	/** Requests share the core; a $batch changeset has it to itself (changesets.mts). */
+	const access = new CoreAccess();
 
 	const log: LoggedRequest[] = [];
 	let seq = 0;
@@ -522,10 +541,125 @@ export async function startOdataMock(options: OdataMockOptions = {}): Promise<Ru
 		} else {
 			Object.assign(request, { body, _body: true });
 		}
-		current.router(request, response, () => {
-			response.statusCode = 404;
-			response.end();
+		const boundary = boundaryOf(requestType);
+		if (!own && service && request.method === 'POST' && pathname.endsWith('/$batch') && boundary) {
+			const parts = splitBatch(body.toString('latin1'), boundary);
+			if (parts) {
+				await serveBatch(request, response, url, boundary, parts);
+				return;
+			}
+		}
+		// The control API's and a $batch's own requests are part of what holds the core already.
+		if (own) await core(request, response);
+		else await access.shared(() => core(request, response));
+	}
+
+	/**
+	 * Hands a request to the core; done once the core has answered it. A client that hangs up does
+	 * not stop the core, whose write may still land: until the core ends its answer, the request
+	 * keeps its place, so a changeset does not copy the data before that write and undo it. A core
+	 * that never answers keeps it CORE_ANSWERS_WITHIN_MS at most.
+	 */
+	function core(request: IncomingMessage, response: ServerResponse): Promise<void> {
+		return new Promise((done) => {
+			const end = response.end.bind(response);
+			response.end = new Proxy(end, {
+				apply(target, _self, args: Parameters<typeof end>) {
+					done();
+					return target(...args);
+				}
+			});
+			response.once('close', () => setTimeout(done, CORE_ANSWERS_WITHIN_MS).unref());
+			current.router(request, response, () => {
+				response.statusCode = 404;
+				response.end();
+			});
 		});
+	}
+
+	const CORE_ANSWERS_WITHIN_MS = 30_000;
+
+	/**
+	 * Headers of a $batch not sent on with its parts: those of the connection, which fetch sets
+	 * itself, and those fetch refuses (it throws on Expect, which Node leaves in the request after
+	 * answering 100 Continue).
+	 */
+	const NOT_FORWARDED = new Set([
+		'host',
+		'content-length',
+		'connection',
+		'transfer-encoding',
+		'keep-alive',
+		'expect',
+		'upgrade',
+		'te',
+		'trailer',
+		'proxy-connection'
+	]);
+
+	/**
+	 * A $batch, part by part: each part goes to the core on its own, as a $batch of one, and a
+	 * changeset that fails is rolled back, as SAP Gateway does (changesets.mts). The answer is the
+	 * core's answers to the parts, in their order, in one $batch answer.
+	 */
+	async function serveBatch(
+		request: IncomingMessage,
+		response: ServerResponse,
+		url: string,
+		boundary: string,
+		parts: { raw: string; changeset: boolean }[]
+	) {
+		const forwarded = Object.fromEntries(
+			Object.entries(request.headers)
+				.filter(([name]) => !NOT_FORWARDED.has(name))
+				.map(([name, value]) => [name, Array.isArray(value) ? value.join(', ') : (value ?? '')])
+		);
+		const send = async (raw: string) => {
+			const answer = await fetch(odataUrl + url, {
+				method: 'POST',
+				headers: { ...forwarded, 'x-odata-mock-internal': internal },
+				body: Buffer.from(joinBatch(boundary, [raw]), 'latin1')
+			});
+			const text = Buffer.from(await answer.arrayBuffer()).toString('latin1');
+			return { answer, part: answer.ok ? onlyPart(text, boundary) : undefined, text };
+		};
+		const names = services.map((s) => s.name);
+		const answered: string[] = [];
+		let version: string | null = null;
+		for (const part of parts) {
+			const result = part.changeset
+				? await access.alone(async () => {
+						const copy = copyData(current.mock.serviceRegistry, names);
+						const sent = await send(part.raw);
+						if (!sent.part || changesetFailed(sent.part))
+							restore(current.mock.serviceRegistry, names, copy);
+						return sent;
+					})
+				: await access.shared(() => send(part.raw));
+			// An answer the mock cannot read: the changeset was undone, so no answer may say it was saved.
+			if (!result.part && result.answer.ok) {
+				json(
+					response,
+					500,
+					gatewayError('The mock could not read the answer to a part of the $batch.', 'MOCK/500')
+				);
+				return;
+			}
+			// An answer that is no $batch answer (the core refused the request as a whole) goes back as it is.
+			if (!result.part) {
+				response.statusCode = result.answer.status;
+				const type = result.answer.headers.get('content-type');
+				if (type) response.setHeader('content-type', type);
+				response.end(Buffer.from(result.text, 'latin1'));
+				return;
+			}
+			version ??= result.answer.headers.get('dataserviceversion');
+			answered.push(result.part);
+		}
+		response.statusCode = 200;
+		response.setHeader('content-type', `multipart/mixed; boundary=${boundary}`);
+		if (version) response.setHeader('dataserviceversion', version);
+		response.end(Buffer.from(joinBatch(boundary, answered), 'latin1'));
 	}
 
 	const odataServer = createServer((request, response) => {

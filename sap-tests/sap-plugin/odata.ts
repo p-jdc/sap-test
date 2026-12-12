@@ -103,15 +103,31 @@ export function odataError(error: unknown): ODataError {
 		if (!http.success) continue;
 		const answer = GatewayAnswer.safeParse(parsedJson(http.data.data));
 		if (!answer.success) break;
-		const { code, message, innererror } = answer.data.error;
-		return {
-			status: http.data.status,
-			code,
-			message: message.value,
-			details: innererror?.errordetails ?? []
-		};
+		return fromGateway(http.data.status, answer.data);
 	}
 	throw error;
+}
+
+/**
+ * The same for a part of a `$batch` the service refused (`part.isError()`), such as a changeset.
+ * Throws when the part holds no Gateway answer.
+ */
+export function odataBatchError(part: { httpCode: number; body: unknown }): ODataError {
+	const answer = GatewayAnswer.safeParse(parsedJson(part.body));
+	if (!answer.success)
+		throw new Error(
+			`the refused $batch part (${part.httpCode}) is not in Gateway's error format: ${JSON.stringify(part.body)}`
+		);
+	return fromGateway(part.httpCode, answer.data);
+}
+
+function fromGateway(status: number, { error }: z.infer<typeof GatewayAnswer>): ODataError {
+	return {
+		status,
+		code: error.code,
+		message: error.message.value,
+		details: error.innererror?.errordetails ?? []
+	};
 }
 
 export { expect };

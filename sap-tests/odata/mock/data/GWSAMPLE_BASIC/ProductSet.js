@@ -7,6 +7,8 @@
 // - A change must send it in If-Match: without it the answer is 428, with an older one 412, in SAP
 //   Gateway's error format, whatever ChangedAt the body carries (SAP does not take it from the
 //   client). If-Match: * changes the product whatever its ETag.
+// - A new product with the ID of one that exists is refused (400), as SAP refuses it: in a $batch
+//   changeset this makes the whole changeset fail (odata/mock/mock.mts rolls it back).
 // The mock loads this file with `require` when it starts or is reset.
 
 /** Where OData V2 JSON holds an entity's ETag: `__metadata.etag`. */
@@ -46,12 +48,19 @@ function refuse(contributor, status, code, message) {
 		error: {
 			code,
 			message: { lang: 'en', value: message },
-			innererror: { errordetails: [] }
+			innererror: {
+				errordetails: [{ code, message, propertyref: '', severity: 'error', target: '' }]
+			}
 		}
 	});
 }
 
 export default {
+	async onBeforeAddEntry(_keys, data, odataRequest) {
+		if (await stored(this, data.ProductID, odataRequest))
+			refuse(this, 400, 'MOCK/400', `Product ${data.ProductID} already exists.`);
+	},
+
 	async onAfterRead(data, odataRequest) {
 		for (const row of Array.isArray(data) ? data : [data]) {
 			if (!row || typeof row !== 'object' || !row[METADATA]) continue;

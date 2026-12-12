@@ -15,22 +15,27 @@ type GwsampleClient = SapApiFixtures['gwsample'];
  */
 export const newProductId = () => `PW${randomBytes(4).toString('hex').toUpperCase()}`;
 
+type Template = Awaited<ReturnType<typeof productTemplate>>;
+
 /**
- * Creates a product with a new ID and registers its deletion. Its codes (type, supplier, tax,
- * unit, currency) come from an existing product, so the test does not depend on how the system's
- * customizing names them.
+ * An existing product to copy codes from (type, supplier, tax, unit, currency), so a test does not
+ * depend on how the system's customizing names them.
  */
-export async function createProduct(
-	gwsample: GwsampleClient,
-	sapApi: HttpDestination,
-	cleanup: Cleanup,
-	{ name = 'Playwright test product', price = '9.99' } = {}
-) {
+export async function productTemplate(gwsample: GwsampleClient, sapApi: HttpDestination) {
 	const { productSetApi: products } = gwsample;
 	const [template] = await products.requestBuilder().getAll().top(1).execute(sapApi);
 	expect(template, 'the service returned no product to copy codes from').toBeDefined();
-	const productId = newProductId();
-	const draft = products
+	return template;
+}
+
+/** A new product with the codes of `template`, not yet sent. */
+export function productDraft(
+	gwsample: GwsampleClient,
+	template: Template,
+	productId: string,
+	{ name = 'Playwright test product', price = '9.99' } = {}
+) {
+	return gwsample.productSetApi
 		.entityBuilder()
 		.productId(productId)
 		.typeCode(template.typeCode)
@@ -42,9 +47,31 @@ export async function createProduct(
 		.currencyCode(template.currencyCode)
 		.price(new BigNumber(price))
 		.build();
-	await products.requestBuilder().create(draft).execute(sapApi);
+}
+
+/** Registers the deletion of a product the test created. */
+export function deleteProductAfterTest(
+	gwsample: GwsampleClient,
+	sapApi: HttpDestination,
+	cleanup: Cleanup,
+	productId: string
+) {
 	cleanup(`delete product ${productId}`, () =>
-		products.requestBuilder().delete(productId).execute(sapApi)
+		gwsample.productSetApi.requestBuilder().delete(productId).execute(sapApi)
 	);
+}
+
+/** Creates a product with a new ID and registers its deletion. */
+export async function createProduct(
+	gwsample: GwsampleClient,
+	sapApi: HttpDestination,
+	cleanup: Cleanup,
+	options: { name?: string; price?: string } = {}
+) {
+	const template = await productTemplate(gwsample, sapApi);
+	const productId = newProductId();
+	const draft = productDraft(gwsample, template, productId, options);
+	await gwsample.productSetApi.requestBuilder().create(draft).execute(sapApi);
+	deleteProductAfterTest(gwsample, sapApi, cleanup, productId);
 	return productId;
 }

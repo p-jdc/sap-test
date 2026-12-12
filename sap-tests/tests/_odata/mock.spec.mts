@@ -17,6 +17,7 @@ import {
 	type OdataMockOptions,
 	type RunningOdataMock
 } from '../../odata/mock/mock.mts';
+import { CoreAccess, joinBatch, splitBatch } from '../../odata/mock/changesets.mts';
 
 const SERVICE = 'GWSAMPLE_BASIC';
 const BASE = '/sap/opu/odata/IWBEP/GWSAMPLE_BASIC';
@@ -721,6 +722,188 @@ test('products have an ETag: a change needs it in If-Match, and an outdated one 
 	// "*" changes it whatever its ETag.
 	expect((await change('4.00', '*')).ok).toBe(true);
 	expect((await read()).Price).toBe(4);
+});
+
+/** A new product like MK-1000, with the ID given, as a create in a $batch or alone would send it. */
+async function productLike(m: RunningOdataMock, productId: string) {
+	const NAVIGATION = /^To/;
+	const { d } = z
+		.object({ d: z.record(z.string(), z.unknown()) })
+		.parse(await (await odata(m, "/ProductSet('MK-1000')?$format=json")).json());
+	const fields = Object.entries(d).filter(
+		([name]) => !name.startsWith('__') && !NAVIGATION.test(name)
+	);
+	return JSON.stringify({ ...Object.fromEntries(fields), ProductID: productId });
+}
+
+const createPart = (body: string, id: number) =>
+	[
+		'Content-Type: application/http',
+		'Content-Transfer-Encoding: binary',
+		`Content-ID: ${id}`,
+		'',
+		'POST ProductSet HTTP/1.1',
+		'Content-Type: application/json',
+		'Accept: application/json',
+		'',
+		body,
+		''
+	].join('\r\n');
+
+function batchBody(boundary: string, parts: (string | string[])[]) {
+	const lines: string[] = [];
+	for (const [index, part] of parts.entries()) {
+		lines.push(`--${boundary}`);
+		if (typeof part === 'string') {
+			lines.push(
+				'Content-Type: application/http',
+				'Content-Transfer-Encoding: binary',
+				'',
+				part,
+				'',
+				''
+			);
+			continue;
+		}
+		const changeset = `changeset_${index}`;
+		lines.push(`Content-Type: multipart/mixed; boundary=${changeset}`, '');
+		for (const write of part) lines.push(`--${changeset}`, write);
+		lines.push(`--${changeset}--`, '');
+	}
+	lines.push(`--${boundary}--`, '');
+	return lines.join('\r\n');
+}
+
+test('a product ID that exists is refused with 400 in SAP Gateway form', async () => {
+	const m = await mock();
+	const duplicate = await odata(m, '/ProductSet', {
+		method: 'POST',
+		headers: { 'content-type': 'application/json', accept: 'application/json' },
+		body: await productLike(m, 'MK-1000')
+	});
+	expect(duplicate.status).toBe(400);
+	expect(GatewayErrorSchema.parse(await duplicate.json()).error.code).toBe('MOCK/400');
+});
+
+test('a changeset in $batch is saved whole or not at all, and the other parts are answered', async () => {
+	const m = await mock();
+	const boundary = 'batch_atomic';
+	const body = batchBody(boundary, [
+		[createPart(await productLike(m, 'PW-KEPT'), 1)],
+		[
+			createPart(await productLike(m, 'PW-UNDONE'), 2),
+			createPart(await productLike(m, 'MK-1000'), 3)
+		],
+		"GET ProductSet('PW-KEPT')?$format=json HTTP/1.1"
+	]);
+	const response = await odata(m, '/$batch', {
+		method: 'POST',
+		headers: { 'content-type': `multipart/mixed; boundary=${boundary}` },
+		body
+	});
+	expect(response.status).toBe(200);
+	const answerType = response.headers.get('content-type') ?? '';
+	const answerBoundary = /boundary=([^;]+)/.exec(answerType)?.[1];
+	expect(answerBoundary, answerType).toBeDefined();
+	const parts = (await response.text()).split(`--${answerBoundary}`).slice(1, -1);
+	expect(parts).toHaveLength(3);
+	const [kept, refused, read] = parts;
+	expect(kept).toContain('multipart/mixed');
+	expect(kept).toContain('HTTP/1.1 201');
+	// A failed changeset is answered with one error, not one answer per write.
+	expect(refused).not.toContain('multipart/mixed');
+	expect(refused).toContain('HTTP/1.1 400');
+	expect(refused).toContain('MOCK/400');
+	expect(read).toContain('HTTP/1.1 200');
+	expect(read).toContain('PW-KEPT');
+
+	expect((await odata(m, "/ProductSet('PW-KEPT')?$format=json")).status).toBe(200);
+	expect(
+		(await odata(m, "/ProductSet('PW-UNDONE')?$format=json")).status,
+		'the write before the failed one was kept'
+	).toBe(404);
+	expect((await odata(m, "/ProductSet('MK-1000')?$format=json")).status).toBe(200);
+	// One $batch in the log, with its status: the mock sends each part on to itself, unlogged.
+	const batches = (await logged(m)).requests.filter((entry) => entry.url.includes('$batch'));
+	expect(batches).toMatchObject([{ method: 'POST', status: 200 }]);
+});
+
+test('a $batch sent with Expect: 100-continue and Keep-Alive is answered', async () => {
+	// curl sends Expect for large bodies, .NET by default; fetch refuses to send either header.
+	const m = await mock();
+	const { hostname, port } = new URL(m.odataUrl);
+	const boundary = 'batch_expect';
+	const body = batchBody(boundary, ['GET ProductSet?$top=1&$format=json HTTP/1.1']);
+	const answer = await new Promise<{ status: number; text: string }>((done, failed) => {
+		const sent = httpRequest(
+			{
+				hostname,
+				port,
+				method: 'POST',
+				path: `${BASE}/$batch`,
+				headers: {
+					'content-type': `multipart/mixed; boundary=${boundary}`,
+					'content-length': Buffer.byteLength(body),
+					expect: '100-continue',
+					'keep-alive': 'timeout=5'
+				}
+			},
+			(response) => {
+				let text = '';
+				response.setEncoding('utf8');
+				response.on('data', (chunk: string) => (text += chunk));
+				response.on('end', () => done({ status: response.statusCode ?? 0, text }));
+			}
+		);
+		sent.on('error', failed);
+		sent.on('continue', () => sent.end(body));
+	});
+	expect(answer.status, answer.text).toBe(200);
+	expect(answer.text).toContain('MK-1000');
+});
+
+/** A read in a $batch, from after its delimiter, with `data` in its body. */
+const readPart = (data: string) =>
+	['', 'Content-Type: application/http', '', 'GET ProductSet HTTP/1.1', '', data, ''].join('\r\n');
+
+test('a $batch splits only at its delimiter lines, and joins back to what was sent', () => {
+	const boundary = 'batch_x';
+	// The boundary's text in a part's data, inside a line and at the start of one.
+	const parts = [readPart('{"Name":"--batch_x"}'), readPart('--batch_x is in a name')];
+	const body = joinBatch(boundary, parts);
+	const split = splitBatch(body, boundary);
+	expect(split?.map((part) => part.raw)).toEqual(parts);
+	expect(joinBatch(boundary, parts)).toBe(body);
+	expect(splitBatch('no batch at all', boundary)).toBeUndefined();
+});
+
+test('a changeset waits for the requests running, and later requests wait for it', async () => {
+	// What a rollback restores must not undo writes of tests running next to it.
+	const access = new CoreAccess();
+	const order: string[] = [];
+	let finishFirst: (() => void) | undefined;
+	const first = access.shared(async () => {
+		order.push('read starts');
+		await new Promise<void>((done) => {
+			finishFirst = done;
+		});
+		order.push('read ends');
+	});
+	const changeset = access.alone(() => {
+		order.push('changeset');
+		return Promise.resolve();
+	});
+	const later = access.shared(() => {
+		order.push('later read');
+		return Promise.resolve();
+	});
+	await Promise.resolve();
+	expect(order, 'the changeset or the later read ran during the first read').toEqual([
+		'read starts'
+	]);
+	finishFirst?.();
+	await Promise.all([first, changeset, later]);
+	expect(order).toEqual(['read starts', 'read ends', 'changeset', 'later read']);
 });
 
 test('a write without a body is answered, not crashed, and logged as it was sent', async () => {
