@@ -316,6 +316,27 @@ test('EWM restart: a reset ends it at once and nothing of the old warehouse is s
 	);
 });
 
+test('a task that ended with "bin occupied" can be given again under its number', async ({
+	emulator,
+	ewm
+}) => {
+	const from = 'A1-IN';
+	emulator.enter('100035', from, { binOccupied: true });
+
+	const task = ewm.sendTask('SRM1', '100035', from, 'A1-01-05');
+	await eventually(emulator, () => expect(ewm.tasks.get(task)?.result).toBe('OCCU'));
+	expect(emulator.hu('100035')?.at).toBe(from);
+
+	// Not delivered, so not "the PLC has it already": the crane runs it this time.
+	ewm.sendTask('SRM1', '100035', from, 'A1-01-05', task);
+	await eventually(emulator, () => expect(emulator.hu('100035')?.at).toBe('A1-01-05'));
+	expect(eventsOf(emulator, 'task-repeated')).toEqual([]);
+	// Delivered now: a third sending is a repeat.
+	ewm.sendTask('SRM1', '100035', from, 'A1-01-05', task);
+	await eventually(emulator, () => expect(eventsOf(emulator, 'task-repeated')).toHaveLength(1));
+	expect(eventsOf(emulator, 'task-refused')).toEqual([]);
+});
+
 test('a task the layout cannot run is refused: no connection, or sent to the wrong PLC', async ({
 	emulator,
 	ewm
@@ -780,6 +801,40 @@ test.describe('with a telegram layout that shares nothing with the DEMO layout',
 				)
 		).toMatchObject([{ fields: { HUIDENT: '' } }]);
 		expect(ewm.hu('NOREAD-1')?.scan).toBe('11');
+	});
+
+	test('two unreadable HUs in a row both go to clearing: tasks without number and HU are never repeats', async ({
+		emulator
+	}) => {
+		emulator.enter('100001', undefined, { idPoint: 'NORD' });
+		emulator.enter('100002', undefined, { idPoint: 'NORD' });
+
+		await eventually(emulator, () => expect(emulator.hu('100001')?.at).toBe('CLEAR'));
+		await eventually(emulator, () => expect(emulator.hu('100002')?.at).toBe('CLEAR'));
+		expect(eventsOf(emulator, 'task-repeated')).toEqual([]);
+	});
+
+	test('EWM restart: without task numbers a task is known by HU and move while it is under way', async ({
+		emulator,
+		ewm
+	}) => {
+		emulator.setFaults('SRM1', { dropAcks: 1 });
+		emulator.enter('100003');
+		await eventually(emulator, () =>
+			expect(eventsOf(emulator, 'task-taken', 'SRM1')).toHaveLength(1)
+		);
+		ewm.restart(100);
+
+		await eventually(emulator, () => expect(ewm.hu('100003')?.status).toBe('stored'));
+		expect(eventsOf(emulator, 'task-repeated').map((event) => [event.plc, event.hu])).toEqual([
+			['SRM1', '100003']
+		]);
+		expect(eventsOf(emulator, 'task-refused')).toEqual([]);
+		// Done, the same move is a new task: here refused, as the HU is no longer at the source.
+		const [taken] = eventsOf(emulator, 'task-taken', 'SRM1');
+		ewm.sendTask('SRM1', '100003', taken?.from ?? '', taken?.to ?? '');
+		await eventually(emulator, () => expect(eventsOf(emulator, 'task-refused')).toHaveLength(1));
+		expect(eventsOf(emulator, 'task-repeated')).toHaveLength(1);
 	});
 
 	test('a refusal without a code of its own is sent as the general error', async ({

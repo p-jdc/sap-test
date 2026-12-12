@@ -188,11 +188,16 @@ interface Job {
 
 /** How many tasks a PLC remembers having taken, to tell a task sent again from a new one. */
 const REMEMBERED_TASKS = 500;
-/** What makes a task the same task: its number, or, in a layout whose tasks carry none, the HU and the move. */
-const taskKey = (plc: string, task: Record<string, string | undefined>) =>
-	task.task
-		? `${plc} #${task.task}`
-		: `${plc} ${task.hu ?? ''} ${task.source ?? ''} > ${task.destination ?? ''}`;
+/**
+ * What makes a task the same task: its number, or, in a layout whose tasks carry none, the HU and the move.
+ * A task with neither number nor HU (an HU that could not be read) has nothing to tell it from the next one
+ * on the same stretch: it has no key and always counts as new.
+ */
+function taskKey(plc: string, task: Record<string, string | undefined>): string | undefined {
+	if (task.task) return `${plc} #${task.task}`;
+	if (!task.hu) return undefined;
+	return `${plc} ${task.hu} ${task.source ?? ''} > ${task.destination ?? ''}`;
+}
 
 interface DeviceState {
 	def: DeviceDef;
@@ -275,7 +280,7 @@ export class Emulator {
 	#lastRuleId = 0;
 	#devices = new Map<string, DeviceState>();
 	#hus = new Map<string, HuState>();
-	/** The tasks taken, by taskKey: in the queue, under way or, with a task number, done. */
+	/** The tasks taken, by taskKey: in the queue, under way or, with a task number, delivered. */
 	#tasks = new Set<string>();
 	#log: LogEntry[] = [];
 	#events: EmulatorEvent[] = [];
@@ -636,7 +641,8 @@ export class Emulator {
 		};
 		// EWM sends a task again when it has no acknowledgement for it, for instance after its communication
 		// was restarted. The PLC took the task the first time: it runs it once and confirms it once.
-		if (this.#tasks.has(taskKey(plcId, values))) {
+		const key = taskKey(plcId, values);
+		if (key !== undefined && this.#tasks.has(key)) {
 			this.#event(
 				'task-repeated',
 				`${plcId}: ${label} ${src} → ${dst} came again, the PLC has it already: not run twice`,
@@ -657,7 +663,7 @@ export class Emulator {
 		const deviceState = this.#devices.get(device.id);
 		if (!deviceState) return refuse('noRoute', `device ${device.id} missing`);
 		deviceState.queue.push({ hu: state, taskHu: hu, src, dst, task, automatic: false });
-		this.#remember(taskKey(plcId, values));
+		if (key !== undefined) this.#remember(key);
 		this.#event('task-taken', `${device.id} takes ${label}: HU ${state.hu} ${src} → ${dst}`, {
 			plc: plcId,
 			device: device.id,
@@ -706,12 +712,17 @@ export class Emulator {
 		this.#later(travelMs(def, job.src, job.dst) / this.#speed, () => {
 			device.active--;
 			job.hu.moving = undefined;
+			const key = job.automatic
+				? undefined
+				: taskKey(def.plc, {
+						task: job.task,
+						hu: job.taskHu,
+						source: job.src,
+						destination: job.dst
+					});
 			// Without a task number the same move may be ordered again later, as a new task: only a task
 			// with a number is still known once it is done.
-			if (!job.automatic && !job.task)
-				this.#tasks.delete(
-					taskKey(def.plc, { hu: job.taskHu, source: job.src, destination: job.dst })
-				);
+			if (key !== undefined && !job.task) this.#tasks.delete(key);
 			const reply = (result: string) => {
 				if (!job.automatic)
 					this.#send(def.plc, 'confirmation', {
@@ -741,6 +752,8 @@ export class Emulator {
 					facts
 				);
 				reply('occupied');
+				// Not delivered: the HU waits at the source again, and the same task may be given once more.
+				if (key !== undefined) this.#tasks.delete(key);
 			} else {
 				job.hu.at = job.dst;
 				job.hu.path.push(job.dst);

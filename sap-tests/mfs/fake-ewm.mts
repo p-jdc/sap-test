@@ -221,9 +221,12 @@ export class FakeEwm {
 		return { hus: [...this.hus.values()], tasks: [...this.tasks.values()].slice(-lastTasks) };
 	}
 
-	/** Sends a warehouse task as is, without checking it: for tests of the emulator's own checks. */
-	sendTask(plc: string, hu: string, src: string, dst: string): string {
-		const tanum = this.#newTanum();
+	/**
+	 * Sends a warehouse task as is, without checking it: for tests of the emulator's own checks. With `again`,
+	 * under the number of an earlier task instead of a new one.
+	 */
+	sendTask(plc: string, hu: string, src: string, dst: string, again?: string): string {
+		const tanum = again ?? this.#newTanum();
 		this.tasks.set(tanum, { tanum, hu, src, dst, plc, status: 'open', raw: true });
 		this.#sendTask(plc, hu, src, dst, tanum);
 		return tanum;

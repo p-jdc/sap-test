@@ -300,8 +300,9 @@ would always pass. The event's own `count` (how many telegrams were kept or drop
   time) and connects it to every PLC again. As in EWM nothing is forgotten: tasks stay open, and telegrams not yet
   sent or not acknowledged go out after the restart. A task the PLC had taken already then comes a second time; the
   Mock PLC recognises it (by its task number, or by HU, source and destination in a layout whose tasks carry none
-  and only while the task is not finished), reports `task-repeated` and runs it once. The scenario `ewm-restart`
-  shows it; `all-connections-lost` is the same loss seen from the PLCs' side.
+  and only while the task is not finished), reports `task-repeated` and runs it once. A task with neither number
+  nor HU (an HU that could not be read) always counts as new, and so does one that ended with "bin occupied":
+  it was not delivered and may be given again. The scenario `ewm-restart` shows it; `all-connections-lost` is the same loss seen from the PLCs' side.
 - Expectations get a short settling time after the last step: EWM learns from telegrams a moment after the warehouse
   acted.
 - `"modes": ["demo"]` scenarios start from an empty warehouse (`"fresh"`, default true). Against a real EWM
