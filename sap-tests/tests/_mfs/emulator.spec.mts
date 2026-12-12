@@ -365,6 +365,39 @@ test('a task never acknowledged on the new connection either is given up: no sec
 	expect(eventsOf(emulator, 'task-refused')).toEqual([]);
 });
 
+test('a confirmation EWM acknowledges on neither connection is given up and reported; the connection stays', async ({
+	emulator,
+	ewm
+}) => {
+	// EWM withholds its acknowledgement of crane 1's confirmation, of every resend and, on the new
+	// connection, of the confirmation sent again and its resends.
+	ewm.withholdAcks('SRM1', 2 * (1 + timing.maxResends));
+	emulator.enter('100040');
+
+	await eventually(emulator, () =>
+		expect(eventsOf(emulator, 'telegram-given-up')).toMatchObject([
+			{ plc: 'SRM1', telegram: 'WTCO' }
+		])
+	);
+	await worldOf(emulator).clock.advance(10 * timing.ackTimeoutMs);
+	expect(eventsOf(emulator, 'ewm-disconnected', 'SRM1')).toHaveLength(1);
+	expect(connected(emulator, 'SRM1')).toBe(true);
+	expect(ewm.hu('100040')?.status).toBe('stored');
+	// EWM took the confirmation the first time; sent again on the new connection, it is a late one.
+	const craneTasks = [...ewm.tasks.values()].filter((task) => task.plc === 'SRM1');
+	expect(craneTasks.map((task) => [task.status, task.lateConfirmations])).toEqual([
+		['confirmed', 1]
+	]);
+	// A reset forgets the fault: the next HU's confirmation is acknowledged at once.
+	emulator.reset();
+	ewm.reset();
+	emulator.enter('100041');
+	await eventually(emulator, () => expect(ewm.hu('100041')?.status).toBe('stored'));
+	await worldOf(emulator).clock.advance(10 * timing.ackTimeoutMs);
+	expect(eventsOf(emulator, 'ewm-disconnected', 'SRM1')).toHaveLength(1);
+	expect(eventsOf(emulator, 'telegram-given-up')).toHaveLength(1);
+});
+
 test('a reset drops what the simulated EWM still waits to have acknowledged: the next run is not disturbed', async ({
 	emulator,
 	ewm

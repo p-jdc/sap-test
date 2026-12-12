@@ -221,7 +221,11 @@ how EWM copes when a PLC misbehaves:
   either side, as EWM does: a side that acknowledges nothing counts as gone. The telegram is not lost: it goes out
   again, first, once the two are connected anew. Unacknowledged there too, it is given up (logged, `notSent`)
   and the connection stays: a telegram the other side never takes would otherwise end one connection after
-  another. `dropAcks` of more than the resends (4 or more by default) shows
+  another. The Mock PLC reports a telegram it gave up as the event `telegram-given-up`: against a real EWM,
+  `{ "event": { "kind": "telegram-given-up" }, "count": 0 }` in `expect` shows that EWM took every report. In
+  the demo, `{ "ewm": "dropAcks", "plc": "SRM1", "count": 8 }` makes the simulated EWM withhold its
+  acknowledgement of the next telegrams from that PLC (life telegrams aside), across connections, until a reset;
+  the scenario `confirmation-never-acknowledged` runs it. `dropAcks` of more than the resends (4 or more by default) shows
   it; the scenario `acknowledgement-never-comes` runs it.
 - A dropped telegram appears in the log marked `notSent`, and telegram conditions do not count it. A delayed one
   that was not sent when the connection ends goes out after the reconnect, without further delay. A fresh demo
@@ -261,6 +265,7 @@ serves the app (choose one on the start card, or run one on a running Mock PLC),
 | `{ "faults": "CONS", "rules": [ … ] }`                                                  | fault rules on a PLC (`[]` clears them)          |
 | `{ "send": "CONS", "type": "WTCO", "fields": { … } }`, `{ "send": "CONS", "raw": "…" }` | the PLC sends a telegram no device reported      |
 | `{ "ewm": "retrieve", "hu": "A", "to": "GI" }`, `{ "ewm": "picked", "hu": "A" }`        | what a clerk does in EWM (demo only)             |
+| `{ "ewm": "dropAcks", "plc": "SRM1", "count": 8 }`                                      | EWM withholds acknowledgements (demo only)       |
 | `{ "ewm": "restart", "down": "20s" }`                                                   | EWM's communication is restarted (demo only)     |
 | `{ "pause": "5s" }`                                                                     | warehouse time, shortened by the speed           |
 
@@ -286,7 +291,7 @@ would always pass. The event's own `count` (how many telegrams were kept or drop
 | `scanned`                                                                                              | `plc`, `device`, `hu`, `point`, `result`: `OK`, `NORD`, `CONT`, `WGHT`     |
 | `device-status`                                                                                        | `plc`, `device`, `status`: `UP`, `DOWN`                                    |
 | `ewm-connected`, `ewm-disconnected`, `connection-refused`, `connection-replaced`, `connection-dropped` | `plc`                                                                      |
-| `telegram-queued`, `telegram-not-sent`, `telegram-ignored`                                             | `plc`, `telegram` (its type)                                               |
+| `telegram-queued`, `telegram-not-sent`, `telegram-ignored`, `telegram-given-up`                        | `plc`, `telegram` (its type)                                               |
 | `telegrams-kept`, `telegrams-dropped`                                                                  | `plc`, `count`                                                             |
 | `no-telegram`                                                                                          | `plc`, `message` (the report the layout has no telegram for)               |
 | `reset`                                                                                                |                                                                            |

@@ -113,6 +113,7 @@ export const EventKindSchema = z.enum([
 	'telegram-queued', // EWM not connected
 	'telegrams-dropped', // the oldest queued ones, EWM away too long
 	'telegram-not-sent', // could not be built
+	'telegram-given-up', // EWM acknowledged it neither before nor after a new connection: never sent again
 	'telegram-ignored', // not one a PLC handles
 	'no-telegram', // `message`: the report the layout has no telegram for
 	'reset'
@@ -140,6 +141,7 @@ export const EVENT_FIELDS = {
 	'telegram-queued': ['plc', 'telegram'],
 	'telegrams-dropped': ['plc', 'count'],
 	'telegram-not-sent': ['plc', 'telegram'],
+	'telegram-given-up': ['plc', 'telegram'],
 	'telegram-ignored': ['plc', 'telegram'],
 	'no-telegram': ['plc', 'message'],
 	reset: []
@@ -361,6 +363,12 @@ export class Emulator {
 					timing: this.#timing,
 					log: (entry) => this.#record(entry),
 					onTelegram: (telegram) => this.#onTelegram(plc.id, telegram),
+					onGiveUp: ({ type }) =>
+						this.#event(
+							'telegram-given-up',
+							`${plc.id}: ${type} given up: EWM acknowledged it neither before nor after a new connection`,
+							{ plc: plc.id, telegram: type }
+						),
 					onClose: (unacknowledged) => {
 						this.#event('ewm-disconnected', `${plc.id}: EWM disconnected`, { plc: plc.id });
 						if (unacknowledged.length === 0) return;

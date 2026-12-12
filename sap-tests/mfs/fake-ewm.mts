@@ -2,7 +2,13 @@
 // in the simplest form: connects to each PLC channel, reacts to identification results, finds a bin, sends one
 // warehouse task per stage between communication points (like layout-oriented storage control) and moves on when
 // the PLC confirms. Real EWM replaces it; nothing here is meant to imitate EWM's Customizing or strategies.
-import { Channel, type ChannelTiming, type LogEntry, type Unacknowledged } from './channel.mts';
+import {
+	Channel,
+	type ChannelFaults,
+	type ChannelTiming,
+	type LogEntry,
+	type Unacknowledged
+} from './channel.mts';
 import { realClock, type Clock, type Timer } from './clock.mts';
 import { tcpNetwork, type Connection, type Network } from './network.mts';
 import { craneBins, deviceFor, type LoadedSetup, type StackerCraneDef } from './setup.mts';
@@ -62,6 +68,8 @@ export class FakeEwm {
 	#nextAisle = 0;
 	#log: (entry: LogEntry) => void;
 	#outbox = new Map<string, Unacknowledged[]>();
+	/** Per PLC, kept across connections: what EWM's side of the channel does wrong (demo scenarios). */
+	#faults = new Map<string, ChannelFaults>();
 	#timers = new Set<Timer>();
 	#clock: Clock;
 	#network: Network;
@@ -141,6 +149,7 @@ export class FakeEwm {
 				if (!this.#closed && !this.#down) this.#reconnect(plc, port, host);
 			}
 		});
+		channel.faults = this.#faultsOf(plc);
 		this.#channels.set(plc, channel);
 		const waiting = this.#outbox.get(plc) ?? [];
 		this.#outbox.delete(plc);
@@ -203,6 +212,8 @@ export class FakeEwm {
 		// Telegrams of the warehouse that is gone must not reach the PLCs of the new one, and a restart under
 		// way ends now: the next scenario starts with EWM connecting, not away for the rest of an old step.
 		this.#outbox.clear();
+		this.#faults.clear();
+		for (const [plc, channel] of this.#channels) channel.faults = this.#faultsOf(plc);
 		for (const channel of this.#channels.values())
 			channel.dropOutstanding('the warehouse was reset');
 		this.#comeBack();
@@ -213,6 +224,24 @@ export class FakeEwm {
 		this.#reserved.clear();
 		this.#noRead = 0;
 		this.#nextAisle = 0;
+	}
+
+	/**
+	 * EWM does not acknowledge the next `count` telegrams it receives from the PLC (life telegrams aside), on
+	 * this connection and the ones after it. The PLC sends them again, and gives up on one that stays
+	 * unacknowledged on a second connection.
+	 */
+	withholdAcks(plc: string, count: number): void {
+		if (!this.#setup.plcs.some((def) => def.id === plc)) throw new Error(`unknown PLC "${plc}"`);
+		this.#faultsOf(plc).dropAcks = count;
+	}
+
+	#faultsOf(plc: string): ChannelFaults {
+		const known = this.#faults.get(plc);
+		if (known) return known;
+		const faults: ChannelFaults = {};
+		this.#faults.set(plc, faults);
+		return faults;
 	}
 
 	hu(hu: string): EwmHu | undefined {

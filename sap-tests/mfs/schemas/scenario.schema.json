@@ -164,6 +164,7 @@
 															"telegram-queued",
 															"telegrams-dropped",
 															"telegram-not-sent",
+															"telegram-given-up",
 															"telegram-ignored",
 															"no-telegram",
 															"reset"
@@ -537,6 +538,29 @@
 								"type": "string",
 								"minLength": 1
 							},
+							"ewm": {
+								"type": "string",
+								"const": "dropAcks"
+							},
+							"plc": {
+								"type": "string"
+							},
+							"count": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 100
+							}
+						},
+						"required": ["ewm", "plc", "count"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"title": {
+								"type": "string",
+								"minLength": 1
+							},
 							"pause": {
 								"type": "string",
 								"pattern": "^\\d+(\\.\\d+)?(ms|s)$"
@@ -651,6 +675,7 @@
 															"telegram-queued",
 															"telegrams-dropped",
 															"telegram-not-sent",
+															"telegram-given-up",
 															"telegram-ignored",
 															"no-telegram",
 															"reset"
@@ -821,6 +846,7 @@
 											"telegram-queued",
 											"telegrams-dropped",
 											"telegram-not-sent",
+											"telegram-given-up",
 											"telegram-ignored",
 											"no-telegram",
 											"reset"

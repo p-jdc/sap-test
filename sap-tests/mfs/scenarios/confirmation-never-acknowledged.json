@@ -1,0 +1,61 @@
+{
+	"$schema": "../schemas/scenario.schema.json",
+	"title": "EWM never acknowledges a confirmation",
+	"description": "EWM receives crane 1's confirmation but never acknowledges it, nor any of its repetitions. After the last one the crane counts the connection as broken and ends it; on the new connection it sends the confirmation once more, again without acknowledgement, and then gives it up. The Mock PLC reports that, and keeps the connection: the confirmation must not end connection after connection.",
+	"setup": "sap-example",
+	"modes": ["demo"],
+	"steps": [
+		{
+			"ewm": "dropAcks",
+			"plc": "SRM1",
+			"count": 8
+		},
+		{
+			"enter": "A"
+		},
+		{
+			"title": "Wait until crane 1 gives up its confirmation for A",
+			"wait": {
+				"event": {
+					"kind": "telegram-given-up",
+					"plc": "SRM1",
+					"telegram": "WTCO"
+				}
+			}
+		},
+		{
+			"wait": {
+				"hu": "A",
+				"at": "bin",
+				"ewm": "stored"
+			}
+		}
+	],
+	"expect": [
+		{
+			"hu": "A",
+			"at": "A1-*",
+			"ewm": "stored"
+		},
+		{
+			"event": {
+				"kind": "telegram-given-up",
+				"plc": "SRM1"
+			},
+			"count": 1
+		},
+		{
+			"event": {
+				"kind": "ewm-disconnected",
+				"plc": "SRM1"
+			},
+			"count": 1
+		},
+		{
+			"event": {
+				"kind": "task-refused"
+			},
+			"count": 0
+		}
+	]
+}

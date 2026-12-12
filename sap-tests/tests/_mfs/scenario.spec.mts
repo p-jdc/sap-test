@@ -97,7 +97,8 @@ test('every scenario file is valid and fits its setup', () => {
 			'all-connections-lost',
 			'retrieval-ewm',
 			'ewm-restart',
-			'acknowledgement-never-comes'
+			'acknowledgement-never-comes',
+			'confirmation-never-acknowledged'
 		])
 	);
 	for (const s of scenarios) expect(validateScenario(s, setup), s.name).toEqual([]);
@@ -396,7 +397,9 @@ test('scenario files are checked: wrong keys, HU names and references are report
 					]
 				},
 				{ send: 'PLC9', type: 'WTCO', fields: { tanum: 'abc' } },
-				{ send: 'CONS', type: 'WTCO', fields: { hu: '{A}' } }
+				{ send: 'CONS', type: 'WTCO', fields: { hu: '{A}' } },
+				{ ewm: 'dropAcks', plc: 'PLC9', count: 1 },
+				{ ewm: 'dropAcks', plc: 'SRM1', count: 1 }
 			]),
 			setup
 		)
@@ -415,7 +418,8 @@ test('scenario files are checked: wrong keys, HU names and references are report
 		'step 9, rule 3: telegram WTCO has no field "colour"',
 		'step 9, rule 4: telegram WTCO has no field "hux"',
 		'step 10: unknown PLC "PLC9"',
-		'step 10: tanum: "abc" is not numeric'
+		'step 10: tanum: "abc" is not numeric',
+		'step 12: unknown PLC "PLC9"'
 	]);
 });
 
