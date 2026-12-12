@@ -1121,7 +1121,10 @@ report (the cause, test or application, what it changed) and a diff of every fil
   sessions in `.auth`), and
   changes only `.ts` files in `sap-tests/tests` and `sap-tests/helpers`, outside `_demo`, `_plugin`,
   `_reference` and `_agents`. It has no shell. `browser_run_code_unsafe` is refused (it runs code in
-  the MCP server's process) and so is any browser tool given a file to save to or read. No settings,
+  the MCP server's process) and so is any browser tool given a file to save to or read. In place of
+  it the healer has `sap_locator_check`, as the planner and the generator do (see below): it tries
+  a repaired `getByRoleUI5` locator on the paused page, and the session's activity lists each
+  check with its count. No settings,
   hooks or MCP servers of Claude Code's configuration apply, nor the claude.ai connectors of the
   Claude login. Its task, which quotes the test's title and error, is given to Claude Code as it is:
   an `@path` in it does not attach a file.

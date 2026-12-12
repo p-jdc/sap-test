@@ -469,7 +469,13 @@ async function* silentSession(ended: Promise<void>): AsyncGenerator<never> {
 /** What the healer hands Claude Code, as far as these tests look at it. */
 /** A hook of the session, called as Claude Code calls it. */
 type Hook = (
-	input: { hook_event_name: string; tool_name: string; tool_input: ToolInput },
+	input: {
+		hook_event_name: string;
+		tool_name: string;
+		tool_input: ToolInput;
+		tool_response?: unknown;
+		error?: string;
+	},
 	id: undefined,
 	o: { signal: AbortSignal }
 ) => unknown;
@@ -478,9 +484,17 @@ const sessionInput = z.object({
 	prompt: z.string(),
 	options: z.object({
 		mcpServers: z.object({
-			'playwright-test': z.object({ env: z.record(z.string(), z.string()) })
+			'playwright-test': z.object({
+				args: z.array(z.string()),
+				env: z.record(z.string(), z.string())
+			})
 		}),
-		hooks: z.object({ PreToolUse: z.array(z.object({ hooks: z.array(hook) })) })
+		allowedTools: z.array(z.string()),
+		hooks: z.object({
+			PreToolUse: z.array(z.object({ hooks: z.array(hook) })),
+			PostToolUse: z.array(z.object({ hooks: z.array(hook) })),
+			PostToolUseFailure: z.array(z.object({ hooks: z.array(hook) }))
+		})
 	})
 });
 
@@ -497,9 +511,17 @@ describe('startHealing on a failed test', () => {
 	let found: { unresolved: string[]; internal: string[] } = { unresolved: [], internal: [] };
 	let runGoing: string | null = null;
 	/** The sessions handed to Claude Code. */
-	let queries: { prompt: string; hosts: string | undefined; proxy: string | undefined }[] = [];
+	let queries: {
+		prompt: string;
+		hosts: string | undefined;
+		proxy: string | undefined;
+		allowedTools: string[];
+		maskArgs: string[];
+	}[] = [];
 	/** The check of each tool call of the latest session, before the call. */
 	let gate: Hook | undefined;
+	let afterTool: Hook | undefined;
+	let afterFailure: Hook | undefined;
 	/** Ends the sessions: until then the healer is at work. */
 	let end: () => void = nothing;
 
@@ -610,9 +632,17 @@ describe('startHealing on a failed test', () => {
 			...(await original<typeof import('@anthropic-ai/claude-agent-sdk')>()),
 			query: (input: unknown) => {
 				const { prompt, options } = sessionInput.parse(input);
-				const { env } = options.mcpServers['playwright-test'];
-				queries.push({ prompt, hosts: env.SAP_AGENT_HOSTS, proxy: env.SAP_AGENT_PROXY });
+				const { env, args } = options.mcpServers['playwright-test'];
+				queries.push({
+					prompt,
+					hosts: env.SAP_AGENT_HOSTS,
+					proxy: env.SAP_AGENT_PROXY,
+					allowedTools: options.allowedTools,
+					maskArgs: args
+				});
 				gate = options.hooks.PreToolUse[0]?.hooks[0];
+				afterTool = options.hooks.PostToolUse[0]?.hooks[0];
+				afterFailure = options.hooks.PostToolUseFailure[0]?.hooks[0];
 				return silentSession(ended);
 			}
 		}));
@@ -770,6 +800,58 @@ describe('startHealing on a failed test', () => {
 		expect(await edit("{ key: 'save' }", "{ key: 'saveButton' }")).toEqual({
 			permissionDecision: 'allow'
 		});
+		end();
+	});
+
+	test('offers the locator check, allows it and notes what it found', async () => {
+		const PASSWORD = 'Pw-of-the-test-user';
+		vi.stubEnv('SAP_PASSWORD', PASSWORD);
+		spec('fiori/a.spec.ts', "test('a test', async ({ page }) => {", '});');
+		expect(await healer.startHealing(RUN, TEST)).toEqual({ ok: true });
+		const CHECK = 'mcp__playwright-test__sap_locator_check';
+		// The agent file does not name it: the app adds it, and the mask answers it.
+		expect(queries[0]?.allowedTools).toContain(CHECK);
+		expect(queries[0]?.maskArgs[1]).toBe('--locator-check');
+		expect(queries[0]?.prompt).toContain('`sap_locator_check`');
+		const options = { signal: new AbortController().signal };
+		const tool_input = { controlType: 'Button', properties: { text: 'Save' } };
+		expect(
+			await gate?.(
+				{ hook_event_name: 'PreToolUse', tool_name: CHECK, tool_input },
+				undefined,
+				options
+			)
+		).toEqual({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow' } });
+		await afterTool?.(
+			{
+				hook_event_name: 'PostToolUse',
+				tool_name: CHECK,
+				tool_input,
+				tool_response: [
+					{ type: 'text', text: '### Result\n{"locator":"x","matches":1,"visible":1}' }
+				]
+			},
+			undefined,
+			options
+		);
+		// Under the line of the call (from the model's message): the locator and what it matched.
+		expect(healer.healingState(RUN, TEST)?.activity.at(-1)).toBe(
+			'  page.getByRoleUI5("Button", {"text":"Save"}): 1 match, 1 visible'
+		);
+		// A check that failed says why, with the passwords masked as in every line of the activity.
+		await afterFailure?.(
+			{
+				hook_event_name: 'PostToolUseFailure',
+				tool_name: CHECK,
+				tool_input,
+				error: `page closed\n  while signed in with ${PASSWORD}`
+			},
+			undefined,
+			options
+		);
+		const failed = healer.healingState(RUN, TEST)?.activity.at(-1);
+		expect(failed).toMatch(/^ {2}The check failed: page closed while signed in with /);
+		expect(failed).not.toContain(PASSWORD);
 		end();
 	});
 

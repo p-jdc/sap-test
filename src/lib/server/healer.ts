@@ -33,7 +33,7 @@ import { aiSwitch } from './ai/switches.js';
 import { authMode, listensLocally } from './auth/policy.js';
 import { weakensTest } from './healer-assertions.js';
 import { LOCATOR_CHECK_FLAG, masker, sessionCookies } from './healer-mask.js';
-import { LOCATOR_CHECK_TOOL } from './locator-check.js';
+import { LOCATOR_CHECK_TOOL, locatorCheckCode, locatorCheckOutcome } from './locator-check.js';
 import {
 	afterChange,
 	beforeChange,
@@ -451,7 +451,7 @@ function healerTask(
 		`Repair the failing test "${test.title}" at ${location}. It failed in the Test Lab run ${runId}.`,
 		error,
 		`Run only this test: give \`test_run\` exactly \`${runLocation}\` as the location, with its line. The file without the line, or with another line, is refused when the file holds other tests, which might create data. If the test moved since the run, the refusal names its line. You are started from the Test Lab app, not from a chat: nobody can answer a question, and your closing report is shown to the person who reviews your change.`,
-		'In this app `browser_run_code_unsafe` is not available: try a locator on the paused page with `browser_evaluate` or `browser_generate_locator` instead. Do not save tool results to files.',
+		"In this app `browser_run_code_unsafe` is not available. Try a repaired SAP locator on the paused page with `sap_locator_check` instead: it counts the controls that `page.getByRoleUI5` matches on the page as it is now, and the locator is good when exactly one matches (with `visible: true` when hidden twins exist; write `.filter({ visible: true })` then). Write the locator into the test as the tool's answer gives it. Read a control's type and properties with `browser_evaluate` as your instructions describe. Do not save tool results to files.",
 		`${reach} \`test_run\` and \`test_debug\` run only this test.`,
 		'In this app, test code you change runs only after a person has read it: once you have changed a file, `test_run`, `test_debug` and `test_list` are refused. So run and debug the test as it is first, find the cause and try the repair on the paused page; then change the files and finish with your report. Say in it that the repair has not been run yet, and what the person should look at when they run it.'
 	].join('\n\n');
@@ -568,7 +568,7 @@ type SessionOptions = {
 	hooks: NonNullable<Options['hooks']>;
 	serverEnv: Record<string, string>;
 	secrets: readonly string[];
-	/** Offer the locator check (locator-check.ts): the planner and the generator. */
+	/** Offer the locator check (locator-check.ts): the planner, the generator and the healer. */
 	locatorCheck?: boolean;
 	/** Start the server inside the run boundary (run-boundary.ts): a session without sign-in. */
 	boundary?: Boundary;
@@ -741,7 +741,8 @@ export async function startHealing(
 	const ownKey = { runId, testId };
 
 	const redact = redactor(settings.secrets);
-	const allowed = new Set(agent.tools);
+	// The locator check is the app's own tool (locator-check.ts), in no agent file.
+	const allowed = new Set([...agent.tools, LOCATOR_CHECK_TOOL]);
 	// A repair of this test that was not discarded: this session goes on from it, so its diff and
 	// "Discard the repair" still go back to the files as they were before the first session.
 	const originals = continuedRepair(runId, testId);
@@ -883,12 +884,27 @@ export async function startHealing(
 		}
 	};
 	const afterFailure: HookCallback = (input) => {
-		if (input.hook_event_name === 'PostToolUseFailure') closeChange(input.tool_name);
+		if (input.hook_event_name !== 'PostToolUseFailure') return Promise.resolve({});
+		closeChange(input.tool_name);
+		if (input.tool_name === LOCATOR_CHECK_TOOL)
+			note({
+				kind: 'checkFailed',
+				error: mask.text(input.error).replaceAll(/\s+/g, ' ').slice(0, 300)
+			});
 		return Promise.resolve({});
 	};
 	const afterTool: HookCallback = (input) => {
 		if (input.hook_event_name !== 'PostToolUse') return Promise.resolve({});
 		closeChange(input.tool_name);
+		if (input.tool_name === LOCATOR_CHECK_TOOL) {
+			// What the check found belongs beside the repair: a person sees which locators were proven.
+			const check = locatorCheckCode(input.tool_input);
+			note({
+				kind: 'locatorChecked',
+				...(check.ok ? { locator: check.locator } : {}),
+				...locatorCheckOutcome(input.tool_response)
+			});
+		}
 		return Promise.resolve({
 			hookSpecificOutput: {
 				hookEventName: 'PostToolUse',
@@ -934,6 +950,7 @@ export async function startHealing(
 			options: healerOptions(agent, {
 				budget,
 				abort,
+				locatorCheck: true,
 				hooks: {
 					PreToolUse: [{ hooks: [gate], onFailure: 'block' }],
 					PostToolUse: [{ hooks: [afterTool], onFailure: 'block' }],

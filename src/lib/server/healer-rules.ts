@@ -330,6 +330,10 @@ export function toolCallOf(tool: string, input: ToolInput, root: string): ToolCa
 			return { does: 'inspectsPage' };
 		case 'browser_generate_locator':
 			return { does: 'asksLocator' };
+		case 'sap_locator_check':
+			return typeof input.controlType === 'string' && input.controlType
+				? { does: 'checksLocator', subject: input.controlType.slice(0, 80) }
+				: { does: 'checksLocator' };
 		case 'browser_console_messages':
 			return { does: 'readsConsole' };
 		case 'browser_network_requests':
