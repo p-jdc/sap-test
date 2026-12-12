@@ -1,5 +1,5 @@
 import { defineConfig } from '@playwright/test';
-import { connect, createServer } from 'node:net';
+import { connect, createServer, type Server } from 'node:net';
 
 // The app's own end-to-end tests (not the SAP suite in sap-tests/). They build and preview the
 // app, then drive it like a user, including a real run of the offline _demo tests.
@@ -41,14 +41,14 @@ const RESERVATION = 10_000;
 const RUNS_TESTS = process.argv[2] === 'test' && !process.argv.includes('--list');
 
 /**
- * Reserves a pair of ports for this run and says whether it got them. The servers bind their ports
+ * Reserves a pair of ports for this run: the reservation, or nothing when another run holds it. The servers bind their ports
  * late, the first after the build and the second after the first answers, and a run of another
  * checkout that starts meanwhile would find the pair free and end up testing this run's server. So
  * the run listens on a port that stands for the pair for as long as it lives. The system gives a
  * port to one process only and takes it back when that process ends, however it ends. Whoever
  * connects is told which checkout holds the pair.
  */
-function reserve(first: number): Promise<boolean> {
+function reserve(first: number): Promise<Server | null> {
 	return new Promise((done) => {
 		const held = createServer((asking) => {
 			asking.on('error', () => {
@@ -57,12 +57,12 @@ function reserve(first: number): Promise<boolean> {
 			asking.end(`${process.cwd()}\n`);
 		});
 		held.once('error', () => {
-			done(false);
+			done(null);
 		});
 		held.listen(first + RESERVATION, '127.0.0.1', () => {
 			// Held until the run ends, without keeping it alive.
 			held.unref();
-			done(true);
+			done(held);
 		});
 	});
 }
@@ -92,6 +92,11 @@ function reservedBy(first: number): Promise<string> {
 	});
 }
 
+const alreadyRunning = (port: number) =>
+	new Error(
+		`The e2e tests of this checkout are already running, on ports ${port} and ${port + 1}. Wait until they have ended.`
+	);
+
 /**
  * The port of the first preview server; the second takes the next one. 4180, or the next pair above
  * that no run of another checkout has reserved and nothing listens on, so that two checkouts can run
@@ -108,19 +113,34 @@ async function firstPort(): Promise<number> {
 			`E2E_PORT is "${given}": it must be a port number from 1024 to ${65_534 - RESERVATION}.`
 		);
 	if (given || process.env.PW_REUSE_SERVER) return wanted;
+	const pairs = Array.from({ length: 50 }, (_, n) => wanted + 2 * n);
+	if (RUNS_TESTS) {
+		// Every pair is asked, not only the ones this run would come by: the other run of this checkout
+		// may sit on a later pair, taken while an earlier one was still in use.
+		const holders = await Promise.all(pairs.map((port) => reservedBy(port)));
+		const own = pairs.find((_, n) => holders[n] === process.cwd());
+		if (own !== undefined) throw alreadyRunning(own);
+	}
 	// One pair after the other: the first one that is free is taken.
 	/* oxlint-disable no-await-in-loop */
-	for (let port = wanted; port < wanted + 100; port += 2) {
+	for (const port of pairs) {
 		// Reserved before the pair is looked at, so that of two runs starting together one goes on.
-		if (RUNS_TESTS && !(await reserve(port))) {
-			if ((await reservedBy(port)) === process.cwd())
-				throw new Error(
-					`The e2e tests of this checkout are already running, on ports ${port} and ${port + 1}. Wait until they have ended.`
-				);
+		const held = RUNS_TESTS ? await reserve(port) : null;
+		if (RUNS_TESTS && !held) {
+			// Two runs of this checkout that started together: the other one was first.
+			if ((await reservedBy(port)) === process.cwd()) throw alreadyRunning(port);
 			continue;
 		}
 		if (!RUNS_TESTS && (await taken(port + RESERVATION))) continue;
 		if (!(await taken(port)) && !(await taken(port + 1))) return port;
+		// Something else listens on the pair: its reservation is given back, so that it names no pair
+		// this run does not use.
+		if (held)
+			await new Promise<void>((closed) => {
+				held.close(() => {
+					closed();
+				});
+			});
 	}
 	/* oxlint-enable no-await-in-loop */
 	throw new Error(`No free pair of ports for the e2e servers from ${wanted} to ${wanted + 99}.`);
