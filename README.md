@@ -242,7 +242,10 @@ test('a user without the role is refused', async ({ page, sapUser, userPage }) =
 "locked by user …". A test whose user is not set up is skipped; it fails when `systems.json`
 declares no such user or every such user's sign-in failed. Without `user`, a test runs as the
 system's own user, as before. `tests/webgui/authorization-sales-order.spec.ts` is an example: a
-sales user opens VA01, a user without the role gets an error.
+sales user opens VA01, a user without the role gets an error. `tests/webgui/lock-sales-order.spec.ts`
+is one for locks: a sales user has an order open in VA02, a second one gets an error that names the
+first and gets the order once the first has left. An undo step leaves the transaction before the
+order is deleted, as a locked order cannot be deleted.
 
 ## What the app does
 
