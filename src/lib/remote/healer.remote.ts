@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { currentUser, isAdmin, recordActivity, requireAdmin } from '#lib/server/auth/access.js';
 import { requestLang } from '#lib/server/request-lang.js';
 import { texts } from '#lib/shared/i18n/catalogue.js';
+import { sessionInLanguage } from '#lib/shared/session-line.js';
 import {
 	activeHealing,
 	discardRepair,
@@ -42,9 +43,12 @@ export const getHealer = query(() => ({
  * What the healer did or is doing for one test of a run: its steps, its report and its changes,
  * which quote the application's screens. Admins only, with sign-in on; a member gets none.
  */
-export const getHealing = query(target, ({ id, testId }) =>
-	isAdmin() ? healingState(id, testId) : null
-);
+export const getHealing = query(target, ({ id, testId }) => {
+	if (!isAdmin()) return null;
+	const state = healingState(id, testId);
+	// Its activity and its error in the language of the person asking.
+	return state && sessionInLanguage(state, 'healer', requestLang());
+});
 
 /**
  * Admins only, with sign-in on: the healer runs the test with the test users' passwords, changes
@@ -54,14 +58,14 @@ export const startHealer = command(target, async ({ id, testId }) => {
 	requireAdmin();
 	const result = await startHealing(id, testId);
 	if (!result.ok) error(409, result.error);
-	await recordActivity('Started the healer', `${id} ${testId}`);
+	await recordActivity({ key: 'healerStarted', runId: id, testId });
 	await Promise.all([getHealer().refresh(), getHealing({ id, testId }).refresh()]);
 });
 
 export const stopHealer = command(target, async ({ id, testId }) => {
 	requireAdmin();
 	const stopped = stopHealing(id, testId);
-	if (stopped) await recordActivity('Stopped the healer', `${id} ${testId}`);
+	if (stopped) await recordActivity({ key: 'healerStopped', runId: id, testId });
 	return { stopped };
 });
 
@@ -81,7 +85,7 @@ export const runRepairedTest = command(target, async ({ id, testId }) => {
 	if (!result.ok) error(409, result.error);
 	settleRepair(id, testId);
 	repairReviewed(id, testId, repair.files, currentUser()?.name);
-	await recordActivity('Read and ran a repair of the healer', `${id} ${testId}`);
+	await recordActivity({ key: 'repairRan', runId: id, testId });
 	await Promise.all([getHealing({ id, testId }).refresh(), getOpenReviews().refresh()]);
 	// As startTestRun does: the run page watches the run live once the list names it as running.
 	await Promise.all([getRuns().refresh(), getHealer().refresh()]);
@@ -92,6 +96,6 @@ export const discardHealerRepair = command(target, async ({ id, testId }) => {
 	requireAdmin();
 	const result = discardRepair(id, testId);
 	if (!result.ok) error(409, result.error);
-	await recordActivity('Discarded a repair of the healer', `${id} ${testId}`);
+	await recordActivity({ key: 'repairDiscarded', runId: id, testId });
 	await Promise.all([getHealing({ id, testId }).refresh(), getOpenReviews().refresh()]);
 });

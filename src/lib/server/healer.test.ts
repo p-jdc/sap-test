@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { z } from 'zod';
+import { sessionLineText } from '#lib/shared/session-line.js';
 import type { HealerState, RunState, StepChange } from '#lib/shared/types.js';
 import type { ToolInput } from './healer-rules.js';
 
@@ -675,8 +676,13 @@ describe('startHealing on a failed test', () => {
 		expect(queries[0]).toMatchObject({ hosts: 'sap.example:44300,ui5.example', proxy: PROXY });
 		expect(queries[0]?.prompt).toMatch(/reaches only sap\.example:44300, ui5\.example:/);
 		expect(queries[0]?.prompt).toContain(`${join(root, 'sap-tests/tests/fiori/a.spec.ts')}:2`);
-		expect(healer.healingState(RUN, TEST)?.activity[0]).toBe(
+		const state = healer.healingState(RUN, TEST);
+		expect(state?.activity[0]).toBe(
 			"The test's browser reaches only: sap.example:44300, ui5.example"
+		);
+		// The same line as data, which a German reader gets in German.
+		expect(state?.lines?.map((line) => sessionLineText(line, 'de'))[0]).toBe(
+			'Der Browser des Tests erreicht nur: sap.example:44300, ui5.example'
 		);
 		expect(closed).toBe(0);
 		end();
@@ -897,5 +903,27 @@ describe('startHealing on a failed test', () => {
 		expect(closed).toBe(5);
 		expect(proxies).toHaveLength(5);
 		expect(queries).toHaveLength(1);
+	});
+});
+
+describe('why a session ended, in the words of the app', () => {
+	const limits = { budget: 5, setting: 'TEST_APP_HEALER_BUDGET_USD', maxTurns: 80 };
+	test.each([
+		[{ subtype: 'success', is_error: false, result: 'The report' }, undefined],
+		[{ subtype: 'success', is_error: true, result: '' }, { kind: 'providerError' }],
+		// The provider's own text is the error.
+		[{ subtype: 'success', is_error: true, result: 'Quota exceeded' }, undefined],
+		[
+			{ subtype: 'error_max_budget_usd', errors: [] },
+			{ kind: 'budget', usd: 5, setting: 'TEST_APP_HEALER_BUDGET_USD' }
+		],
+		[
+			{ subtype: 'error_max_turns', errors: [] },
+			{ kind: 'turns', max: 80 }
+		],
+		[{ subtype: 'error_during_execution', errors: [] }, { kind: 'stoppedWithError' }],
+		[{ subtype: 'error_during_execution', errors: ['The SDK failed'] }, undefined]
+	] as const)('%o ends with %o', (message, problem) => {
+		expect(healer.endProblem(message, limits)).toEqual(problem);
 	});
 });

@@ -6,6 +6,7 @@ import { toolDecision, type ToolDecision, type ToolInput } from './healer-rules.
 import { toPosix, within } from './paths.js';
 import { requestLang } from './request-lang.js';
 import { texts } from '#lib/shared/i18n/catalogue.js';
+import { toolCallText, type ToolCall } from '#lib/shared/session-line.js';
 
 /** What a session is refused with, in the language of the person asking (request-lang.ts). */
 const say = () => texts(requestLang()).server.assistant;
@@ -361,65 +362,74 @@ export function sessionTarget(
 	};
 }
 
-const quoted = (value: unknown) =>
-	typeof value === 'string' && value ? ` “${value.slice(0, 80)}”` : '';
+/** A value the line names, cut short; nothing when it is no text. */
+const named = (value: unknown) =>
+	typeof value === 'string' && value ? { subject: value.slice(0, 80) } : {};
 
-/** One line of the planner's progress, for a tool call. */
-export function describePlannerTool(tool: string, input: ToolInput): string {
+/** A tool call of the planner or the generator, as data for its progress line. */
+export function plannerToolCall(tool: string, input: ToolInput): ToolCall {
 	const name = tool.replace(MCP, '');
 	switch (name) {
 		case 'planner_setup_page':
 		case 'generator_setup_page':
-			return 'Opens the browser';
+			return { does: 'opensBrowser' };
 		case 'generator_read_log':
-			return 'Reads what it did in the browser';
+			return { does: 'readsBrowserLog' };
 		case 'generator_write_test':
-			return `Writes the test${quoted(input.fileName)}`;
+			return { does: 'writesTest', ...named(input.fileName) };
 		case 'sap_locator_check':
-			return `Checks a locator${quoted(input.controlType)}`;
+			return { does: 'checksLocator', ...named(input.controlType) };
 		case 'test_run':
-			return `Runs the test${quoted(Array.isArray(input.locations) ? input.locations[0] : undefined)}`;
+			return {
+				does: 'runsTest',
+				...named(Array.isArray(input.locations) ? input.locations[0] : undefined)
+			};
 		case 'planner_save_plan':
-			return `Saves the plan${quoted(input.fileName)}`;
+			return { does: 'savesPlan', ...named(input.fileName) };
 		case 'browser_navigate':
-			return `Opens${quoted(input.url)}`;
+			return { does: 'opens', ...named(input.url) };
 		case 'browser_navigate_back':
-			return 'Goes back';
+			return { does: 'goesBack' };
 		case 'browser_snapshot':
-			return 'Looks at the page';
+			return { does: 'looksAtPage' };
 		case 'browser_take_screenshot':
-			return 'Takes a screenshot';
+			return { does: 'takesScreenshot' };
 		case 'browser_click':
-			return `Clicks${quoted(input.element ?? input.intent)}`;
+			return { does: 'clicks', ...named(input.element ?? input.intent) };
 		case 'browser_hover':
-			return `Points at${quoted(input.element ?? input.intent)}`;
+			return { does: 'pointsAt', ...named(input.element ?? input.intent) };
 		case 'browser_type':
-			return `Types into${quoted(input.element ?? input.intent)}`;
+			return { does: 'typesInto', ...named(input.element ?? input.intent) };
 		case 'browser_select_option':
-			return `Chooses in${quoted(input.element ?? input.intent)}`;
+			return { does: 'choosesIn', ...named(input.element ?? input.intent) };
 		case 'browser_press_key':
-			return `Presses${quoted(input.key)}`;
+			return { does: 'presses', ...named(input.key) };
 		case 'browser_drag':
-			return 'Drags an element';
+			return { does: 'drags' };
 		case 'browser_handle_dialog':
-			return 'Answers a dialog';
+			return { does: 'answersDialog' };
 		case 'browser_wait_for':
-			return 'Waits for the page';
+			return { does: 'waitsForPage' };
 		case 'browser_evaluate':
-			return 'Inspects a control';
+			return { does: 'inspectsControl' };
 		case 'browser_console_messages':
-			return 'Reads the browser console';
+			return { does: 'readsConsole' };
 		case 'browser_network_requests':
 		case 'browser_network_request':
-			return 'Reads the network requests';
+			return { does: 'readsNetwork' };
 		case 'browser_close':
-			return 'Closes the browser';
+			return { does: 'closesBrowser' };
 		case 'Read':
 		case 'Glob':
 		case 'Grep':
 		case 'LS':
-			return 'Reads the test code';
+			return { does: 'readsTestCode' };
 		default:
-			return name;
+			return { does: 'other', subject: name };
 	}
+}
+
+/** One line of the planner's progress, for a tool call, in English. */
+export function describePlannerTool(tool: string, input: ToolInput): string {
+	return toolCallText(plannerToolCall(tool, input));
 }

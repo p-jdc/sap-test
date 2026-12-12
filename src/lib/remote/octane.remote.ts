@@ -58,10 +58,10 @@ export const importOctaneTests = command(
 		} catch (e) {
 			return octaneFailure(e);
 		}
-		await recordActivity('Imported tests from Octane', ids.join(', '));
+		await recordActivity({ key: 'octaneImported', ids: ids.join(', ') });
 		const replaced = results.filter((r) => r.plan.outcome === 'replaced').map((r) => r.plan.file);
 		if (replaced.length > 0)
-			await recordActivity('Replaced plans by an Octane import', replaced.join(', '));
+			await recordActivity({ key: 'octanePlansReplaced', files: replaced.join(', ') });
 		await getSpecs().refresh();
 		return results;
 	}

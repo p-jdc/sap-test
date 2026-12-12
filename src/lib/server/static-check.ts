@@ -6,6 +6,7 @@ import { execFile } from 'node:child_process';
 import { resolve } from 'node:path';
 import { typeErrors } from './generator-bench.js';
 import { childEnv } from './node-cli.js';
+import type { SessionLine } from '#lib/shared/session-line.js';
 
 /** How long each of the two may take. */
 const STATIC_LIMIT_MS = 60_000;
@@ -106,7 +107,7 @@ export async function staticCheck(
 }
 
 /**
- * What follows from a check: the line for the session's activity, and what the generator is told.
+ * What follows from a check: the line for the session's activity (as data), and what the generator is told.
  * It is told in every case, so that it does not wait for an answer that does not come. `runs`:
  * whether it can run its tests in this session.
  */
@@ -114,22 +115,22 @@ export function staticTold(
 	file: string,
 	check: StaticCheck,
 	runs: boolean
-): { note: string; tell: string } {
+): { line: SessionLine; tell: string } {
 	if (!check.checked)
 		return {
-			note: `${file}: not type-checked and linted (${check.why})`,
+			line: { kind: 'staticSkipped', file, why: check.why },
 			tell: `The app could not type-check and lint ${file}: ${check.why}.`
 		};
 	const n = check.findings.length;
 	if (n === 0)
 		return {
-			note: `${file}: the type check and the linter found nothing`,
+			line: { kind: 'staticClean', file },
 			tell: `The type check and the linter found nothing in ${file}.`
 		};
 	const shown = check.findings.slice(0, MAX_FINDINGS).map((line) => `- ${cut(line)}`);
 	if (n > MAX_FINDINGS) shown.push(`- and ${n - MAX_FINDINGS} more`);
 	return {
-		note: `${file}: the type check and the linter found ${n} ${n === 1 ? 'problem' : 'problems'}`,
+		line: { kind: 'staticFound', file, n },
 		tell: [
 			`The type check (tsc) and the linter (oxlint, with the rules for SAP tests) found ${n} ${n === 1 ? 'problem' : 'problems'} in ${file}:`,
 			...shown,

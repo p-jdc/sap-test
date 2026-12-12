@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { APP_ROOT } from './paths.js';
 import { staticCheck, staticTold, type StaticCheck } from './static-check.js';
+import { sessionLineText } from '#lib/shared/session-line.js';
 
 const FILE = 'sap-tests/tests/fiori/order.spec.ts';
 
@@ -124,14 +125,19 @@ describe('staticCheck when the tools give no answer', () => {
 describe('staticTold', () => {
 	it('tells the generator when nothing was found', () => {
 		expect(staticTold(FILE, found([]), true)).toEqual({
-			note: `${FILE}: the type check and the linter found nothing`,
+			line: { kind: 'staticClean', file: FILE },
 			tell: `The type check and the linter found nothing in ${FILE}.`
 		});
 	});
 
 	it('lists the findings and asks for a correction before the run', () => {
 		const told = staticTold(FILE, found([`${FILE}(3,1): error TS2322: x`]), true);
-		expect(told.note).toBe(`${FILE}: the type check and the linter found 1 problem`);
+		expect(sessionLineText(told.line)).toBe(
+			`  ${FILE}: the type check and the linter found 1 problem`
+		);
+		expect(sessionLineText(told.line, 'de')).toBe(
+			`  ${FILE}: Typprüfung und Linter haben 1 Problem gefunden`
+		);
 		expect(told.tell).toBe(
 			[
 				`The type check (tsc) and the linter (oxlint, with the rules for SAP tests) found 1 problem in ${FILE}:`,
@@ -158,7 +164,7 @@ describe('staticTold', () => {
 
 	it('tells the generator when the file could not be checked', () => {
 		expect(staticTold(FILE, { checked: false, why: 'The linter ended with 1' }, true)).toEqual({
-			note: `${FILE}: not type-checked and linted (The linter ended with 1)`,
+			line: { kind: 'staticSkipped', file: FILE, why: 'The linter ended with 1' },
 			tell: `The app could not type-check and lint ${FILE}: The linter ended with 1.`
 		});
 	});

@@ -169,7 +169,9 @@ function createAuth(db: AppDatabase, store: Store, setup: { token: string | null
 				create: {
 					after: (session) => {
 						const person = store.people().find((p) => p.id === session.userId);
-						store.record(person ? { id: person.id, name: person.name } : null, 'Signed in');
+						store.record(person ? { id: person.id, name: person.name } : null, {
+							key: 'signedIn'
+						});
 						return Promise.resolve();
 					}
 				}
@@ -220,10 +222,10 @@ function createAuth(db: AppDatabase, store: Store, setup: { token: string | null
 						);
 						store.record(
 							{ id: created.id, name: created.name },
-							'Registered',
-							registration && 'recover' in registration
-								? 'as admin with a recovery link'
-								: `as ${right.role}`
+							{
+								key: 'registered',
+								as: registration && 'recover' in registration ? 'recovery' : right.role
+							}
 						);
 						return { userId: created.id };
 					}
@@ -286,7 +288,7 @@ function openRecovery(store: Store, base: string) {
 		// The one-time recovery link is meant for whoever starts the app; it ends with its first use or after an hour.
 		`Recovery is on. Open ${signInLink(base, 'recover', token)} on this app before ${expiresAt.toISOString()} to register a new admin. It works once; unset TEST_APP_RECOVERY afterwards.`
 	);
-	store.record(null, 'Recovery link opened', `valid until ${expiresAt.toISOString()}`);
+	store.record(null, { key: 'recoveryLinkOpened', until: expiresAt.toISOString() });
 }
 
 /**
@@ -300,8 +302,7 @@ export function signIn() {
 		const setup = { token: null as string | null };
 		const store = openStore(db);
 		// Roles written before only plain ones were accepted (rules.ts).
-		for (const name of store.normalizeRoles())
-			store.record(null, 'Made member', `${name}: the stored role was not a plain one`);
+		for (const name of store.normalizeRoles()) store.record(null, { key: 'roleMadePlain', name });
 		const { auth } = createAuth(db, store, setup);
 		const base = process.env.BETTER_AUTH_URL?.replace(/\/$/, '') ?? '';
 		if (store.userCount() === 0) {

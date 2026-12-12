@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { currentUser, isAdmin, recordActivity, requireAdmin } from '#lib/server/auth/access.js';
 import { requestLang } from '#lib/server/request-lang.js';
 import { texts } from '#lib/shared/i18n/catalogue.js';
+import { sessionInLanguage } from '#lib/shared/session-line.js';
+import type { PlannerState } from '#lib/shared/types.js';
 import { runGate } from '#lib/server/healer.js';
 import { GENERATED, openReview } from '#lib/server/healer-review.js';
 import {
@@ -32,6 +34,10 @@ import { getHealer } from './healer.remote.js';
 import { getOpenReviews } from './review.remote.js';
 import { getRuns } from './runs.remote.js';
 
+/** A session with its activity and its error in the language of the person asking. */
+const inLanguage = (state: PlannerState) =>
+	sessionInLanguage(state, state.kind === 'write' ? 'generator' : 'planner', requestLang());
+
 const sessionId = z.string().regex(/^[0-9]{8}-[0-9]{6}-[a-z0-9]{4}$/);
 
 /**
@@ -47,7 +53,7 @@ export const getPlanner = query(() => {
 		on: plannerOn(),
 		problem: admin ? (plannerProblem() ?? null) : adminsOnly,
 		active: admin ? (activePlanning()?.id ?? null) : null,
-		sessions: admin ? listPlannings() : [],
+		sessions: admin ? listPlannings().map((state) => inLanguage(state)) : [],
 		/** The generator, which writes tests from one of the plans. */
 		generator: { on: generatorOn(), problem: admin ? (generatorProblem() ?? null) : adminsOnly },
 		plans: admin ? listPlans() : []
@@ -58,7 +64,14 @@ export const getPlanner = query(() => {
 export const getPlanning = query(sessionId, (id) => {
 	if (!isAdmin()) return null;
 	const state = planningState(id);
-	return state && { state, plan: planText(id), tests: generatedTests(id), asked: askedOf(id) };
+	return (
+		state && {
+			state: inLanguage(state),
+			plan: planText(id),
+			tests: generatedTests(id),
+			asked: askedOf(id)
+		}
+	);
 });
 
 /** A plan of sap-tests/specs to read before tests are written from it, with the hash of its text. */
@@ -80,7 +93,7 @@ export const savePlan = command(
 		requireAdmin();
 		const result = savePlanFile(name, text, hash);
 		if (!result.ok) error(409, result.error);
-		await recordActivity('Corrected a plan', name);
+		await recordActivity({ key: 'planCorrected', name });
 		await getPlan(name).refresh();
 		return { hash: result.hash };
 	}
@@ -114,7 +127,7 @@ export const startPlanner = command(
 		);
 		if (!result.ok) error(409, result.error);
 		// The description with passwords masked, as the session keeps it.
-		await recordActivity('Started the planner', result.flow.slice(0, 300));
+		await recordActivity({ key: 'plannerStarted', flow: result.flow.slice(0, 300) });
 		await getPlanner().refresh();
 		return { id: result.id };
 	}
@@ -125,7 +138,11 @@ export const stopPlanner = command(sessionId, async (id) => {
 	const kind = planningState(id)?.kind;
 	const stopped = stopPlanning(id);
 	if (stopped)
-		await recordActivity(`Stopped the ${kind === 'write' ? 'generator' : 'planner'}`, id);
+		await recordActivity({
+			key: 'sessionStopped',
+			who: kind === 'write' ? 'generator' : 'planner',
+			id
+		});
 	return { stopped };
 });
 
@@ -147,7 +164,7 @@ export const startGenerator = command(
 		requireAdmin();
 		const result = await startGenerating(input);
 		if (!result.ok) error(409, result.error);
-		await recordActivity('Started the generator on a plan they read', result.flow.slice(0, 300));
+		await recordActivity({ key: 'generatorStarted', flow: result.flow.slice(0, 300) });
 		await getPlanner().refresh();
 		return { id: result.id };
 	}
@@ -195,7 +212,7 @@ export const runGeneratedTests = command(reviewInput, async ({ id, read }) => {
 	// Only a run that starts settles the review: a refused one leaves the tests unread.
 	if (!result.ok) error(409, result.error);
 	settleGenerated(id, 'run', read, currentUser()?.name);
-	await recordActivity('Read and ran tests of the generator', `${id} ${tests.files.join(', ')}`);
+	await recordActivity({ key: 'generatedRan', id, files: tests.files.join(', ') });
 	await Promise.all([reviewed(id), getRuns().refresh()]);
 	return { id: result.id };
 });
@@ -205,7 +222,7 @@ export const keepGeneratedTests = command(reviewInput, async ({ id, read }) => {
 	requireAdmin();
 	const result = settleGenerated(id, 'kept', read, currentUser()?.name);
 	if (!result.ok) error(409, result.error ?? texts(requestLang()).server.assistant.notKept);
-	await recordActivity('Read and kept tests of the generator', id);
+	await recordActivity({ key: 'generatedKept', id });
 	await reviewed(id);
 });
 
@@ -213,7 +230,7 @@ export const discardGeneratedTests = command(sessionId, async (id) => {
 	requireAdmin();
 	const result = discardGenerated(id);
 	if (!result.ok) error(409, result.error);
-	await recordActivity('Discarded tests of the generator', id);
+	await recordActivity({ key: 'generatedDiscarded', id });
 	await reviewed(id);
 	return { kept: result.kept };
 });

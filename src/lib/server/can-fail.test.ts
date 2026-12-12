@@ -9,6 +9,7 @@ import { MAX_RUNS, testFile } from './generator-rules.js';
 import { playwrightCommand } from './node-cli.js';
 import { APP_ROOT } from './paths.js';
 import { boundaryOn, runBoundary } from './run-boundary.js';
+import { sessionLineText } from '#lib/shared/session-line.js';
 
 const COPY = 'sap-tests/tests/fiori/order.can-fail.spec.ts';
 const CHANGED = { line: 12, first: 10, last: 13 };
@@ -204,7 +205,9 @@ describe('checked', () => {
 	it('asks for a correction while a run is left, and for a word in the report after the last', () => {
 		const weak = checked(file, { runs: 2, last: 'passed' }, { outcome: 'passes', line: 9 });
 		expect(weak.ran).toEqual({ runs: 2, last: 'passed', canFail: false, canFailLine: 9 });
-		expect(weak.note).toContain('still passes when the expected value in line 9 is changed');
+		expect(sessionLineText(weak.line)).toBe(
+			`  ${file}: still passes when the expected value in line 9 is changed`
+		);
 		expect(weak.tell).toContain(`run it again (${MAX_RUNS - 2} of ${MAX_RUNS} runs left)`);
 		const last = checked(file, { runs: MAX_RUNS, last: 'passed' }, { outcome: 'passes', line: 9 });
 		expect(last.tell).toContain('It has no run left');

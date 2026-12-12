@@ -17,6 +17,7 @@ import {
 	agentProblem,
 	appIsLocal,
 	browserFiles,
+	endProblem,
 	healerOptions,
 	moveBrowserFiles,
 	testEnv
@@ -57,7 +58,7 @@ import { texts } from '#lib/shared/i18n/catalogue.js';
 import {
 	MCP,
 	text as inputText,
-	describePlannerTool,
+	plannerToolCall,
 	extraHosts,
 	hostOf,
 	internalHosts,
@@ -74,6 +75,14 @@ import { testSteps } from './specs.js';
 import { startHostProxy, type HostProxy } from './agent-proxy.js';
 import { activeRunId } from './runner.js';
 import { signInSystems, systemOfTest, testFolders } from './systems.js';
+import {
+	sessionLinesSchema,
+	sessionLineText,
+	maskedLine,
+	sessionProblemOptional,
+	sessionProblemText,
+	type SessionLine
+} from '#lib/shared/session-line.js';
 import type { GeneratedTest, PlannerState } from '#lib/shared/types.js';
 
 /** The planner's definition, the same file Claude Code uses for its subagent. */
@@ -166,8 +175,10 @@ const stateSchema = z.object({
 	startedAt: z.string(),
 	finishedAt: z.string().optional(),
 	activity: z.array(z.string()),
+	lines: sessionLinesSchema,
 	report: z.string().optional(),
 	error: z.string().optional(),
+	problem: sessionProblemOptional,
 	plan: z.string().optional(),
 	from: z.string().optional(),
 	saved: z.boolean().optional(),
@@ -208,7 +219,12 @@ function stored(id: string): PlannerState | null {
 		if (!parsed.success) return null;
 		// The app stopped while the planner worked: nothing will finish it now.
 		return parsed.data.status === 'running'
-			? { ...parsed.data, status: 'stopped', error: 'The app stopped.' }
+			? {
+					...parsed.data,
+					status: 'stopped',
+					error: sessionProblemText({ kind: 'appStopped' }, 'planner'),
+					problem: { kind: 'appStopped' }
+				}
 			: parsed.data;
 	} catch {
 		return null;
@@ -232,7 +248,7 @@ const sessionIds = () =>
 export function listPlannings(): PlannerState[] {
 	return sessionIds().flatMap((id) => {
 		const state = planningState(id);
-		return state ? [{ ...state, activity: [] }] : [];
+		return state ? [{ ...state, activity: [], lines: [] }] : [];
 	});
 }
 
@@ -683,10 +699,18 @@ async function startSession(
 	setPlanning(state.flow, assistant.kind === 'write');
 	pruneSessions();
 
-	const note = (line: string) => {
-		state.activity.push(redact(line));
-		if (state.activity.length > ACTIVITY_TAIL)
+	// In English, and as data for the page to word in the reader's language.
+	// A line that masking would break ends the data: the page then shows the English lines.
+	state.lines = [];
+	const note = (line: SessionLine) => {
+		state.activity.push(redact(sessionLineText(line)));
+		const masked = maskedLine(line, redact);
+		if (masked) state.lines?.push(masked);
+		else delete state.lines;
+		if (state.activity.length > ACTIVITY_TAIL) {
 			state.activity.splice(0, state.activity.length - ACTIVITY_TAIL);
+			state.lines?.splice(0, state.lines.length - ACTIVITY_TAIL);
+		}
 	};
 
 	// Every tool call passes here, also the ones the agent file allows (planner-rules.ts,
@@ -719,7 +743,11 @@ async function startSession(
 						...(assistant.planHash && !state.saved ? { givenHash: assistant.planHash } : {})
 					});
 		if (!decision.allow) {
-			note(`Not allowed: ${describePlannerTool(hook.tool_name, args)} (${decision.reason})`);
+			note({
+				kind: 'notAllowed',
+				...plannerToolCall(hook.tool_name, args),
+				reason: decision.reason
+			});
 			return Promise.resolve(denied(decision.reason));
 		}
 		if ('test' in decision) {
@@ -732,7 +760,7 @@ async function startSession(
 				);
 				asked.add(decision.test);
 			} catch (e) {
-				note(`Not written: ${decision.test} (the record of unread code could not be saved)`);
+				note({ kind: 'notWritten', file: decision.test });
 				return Promise.resolve(
 					denied(`The test cannot be written now: ${errorText(e)}. Finish with your report.`)
 				);
@@ -790,7 +818,7 @@ async function startSession(
 		// A call the gate refused has no run to close.
 		if (!file || !ran) return null;
 		state.runs = { ...state.runs, [file]: { runs: ran.runs, last: outcome } };
-		note(`  ${file}: ${outcome}`);
+		note({ kind: 'testRan', file, outcome });
 		return outcome === 'passed' ? file : null;
 	};
 	// A test that passed: does it fail when its last expected value is wrong (can-fail.ts)? What
@@ -832,7 +860,7 @@ async function startSession(
 		// Written again or started again meanwhile: the answer is about code that is gone.
 		if (state.runs?.[file] !== ran) return undefined;
 		if (result.ran) state.runs = { ...state.runs, [file]: result.ran };
-		note(`  ${result.note}`);
+		note(result.line);
 		return redact(result.tell);
 	};
 	// A test it wrote: what the type check and the linter find in it (static-check.ts), so that it
@@ -852,7 +880,7 @@ async function startSession(
 		// Written again meanwhile: the answer is about code that is gone.
 		if (holds() !== before) return undefined;
 		const result = staticTold(file, found, boundary !== null);
-		note(`  ${result.note}`);
+		note(result.line);
 		return redact(result.tell);
 	};
 	// What a tool returns (a page, a file) is masked as healer-mask.ts masks the server's answers,
@@ -863,7 +891,10 @@ async function startSession(
 		closeWrite(hook.tool_name, hook.tool_input);
 		closeRun(hook.tool_name, hook.tool_input, 'failed');
 		if (hook.tool_name === LOCATOR_CHECK_TOOL)
-			note(`  The check failed: ${mask.text(hook.error).replaceAll(/\s+/g, ' ').slice(0, 300)}`);
+			note({
+				kind: 'checkFailed',
+				error: mask.text(hook.error).replaceAll(/\s+/g, ' ').slice(0, 300)
+			});
 		return Promise.resolve({});
 	};
 
@@ -885,9 +916,11 @@ async function startSession(
 		if (hook.tool_name === LOCATOR_CHECK_TOOL) {
 			// What the check found belongs beside the test: a person sees which locators were proven.
 			const check = locatorCheckCode(hook.tool_input);
-			note(
-				`  ${check.ok ? check.locator : 'locator'}: ${locatorCheckOutcome(hook.tool_response) ?? 'no answer'}`
-			);
+			note({
+				kind: 'locatorChecked',
+				...(check.ok ? { locator: check.locator } : {}),
+				...locatorCheckOutcome(hook.tool_response)
+			});
 		}
 		try {
 			save(state);
@@ -920,7 +953,10 @@ async function startSession(
 		if (state.finishedAt) return;
 		process.off('exit', stopWithApp);
 		state.status = status;
-		if (error) state.error = redact(error);
+		if (error) {
+			state.error = redact(error);
+			delete state.problem;
+		}
 		state.finishedAt = new Date().toISOString();
 		// First what others wait for: a failing disk below must not keep runs, the healer and the
 		// planner blocked.
@@ -1000,25 +1036,25 @@ async function startSession(
 
 	function onMessage(message: SDKMessage) {
 		if (message.type === 'assistant' && message.parent_tool_use_id === null) {
-			if (message.error) note(`The model call failed: ${message.error}`);
+			if (message.error) note({ kind: 'modelFailed', error: message.error });
 			for (const block of message.message.content) {
 				if (block.type === 'tool_use')
-					note(describePlannerTool(block.name, toolInput(block.input)));
+					note({ kind: 'tool', ...plannerToolCall(block.name, toolInput(block.input)) });
 			}
 		} else if (message.type === 'result') {
 			state.costUsd = message.total_cost_usd;
 			// A turn that ended on an API error is a 'success' with is_error: its text is the error.
-			if (message.subtype === 'success' && message.is_error)
-				state.error = redact(message.result || 'The AI provider answered with an error.');
-			else if (message.subtype === 'success') state.report = redact(message.result);
-			else
-				state.error = redact(
-					message.subtype === 'error_max_budget_usd'
-						? `Stopped at the budget of $${budget} (${assistant.budgetSetting}).`
-						: message.subtype === 'error_max_turns'
-							? `Stopped after ${MAX_TURNS} turns.`
-							: message.errors.join('\n') || `The ${who} stopped with an error.`
-				);
+			const ended = endProblem(message, {
+				budget,
+				setting: assistant.budgetSetting,
+				maxTurns: MAX_TURNS
+			});
+			if (ended) {
+				state.problem = ended;
+				state.error = redact(sessionProblemText(ended, who));
+			} else if (message.subtype !== 'success') state.error = redact(message.errors.join('\n'));
+			else if (message.is_error) state.error = redact(message.result);
+			else state.report = redact(message.result);
 		}
 	}
 

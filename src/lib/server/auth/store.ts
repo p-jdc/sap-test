@@ -1,5 +1,6 @@
 import { and, count, desc, eq, gt, isNull, notInArray, or, sql } from 'drizzle-orm';
 import { createHash, randomBytes } from 'node:crypto';
+import { activityText, isActivityEvent, type ActivityEvent } from '#lib/shared/activity.js';
 import { isLang, type Lang } from '#lib/shared/i18n/lang.js';
 import type { AppDatabase } from '../db/database.js';
 import {
@@ -45,8 +46,8 @@ export interface PendingInvite {
 export interface ActivityEntry {
 	at: string;
 	who: string | null;
-	action: string;
-	detail: string | null;
+	/** The line in the reader's language; a row from before events were kept, in English. */
+	what: string;
 }
 
 /** An invite link is good for one passkey, for this long. */
@@ -316,19 +317,26 @@ export function openStore(db: AppDatabase) {
 				.run();
 		},
 
-		record(who: { id: string; name: string } | null, action: string, detail?: string) {
+		/**
+		 * Notes what someone did. An event is kept with its English line, for an older version of the
+		 * app; text is for the technical pages (Mock PLC, IDoc, OData), which stay English.
+		 */
+		record(
+			who: { id: string; name: string } | null,
+			what: ActivityEvent | string,
+			detail?: string
+		) {
+			const said =
+				typeof what === 'string'
+					? { action: what, detail: detail ?? null, event: null }
+					: { action: activityText(what, 'en'), detail: null, event: JSON.stringify(what) };
 			db.insert(appActivity)
-				.values({
-					at: new Date(),
-					userId: who?.id ?? null,
-					userName: who?.name ?? null,
-					action,
-					detail: detail ?? null
-				})
+				.values({ at: new Date(), userId: who?.id ?? null, userName: who?.name ?? null, ...said })
 				.run();
 		},
 
-		activity(limit = 200): ActivityEntry[] {
+		/** The latest entries, newest first, worded in `lang` where the row keeps its event. */
+		activity(lang: Lang = 'en', limit = 200): ActivityEntry[] {
 			return db
 				.select()
 				.from(appActivity)
@@ -338,11 +346,28 @@ export function openStore(db: AppDatabase) {
 				.map((r) => ({
 					at: r.at.toISOString(),
 					who: r.userName,
-					action: r.action,
-					detail: r.detail
+					what: worded(r, lang) ?? (r.detail ? `${r.action}: ${r.detail}` : r.action)
 				}));
 		}
 	};
 }
 
 export type Store = ReturnType<typeof openStore>;
+
+/**
+ * A row's line from its event, in `lang`; undefined for a row without one, or with one this version
+ * does not read as it was meant: a key it lacks, or values it cannot word (an assistant it does
+ * not know), which its English wording then does not match the English stored with it. Such a
+ * row shows that English. So does a row whose English this version words differently, and one
+ * whose wording in `lang` fails on such a value (an assistant without German words).
+ */
+function worded(row: { action: string; event: string | null }, lang: Lang): string | undefined {
+	if (!row.event) return undefined;
+	try {
+		const event: unknown = JSON.parse(row.event);
+		if (!isActivityEvent(event) || activityText(event, 'en') !== row.action) return undefined;
+		return activityText(event, lang);
+	} catch {
+		return undefined;
+	}
+}

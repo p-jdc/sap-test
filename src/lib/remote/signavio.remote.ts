@@ -122,7 +122,7 @@ export const importSignavioProcess = command(id, async (model): Promise<Signavio
 	if (before.revision !== read.model.revision || before.revisionId !== read.model.revisionId)
 		error(409, texts(requestLang()).server.signavio.savedDuringImport);
 	const result = storeProcess(read, currentUser()?.name);
-	await recordActivity('Imported a process from Signavio', `${read.model.name} (${model})`);
+	await recordActivity({ key: 'processImported', name: read.model.name, model });
 	await getImportedProcesses().refresh();
 	await getImportedProcess(model).refresh();
 	await getSignavioCoverage().refresh();
@@ -133,7 +133,7 @@ export const importSignavioProcess = command(id, async (model): Promise<Signavio
 export const removeImportedProcess = command(id, async (model) => {
 	const found = importedProcess(model);
 	if (!found || !removeProcess(model)) error(404, texts(requestLang()).server.signavio.notImported);
-	await recordActivity('Removed an imported process', `${found.model.name} (${model})`);
+	await recordActivity({ key: 'processRemoved', name: found.model.name, model });
 	await getImportedProcesses().refresh();
 	await getSignavioCoverage().refresh();
 });
@@ -155,12 +155,13 @@ export const writePlanOfProcess = command(
 		if (!found) error(404, texts(requestLang()).server.signavio.notImported);
 		const result = writeProcessPlan(found, replace);
 		if (result.outcome !== 'kept')
-			await recordActivity(
-				result.outcome === 'replaced'
-					? 'Replaced a plan by one written from a Signavio process'
-					: 'Wrote a plan from a Signavio process',
-				`${found.model.name} (${model}): ${result.file}`
-			);
+			await recordActivity({
+				key: 'processPlanWritten',
+				name: found.model.name,
+				model,
+				file: result.file,
+				replaced: result.outcome === 'replaced'
+			});
 		await getProcessPlan(model).refresh();
 		await getPlanner().refresh();
 		return result;

@@ -4,6 +4,7 @@ import { aiStatus } from './ai/settings.js';
 import { inviteRefusal } from './auth/rules.js';
 import { octaneConfig, withOctane } from './octane.js';
 import { sessionTarget } from './planner-rules.js';
+import { startAddressRefusal } from './recorder.js';
 import { processOutline } from './signavio-bpmn.js';
 import { uftNoteText } from './uft-tests.js';
 import { requestLang, withRequestLang } from './request-lang.js';
@@ -67,6 +68,16 @@ describe('server messages in German', () => {
 });
 
 describe('errors in German', () => {
+	test('of the recorder', () => {
+		expect(
+			withRequestLang('de', () =>
+				startAddressRefusal(true, 'https://x.example', undefined, 'S4_URL', 'S/4')
+			)
+		).toBe(
+			'S4_URL ist nicht gesetzt, und nur ein Admin kann auf einer Adresse aufzeichnen, die nicht die von S/4 ist.'
+		);
+	});
+
 	test('from Octane', async () => {
 		const octane = fakeOctane([]);
 		const config = {

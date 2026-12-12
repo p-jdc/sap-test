@@ -28,7 +28,7 @@ export const saveSetting = command(
 		try {
 			const result = await changeSetting(input.name, value);
 			// The name only: never the value.
-			await recordActivity('Changed a setting', input.name);
+			await recordActivity({ key: 'settingChanged', name: input.name });
 			await getEnvStatus().refresh();
 			return result;
 		} catch (e) {
@@ -41,7 +41,7 @@ export const removeSetting = command(name, async (setting) => {
 	requireAdmin();
 	try {
 		const result = await changeSetting(setting, null);
-		await recordActivity('Removed a setting', setting);
+		await recordActivity({ key: 'settingRemoved', name: setting });
 		await getEnvStatus().refresh();
 		return result;
 	} catch (e) {

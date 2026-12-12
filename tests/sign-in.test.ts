@@ -296,6 +296,23 @@ test('an admin invites a member, who registers once, cannot change settings, is 
 	await expect(
 		admin.getByText('Revoked invite: Nora Never as member', { exact: true })
 	).toBeVisible();
+	// In the reader's language, from what the log keeps; then back to English for the next test.
+	const choiceSaved = () =>
+		admin.waitForResponse(
+			(r) => r.url().includes('/_app/remote/') && r.request().method() === 'POST'
+		);
+	const toGerman = choiceSaved();
+	await admin.locator('ui5-select[data-language]').click();
+	await admin.locator('ui5-option[data-lang="de"]').click();
+	await toGerman;
+	await expect(
+		admin.getByText('Eingeladen: Max Member als Mitglied', { exact: true })
+	).toBeVisible();
+	await expect(admin.getByText('Gesperrt: Max Member', { exact: true })).toBeVisible();
+	const toEnglish = choiceSaved();
+	await admin.locator('ui5-select[data-language]').click();
+	await admin.locator('ui5-option[data-lang="en"]').click();
+	await toEnglish;
 });
 
 test('a recovery link registers a new admin once, for when no admin can sign in', async ({

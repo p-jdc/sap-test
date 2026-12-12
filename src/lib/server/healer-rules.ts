@@ -1,6 +1,7 @@
 import { existsSync, realpathSync } from 'node:fs';
 import nodePath from 'node:path';
 import { toPosix, within } from './paths.js';
+import { toolCallText, type ToolCall } from '#lib/shared/session-line.js';
 
 /** The parts of an agent file (.claude/agents/*.md) the healer needs. */
 export type AgentFile = { tools: string[]; model?: string; prompt: string };
@@ -297,48 +298,55 @@ export function toolDecision(
 	return { allow: false, reason: `${tool} is not available to the healer.` };
 }
 
-/** One line of the healer's progress, for a tool call. Paths are shown from the repository root. */
-export function describeTool(tool: string, input: ToolInput, root: string): string {
+/** A tool call of the healer, as data for its progress line. Paths are from the repository root. */
+export function toolCallOf(tool: string, input: ToolInput, root: string): ToolCall {
 	const raw = text(input, 'file_path') ?? text(input, 'path') ?? '';
 	const inRepo = raw ? within(root, raw) : null;
 	const path = inRepo ? toPosix(nodePath.relative(root, inRepo)) || '.' : raw;
 	const name = tool.replace(/^mcp__playwright-test__/, '');
 	switch (name) {
 		case 'Read':
-			return `Reads ${path}`;
+			return { does: 'reads', subject: path };
 		case 'Glob':
 		case 'Grep':
 		case 'LS':
-			return `Searches ${path || 'the files'}`;
+			return path ? { does: 'searches', subject: path } : { does: 'searches' };
 		case 'Edit':
 		case 'MultiEdit':
 		case 'Write':
-			return `Changes ${path}`;
+			return { does: 'changes', subject: path };
 		case 'test_run':
-			return 'Runs the test';
+			return { does: 'runsTest' };
 		case 'test_debug':
-			return 'Runs the test and pauses where it fails';
+			return { does: 'debugsTest' };
 		case 'test_list':
-			return 'Lists the tests';
+			return { does: 'listsTests' };
 		case 'browser_snapshot':
-			return 'Looks at the page';
+			return { does: 'looksAtPage' };
 		case 'browser_wait_for':
-			return 'Waits for the page';
+			return { does: 'waitsForPage' };
 		case 'browser_evaluate':
 		case 'browser_run_code_unsafe':
-			return 'Inspects the page';
+			return { does: 'inspectsPage' };
 		case 'browser_generate_locator':
-			return 'Asks Playwright for a locator';
+			return { does: 'asksLocator' };
 		case 'sap_locator_check':
-			return `Checks a locator${typeof input.controlType === 'string' && input.controlType ? ` “${input.controlType.slice(0, 80)}”` : ''}`;
+			return typeof input.controlType === 'string' && input.controlType
+				? { does: 'checksLocator', subject: input.controlType.slice(0, 80) }
+				: { does: 'checksLocator' };
 		case 'browser_console_messages':
-			return 'Reads the browser console';
+			return { does: 'readsConsole' };
 		case 'browser_network_requests':
 		case 'browser_network_request':
-			return 'Reads the network requests';
+			return { does: 'readsNetwork' };
 		default:
-			return name;
+			return { does: 'other', subject: name };
 	}
+}
+
+/** One line of the healer's progress, for a tool call, in English. */
+export function describeTool(tool: string, input: ToolInput, root: string): string {
+	return toolCallText(toolCallOf(tool, input, root));
 }
 
 const CONTEXT = 3;

@@ -187,10 +187,11 @@ describe('locatorCheckBridge', () => {
 describe('locatorCheckOutcome', () => {
 	test('reads the counts out of the answer of the tool', () => {
 		const text = `### Result\n${JSON.stringify(JSON.stringify({ locator: 'x', matches: 1, visible: 0, first: [] }))}`;
-		expect(locatorCheckOutcome([{ type: 'text', text }])).toBe('1 match, 0 visible');
-		expect(locatorCheckOutcome({ content: '{"locator":"x","matches":4,"visible":2}' })).toBe(
-			'4 matches, 2 visible'
-		);
+		expect(locatorCheckOutcome([{ type: 'text', text }])).toEqual({ matches: 1, visible: 0 });
+		expect(locatorCheckOutcome({ content: '{"locator":"x","matches":4,"visible":2}' })).toEqual({
+			matches: 4,
+			visible: 2
+		});
 	});
 
 	test('is undefined for an answer without counts', () => {

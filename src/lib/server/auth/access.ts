@@ -2,6 +2,7 @@ import { error } from '@sveltejs/kit';
 import { getRequestEvent } from '$app/server';
 import { authMode } from './policy.js';
 import { requestLang } from '../request-lang.js';
+import type { ActivityEvent } from '#lib/shared/activity.js';
 import { texts } from '#lib/shared/i18n/catalogue.js';
 
 /**
@@ -22,9 +23,12 @@ export function requireAdmin() {
 	if (!isAdmin()) error(403, texts(requestLang()).server.auth.adminOnly);
 }
 
-/** Notes an action in the activity log (Settings), with sign-in on. Never pass a secret value. */
-export async function recordActivity(action: string, detail?: string) {
+/**
+ * Notes an action in the activity log (Settings), with sign-in on: an event, which the list words
+ * in the reader's language, or English text for the technical pages. Never pass a secret value.
+ */
+export async function recordActivity(what: ActivityEvent | string, detail?: string) {
 	if (authMode() === 'off') return;
 	const { signIn } = await import('./auth.js');
-	(await signIn()).store.record(currentUser() ?? null, action, detail);
+	(await signIn()).store.record(currentUser() ?? null, what, detail);
 }
