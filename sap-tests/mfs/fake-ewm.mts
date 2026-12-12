@@ -66,6 +66,13 @@ export class FakeEwm {
 	#clock: Clock;
 	#network: Network;
 	#closed = false;
+	/** Set while EWM's communication is down for a restart: nothing connects until it is over. */
+	#down = false;
+	/** The timer that ends the restart under way. */
+	#back: Timer | undefined;
+	/** Where the PLCs listen, from `connect`: a restart connects to them again. */
+	#ports: Record<string, number> = {};
+	#host = '127.0.0.1';
 	#reconnectMs: number;
 
 	constructor(options: {
@@ -92,6 +99,8 @@ export class FakeEwm {
 	 */
 	async connect(ports: Record<string, number>, host = '127.0.0.1'): Promise<void> {
 		this.#closed = false;
+		this.#ports = ports;
+		this.#host = host;
 		await Promise.all(
 			this.#setup.plcs.map((plc) => {
 				const port = ports[plc.id];
@@ -104,7 +113,7 @@ export class FakeEwm {
 	async #open(plc: string, port: number, host: string): Promise<void> {
 		// A refused attempt is retried, like a lost connection, once this PLC was connected before.
 		const again = () => {
-			if (this.#channels.has(plc) && !this.#closed) this.#reconnect(plc, port, host);
+			if (this.#channels.has(plc) && !this.#closed && !this.#down) this.#reconnect(plc, port, host);
 		};
 		let socket: Connection;
 		try {
@@ -124,8 +133,12 @@ export class FakeEwm {
 			timing: this.#timing,
 			log: this.#log,
 			onTelegram: (telegram) => this.#onTelegram(telegram),
-			onClose: () => {
-				if (!this.#closed) this.#reconnect(plc, port, host);
+			onClose: (unacknowledged) => {
+				// EWM keeps its telegrams: what the PLC never acknowledged goes out again, first, once it is
+				// connected again. The PLC may have had it already; telling that is the PLC's business.
+				if (unacknowledged.length > 0)
+					this.#outbox.set(plc, [...unacknowledged, ...(this.#outbox.get(plc) ?? [])]);
+				if (!this.#closed && !this.#down) this.#reconnect(plc, port, host);
 			}
 		});
 		this.#channels.set(plc, channel);
@@ -143,8 +156,42 @@ export class FakeEwm {
 		this.#timers.add(retry);
 	}
 
+	/**
+	 * EWM's communication is restarted: every connection ends from EWM's side, EWM is away for `downMs`, then
+	 * connects to every PLC again. As in EWM, nothing is forgotten meanwhile: tasks stay open, and telegrams not
+	 * sent or not acknowledged go out after the restart.
+	 */
+	restart(downMs: number): void {
+		if (this.#closed || this.#channels.size === 0) throw new Error('EWM is not connected');
+		if (this.#down) throw new Error('EWM is restarting already');
+		this.#down = true;
+		for (const timer of this.#timers) this.#clock.clear(timer);
+		this.#timers.clear();
+		for (const channel of this.#channels.values()) channel.close();
+		const back = this.#clock.setTimeout(() => this.#comeBack(), downMs);
+		this.#timers.add(back);
+		this.#back = back;
+	}
+
+	/** The restart is over: EWM connects to every PLC again. */
+	#comeBack() {
+		if (this.#back === undefined) return;
+		this.#clock.clear(this.#back);
+		this.#timers.delete(this.#back);
+		this.#back = undefined;
+		this.#down = false;
+		if (this.#closed) return;
+		for (const plc of this.#setup.plcs) {
+			const port = this.#ports[plc.id];
+			// A PLC that does not answer is tried again, like one that dropped the connection.
+			if (port !== undefined) this.#open(plc.id, port, this.#host).catch(() => undefined);
+		}
+	}
+
 	close(): void {
 		this.#closed = true;
+		this.#down = false;
+		this.#back = undefined;
 		for (const timer of this.#timers) this.#clock.clear(timer);
 		this.#timers.clear();
 		for (const channel of this.#channels.values()) channel.close();
@@ -152,6 +199,10 @@ export class FakeEwm {
 
 	/** Forgets every HU, task and blocked bin: the warehouse EWM knows is empty again (demo scenarios). */
 	reset(): void {
+		// Telegrams of the warehouse that is gone must not reach the PLCs of the new one, and a restart under
+		// way ends now: the next scenario starts with EWM connecting, not away for the rest of an old step.
+		this.#outbox.clear();
+		this.#comeBack();
 		this.tasks.clear();
 		this.hus.clear();
 		this.#plans.clear();
@@ -170,9 +221,12 @@ export class FakeEwm {
 		return { hus: [...this.hus.values()], tasks: [...this.tasks.values()].slice(-lastTasks) };
 	}
 
-	/** Sends a warehouse task as is, without checking it: for tests of the emulator's own checks. */
-	sendTask(plc: string, hu: string, src: string, dst: string): string {
-		const tanum = this.#newTanum();
+	/**
+	 * Sends a warehouse task as is, without checking it: for tests of the emulator's own checks. With `again`,
+	 * under the number of an earlier task instead of a new one.
+	 */
+	sendTask(plc: string, hu: string, src: string, dst: string, again?: string): string {
+		const tanum = again ?? this.#newTanum();
 		this.tasks.set(tanum, { tanum, hu, src, dst, plc, status: 'open', raw: true });
 		this.#sendTask(plc, hu, src, dst, tanum);
 		return tanum;

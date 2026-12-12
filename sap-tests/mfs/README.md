@@ -255,6 +255,7 @@ serves the app (choose one on the start card, or run one on a running Mock PLC),
 | `{ "faults": "CONS", "rules": [ … ] }`                                                  | fault rules on a PLC (`[]` clears them)          |
 | `{ "send": "CONS", "type": "WTCO", "fields": { … } }`, `{ "send": "CONS", "raw": "…" }` | the PLC sends a telegram no device reported      |
 | `{ "ewm": "retrieve", "hu": "A", "to": "GI" }`, `{ "ewm": "picked", "hu": "A" }`        | what a clerk does in EWM (demo only)             |
+| `{ "ewm": "restart", "down": "20s" }`                                                   | EWM's communication is restarted (demo only)     |
 | `{ "pause": "5s" }`                                                                     | warehouse time, shortened by the speed           |
 
 Conditions: `{ "hu": "A", "at": "bin" | "<point or bin>" | "A1-*", "notAt": …, "movingOn": "TCAR", "left": true,
@@ -275,6 +276,7 @@ would always pass. The event's own `count` (how many telegrams were kept or drop
 | `hu-entered`, `hu-left`                                                                                | `hu`, `point`                                                              |
 | `task-taken`, `delivered`, `bin-occupied`                                                              | `plc`, `device`, `hu`, `from`, `to`, `task` (as in the telegram)           |
 | `task-refused`                                                                                         | `plc`, `hu`, `from`, `to`, `task`, `result`: `noRoute`, `wrongPlc`, `noHu` |
+| `task-repeated`                                                                                        | `plc`, `hu`, `from`, `to`, `task`                                          |
 | `scanned`                                                                                              | `plc`, `device`, `hu`, `point`, `result`: `OK`, `NORD`, `CONT`, `WGHT`     |
 | `device-status`                                                                                        | `plc`, `device`, `status`: `UP`, `DOWN`                                    |
 | `ewm-connected`, `ewm-disconnected`, `connection-refused`, `connection-replaced`, `connection-dropped` | `plc`                                                                      |
@@ -294,6 +296,13 @@ would always pass. The event's own `count` (how many telegrams were kept or drop
   from when the step before it began: after a disconnect step, the reconnect, not the connect before the run.
 - `{A}` also works in the field values of fault rules and sent telegrams. Set rules for an HU after it has entered,
   or give the HU its number when starting the run.
+- `{ "ewm": "restart" }` ends every connection from EWM's side, keeps EWM away for `down` (default 5s, warehouse
+  time) and connects it to every PLC again. As in EWM nothing is forgotten: tasks stay open, and telegrams not yet
+  sent or not acknowledged go out after the restart. A task the PLC had taken already then comes a second time; the
+  Mock PLC recognises it (by its task number, or by HU, source and destination in a layout whose tasks carry none
+  and only while the task is not finished), reports `task-repeated` and runs it once. A task with neither number
+  nor HU (an HU that could not be read) always counts as new, and so does one that ended with "bin occupied":
+  it was not delivered and may be given again. The scenario `ewm-restart` shows it; `all-connections-lost` is the same loss seen from the PLCs' side.
 - Expectations get a short settling time after the last step: EWM learns from telegrams a moment after the warehouse
   acted.
 - `"modes": ["demo"]` scenarios start from an empty warehouse (`"fresh"`, default true). Against a real EWM

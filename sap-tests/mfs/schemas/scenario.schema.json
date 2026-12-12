@@ -150,6 +150,7 @@
 															"hu-left",
 															"task-taken",
 															"task-refused",
+															"task-repeated",
 															"delivered",
 															"bin-occupied",
 															"scanned",
@@ -517,6 +518,25 @@
 								"type": "string",
 								"minLength": 1
 							},
+							"ewm": {
+								"type": "string",
+								"const": "restart"
+							},
+							"down": {
+								"type": "string",
+								"pattern": "^\\d+(\\.\\d+)?(ms|s)$"
+							}
+						},
+						"required": ["ewm"],
+						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"title": {
+								"type": "string",
+								"minLength": 1
+							},
 							"pause": {
 								"type": "string",
 								"pattern": "^\\d+(\\.\\d+)?(ms|s)$"
@@ -617,6 +637,7 @@
 															"hu-left",
 															"task-taken",
 															"task-refused",
+															"task-repeated",
 															"delivered",
 															"bin-occupied",
 															"scanned",
@@ -786,6 +807,7 @@
 											"hu-left",
 											"task-taken",
 											"task-refused",
+											"task-repeated",
 											"delivered",
 											"bin-occupied",
 											"scanned",

@@ -229,6 +229,114 @@ test('missing acknowledgement: EWM sends the task again and the PLC runs it once
 	).toHaveLength(1);
 });
 
+const eventsOf = (emulator: Emulator, kind: string, plc?: string) =>
+	emulator.events().filter((event) => event.kind === kind && (!plc || event.plc === plc));
+
+test('EWM restart: every connection ends, and the task EWM sends again afterwards is run once', async ({
+	emulator,
+	ewm
+}) => {
+	// Crane 1 takes its task but EWM never gets the acknowledgement: after the restart EWM sends it again.
+	emulator.setFaults('SRM1', { dropAcks: 1 });
+	emulator.enter('100030');
+	await eventually(emulator, () =>
+		expect(eventsOf(emulator, 'task-taken', 'SRM1')).toHaveLength(1)
+	);
+
+	ewm.restart(2000);
+	expect(() => ewm.restart(2000)).toThrow('EWM is restarting already');
+	// Arrives while EWM is away: the PLC keeps what it has to report until EWM is back.
+	emulator.enter('100031');
+
+	await eventually(emulator, () => expect(ewm.hu('100030')?.status).toBe('stored'));
+	await eventually(emulator, () => expect(ewm.hu('100031')?.status).toBe('stored'));
+	expect(eventsOf(emulator, 'task-repeated').map((event) => [event.plc, event.hu])).toEqual([
+		['SRM1', '100030']
+	]);
+	expect(eventsOf(emulator, 'task-refused')).toEqual([]);
+	expect(
+		emulator.setup.plcs.map((plc) => eventsOf(emulator, 'ewm-disconnected', plc.id).length)
+	).toEqual(emulator.setup.plcs.map(() => 1));
+	// One task for the crane in EWM, confirmed once.
+	const craneTasks = [...ewm.tasks.values()].filter(
+		(task) => task.hu === '100030' && task.plc === 'SRM1'
+	);
+	expect(craneTasks.map((task) => [task.status, task.lateConfirmations])).toEqual([
+		['confirmed', undefined]
+	]);
+});
+
+test('EWM restart: a task finished while EWM was away is still known when EWM sends it again', async ({
+	emulator,
+	ewm
+}) => {
+	emulator.setFaults('SRM1', { dropAcks: 1 });
+	emulator.enter('100032');
+	await eventually(emulator, () =>
+		expect(eventsOf(emulator, 'task-taken', 'SRM1')).toHaveLength(1)
+	);
+
+	ewm.restart(600_000);
+	// The crane stores the HU while EWM is away; its confirmation waits in the PLC.
+	await eventually(emulator, () => expect(emulator.hu('100032')?.at).toMatch(/^A1-\d/));
+	expect(connected(emulator, 'SRM1')).toBe(false);
+	expect(ewm.hu('100032')?.status).not.toBe('stored');
+
+	await eventually(emulator, () => expect(ewm.hu('100032')?.status).toBe('stored'));
+	await eventually(emulator, () => expect(eventsOf(emulator, 'task-repeated')).toHaveLength(1));
+	expect(eventsOf(emulator, 'task-refused')).toEqual([]);
+	expect(eventsOf(emulator, 'task-taken', 'SRM1')).toHaveLength(1);
+});
+
+test('EWM restart: a reset ends it at once and nothing of the old warehouse is sent afterwards', async ({
+	emulator,
+	ewm
+}) => {
+	emulator.setFaults('SRM1', { dropAcks: 1 });
+	emulator.enter('100033');
+	await eventually(emulator, () =>
+		expect(eventsOf(emulator, 'task-taken', 'SRM1')).toHaveLength(1)
+	);
+	ewm.restart(600_000_000);
+	await eventually(emulator, () => expect(connected(emulator, 'SRM1')).toBe(false));
+
+	// As at the start of a demo scenario: both sides forget the warehouse.
+	emulator.reset();
+	ewm.reset();
+	await eventually(emulator, () => expect(connected(emulator, 'SRM1')).toBe(true));
+	emulator.enter('100034');
+	await eventually(emulator, () => expect(ewm.hu('100034')?.status).toBe('stored'));
+	// The unacknowledged task for 100033 would have come again and been refused: its HU is gone.
+	expect(eventsOf(emulator, 'task-refused')).toEqual([]);
+	expect(eventsOf(emulator, 'task-repeated')).toEqual([]);
+	// A restart is possible again.
+	ewm.restart(100);
+	await eventually(emulator, () =>
+		expect(eventsOf(emulator, 'ewm-connected', 'SRM1')).toHaveLength(3)
+	);
+});
+
+test('a task that ended with "bin occupied" can be given again under its number', async ({
+	emulator,
+	ewm
+}) => {
+	const from = 'A1-IN';
+	emulator.enter('100035', from, { binOccupied: true });
+
+	const task = ewm.sendTask('SRM1', '100035', from, 'A1-01-05');
+	await eventually(emulator, () => expect(ewm.tasks.get(task)?.result).toBe('OCCU'));
+	expect(emulator.hu('100035')?.at).toBe(from);
+
+	// Not delivered, so not "the PLC has it already": the crane runs it this time.
+	ewm.sendTask('SRM1', '100035', from, 'A1-01-05', task);
+	await eventually(emulator, () => expect(emulator.hu('100035')?.at).toBe('A1-01-05'));
+	expect(eventsOf(emulator, 'task-repeated')).toEqual([]);
+	// Delivered now: a third sending is a repeat.
+	ewm.sendTask('SRM1', '100035', from, 'A1-01-05', task);
+	await eventually(emulator, () => expect(eventsOf(emulator, 'task-repeated')).toHaveLength(1));
+	expect(eventsOf(emulator, 'task-refused')).toEqual([]);
+});
+
 test('a task the layout cannot run is refused: no connection, or sent to the wrong PLC', async ({
 	emulator,
 	ewm
@@ -693,6 +801,40 @@ test.describe('with a telegram layout that shares nothing with the DEMO layout',
 				)
 		).toMatchObject([{ fields: { HUIDENT: '' } }]);
 		expect(ewm.hu('NOREAD-1')?.scan).toBe('11');
+	});
+
+	test('two unreadable HUs in a row both go to clearing: tasks without number and HU are never repeats', async ({
+		emulator
+	}) => {
+		emulator.enter('100001', undefined, { idPoint: 'NORD' });
+		emulator.enter('100002', undefined, { idPoint: 'NORD' });
+
+		await eventually(emulator, () => expect(emulator.hu('100001')?.at).toBe('CLEAR'));
+		await eventually(emulator, () => expect(emulator.hu('100002')?.at).toBe('CLEAR'));
+		expect(eventsOf(emulator, 'task-repeated')).toEqual([]);
+	});
+
+	test('EWM restart: without task numbers a task is known by HU and move while it is under way', async ({
+		emulator,
+		ewm
+	}) => {
+		emulator.setFaults('SRM1', { dropAcks: 1 });
+		emulator.enter('100003');
+		await eventually(emulator, () =>
+			expect(eventsOf(emulator, 'task-taken', 'SRM1')).toHaveLength(1)
+		);
+		ewm.restart(100);
+
+		await eventually(emulator, () => expect(ewm.hu('100003')?.status).toBe('stored'));
+		expect(eventsOf(emulator, 'task-repeated').map((event) => [event.plc, event.hu])).toEqual([
+			['SRM1', '100003']
+		]);
+		expect(eventsOf(emulator, 'task-refused')).toEqual([]);
+		// Done, the same move is a new task: here refused, as the HU is no longer at the source.
+		const [taken] = eventsOf(emulator, 'task-taken', 'SRM1');
+		ewm.sendTask('SRM1', '100003', taken?.from ?? '', taken?.to ?? '');
+		await eventually(emulator, () => expect(eventsOf(emulator, 'task-refused')).toHaveLength(1));
+		expect(eventsOf(emulator, 'task-repeated')).toHaveLength(1);
 	});
 
 	test('a refusal without a code of its own is sent as the general error', async ({

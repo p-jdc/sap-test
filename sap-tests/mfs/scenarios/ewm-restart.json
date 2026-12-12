@@ -1,0 +1,124 @@
+{
+	"$schema": "../schemas/scenario.schema.json",
+	"title": "EWM's communication is restarted",
+	"description": "EWM ends every connection itself while a crane has just taken a task whose acknowledgement EWM never got, stays away for a while, and comes back. EWM sends that task again: the PLC must recognise it and run it once. What the PLCs had to report meanwhile must reach EWM after the restart, and nothing may be refused or confirmed twice.",
+	"setup": "sap-example",
+	"modes": ["demo"],
+	"steps": [
+		{
+			"title": "Crane 1 will not acknowledge the next telegram from EWM",
+			"faults": "SRM1",
+			"dropAcks": 1
+		},
+		{
+			"enter": "A"
+		},
+		{
+			"title": "Wait until crane 1 takes A, without acknowledging the task",
+			"wait": {
+				"event": {
+					"kind": "task-taken",
+					"plc": "SRM1",
+					"hu": "A"
+				}
+			}
+		},
+		{
+			"ewm": "restart",
+			"down": "20s"
+		},
+		{
+			"title": "B arrives while EWM is away",
+			"enter": "B"
+		},
+		{
+			"title": "Wait until EWM is connected to crane 1 again",
+			"wait": {
+				"event": {
+					"kind": "ewm-connected",
+					"plc": "SRM1"
+				}
+			},
+			"since": "last-step"
+		},
+		{
+			"wait": {
+				"hu": "A",
+				"at": "bin",
+				"ewm": "stored"
+			}
+		},
+		{
+			"wait": {
+				"hu": "B",
+				"at": "bin",
+				"ewm": "stored"
+			}
+		}
+	],
+	"expect": [
+		{
+			"hu": "A",
+			"at": "A1-*",
+			"ewm": "stored"
+		},
+		{
+			"hu": "B",
+			"at": "A2-*",
+			"ewm": "stored"
+		},
+		{
+			"event": {
+				"kind": "task-repeated",
+				"plc": "SRM1",
+				"hu": "A"
+			},
+			"count": 1
+		},
+		{
+			"event": {
+				"kind": "task-refused"
+			},
+			"count": 0
+		},
+		{
+			"event": {
+				"kind": "ewm-disconnected",
+				"plc": "CONS"
+			},
+			"count": 1
+		},
+		{
+			"event": {
+				"kind": "ewm-disconnected",
+				"plc": "SRM1"
+			},
+			"count": 1
+		},
+		{
+			"event": {
+				"kind": "ewm-disconnected",
+				"plc": "SRM2"
+			},
+			"count": 1
+		},
+		{
+			"event": {
+				"kind": "ewm-disconnected",
+				"plc": "SRM3"
+			},
+			"count": 1
+		},
+		{
+			"telegram": {
+				"type": "WTCO",
+				"from": "SRM1",
+				"fields": {
+					"hu": "{A}",
+					"result": "OK"
+				}
+			},
+			"count": 1
+		}
+	]
+}
