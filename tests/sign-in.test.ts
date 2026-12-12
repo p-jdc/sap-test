@@ -6,8 +6,8 @@ import { choose } from './choose.js';
 // an empty data directory, a fixed setup token and a fixed recovery token. Chrome's virtual authenticator stands in for
 // the passkey store of a computer (Touch ID, Windows Hello, a security key). It belongs to one
 // page, so the admin keeps one page across these tests, which run in order.
-// The port after the first server's, which playwright.config.ts puts into E2E_PORT_CHOSEN.
-const APP = `http://localhost:${Number(process.env.E2E_PORT_CHOSEN ?? 4180) + 1}`;
+// The port after the first server's (playwright.config.ts): 4181, or the one after E2E_PORT.
+const APP = `http://localhost:${Number(process.env.E2E_PORT || 4180) + 1}`;
 const SETUP = 'e2e-setup-token-0123456789abcdef';
 const RECOVER = 'e2e-recovery-token-0123456789abcdef';
 

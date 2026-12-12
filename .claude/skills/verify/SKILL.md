@@ -10,10 +10,14 @@ A passing unit test does not show that a page works. This is the recipe for look
 ## First choice: the e2e tests
 
 `bun run test:e2e` (repo root) builds the app, previews it on ports 4180 and 4181 (the second with
-sign-in on; the next free pair above when those are taken, or `E2E_PORT` and the one after it) with
-its own data directories, and drives the main flows, including a real run of the
+sign-in on) with its own data directories, and drives the main flows, including a real run of the
 offline demo tests and the Mock PLC. If the change is covered there, or is worth a test there, that
 is the verification. Drive a browser by hand only for what these tests do not reach.
+
+The run stops at once with "already used" when one of the two ports is taken, usually by the e2e
+tests of another checkout. Do not wait for them and do not touch their servers: take a free pair,
+`E2E_PORT=<port> bun run test:e2e` (the second server takes the port after it; check both with
+`lsof -nP -iTCP:<port> -sTCP:LISTEN`). One e2e run per checkout at a time.
 
 ## Starting a server of your own
 
