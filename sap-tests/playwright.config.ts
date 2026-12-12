@@ -185,14 +185,19 @@ export default defineConfig<SapOptions>({
 	globalSetup: './sap-plugin/global-setup.ts',
 	testDir: './tests',
 	testIgnore: unread,
+	// Results and report in this folder, named outright: left to itself, Playwright puts them next to
+	// the package.json, which is the project root's. There they lay among the results of the app's
+	// e2e tests, and CI, which uploads sap-tests/test-results and sap-tests/playwright-report when a
+	// test fails, found nothing to upload.
 	// The app's healer starts Playwright's MCP server, which takes no --output: its traces,
-	// screenshots and videos of SAP screens go to the healer's folder of the run this way.
-	...(process.env.SAP_TESTS_OUTPUT_DIR ? { outputDir: process.env.SAP_TESTS_OUTPUT_DIR } : {}),
+	// screenshots and videos of SAP screens go to the healer's folder of the run through the setting.
+	outputDir: process.env.SAP_TESTS_OUTPUT_DIR || join(import.meta.dirname, 'test-results'),
 	timeout: 120_000,
 	expect: { timeout: 15_000 },
 	workers: testWorkers(process.env[WORKERS_SETTING]),
 	retries: process.env.CI ? 1 : 0,
-	reporter: [['html'], ['list']],
+	// PLAYWRIGHT_HTML_OUTPUT_DIR, which the app and pregate set, comes before this folder.
+	reporter: [['html', { outputFolder: join(import.meta.dirname, 'playwright-report') }], ['list']],
 	use: {
 		baseURL: process.env.SAP_URL,
 		trace: 'retain-on-failure',
