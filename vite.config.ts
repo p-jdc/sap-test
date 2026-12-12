@@ -92,7 +92,11 @@ export default defineConfig({
 					// without noticing, its browser opened localhost, reached the first run's server and
 					// waited there 60 s for a session it never got ("Failed to connect to the browser
 					// session"). strictPort comes from `server` above and would stop the second run instead.
-					api: { host: '127.0.0.1', strictPort: false },
+					// A first port of its own for each run, not Vitest's 23315 for all: the pages of a run
+					// that was ended abruptly reconnect to whatever binds their server's port next, and a
+					// run of another checkout that got that port failed with "Unknown session id" while
+					// all its tests passed. Below 32768, where Linux hands out ports to anyone.
+					api: { host: '127.0.0.1', port: 23316 + (process.pid % 9000), strictPort: false },
 					include: ['src/**/*.svelte.{test,spec}.{js,ts}']
 				}
 			},
