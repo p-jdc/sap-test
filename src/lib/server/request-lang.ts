@@ -1,5 +1,14 @@
-import { getRequestEvent } from '$app/server';
-import { isLang, LANGUAGE_COOKIE, type Lang } from '#lib/shared/i18n/lang.js';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { isLang, type Lang } from '#lib/shared/i18n/lang.js';
+
+// Kept here, not read from SvelteKit's request event: the benchmark scripts load the healer, the
+// planner and the runner with plain Bun, where `$app/server` does not resolve.
+const current = new AsyncLocalStorage<Lang>();
+
+/** Runs a request in the language its page sent (hooks.server.ts); an unknown one is English. */
+export function withRequestLang<T>(value: string | undefined, run: () => T): T {
+	return current.run(isLang(value) ? value : 'en', run);
+}
 
 /**
  * The language of the person asking, for what the server words: the page sends the language it
@@ -10,10 +19,5 @@ import { isLang, LANGUAGE_COOKIE, type Lang } from '#lib/shared/i18n/lang.js';
  * list) is read later by others and stays English.
  */
 export function requestLang(): Lang {
-	try {
-		const value = getRequestEvent().cookies.get(LANGUAGE_COOKIE);
-		return isLang(value) ? value : 'en';
-	} catch {
-		return 'en';
-	}
+	return current.getStore() ?? 'en';
 }

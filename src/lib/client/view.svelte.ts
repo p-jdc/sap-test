@@ -68,6 +68,15 @@ function refetchServerTexts() {
 	void refreshAll().catch(() => null);
 }
 
+// The cookie is one for the whole browser: a language chosen in another tab is taken over here too,
+// or this tab would show the server's texts in a language its page does not speak.
+window.addEventListener('storage', (event) => {
+	if (event.key !== LANGUAGE || !isLang(event.newValue) || event.newValue === view.language) return;
+	view.language = event.newValue;
+	applyLanguage(event.newValue);
+	refetchServerTexts();
+});
+
 /** Whether the choice is also kept with the signed-in person. */
 let personal = false;
 /** Whether the person has used a switch since the app loaded. */

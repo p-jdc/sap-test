@@ -1,48 +1,35 @@
-import { afterEach, describe, expect, test, vi } from 'vitest';
-import { LANGUAGE_COOKIE } from '#lib/shared/i18n/lang.js';
+import { describe, expect, test } from 'vitest';
+import { aiStatus } from './ai/settings.js';
+import { octaneConfig } from './octane.js';
+import { requestLang, withRequestLang } from './request-lang.js';
+import { gitUrlProblem } from './uft-source.js';
 
-// The browser's language reaches the server in a cookie; without a request (a run in the
-// background, a test) the server words in English.
-let cookie: string | undefined;
-let inRequest = true;
-vi.mock('$app/server', () => ({
-	getRequestEvent: () => {
-		if (!inRequest) throw new Error('not in a request');
-		return { cookies: { get: (name: string) => (name === LANGUAGE_COOKIE ? cookie : undefined) } };
-	}
-}));
-
-const { requestLang } = await import('./request-lang.js');
-const { octaneConfig } = await import('./octane.js');
-const { gitUrlProblem } = await import('./uft-source.js');
-const { aiStatus } = await import('./ai/settings.js');
-
-afterEach(() => {
-	cookie = undefined;
-	inRequest = true;
-});
+// The browser's language reaches the server in a cookie, which hooks.server.ts hands to
+// withRequestLang; outside a request (a run in the background, a test) the server words in English.
+const inGerman = <T>(run: () => T): T => withRequestLang('de', run);
 
 describe('requestLang', () => {
-	test('reads the language the browser sends', () => {
-		cookie = 'de';
-		expect(requestLang()).toBe('de');
-		cookie = 'en';
-		expect(requestLang()).toBe('en');
+	test('is the language the request was run in', async () => {
+		expect(withRequestLang('de', requestLang)).toBe('de');
+		expect(withRequestLang('en', requestLang)).toBe('en');
+		// Also after an await inside the request.
+		expect(
+			await withRequestLang('de', async () => {
+				await Promise.resolve();
+				return requestLang();
+			})
+		).toBe('de');
 	});
 
 	test('is English without the cookie, with an unknown language or outside a request', () => {
-		expect(requestLang()).toBe('en');
-		cookie = 'fr';
-		expect(requestLang()).toBe('en');
-		cookie = 'de';
-		inRequest = false;
+		expect(withRequestLang(undefined, requestLang)).toBe('en');
+		expect(withRequestLang('fr', requestLang)).toBe('en');
 		expect(requestLang()).toBe('en');
 	});
 });
 
 describe('server messages in German', () => {
 	test('setup problems', () => {
-		cookie = 'de';
 		const octane = {
 			OCTANE_URL: 'octane.example.com',
 			OCTANE_SHARED_SPACE: '1001',
@@ -50,22 +37,26 @@ describe('server messages in German', () => {
 			OCTANE_CLIENT_ID: 'importer',
 			OCTANE_CLIENT_SECRET: 's3cret'
 		};
-		expect(octaneConfig(octane).problem).toBe(
+		expect(inGerman(() => octaneConfig(octane).problem)).toBe(
 			'OCTANE_URL ist keine Webadresse wie https://octane.example.com.'
 		);
-		expect(gitUrlProblem('http://git.example.com/uft.git')).toMatch(/^UFT_GIT_URL muss mit https/);
-		cookie = undefined;
+		expect(inGerman(() => gitUrlProblem('http://git.example.com/uft.git'))).toMatch(
+			/^UFT_GIT_URL muss mit https/
+		);
 		expect(gitUrlProblem('http://git.example.com/uft.git')).toMatch(/^UFT_GIT_URL must start/);
 	});
 
 	test('the AI status line', () => {
-		cookie = 'de';
-		expect(aiStatus({ TEST_APP_AI: 'chatgpt' }).problem).toMatch(/^TEST_APP_AI muss off/);
-		const vertex = aiStatus({
-			TEST_APP_AI: 'vertex',
-			GOOGLE_VERTEX_PROJECT: 'p1',
-			GOOGLE_VERTEX_LOCATION: 'europe-west1'
-		});
+		expect(inGerman(() => aiStatus({ TEST_APP_AI: 'chatgpt' }).problem)).toMatch(
+			/^TEST_APP_AI muss off/
+		);
+		const vertex = inGerman(() =>
+			aiStatus({
+				TEST_APP_AI: 'vertex',
+				GOOGLE_VERTEX_PROJECT: 'p1',
+				GOOGLE_VERTEX_LOCATION: 'europe-west1'
+			})
+		);
 		expect(vertex.where).toBe('Vertex AI, Projekt p1, Region europe-west1');
 	});
 });
