@@ -1391,7 +1391,21 @@ export const de: Translation<Catalogue> = {
 			'Noch ist niemand registriert. Das Log des Servers zeigt einen Link, um das erste Konto anzulegen.',
 		signIn: 'Mit einem Passkey anmelden',
 		noPasskey: 'Noch keinen Passkey? Bitte einen Admin um einen Einladungslink.',
-		banned: 'Dein Zugang ist gesperrt. Wende dich an einen Admin von SAP Test Lab.'
+		banned: 'Dein Zugang ist gesperrt. Wende dich an einen Admin von SAP Test Lab.',
+		refused: {
+			cancelled:
+				'Der Passkey-Dialog wurde geschlossen oder ist abgelaufen. Versuche es noch einmal.',
+			previouslyRegistered: 'Dieser Passkey ist schon registriert. Melde dich damit an.',
+			unknownPasskey:
+				'Diese App kennt den Passkey nicht. Melde dich mit einem an, den du hier erstellt hast, oder bitte einen Admin um einen Einladungslink.',
+			notChecked: 'Der Passkey konnte nicht geprüft werden. Versuche es noch einmal.',
+			tooLong:
+				'Die Anmeldung hat zu lange gedauert, oder die Seite wurde neu geöffnet. Versuche es noch einmal.',
+			notCreated: 'Der Passkey konnte nicht erstellt werden. Versuche es noch einmal.',
+			noSession: 'Die Anmeldung hat nicht geklappt. Versuche es noch einmal.',
+			notAllowed:
+				'Dieser Passkey kann hier nicht registriert werden. Bitte einen Admin um einen neuen Einladungslink.'
+		}
 	},
 
 	server: {
