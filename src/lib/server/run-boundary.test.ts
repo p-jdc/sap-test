@@ -245,6 +245,18 @@ describe.skipIf(!boundaryOn())('inside the boundary', () => {
 		rmSync(output, { recursive: true, force: true });
 	});
 
+	it('seals what a failed run from the terminal leaves in the test project: its traces and its report', () => {
+		const text = profileOf(output, node);
+		const tests = real(TESTS_ROOT);
+
+		// The test project is opened for reading as a whole; these parts of it are denied after that.
+		const opened = text.lastIndexOf('(allow file-read* (subpath');
+		const denied = text.slice(text.lastIndexOf('(deny file-read*'));
+		expect(text.lastIndexOf('(deny file-read*')).toBeGreaterThan(opened);
+		for (const folder of ['.auth', 'test-results', 'playwright-report'])
+			expect(denied).toContain(`(subpath "${join(tests, folder)}")`);
+	});
+
 	it('seals the folder of the database backups, also inside a folder opened for the browser', () => {
 		const browsers = real(join(output, 'browsers'));
 		useBackupFolder(join(browsers, 'backups'));
