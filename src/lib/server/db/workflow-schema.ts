@@ -1,5 +1,5 @@
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
-import type { WorkflowRound, WorkflowSource } from '#lib/shared/workflow.js';
+import type { TestsWay, WorkflowRound, WorkflowSource } from '#lib/shared/workflow.js';
 
 /**
  * The workflows (lib/server/workflow.ts): per test case where it comes from, the plan the planner
@@ -24,6 +24,15 @@ export const appWorkflow = sqliteTable('app_workflow', {
 	approvedBy: text('approved_by'),
 	approvedAt: integer('approved_at', { mode: 'timestamp_ms' }),
 	cancelledAt: integer('cancelled_at', { mode: 'timestamp_ms' }),
+	/** How the tests are written, once a person chose; null again when the plan goes back. */
+	way: text('way').$type<TestsWay>(),
+	/** Every start of the generator, the latest last. */
+	writes: text('writes', { mode: 'json' }).$type<WorkflowRound[]>(),
+	/** The run of the tests a person read. */
+	run: text('run'),
+	/** When the tests were read and run or kept, or recorded. */
+	finishedAt: integer('finished_at', { mode: 'timestamp_ms' }),
+	finishedBy: text('finished_by'),
 	createdBy: text('created_by'),
 	createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull()
 });

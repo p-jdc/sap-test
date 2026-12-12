@@ -893,7 +893,11 @@ export const de: Translation<Catalogue> = {
 			planning: 'Der Planner arbeitet',
 			review: 'Wartet auf eine Freigabe',
 			stopped: 'Der Planner hat aufgehört',
-			approved: 'Plan freigegeben',
+			approved: 'Plan freigegeben: wähle, wie die Tests geschrieben werden',
+			writing: 'Der Generator schreibt die Tests',
+			reading: 'Tests warten darauf, gelesen zu werden',
+			recording: 'Du zeichnest die Tests auf',
+			done: 'Abgeschlossen',
 			cancelled: 'Abgebrochen'
 		},
 		all: 'Alle Workflows',
@@ -922,11 +926,28 @@ export const de: Translation<Catalogue> = {
 		approvedBy: (when, by) => (by ? `Freigegeben ${when} von ${by}.` : `Freigegeben ${when}.`),
 		changedSince:
 			'Der Plan wurde nach der Freigabe geändert. Lies ihn und gib ihn noch einmal frei, bevor daraus Tests geschrieben werden.',
-		next: 'Als Nächstes: die Tests',
 		nextHint:
 			'Aus dem freigegebenen Plan werden Tests geschrieben: vom KI-Generator, dessen Tests du liest, bevor sie laufen, oder von dir, indem du die Schritte aufzeichnest.',
 		write: 'Die Tests von der KI schreiben lassen',
-		record: 'Selbst aufzeichnen',
+		record: 'Ich zeichne sie selbst auf',
+		endedDiscarded: 'Die Tests des Generators wurden verworfen. Wähle noch einmal.',
+		endedNothing: 'Der Generator hat ohne Test aufgehört. Wähle noch einmal.',
+		writingNow:
+			'Der Generator geht den Plan in der Anwendung durch und schreibt seine Tests. Diese Seite zeigt, was er tut; du kannst sie verlassen und zurückkommen.',
+		toRead:
+			'Lies die Tests. Sie laufen nirgends in der App, bevor du das getan hast; „Ich habe sie gelesen: ausführen“ startet ihren Lauf.',
+		recordingNow:
+			'Zeichne die Tests des Plans auf der Recorder-Seite auf, komm dann zurück und schließe den Workflow ab.',
+		openRecorder: 'Recorder öffnen',
+		recorded: 'Die Tests sind aufgezeichnet: abschließen',
+		writeInstead: 'Sie stattdessen von der KI schreiben lassen',
+		finishedBy: (when, by) => (by ? `Abgeschlossen ${when}, von ${by}.` : `Abgeschlossen ${when}.`),
+		doneRun: 'Die Tests wurden gelesen und ausgeführt.',
+		doneKept: 'Die Tests wurden gelesen und ohne Lauf behalten.',
+		doneRecorded: 'Die Tests wurden aufgezeichnet.',
+		theRun: 'Der Lauf der Tests',
+		runFailed:
+			'Ein Test ist fehlgeschlagen. Auf der Seite des Laufs siehst du, was erwartet wurde, und kannst den Healer eine Reparatur vorschlagen lassen.',
 		cancel: 'Workflow abbrechen',
 		wasCancelled:
 			'Dieser Workflow wurde abgebrochen. Sein Plan, wenn es einen gibt, bleibt, wo er ist.',
@@ -1728,7 +1749,16 @@ export const de: Translation<Catalogue> = {
 			noPlan: 'Dieser Workflow hat keinen Plan, der freigegeben werden könnte.',
 			notAsRead:
 				'Der Plan ist nicht der Text, den du gelesen hast: er wurde seitdem geändert. Er wird noch einmal gezeigt; lies ihn, bevor du ihn freigibst.',
-			sayWhat: 'Sag, was der Planner ändern soll.'
+			sayWhat: 'Sag, was der Planner ändern soll.',
+			writing:
+				'Der Generator schreibt die Tests dieses Workflows. Warte, bis er fertig ist, oder stoppe ihn.',
+			done: 'Dieser Workflow ist abgeschlossen.',
+			notApproved:
+				'Der Plan dieses Workflows ist nicht freigegeben, oder seine Tests sind schon in Arbeit.',
+			approveAgain:
+				'Der Plan wurde nach der Freigabe geändert. Lies ihn und gib ihn noch einmal frei, bevor daraus Tests geschrieben werden.',
+			notRecording: 'Die Tests dieses Workflows werden nicht aufgezeichnet.',
+			noTestsToRead: 'In diesem Workflow warten keine Tests darauf, gelesen zu werden.'
 		},
 		assistant: {
 			describeProcess: 'Beschreibe den Geschäftsprozess, der geplant werden soll.',
@@ -1906,6 +1936,10 @@ export const de: Translation<Catalogue> = {
 			workflowApproved: (e) => `Den Plan eines Workflows freigegeben: ${e.plan}`,
 			workflowSentBack: (e) => `Den Plan eines Workflows an den Planner zurückgeschickt: ${e.plan}`,
 			workflowCancelled: (e) => `Einen Workflow abgebrochen: ${e.id}`,
+			workflowWrites: (e) =>
+				`Den Generator mit dem freigegebenen Plan eines Workflows gestartet: ${e.plan}`,
+			workflowRecords: (e) => `Entschieden, die Tests eines Workflows aufzuzeichnen: ${e.plan}`,
+			workflowRecorded: (e) => `Einen Workflow mit aufgezeichneten Tests abgeschlossen: ${e.plan}`,
 			reviewAsked: (e) =>
 				`Um eine Prüfung von KI-geschriebenen Tests gebeten: ${e.runId} ${e.testId}`,
 			healerStarted: (e) => `Den Healer gestartet: ${e.runId} ${e.testId}`,

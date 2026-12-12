@@ -2,16 +2,28 @@ import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
 import { currentUser, isAdmin, recordActivity, requireAdmin } from '#lib/server/auth/access.js';
+import { runGate } from '#lib/server/healer.js';
+import { GENERATED } from '#lib/server/healer-review.js';
+import { generatedToRun, settleGenerated } from '#lib/server/planner.js';
+import { startRun } from '#lib/server/runner.js';
 import {
 	approvePlan,
 	cancelWorkflow,
+	finishRecording,
 	listWorkflows,
+	noteRun,
 	planAgain,
+	recordTests,
 	startWorkflow,
-	workflow
+	testsToRead,
+	workflow,
+	writeTests
 } from '#lib/server/workflow.js';
 import { workflowTitle } from '#lib/shared/workflow.js';
-import { getPlan, getPlanner } from './planner.remote.js';
+import { getHealer } from './healer.remote.js';
+import { getPlan, getPlanner, getPlanning } from './planner.remote.js';
+import { getOpenReviews } from './review.remote.js';
+import { getRuns } from './runs.remote.js';
 
 const workflowId = z.string().regex(/^[0-9a-f]{12}$/);
 const hash = z.string().regex(/^[0-9a-f]{64}$/);
@@ -105,3 +117,66 @@ export const cancelWorkflowNow = command(workflowId, async (id) => {
 	await recordActivity({ key: 'workflowCancelled', id });
 	await changed(id);
 });
+
+/**
+ * The generator writes the tests of the approved plan. Admins only, as for the generator it
+ * starts: it acts in the application with a test user's rights.
+ */
+export const writeWorkflowTests = command(workflowId, async (id) => {
+	requireAdmin();
+	const result = await writeTests(id, currentUser()?.name);
+	if (!result.ok) error(409, result.error);
+	await recordActivity({ key: 'workflowWrites', plan: workflow(id)?.plan ?? id });
+	await changed(id);
+});
+
+/** The person records the tests themselves. */
+export const recordWorkflowTests = command(workflowId, async (id) => {
+	requireAdmin();
+	const result = recordTests(id);
+	if (!result.ok) error(409, result.error);
+	await recordActivity({ key: 'workflowRecords', plan: workflow(id)?.plan ?? id });
+	await changed(id);
+});
+
+/** The tests are recorded: the workflow is done. */
+export const finishWorkflowRecording = command(workflowId, async (id) => {
+	requireAdmin();
+	const result = finishRecording(id, currentUser()?.name);
+	if (!result.ok) error(409, result.error);
+	await recordActivity({ key: 'workflowRecorded', plan: workflow(id)?.plan ?? id });
+	await changed(id);
+});
+
+/**
+ * A person has read the tests the generator wrote for a workflow, each as the page showed it
+ * (`read`), and runs them. It is the review of the generator's session (planner.remote.ts,
+ * runGeneratedTests): the tests run nowhere before it. The workflow notes the run.
+ */
+export const runWorkflowTests = command(
+	z.object({ id: workflowId, read: z.record(z.string().max(300), hash) }),
+	async ({ id, read }) => {
+		requireAdmin();
+		const reading = testsToRead(id);
+		if (!reading.ok) error(409, reading.error);
+		const { session } = reading;
+		const tests = generatedToRun(session, read);
+		if (!tests.ok) error(409, tests.error);
+		const result = await startRun({ files: tests.files }, () =>
+			runGate({ runId: session, testId: GENERATED })
+		);
+		// Only a run that starts settles the review: a refused one leaves the tests unread.
+		if (!result.ok) error(409, result.error);
+		settleGenerated(session, 'run', read, currentUser()?.name);
+		noteRun(id, result.id);
+		await recordActivity({ key: 'generatedRan', id: session, files: tests.files.join(', ') });
+		await Promise.all([
+			changed(id),
+			getPlanning(session).refresh(),
+			getHealer().refresh(),
+			getOpenReviews().refresh(),
+			getRuns().refresh()
+		]);
+		return { id: result.id };
+	}
+);
