@@ -93,6 +93,8 @@ type Facts = {
 	/** A password typed with fill, which writes it into the step titles (report, run data). */
 	secretFill: boolean;
 	nth: boolean;
+	/** Calls `locateUI5`, which sap-plugin no longer has, itself or through a locator constant. */
+	locateUI5: boolean;
 	/** Steps inside a control-flow statement, which the flow shows as one opaque node. */
 	inner: FlowStep[];
 };
@@ -106,6 +108,8 @@ type Ctx = {
 	seq: number;
 	/** Keyed by step id. */
 	facts: Map<string, Facts>;
+	/** Constants that hold a `locateUI5` locator (`const nav = page.locateUI5('//A')`). */
+	locateUI5Names: Set<string>;
 	/**
 	 * The recorder's name for the element of the last step that had one. The recorder writes it
 	 * once for a run of steps on the same element; the steps after the first share it.
@@ -166,6 +170,19 @@ function callsNth(node: ts.Node): boolean {
 		return true;
 	}
 	return ts.forEachChild(node, callsNth) ?? false;
+}
+
+/** Whether `node` calls `locateUI5` or reads one of `names`, the constants that hold such a locator. */
+function usesLocateUI5(node: ts.Node, names: Set<string>): boolean {
+	if (
+		ts.isCallExpression(node) &&
+		ts.isPropertyAccessExpression(node.expression) &&
+		node.expression.name.text === 'locateUI5'
+	) {
+		return true;
+	}
+	if (ts.isIdentifier(node) && names.has(node.text)) return true;
+	return ts.forEachChild(node, (child) => usesLocateUI5(child, names)) ?? false;
 }
 
 /** `node` is absent for property-access segments such as `keyboard` in `page.keyboard.press()`. */
@@ -283,7 +300,8 @@ function makeStep(
 		literalSecret: facts.literalSecret ?? false,
 		secretFill: facts.secretFill ?? false,
 		inner: facts.inner ?? [],
-		nth: !container && callsNth(stmt)
+		nth: !container && callsNth(stmt),
+		locateUI5: !container && usesLocateUI5(stmt, ctx.locateUI5Names)
 	});
 	const display = partial.locator?.display;
 	const above = partial.locator && shownAbove(ctx, stmt);
@@ -490,8 +508,12 @@ function collectStatements(ctx: Ctx, statements: readonly ts.Statement[], out: F
 	for (const stmt of statements) {
 		let expr: ts.Expression | undefined;
 		if (ts.isExpressionStatement(stmt)) expr = stmt.expression;
-		else if (ts.isVariableStatement(stmt)) expr = stmt.declarationList.declarations[0]?.initializer;
-		else if (isControlFlow(stmt)) {
+		else if (ts.isVariableStatement(stmt)) {
+			const declaration = stmt.declarationList.declarations[0];
+			expr = declaration?.initializer;
+			if (expr && ts.isIdentifier(declaration.name) && usesLocateUI5(expr, ctx.locateUI5Names))
+				ctx.locateUI5Names.add(declaration.name.text);
+		} else if (isControlFlow(stmt)) {
 			// Control flow inside a test is rare in recordings; show it as one opaque node. Its steps
 			// are still collected, so the rule check sees what the node hides.
 			const inner: FlowStep[] = [];
@@ -570,7 +592,6 @@ function checkRules(ctx: Ctx, test: Pick<SpecTest, 'surface' | 'steps'>): Issue[
 	const sap = SAP_SURFACES.has(test.surface);
 	// An object, so TypeScript does not narrow it to `false` across the closure below.
 	const seen = { assert: false };
-	const lines = ctx.sf.text.split('\n');
 
 	/**
 	 * `shown` is the flow node that carries the findings: the step itself, or the control-flow node
@@ -597,7 +618,7 @@ function checkRules(ctx: Ctx, test: Pick<SpecTest, 'surface' | 'steps'>): Issue[
 			if (step.action === 'waitForTimeout') {
 				add('no-fixed-wait', 'error', 'Fixed wait. Wait for a control or status message instead.');
 			}
-			if (lines[step.line - 1]?.includes('.locateUI5(')) {
+			if (facts?.locateUI5) {
 				add(
 					'no-locate-ui5',
 					'error',
@@ -863,7 +884,8 @@ export function parseSpec(file: string, source: string, helpers: HelperMap = {})
 		arrays: collectArrays(sf),
 		helpers,
 		seq: 0,
-		facts: new Map()
+		facts: new Map(),
+		locateUI5Names: new Set()
 	};
 	const tests: SpecTest[] = [];
 	const fileIssues: Issue[] = [];

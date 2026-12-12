@@ -790,6 +790,9 @@ describe('withoutLocateUI5', () => {
 			'  await expect(',
 			"    page.locateUI5('//ToolPage//SideNavigation')",
 			'  ).toBeVisible();',
+			"  await page.locateUI5('//X').click({",
+			"    button: 'right'",
+			'  });',
 			"  await page.locateSID('wnd[0]/tbar[1]/btn[8]').click();",
 			'});'
 		].join('\n');
@@ -803,8 +806,12 @@ describe('withoutLocateUI5', () => {
 				"  // await page.locateUI5('//ShellBar//Button').click();",
 				fixme,
 				'  // await expect(',
-				"  // page.locateUI5('//ToolPage//SideNavigation')",
+				"  //   page.locateUI5('//ToolPage//SideNavigation')",
 				'  // ).toBeVisible();',
+				fixme,
+				"  // await page.locateUI5('//X').click({",
+				"  //   button: 'right'",
+				'  // });',
 				"  await page.locateSID('wnd[0]/tbar[1]/btn[8]').click();",
 				'});'
 			].join('\n')

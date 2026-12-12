@@ -1097,7 +1097,7 @@ report (the cause, test or application, what it changed) and a diff of every fil
   `test.step` runs, loses it. A change that adds `test.skip`, `test.fixme`, `test.fail` or
   `test.slow` is refused too. What may change is what says which control it is: the control
   type of `getByRoleUI5` and `getByRoleSID`, their `key`, `id`, `icon`, `bindingPath`, `name`,
-  `pos`, `wnd`, `sub` and `type`, `nth()`, the address of `locateSID`, and the
+  `pos`, `wnd`, `sub` and `type`, `nth()`, the address of `locateSID` (and of `locateUI5` in a spec from before the plugin dropped it), and the
   shape of the locator. An assertion added is fine. Not caught: a constant the test imports from a
   helper, changed there, and the arguments of a helper call that checks something (the `expect`s
   inside a helper are checked when the helper's file changes).

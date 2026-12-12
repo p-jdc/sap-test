@@ -153,13 +153,20 @@ test('recorded', async ({ page }) => {
 			'webgui/left.spec.ts',
 			`test('t', async ({ page }) => {
 	await page.locateUI5('//ToolPage//SideNavigation').click();
-	await page.getByRoleSID('GuiButton', { name: 'Save' }).click();
-	await expect(page.getByRoleSID('GuiStatusbar')).toBeVisible();
+	await page.getByRoleSID('GuiButton', { name: 'Save' }).click(); // not .locateUI5('//A')
+	await expect(
+		page.locateUI5('//ToolPage//SideNavigation')
+	).toBeVisible();
+	const nav = page.locateUI5('//A');
+	await nav.click();
+	await expect(page.getByRoleSID('GuiStatusbar')).toHaveText('.locateUI5(');
 });`
 		);
 		const t = must(spec.tests[0]);
 		expect(t.issues.map((i) => [i.rule, i.severity, i.line])).toEqual([
-			['no-locate-ui5', 'error', 2]
+			['no-locate-ui5', 'error', 2],
+			['no-locate-ui5', 'error', 4],
+			['no-locate-ui5', 'error', 8]
 		]);
 	});
 

@@ -1,3 +1,4 @@
+import ts from 'typescript';
 import { z } from 'zod';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -571,43 +572,62 @@ const RECORDING_LIMIT_MS = 60 * 60_000;
 const recordingFile = (file: string) => file.replace(/\.spec\.ts$/, '.recording.ts');
 
 const LOCATE_UI5 = '.locateUI5(';
-/** A line after which a statement has ended: it closes with `;`, `{` or `}`, or is blank. */
-const ENDS_STATEMENT = /(?:[;{}]|^)\s*$/;
 
 /**
  * The Playwright-SAP recorder, which records WebGUI, proposes `locateUI5('<xpath>')` on a page
  * where UI5 is loaded (a transaction opened from the launchpad). sap-plugin has no such locator
- * any more, so a step with it could not run. Returns the spec with each such statement as a
- * comment under a FIXME that says what to write instead.
+ * any more, so a step with it could not run. Returns the spec with each statement that calls it
+ * as a comment, all its lines, under a FIXME that says what to write instead.
  */
 export function withoutLocateUI5(source: string): string {
 	if (!source.includes(LOCATE_UI5)) return source;
+	const sf = ts.createSourceFile('recording.ts', source, ts.ScriptTarget.Latest, true);
+	const lineOf = (pos: number) => sf.getLineAndCharacterOfPosition(pos).line;
+	/** First line → last line of each statement that calls locateUI5. */
+	const statements = new Map<number, number>();
+	const visit = (node: ts.Node, around?: ts.Node) => {
+		// The innermost statement that stands in a block: the step, not the test around it.
+		const statement =
+			ts.isStatement(node) && (ts.isBlock(node.parent) || ts.isSourceFile(node.parent))
+				? node
+				: around;
+		if (
+			statement &&
+			ts.isCallExpression(node) &&
+			ts.isPropertyAccessExpression(node.expression) &&
+			node.expression.name.text === 'locateUI5'
+		) {
+			statements.set(lineOf(statement.getStart(sf)), lineOf(statement.getEnd()));
+		}
+		ts.forEachChild(node, (child) => visit(child, statement));
+	};
+	visit(sf);
 	const lines = source.split('\n');
 	const out: string[] = [];
-	let at = 0;
-	while (at < lines.length) {
-		// The statement that starts here: up to the line that ends it.
-		let end = at;
-		while (end < lines.length - 1 && !ENDS_STATEMENT.test(lines[end] ?? '')) end += 1;
-		const statement = lines.slice(at, end + 1);
-		if (statement.some((line) => line.includes(LOCATE_UI5) && !/^\s*\/\//.test(line))) {
-			const indent = /^\s*/.exec(statement[0] ?? '')?.[0] ?? '';
-			out.push(
-				`${indent}// FIXME: this step was recorded with locateUI5, a locator the SAP plugin no longer has. Write it with getByRoleUI5 or locateUI5Control, or record it again as a Fiori test.`,
-				...statement.map((line) => `${indent}// ${line.trimStart()}`)
-			);
-		} else out.push(...statement);
-		at = end + 1;
+	for (let at = 0; at < lines.length; at++) {
+		const end = statements.get(at);
+		if (end === undefined) {
+			out.push(lines[at] ?? '');
+			continue;
+		}
+		const indent = /^\s*/.exec(lines[at] ?? '')?.[0] ?? '';
+		out.push(
+			`${indent}// FIXME: this step was recorded with locateUI5, a locator the SAP plugin no longer has. Write it with getByRoleUI5 or locateUI5Control, or record it again as a Fiori test.`,
+			...lines
+				.slice(at, end + 1)
+				.map(
+					(line) =>
+						`${indent}// ${line.startsWith(indent) ? line.slice(indent.length) : line.trimStart()}`
+				)
+		);
+		at = end;
 	}
 	return out.join('\n');
 }
 
-/**
- * A recording as the app keeps it: without the path of a saved session, without typed passwords
- * and without steps on a locator the plugin does not have.
- */
+/** A recording as the app keeps it: without the path of a saved session and without typed passwords. */
 const cleaned = (recorded: string, passwords: string[]) =>
-	withoutLocateUI5(withoutTypedPasswords(withoutRecordedSession(recorded), passwords));
+	withoutTypedPasswords(withoutRecordedSession(recorded), passwords);
 
 /**
  * Takes typed passwords out of the recordings an earlier recorder left under tests/: one whose
@@ -837,7 +857,8 @@ export async function startRecording(
 		let spec: string | undefined;
 		try {
 			const recorded = readFileSync(recordingFull, 'utf8');
-			spec = withPluginImport(cleaned(recorded, passwords), full);
+			// Passwords first: a step that becomes a comment is no longer looked at for one.
+			spec = withPluginImport(withoutLocateUI5(cleaned(recorded, passwords)), full);
 			const savedAs = saveNew(file, spec);
 			rmSync(recordingFull, { force: true });
 			const notes = [
