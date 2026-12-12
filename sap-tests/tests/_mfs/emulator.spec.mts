@@ -365,6 +365,10 @@ test('a task never acknowledged on the new connection either is given up: no sec
 	expect(eventsOf(emulator, 'task-refused')).toEqual([]);
 });
 
+/** How many telegrams the PLC has sent again for want of an acknowledgement. */
+const resentBy = (emulator: Emulator, plc: string) =>
+	emulator.log().filter((entry) => entry.from === plc && entry.note?.startsWith('resent')).length;
+
 test('a confirmation EWM acknowledges on neither connection is given up and reported; the connection stays', async ({
 	emulator,
 	ewm
@@ -388,12 +392,16 @@ test('a confirmation EWM acknowledges on neither connection is given up and repo
 	expect(craneTasks.map((task) => [task.status, task.lateConfirmations])).toEqual([
 		['confirmed', 1]
 	]);
-	// A reset forgets the fault: the next HU's confirmation is acknowledged at once.
+	// A reset forgets a withholding still pending, here enough to end the connection again: the next HU's
+	// confirmation is acknowledged the first time.
+	ewm.withholdAcks('SRM1', 1 + timing.maxResends);
+	const resentBefore = resentBy(emulator, 'SRM1');
 	emulator.reset();
 	ewm.reset();
 	emulator.enter('100041');
 	await eventually(emulator, () => expect(ewm.hu('100041')?.status).toBe('stored'));
 	await worldOf(emulator).clock.advance(10 * timing.ackTimeoutMs);
+	expect(resentBy(emulator, 'SRM1')).toBe(resentBefore);
 	expect(eventsOf(emulator, 'ewm-disconnected', 'SRM1')).toHaveLength(1);
 	expect(eventsOf(emulator, 'telegram-given-up')).toHaveLength(1);
 });
