@@ -16,3 +16,13 @@ updates:
     groups:
       packages:
         patterns: ['*']
+    # Held back on purpose; minor and patch releases still come. Remove an entry to take the major.
+    ignore:
+      # The spec parser and the recorder use the compiler API; 7 needs a look of its own.
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major']
+      - dependency-name: dotenv
+        update-types: ['version-update:semver-major']
+      # Follows the Node version CI runs (22), not the newest.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
