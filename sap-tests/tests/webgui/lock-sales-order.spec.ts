@@ -35,12 +35,14 @@ test('VA02: a second user is refused the order the first has open, and gets it o
 	cleanup
 }) => {
 	requireEnv('SAP_URL', 'SAP_USERNAME', 'SAP_PASSWORD');
-	const { salesOrder: order } = await createSalesOrder(salesOrder, sapApi, cleanup, newReference());
 	// The page's user: set, or the test was skipped before it starts.
 	const first = sapUser!;
 	// The message names the user as SAP stores it, in capitals.
 	expect(first.name, `the user name of ${first.id}`).not.toBe('');
 	const firstName = first.name.toUpperCase();
+	// Before the order: without a second sales user the test skips or fails without creating data.
+	const second = await userPage({ role: 'sales' });
+	const { salesOrder: order } = await createSalesOrder(salesOrder, sapApi, cleanup, newReference());
 
 	await test.step(`${first.id} opens order ${order} in VA02`, async () => {
 		await page.SAPLogin(process.env.SAP_USERNAME!, process.env.SAP_PASSWORD!, process.env.SAP_URL);
@@ -51,7 +53,6 @@ test('VA02: a second user is refused the order the first has open, and gets it o
 		await expect(orderNumber(page)).toHaveValue(order);
 	});
 
-	const second = await userPage({ role: 'sales' });
 	await test.step(`${second.user.id} is refused: ${first.id} has it open`, async () => {
 		await second.page.SAPLogin(
 			process.env.SAP_USERNAME!,
