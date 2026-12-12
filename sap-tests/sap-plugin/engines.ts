@@ -10,12 +10,12 @@ const VENDOR = resolve(import.meta.dirname, 'vendor/playwright-sap');
 
 /**
  * Engine names as registered with Playwright. Stock Playwright allows no colon in a custom engine
- * name, so the fork's `ui5:role` / `ui5:xpath` become `ui5role` / `ui5xpath`. None of them is
+ * name, so the fork's `ui5:role` becomes `ui5role`. Neither engine is
  * plain `ui5`, which Praman registers.
  */
-export const ENGINES = { ui5role: 'ui5role', ui5xpath: 'ui5xpath', sid: 'sid' } as const;
+export const ENGINES = { ui5role: 'ui5role', sid: 'sid' } as const;
 
-export const ENGINE_NAMES = ['ui5role', 'ui5xpath', 'sid'] as const;
+export const ENGINE_NAMES = ['ui5role', 'sid'] as const;
 
 /** Source of one engine: an expression that evaluates to `{ queryAll }` inside the page. */
 export function engineSource(name: keyof typeof ENGINES): string {

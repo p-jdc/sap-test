@@ -54,7 +54,7 @@ Read `sap-tests/CLAUDE.md` before you start. Where it and this file disagree, `s
 - **An error in the application is not yours to fix.** If the application behaves wrongly (wrong value, missing
   message, an error from the server), leave the test as it is and report the error with the evidence. Do not mark the
   test `test.fixme()` or `test.skip()` and do not change what it expects.
-- **Keep the SAP locators.** Repair a `getByRoleUI5`, `getByRoleSID`, `locateSID` or `locateUI5` locator as a SAP
+- **Keep the SAP locators.** Repair a `getByRoleUI5`, `getByRoleSID` or `locateSID` locator as a SAP
   locator. Never replace it with `getByRole`, `getByText`, a CSS selector, XPath or a generated ID, and reject such a
   locator when `browser_generate_locator` proposes one for an SAP screen.
 - **Never weaken a test.** Do not remove an assertion, loosen it (an exact value to a pattern, a value check to a

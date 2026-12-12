@@ -29,7 +29,7 @@ server for Claude Code keeps a separate install (`.claude/mcp`, see below).
 
 The tests run on stock Playwright. `sap-tests/sap-plugin` adds the SAP locators of the
 [Playwright-SAP](https://github.com/ArpitSureka/playwright-sap) fork to it (`page.getByRoleUI5`,
-`locateUI5`, `locateSID`, `getByRoleSID`, `SAPLogin`): the fork's selector engines, vendored
+`locateSID`, `getByRoleSID`, `SAPLogin`): the fork's selector engines, vendored
 unchanged under Apache-2.0 and registered as custom selector engines. Specs import `test` and
 `expect` from `sap-plugin` instead of `@playwright/test`.
 
@@ -1097,7 +1097,7 @@ report (the cause, test or application, what it changed) and a diff of every fil
   `test.step` runs, loses it. A change that adds `test.skip`, `test.fixme`, `test.fail` or
   `test.slow` is refused too. What may change is what says which control it is: the control
   type of `getByRoleUI5` and `getByRoleSID`, their `key`, `id`, `icon`, `bindingPath`, `name`,
-  `pos`, `wnd`, `sub` and `type`, `nth()`, the address of `locateSID` and `locateUI5`, and the
+  `pos`, `wnd`, `sub` and `type`, `nth()`, the address of `locateSID`, and the
   shape of the locator. An assertion added is fine. Not caught: a constant the test imports from a
   helper, changed there, and the arguments of a helper call that checks something (the `expect`s
   inside a helper are checked when the helper's file changes).

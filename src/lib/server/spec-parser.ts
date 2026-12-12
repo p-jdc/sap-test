@@ -17,7 +17,6 @@ export type HelperMap = Record<string, { locator?: LocatorKind; isAction: boolea
 const LOCATOR_METHODS: Record<string, LocatorKind> = {
 	getByRoleUI5: 'ui5',
 	locateUI5Control: 'ui5',
-	locateUI5: 'ui5-xpath',
 	getByRoleSID: 'sid',
 	locateSID: 'sid-path',
 	getByRole: 'role',
@@ -558,8 +557,7 @@ function fnArg(call: ts.CallExpression) {
 function detectSurface(file: string, steps: FlowStep[]): Surface {
 	const byPath = surfaceFromPath(file);
 	if (byPath) return byPath;
-	if (steps.some((s) => s.locator?.kind === 'ui5' || s.locator?.kind === 'ui5-xpath'))
-		return 'fiori';
+	if (steps.some((s) => s.locator?.kind === 'ui5')) return 'fiori';
 	if (steps.some((s) => s.locator?.kind === 'sid' || s.locator?.kind === 'sid-path'))
 		return 'webgui';
 	if (steps.some((s) => s.action.startsWith('odata.'))) return 'api';
@@ -604,13 +602,6 @@ function checkRules(ctx: Ctx, test: Pick<SpecTest, 'surface' | 'steps'>): Issue[
 					'error',
 					`${kind.toUpperCase()} selector on an SAP screen. Use getByRoleUI5 / getByRoleSID / locateSID.`,
 					kind
-				);
-			}
-			if (kind === 'ui5-xpath') {
-				add(
-					'prefer-role-ui5',
-					'info',
-					'Path through the UI5 control tree. Prefer getByRoleUI5 where a property identifies the control.'
 				);
 			}
 			if (facts?.nth) {

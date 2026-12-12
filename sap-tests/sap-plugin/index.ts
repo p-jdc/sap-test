@@ -1,5 +1,5 @@
 // SAP locators on stock Playwright. Specs import `test` and `expect` from here instead of
-// '@playwright/test' and keep calling page.getByRoleUI5 / locateUI5 / locateSID / getByRoleSID /
+// '@playwright/test' and keep calling page.getByRoleUI5 / locateSID / getByRoleSID /
 // SAPLogin exactly as with the Playwright-SAP fork, so code recorded with the fork's codegen runs
 // unchanged. The selector strings and the login flow follow the fork's client code
 // (packages/playwright-core/src/utils/isomorphic/sap/locatorUtils.ts and client/page.ts,
@@ -40,8 +40,6 @@ export type ByRoleSIDOptions = { name?: string; pos?: number; wnd?: number; sub?
 export interface SapPageMethods {
 	/** A UI5 control by its type (last part of the class name) and property values. */
 	getByRoleUI5(role: string, properties?: ByRoleUI5Properties, options?: ByRoleUI5Options): Locator;
-	/** A UI5 control by an XPath over the UI5 control tree. */
-	locateUI5(xpath: string): Locator;
 	/**
 	 * SPIKE. A UI5 control by a control selector in UI5's own format (OPA5, wdi5, RecordReplay):
 	 * control type, properties, binding path and the control it sits in.
@@ -77,10 +75,7 @@ export interface SapPageMethods {
  * The UI5 locators on a locator: what is inside the control it stands for, as with Playwright's
  * own `row.getByRole(...)`. `page.getByRoleUI5('ColumnListItem', …).getByRoleUI5('Text')`.
  */
-export type SapLocatorMethods = Pick<
-	SapPageMethods,
-	'getByRoleUI5' | 'locateUI5' | 'locateUI5Control'
->;
+export type SapLocatorMethods = Pick<SapPageMethods, 'getByRoleUI5' | 'locateUI5Control'>;
 
 declare module 'playwright-core' {
 	// oxlint-disable-next-line no-shadow -- declaration merging: this extends Playwright's Page
@@ -104,8 +99,6 @@ export function getByRoleUI5Selector(
 	return `${ENGINES.ui5role}=${role}${attributes.join('')}`;
 }
 
-export const locateUI5Selector = (xpath: string) => `${ENGINES.ui5xpath}=${xpath}`;
-
 export const locateSIDSelector = (sid: string) => `${ENGINES.sid}=${sid}`;
 
 export function getByRoleSIDSelector(role: string, options: ByRoleSIDOptions): string {
@@ -128,9 +121,6 @@ function withSapLocatorMethods(page: Page) {
 	const methods: SapLocatorMethods & ThisType<Locator> = {
 		getByRoleUI5(role, properties, options) {
 			return this.locator(getByRoleUI5Selector(role, properties, options));
-		},
-		locateUI5(xpath) {
-			return this.locator(locateUI5Selector(xpath));
 		},
 		locateUI5Control(selector) {
 			return this.locator(ui5ControlSelector(selector));
@@ -191,7 +181,6 @@ export function withSapMethods(page: Page): Page {
 	const methods: SapPageMethods = {
 		getByRoleUI5: (role, properties, options) =>
 			page.locator(getByRoleUI5Selector(role, properties, options)),
-		locateUI5: (xpath) => page.locator(locateUI5Selector(xpath)),
 		locateUI5Control: (selector) => page.locator(ui5ControlSelector(selector)),
 		locateSID: (sid) => page.locator(locateSIDSelector(sid)),
 		getByRoleSID: (role, options) => page.locator(getByRoleSIDSelector(role, options)),

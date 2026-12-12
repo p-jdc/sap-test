@@ -17,7 +17,7 @@ import { toolInput, type ToolInput } from './healer-rules.js';
  * an `if`, a loop, a function around it, an exit before it), and a change may not add `test.skip`,
  * `test.fixme`, `test.fail` or `test.slow`. What only says which control it is may change: the control type of
  * `getByRoleUI5` and `getByRoleSID` and the identifying properties of their options, `nth()`, the
- * address of `locateSID` and `locateUI5`, and the shape of the locator.
+ * address of `locateSID`, and the shape of the locator.
  */
 
 /**
@@ -36,7 +36,7 @@ const IDENTIFYING = new Set([
 	'type'
 ]);
 /** Calls whose arguments only say which control: an address or a position. */
-const LOCATING_CALLS = new Set(['locateSID', 'locateUI5', 'nth']);
+const LOCATING_CALLS = new Set(['locateSID', 'nth']);
 /** Calls whose first argument is the control type. */
 const TYPED_CALLS = new Set(['getByRoleUI5', 'getByRoleSID']);
 

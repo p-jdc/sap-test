@@ -9,7 +9,6 @@ export type Surface = 'fiori' | 'webgui' | 'api' | 'demo' | 'other';
 /** The kinds of locator the spec parser tells apart; the healer's saved state checks them too. */
 export const LOCATOR_KINDS = [
 	'ui5',
-	'ui5-xpath',
 	'sid',
 	'sid-path',
 	'role',

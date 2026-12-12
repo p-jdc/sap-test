@@ -148,7 +148,7 @@ test('recorded', async ({ page }) => {
 		expect(describeStep(must(steps[3]))).toBe('Check that the “Changes discarded” alert is shown');
 	});
 
-	test('reads the methods the SAP plugin adds: UI5 wait, model reads and locateUI5', () => {
+	test('reads the methods the SAP plugin adds: UI5 wait and model reads', () => {
 		const spec = parseSpec(
 			'fiori/model.spec.ts',
 			`test('t', async ({ page }) => {
@@ -157,7 +157,6 @@ test('recorded', async ({ page }) => {
 	const rows = await page.ui5BoundData(table);
 	const name = await page.ui5ModelProperty(page.getByRoleUI5('Input', { label: 'Name' }), 'Name');
 	expect(rows.length).toBeGreaterThan(0);
-	await expect(page.locateUI5('//ToolPage//SideNavigation')).toHaveCount(1);
 });`
 		);
 		const t = must(spec.tests[0]);
@@ -165,10 +164,9 @@ test('recorded', async ({ page }) => {
 			['wait', 'waitForUI5', undefined],
 			['other', 'ui5BoundData', 'other'],
 			['other', 'ui5ModelProperty', 'ui5'],
-			['assert', 'toBeGreaterThan', 'other'],
-			['assert', 'toHaveCount', 'ui5-xpath']
+			['assert', 'toBeGreaterThan', 'other']
 		]);
-		expect(t.issues.map((i) => [i.rule, i.severity])).toEqual([['prefer-role-ui5', 'info']]);
+		expect(t.issues).toEqual([]);
 	});
 
 	test('reads requests to an SAP service and files such a test under API', () => {
