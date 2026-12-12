@@ -220,9 +220,17 @@ export function runBoundary(
 		// The bundler of the SAP locators looks for the packages folder from the test project up.
 		list: [app],
 		write: [output, ...session.shared.map((folder) => real(folder))],
+		// The saved sessions, and what a run from the terminal leaves in the test project when a test
+		// fails: its traces and its report hold the requests of the signed-in pages, cookies included
+		// (playwright.config.ts names the two folders). A session's own runs write elsewhere.
 		// The copies of the database (db/backup.ts) lie outside the data directory. Sealed, not
 		// hidden: also where the folder lies inside one that is opened for the browser or Node.
-		sealed: [join(tests, '.auth'), ...(backups ? [backups] : [])],
+		sealed: [
+			join(tests, '.auth'),
+			join(tests, 'test-results'),
+			join(tests, 'playwright-report'),
+			...(backups ? [backups] : [])
+		],
 		settingsIn: [...new Set([tests, app])],
 		port: Number(new URL(session.proxy).port)
 	});
