@@ -1842,6 +1842,8 @@ export const de: Translation<Catalogue> = {
 			'Feste Wartezeit. Warte stattdessen auf ein Steuerelement oder eine Statusmeldung.',
 		'no-css-xpath': (selector) =>
 			`${selector.toUpperCase()}-Selektor auf einer SAP-Maske. Verwende getByRoleUI5 / getByRoleSID / locateSID.`,
+		'no-locate-ui5':
+			'locateUI5 gehört nicht mehr zum SAP-Plugin. Verwende getByRoleUI5 oder locateUI5Control.',
 		'avoid-nth': '.nth() nur, wenn keine Eigenschaft das Steuerelement eindeutig erkennt.',
 		'prefer-sap-locator':
 			'Standard-Lokator auf einer SAP-Maske. Nimm lieber den SAP-Lokator oder eine Hilfsfunktion.',

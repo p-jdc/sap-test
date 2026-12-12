@@ -148,6 +148,21 @@ test('recorded', async ({ page }) => {
 		expect(describeStep(must(steps[3]))).toBe('Check that the “Changes discarded” alert is shown');
 	});
 
+	test('reports a step on locateUI5, which the SAP plugin no longer has', () => {
+		const spec = parseSpec(
+			'webgui/left.spec.ts',
+			`test('t', async ({ page }) => {
+	await page.locateUI5('//ToolPage//SideNavigation').click();
+	await page.getByRoleSID('GuiButton', { name: 'Save' }).click();
+	await expect(page.getByRoleSID('GuiStatusbar')).toBeVisible();
+});`
+		);
+		const t = must(spec.tests[0]);
+		expect(t.issues.map((i) => [i.rule, i.severity, i.line])).toEqual([
+			['no-locate-ui5', 'error', 2]
+		]);
+	});
+
 	test('reads the methods the SAP plugin adds: UI5 wait and model reads', () => {
 		const spec = parseSpec(
 			'fiori/model.spec.ts',

@@ -570,6 +570,7 @@ function checkRules(ctx: Ctx, test: Pick<SpecTest, 'surface' | 'steps'>): Issue[
 	const sap = SAP_SURFACES.has(test.surface);
 	// An object, so TypeScript does not narrow it to `false` across the closure below.
 	const seen = { assert: false };
+	const lines = ctx.sf.text.split('\n');
 
 	/**
 	 * `shown` is the flow node that carries the findings: the step itself, or the control-flow node
@@ -595,6 +596,13 @@ function checkRules(ctx: Ctx, test: Pick<SpecTest, 'surface' | 'steps'>): Issue[
 			if (step.kind === 'assert') seen.assert = true;
 			if (step.action === 'waitForTimeout') {
 				add('no-fixed-wait', 'error', 'Fixed wait. Wait for a control or status message instead.');
+			}
+			if (lines[step.line - 1]?.includes('.locateUI5(')) {
+				add(
+					'no-locate-ui5',
+					'error',
+					'locateUI5 is no longer part of the SAP plugin. Use getByRoleUI5 or locateUI5Control.'
+				);
 			}
 			if (sap && (kind === 'css' || kind === 'xpath')) {
 				add(

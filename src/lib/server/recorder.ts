@@ -570,9 +570,44 @@ const RECORDING_LIMIT_MS = 60 * 60_000;
  */
 const recordingFile = (file: string) => file.replace(/\.spec\.ts$/, '.recording.ts');
 
-/** A recording as the app keeps it: without the path of a saved session and without typed passwords. */
+const LOCATE_UI5 = /\.locateUI5\(/;
+/** A line after which a statement has ended: it closes with `;`, `{` or `}`, or is blank. */
+const ENDS_STATEMENT = /(?:[;{}]|^)\s*$/;
+
+/**
+ * The Playwright-SAP recorder, which records WebGUI, proposes `locateUI5('<xpath>')` on a page
+ * where UI5 is loaded (a transaction opened from the launchpad). sap-plugin has no such locator
+ * any more, so a step with it could not run. Returns the spec with each such statement as a
+ * comment under a FIXME that says what to write instead.
+ */
+export function withoutLocateUI5(source: string): string {
+	if (!LOCATE_UI5.test(source)) return source;
+	const lines = source.split('\n');
+	const out: string[] = [];
+	let at = 0;
+	while (at < lines.length) {
+		// The statement that starts here: up to the line that ends it.
+		let end = at;
+		while (end < lines.length - 1 && !ENDS_STATEMENT.test(lines[end] ?? '')) end += 1;
+		const statement = lines.slice(at, end + 1);
+		if (statement.some((line) => LOCATE_UI5.test(line) && !/^\s*\/\//.test(line))) {
+			const indent = /^\s*/.exec(statement[0] ?? '')?.[0] ?? '';
+			out.push(
+				`${indent}// FIXME: this step was recorded with locateUI5, a locator the SAP plugin no longer has. Write it with getByRoleUI5 or locateUI5Control, or record it again as a Fiori test.`,
+				...statement.map((line) => `${indent}// ${line.trimStart()}`)
+			);
+		} else out.push(...statement);
+		at = end + 1;
+	}
+	return out.join('\n');
+}
+
+/**
+ * A recording as the app keeps it: without the path of a saved session, without typed passwords
+ * and without steps on a locator the plugin does not have.
+ */
 const cleaned = (recorded: string, passwords: string[]) =>
-	withoutTypedPasswords(withoutRecordedSession(recorded), passwords);
+	withoutLocateUI5(withoutTypedPasswords(withoutRecordedSession(recorded), passwords));
 
 /**
  * Takes typed passwords out of the recordings an earlier recorder left under tests/: one whose

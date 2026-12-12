@@ -780,6 +780,46 @@ describe('withoutTypedPasswords, beyond English and German and beyond whole text
 	});
 });
 
+describe('withoutLocateUI5', () => {
+	test('turns a step on locateUI5 into a comment under a FIXME and keeps the others', async () => {
+		const { recorder } = await recorderWith(SAP);
+		const spec = [
+			"test('test', async ({ page }) => {",
+			"  await page.locateSID('wnd[0]/tbar[0]/okcd').fill('VA01');",
+			"  await page.locateUI5('//ShellBar//Button').click();",
+			'  await expect(',
+			"    page.locateUI5('//ToolPage//SideNavigation')",
+			'  ).toBeVisible();',
+			"  await page.locateSID('wnd[0]/tbar[1]/btn[8]').click();",
+			'});'
+		].join('\n');
+		const fixme =
+			'  // FIXME: this step was recorded with locateUI5, a locator the SAP plugin no longer has. Write it with getByRoleUI5 or locateUI5Control, or record it again as a Fiori test.';
+		expect(recorder.withoutLocateUI5(spec)).toBe(
+			[
+				"test('test', async ({ page }) => {",
+				"  await page.locateSID('wnd[0]/tbar[0]/okcd').fill('VA01');",
+				fixme,
+				"  // await page.locateUI5('//ShellBar//Button').click();",
+				fixme,
+				'  // await expect(',
+				"  // page.locateUI5('//ToolPage//SideNavigation')",
+				'  // ).toBeVisible();',
+				"  await page.locateSID('wnd[0]/tbar[1]/btn[8]').click();",
+				'});'
+			].join('\n')
+		);
+	});
+
+	test('leaves a spec without locateUI5, and one already rewritten, as it is', async () => {
+		const { recorder } = await recorderWith(SAP);
+		const spec = "  await page.locateUI5Control({ id: 'a' }).click();\n";
+		expect(recorder.withoutLocateUI5(spec)).toBe(spec);
+		const once = recorder.withoutLocateUI5("  await page.locateUI5('//A').click();\n");
+		expect(recorder.withoutLocateUI5(once)).toBe(once);
+	});
+});
+
 describe('countChecks', () => {
 	test('counts the checks of a recording, not the word in an import or a comment', async () => {
 		const { recorder } = await recorderWith(SAP);
