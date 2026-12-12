@@ -1,4 +1,5 @@
 {
+	"$schema": "../schemas/scenario.schema.json",
 	"title": "Three HUs wait for the one transfer car",
 	"description": "Three HUs arrive together and all need the transfer car. It can carry one at a time: the others must wait at the identification point with their tasks already sent, and be carried in turn. No task may be lost, refused or confirmed twice.",
 	"setup": "sap-example",

@@ -1,4 +1,5 @@
 {
+	"$schema": "../schemas/scenario.schema.json",
 	"title": "Retrieval to goods issue",
 	"description": "A stored HU is called off for shipping. The stacker crane takes it out of its bin to the outfeed, the transfer car takes it to goods issue, and there it leaves the automated area. EWM must send one task per device and book the HU out.",
 	"setup": "sap-example",

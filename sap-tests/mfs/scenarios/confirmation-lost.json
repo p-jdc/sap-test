@@ -1,4 +1,5 @@
 {
+	"$schema": "../schemas/scenario.schema.json",
 	"title": "Confirmation lost on the transfer car",
 	"description": "The transfer car takes an HU to aisle 1, but its confirmation never reaches EWM. The HU stands at the crane's infeed while EWM still waits for the transfer car: it must not send the crane a task for an HU it does not know has arrived.",
 	"setup": "sap-example",

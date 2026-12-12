@@ -1,4 +1,5 @@
 {
+	"$schema": "../schemas/scenario.schema.json",
 	"title": "Picking at the pick point, rest back into storage",
 	"description": "A stored HU is called to the pick point. It waits there until picking is done; then EWM puts the rest away again. The HU must stay at the pick point while picking goes on, and end in a bin with a new putaway, not be shipped.",
 	"setup": "sap-example",

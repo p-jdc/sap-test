@@ -103,7 +103,7 @@ const MessagesSchema = z.strictObject({
 
 export const TelegramLayoutSchema = z
 	.strictObject({
-		/** For the editor: the JSON Schema of this file (layouts/telegram-layout.schema.json). */
+		/** For the editor: the JSON Schema of this file (schemas/telegram-layout.schema.json). */
 		$schema: z.string().optional(),
 		interfaceType: z.string().min(1),
 		description: z.string().optional(),

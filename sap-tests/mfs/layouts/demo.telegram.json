@@ -1,5 +1,5 @@
 {
-	"$schema": "./telegram-layout.schema.json",
+	"$schema": "../schemas/telegram-layout.schema.json",
 	"interfaceType": "DEMO",
 	"description": "Made up for the prototype. Real layouts come from the EWM Customizing of the PLC interface type.",
 	"fill": " ",

@@ -1,4 +1,5 @@
 {
+	"$schema": "../../schemas/setup.schema.json",
 	"name": "sap-example",
 	"description": "SAP's MFS training example: automatic high rack with 3 aisles and stacker cranes, a transfer car, an identification point with clearing, goods issue and a pick point. Source: SAP Learning, 'Integrating a Material Flow System'.",
 	"telegramLayout": "demo",

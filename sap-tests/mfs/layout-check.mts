@@ -1,18 +1,7 @@
 // Checks a telegram layout against reality before the Mock PLC is connected to an EWM: where every field of a
 // telegram type sits (to compare with the EWM Customizing of the PLC interface type), and whether telegrams
 // taken from a real system fit the layout, with the place where they stop fitting.
-import { z } from 'zod';
-import { TelegramLayoutSchema, type FieldDef, type TelegramLayout } from './telegram.mts';
-
-/** The JSON Schema of a layout file, for the editor. What needs two fields to tell is checked when read. */
-export function layoutJsonSchema(): unknown {
-	return {
-		...z.toJSONSchema(TelegramLayoutSchema, { io: 'input' }),
-		title: 'Telegram layout of the Mock PLC',
-		description:
-			'One PLC interface type: fields, framing and what the telegrams mean. See sap-tests/mfs/README.md, "Telegram layout". `bun run mfs:check <file>` checks what this schema cannot.'
-	};
-}
+import type { FieldDef, TelegramLayout } from './telegram.mts';
 
 /** A field and where it sits in the telegram: characters counted from 1, without the start character. */
 export interface FieldPlace {

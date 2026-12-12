@@ -1,6 +1,6 @@
 // KI-generiert, geprüft von: <Name>
 // Checking a telegram layout before it is used (mfs/layout-check.mts, `bun run mfs:check`): where the fields
-// sit, whether telegrams from a real system fit, and the JSON Schema editors check a layout file with.
+// sit and whether telegrams from a real system fit. Setups, scenarios and the JSON Schemas: check.spec.mts.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,7 +12,6 @@ import {
 	checkTelegram,
 	describeLayout,
 	fieldPlaces,
-	layoutJsonSchema,
 	telegramLength
 } from '../../mfs/layout-check.mts';
 import { encode, TelegramLayoutSchema } from '../../mfs/telegram.mts';
@@ -27,7 +26,7 @@ const head = { sender: 'EWM1', receiver: 'CONS', seq: '7' };
 const task = { hu: '112345678000004711', src: 'IP', dst: 'A1-IN', tanum: '42' };
 /** A task telegram as the demo layout sends it, without start and end characters. */
 const wt = encode(demo, 'WT', head, task).slice(1, -1);
-const script = fileURLToPath(new URL('../../mfs/check-layout.mts', import.meta.url));
+const script = fileURLToPath(new URL('../../mfs/check.mts', import.meta.url));
 /** Runs the command as typed in the repository. */
 const command = (...args: string[]) =>
 	spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
@@ -175,25 +174,6 @@ test('a code, handshake value or type name its field cannot carry is refused whe
 	]);
 });
 
-test('the JSON Schema file is the one made from the code, and the demo layout names it', () => {
-	const file: unknown = JSON.parse(
-		readFileSync(new URL('telegram-layout.schema.json', layoutsDir), 'utf8')
-	);
-
-	// Out of step after a change to the layout's schema: `bun run mfs:schema` writes it again.
-	expect(file).toEqual(JSON.parse(JSON.stringify(layoutJsonSchema())));
-	// What that command writes is the file character by character, so the format check accepts it too.
-	expect(execFileSync(process.execPath, [script, '--print-schema'], { encoding: 'utf8' })).toBe(
-		readFileSync(new URL('telegram-layout.schema.json', layoutsDir), 'utf8')
-	);
-	expect(demoJson).toMatchObject({ $schema: './telegram-layout.schema.json' });
-	expect(file).toMatchObject({
-		type: 'object',
-		additionalProperties: false,
-		required: expect.arrayContaining(['interfaceType', 'fill', 'header', 'telegrams', 'roles'])
-	});
-});
-
 test('the command prints the places, checks a file of telegrams and ends with an error when one does not fit', () => {
 	const dir = mkdtempSync(join(tmpdir(), 'mfs-check-'));
 	const fitting = join(dir, 'fitting.txt');
@@ -218,7 +198,7 @@ test('the command prints the places, checks a file of telegrams and ends with an
 
 	const bad = run('demo', mixed);
 	expect(bad.stdout).toContain('✗ telegram WT has 72 characters, 4 more than the layout says (68)');
-	expect(bad.stdout).toContain('1 of 2 telegrams do not fit the layout.');
+	expect(bad.stderr).toContain('1 of 2 telegrams do not fit the layout.');
 	expect(bad.status).toBe(1);
 
 	// A layout file of one's own, by its path; a broken one is refused with every problem.
@@ -227,7 +207,7 @@ test('the command prints the places, checks a file of telegrams and ends with an
 	const refused = run(own);
 	expect(refused.stderr).toContain('start and end must be different characters');
 	expect(refused.status).toBe(1);
-	expect(run('no-such-layout').stderr).toContain('no layout "no-such-layout"');
+	expect(run('no-such-layout').stderr).toContain('no "no-such-layout": neither the name of');
 
 	// A path that is not absolute counts from the repository root, wherever the command is typed.
 	const relative = run('sap-tests/mfs/layouts/demo.telegram.json');
@@ -247,7 +227,7 @@ test('a # starts a comment only where it cannot start a telegram, and no telegra
 
 	// With # as the start character these lines are telegrams, and the second does not fit.
 	const checked = command(hashed, telegrams);
-	expect(checked.stdout).toContain('1 of 2 telegrams do not fit the layout.');
+	expect(checked.stderr).toContain('1 of 2 telegrams do not fit the layout.');
 	expect(checked.status).toBe(1);
 	// For the demo layout the same lines are comments: nothing is left, which is not a pass.
 	for (const file of [telegrams, onlyComments]) {

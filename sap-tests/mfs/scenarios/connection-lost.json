@@ -1,4 +1,5 @@
 {
+	"$schema": "../schemas/scenario.schema.json",
 	"title": "Connection lost during a task",
 	"description": "The PLC of the transfer car and conveyors drops its connection while it carries an HU. EWM must connect again, and the task must be neither lost nor confirmed twice.",
 	"setup": "sap-example",

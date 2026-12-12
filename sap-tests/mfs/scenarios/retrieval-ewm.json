@@ -1,4 +1,5 @@
 {
+	"$schema": "../schemas/scenario.schema.json",
 	"title": "Putaway, then retrieval to goods issue (real EWM)",
 	"description": "An HU that EWM already knows is put away, then called off: while the scenario waits, the test or the tester creates the outbound warehouse task in EWM. The Mock PLC takes the HU out of its bin and to goods issue, and confirms every task. The HU number comes from the test or the tester. What EWM booked is checked in EWM afterwards.",
 	"setup": "sap-example",

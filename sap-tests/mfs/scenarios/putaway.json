@@ -1,4 +1,5 @@
 {
+	"$schema": "../schemas/scenario.schema.json",
 	"title": "Putaway into the high rack",
 	"description": "An HU arrives at goods receipt, passes the identification point and is stored by a stacker crane. EWM sends one task per stage, and every stage is confirmed once.",
 	"setup": "sap-example",

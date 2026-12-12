@@ -1,4 +1,5 @@
 {
+	"$schema": "../schemas/scenario.schema.json",
 	"title": "All connections lost during a task",
 	"description": "Every PLC loses its connection at the same moment while the transfer car carries an HU, as when the communication on EWM's side is restarted. EWM must connect to all four again; the task under way must be neither lost nor confirmed twice, and every aisle must take HUs again afterwards.",
 	"setup": "sap-example",
