@@ -1,5 +1,5 @@
 diff --git a/src/env.js b/src/env.js
-index e556df3ab9c26e850ca74598b9fa8c28d8b2f742..762d160c3f57f30c5a8c1ff09960e7df213d0c4d 100644
+index e556df3ab9c26e850ca74598b9fa8c28d8b2f742..26bf17aabf4ff6489ffca0d79fbb6e4d916b5e3c 100644
 --- a/src/env.js
 +++ b/src/env.js
 @@ -16,7 +16,13 @@ const expected = new Set([
@@ -8,7 +8,7 @@ index e556df3ab9c26e850ca74598b9fa8c28d8b2f742..762d160c3f57f30c5a8c1ff09960e7df
  	'HOST_HEADER',
 -	'PORT_HEADER'
 +	'PORT_HEADER',
-+	// local patch (patches/@sveltejs%2Fadapter-bun@1.0.2.patch): read by src/index.js
++	// local patch (patches/@sveltejs%2Fadapter-bun@1.0.3.patch): read by src/index.js
 +	'TLS_CERT_FILE',
 +	'TLS_KEY_FILE',
 +	'TLS_CA_FILE',
