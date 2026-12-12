@@ -358,7 +358,8 @@ export type Store = ReturnType<typeof openStore>;
  * A row's line from its event, in `lang`; undefined for a row without one, or with one this version
  * does not read as it was meant: a key it lacks, or values it cannot word (an assistant it does
  * not know), which its English wording then does not match the English stored with it. Such a
- * row shows that English. So does a row whose English this version words differently.
+ * row shows that English. So does a row whose English this version words differently, and one
+ * whose wording in `lang` fails on such a value (an assistant without German words).
  */
 function worded(row: { action: string; event: string | null }, lang: Lang): string | undefined {
 	if (!row.event) return undefined;

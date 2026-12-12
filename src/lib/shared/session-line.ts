@@ -47,6 +47,20 @@ const sessionLineSchema = z.discriminatedUnion('kind', [
 
 export type SessionLine = z.infer<typeof sessionLineSchema>;
 
+/** The fields that say what a line is, not what it names: never masked. */
+const FIXED = new Set(['kind', 'does', 'outcome']);
+
+/**
+ * A line with the passwords masked in what it names (paths, names, errors), not in what it is: a
+ * short password such as `test` would otherwise change `testRan`. Undefined when the masked line
+ * is no line any more; the session then keeps no lines, and the page shows the English ones.
+ */
+export function maskedLine(line: SessionLine, mask: <T>(value: T) => T): SessionLine | undefined {
+	const fixed = Object.fromEntries(Object.entries(line).filter(([key]) => FIXED.has(key)));
+	const read = sessionLineSchema.safeParse({ ...mask(line), ...fixed });
+	return read.success ? read.data : undefined;
+}
+
 /**
  * The lines of a saved session. When one cannot be read (of a kind this version does not know),
  * none are used: the page then shows the English lines, which always match.

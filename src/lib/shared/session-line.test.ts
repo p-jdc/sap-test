@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
 import {
+	maskedLine,
 	sessionInLanguage,
 	sessionLinesSchema,
 	sessionLineText,
@@ -40,6 +41,19 @@ describe('a session line', () => {
 			'  getByRoleUI5(…): 1 Treffer, 1 sichtbar',
 			'  a.spec.ts: schlägt fehl, wenn der erwartete Wert in Zeile 9 geändert wird'
 		]);
+	});
+
+	test('is masked in what it names, not in what it is', async () => {
+		const { redactor } = await import('../server/redact.js');
+		const mask = redactor(['test', 'Test', 'pass']);
+		expect(
+			maskedLine({ kind: 'testRan', file: 'sap-tests/tests/a.spec.ts', outcome: 'passed' }, mask)
+		).toEqual({ kind: 'testRan', file: 'sap-***s/***s/a.spec.ts', outcome: 'passed' });
+		expect(maskedLine({ kind: 'tool', does: 'runsTest', subject: 'Test it' }, mask)).toEqual({
+			kind: 'tool',
+			does: 'runsTest',
+			subject: '*** it'
+		});
 	});
 
 	test('names a tool without words of its own by its name', () => {

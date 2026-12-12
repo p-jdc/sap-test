@@ -89,10 +89,12 @@ const AGENT_ACC_DE: Record<AiSwitch, string> = {
 const quotedDe = (name?: string) => (name ? ` „${name}“` : '');
 
 /** Die Rollen in der Aktivitätsliste. */
-const ROLE_DE = { admin: 'Admin', member: 'Mitglied' };
+const ROLE_DE: Record<string, string> = { admin: 'Admin', member: 'Mitglied' };
+/** Eine Rolle, die diese Version nicht kennt (von einer neueren), wie sie ist. */
+const roleDe = (role: string) => ROLE_DE[role] ?? role;
 
 /** Was ein Admin an einer Person geändert hat. */
-const PERSON_CHANGE_DE = {
+const PERSON_CHANGE_DE: Record<string, string> = {
 	madeAdmin: 'Zum Admin gemacht',
 	madeMember: 'Zum Mitglied gemacht',
 	blocked: 'Gesperrt',
@@ -1752,14 +1754,14 @@ export const de: Translation<Catalogue> = {
 			signedIn: () => 'Angemeldet',
 			signedOut: () => 'Abgemeldet',
 			registered: (e) =>
-				`Registriert: ${e.as === 'recovery' ? 'als Admin mit einem Wiederherstellungslink' : `als ${ROLE_DE[e.as]}`}`,
+				`Registriert: ${e.as === 'recovery' ? 'als Admin mit einem Wiederherstellungslink' : `als ${roleDe(e.as)}`}`,
 			recoveryLinkOpened: (e) => `Wiederherstellungslink geöffnet: gültig bis ${e.until}`,
 			roleMadePlain: (e) =>
 				`Zum Mitglied gemacht: ${e.name}: Die gespeicherte Rolle war keine der einfachen`,
-			invited: (e) => `Eingeladen: ${e.name} als ${ROLE_DE[e.role]}`,
-			inviteRevoked: (e) => `Einladung zurückgezogen: ${e.name} als ${ROLE_DE[e.role]}`,
+			invited: (e) => `Eingeladen: ${e.name} als ${roleDe(e.role)}`,
+			inviteRevoked: (e) => `Einladung zurückgezogen: ${e.name} als ${roleDe(e.role)}`,
 			personChanged: (e) =>
-				`${PERSON_CHANGE_DE[e.change]}: ${e.name}${e.revoked ? `; ${e.revoked === 1 ? 'eine offene Einladung' : `${e.revoked} offene Einladungen`} dieser Person zurückgezogen` : ''}`,
+				`${PERSON_CHANGE_DE[e.change] ?? e.change}: ${e.name}${e.revoked ? `; ${e.revoked === 1 ? 'eine offene Einladung' : `${e.revoked} offene Einladungen`} dieser Person zurückgezogen` : ''}`,
 			runNamed: (e) => `Einen Lauf benannt: ${e.id}`,
 			runStarted: (e) =>
 				`Einen Lauf gestartet: ${e.about === undefined ? (e.files ?? 'alle Tests') : `${e.about}: ${e.tests ?? 0} Tests`}`,

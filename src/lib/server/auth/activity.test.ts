@@ -80,4 +80,16 @@ describe('the activity list', () => {
 				'Turned the reviewer on'
 			]);
 	});
+
+	test('names a role this version does not know as it is', async () => {
+		const { appActivity } = await import('../db/schema.js');
+		db.insert(appActivity)
+			.values({
+				at: new Date(),
+				action: 'Invited: Vera as viewer',
+				event: '{"key":"invited","name":"Vera","role":"viewer"}'
+			})
+			.run();
+		expect(store.activity('de').map((e) => e.what)).toEqual(['Eingeladen: Vera als viewer']);
+	});
 });

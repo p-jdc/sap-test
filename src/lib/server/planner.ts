@@ -78,6 +78,7 @@ import { signInSystems, systemOfTest, testFolders } from './systems.js';
 import {
 	sessionLinesSchema,
 	sessionLineText,
+	maskedLine,
 	sessionProblemOptional,
 	sessionProblemText,
 	type SessionLine
@@ -699,14 +700,16 @@ async function startSession(
 	pruneSessions();
 
 	// In English, and as data for the page to word in the reader's language.
-	const lines: SessionLine[] = [];
-	state.lines = lines;
+	// A line that masking would break ends the data: the page then shows the English lines.
+	state.lines = [];
 	const note = (line: SessionLine) => {
 		state.activity.push(redact(sessionLineText(line)));
-		lines.push(redact(line));
+		const masked = maskedLine(line, redact);
+		if (masked) state.lines?.push(masked);
+		else delete state.lines;
 		if (state.activity.length > ACTIVITY_TAIL) {
 			state.activity.splice(0, state.activity.length - ACTIVITY_TAIL);
-			lines.splice(0, lines.length - ACTIVITY_TAIL);
+			state.lines?.splice(0, state.lines.length - ACTIVITY_TAIL);
 		}
 	};
 
@@ -950,7 +953,10 @@ async function startSession(
 		if (state.finishedAt) return;
 		process.off('exit', stopWithApp);
 		state.status = status;
-		if (error) state.error = redact(error);
+		if (error) {
+			state.error = redact(error);
+			delete state.problem;
+		}
 		state.finishedAt = new Date().toISOString();
 		// First what others wait for: a failing disk below must not keep runs, the healer and the
 		// planner blocked.
