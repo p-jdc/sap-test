@@ -11,6 +11,9 @@ import { button, visible } from '../../helpers/fiori';
 import { requireEnv } from '../../helpers/env';
 import { createSalesOrder, newReference } from '../../helpers/sales-order';
 
+/** Where the launchpad is when the test data names no other path. */
+const DEFAULT_LAUNCHPAD = '/sap/bc/ui2/flp';
+
 /** Edit on the object page: a header action in Fiori elements for OData V2, a button in V4. */
 const editButton = (page: Page) =>
 	visible(
@@ -47,20 +50,25 @@ test('a sales order one user edits in a draft is locked for a second one', async
 	const second = await userPage({ role: 'sales' });
 	const { salesOrder: order } = await createSalesOrder(salesOrder, sapApi, cleanup, newReference());
 
-	const appUrl = new URL(process.env.SAP_URL!);
+	// On the launchpad of SAP_URL's system: SAP_URL itself may name WebGUI or only the host.
+	const sapUrl = new URL(process.env.SAP_URL!);
+	const appUrl = new URL(app.launchpad ?? DEFAULT_LAUNCHPAD, sapUrl.origin);
+	appUrl.search = sapUrl.search;
 	appUrl.hash = `${app.intent}?${app.parameter}=${encodeURIComponent(order)}`;
 
 	await test.step(`${first.id} edits order ${order}: a draft`, async () => {
 		await page.SAPLogin(process.env.SAP_USERNAME!, process.env.SAP_PASSWORD!, appUrl.href);
-		await editButton(page).click();
-		await expect(discardDraftButton(page)).toBeVisible();
 		// Registered after the order's deletion, so it runs before it: SAP does not delete an order
-		// someone holds a draft of.
+		// someone holds a draft of. Before Edit, so a draft is discarded even when a check after Edit
+		// fails; without a draft it does nothing.
 		cleanup(`${first.id} discards the draft of order ${order}`, async () => {
+			if (!(await discardDraftButton(page).isVisible())) return;
 			await discardDraftButton(page).click();
 			await page.getByRoleUI5('Button', { text: 'Discard' }, { exact: true }).click();
 			await expect(editButton(page)).toBeVisible();
 		});
+		await editButton(page).click();
+		await expect(discardDraftButton(page)).toBeVisible();
 		await page.waitForUI5();
 		expect(await draftHeldBy(page)).toBe(first.name.toUpperCase());
 	});
