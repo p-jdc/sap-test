@@ -6,7 +6,7 @@
 // does the same (odata/mock/data/GWSAMPLE_BASIC/ProductSet.js, odata/mock/changesets.mts).
 import { asc } from '@sap-cloud-sdk/odata-v2';
 import { BigNumber } from 'bignumber.js';
-import { test, expect, odataError } from '../../sap-plugin/odata';
+import { test, expect, odataBatchError, odataError } from '../../sap-plugin/odata';
 import {
 	createProduct,
 	deleteProductAfterTest,
@@ -172,10 +172,24 @@ test('a changeset in $batch is saved whole or not at all', async ({
 				.execute(sapApi)
 				.catch(() => undefined)
 		);
+		// The taken ID alone: how the service refuses it, so the refusal of the changeset can be
+		// shown to come from it and not from something else (a token, a field).
+		const alone = await create(taken)
+			.execute(sapApi)
+			.then(
+				() => undefined,
+				(error: unknown) => odataError(error)
+			);
+		expect(alone, 'a product with a taken ID was saved').toBeDefined();
+		if (!alone) return;
+		expect(alone.status).toBeGreaterThanOrEqual(400);
+
 		const [answer] = await changeset(fresh, taken);
 		expect(answer?.isError(), 'the changeset with a taken ID went through').toBe(true);
 		if (!answer?.isError()) return;
-		expect(answer.httpCode).toBeGreaterThanOrEqual(400);
+		const refused = odataBatchError(answer);
+		expect(refused.status).toBe(alone.status);
+		expect(refused.code).toBe(alone.code);
 		expect(await exists(fresh), 'the first part of the changeset was saved').toBe(false);
 	});
 });

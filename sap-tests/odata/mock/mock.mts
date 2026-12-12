@@ -567,6 +567,24 @@ export async function startOdataMock(options: OdataMockOptions = {}): Promise<Ru
 	}
 
 	/**
+	 * Headers of a $batch not sent on with its parts: those of the connection, which fetch sets
+	 * itself, and those fetch refuses (it throws on Expect, which Node leaves in the request after
+	 * answering 100 Continue).
+	 */
+	const NOT_FORWARDED = new Set([
+		'host',
+		'content-length',
+		'connection',
+		'transfer-encoding',
+		'keep-alive',
+		'expect',
+		'upgrade',
+		'te',
+		'trailer',
+		'proxy-connection'
+	]);
+
+	/**
 	 * A $batch, part by part: each part goes to the core on its own, as a $batch of one, and a
 	 * changeset that fails is rolled back, as SAP Gateway does (changesets.mts). The answer is the
 	 * core's answers to the parts, in their order, in one $batch answer.
@@ -580,9 +598,7 @@ export async function startOdataMock(options: OdataMockOptions = {}): Promise<Ru
 	) {
 		const forwarded = Object.fromEntries(
 			Object.entries(request.headers)
-				.filter(
-					([name]) => !['host', 'content-length', 'connection', 'transfer-encoding'].includes(name)
-				)
+				.filter(([name]) => !NOT_FORWARDED.has(name))
 				.map(([name, value]) => [name, Array.isArray(value) ? value.join(', ') : (value ?? '')])
 		);
 		const send = async (raw: string) => {

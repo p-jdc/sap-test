@@ -828,6 +828,40 @@ test('a changeset in $batch is saved whole or not at all, and the other parts ar
 	expect(batches).toMatchObject([{ method: 'POST', status: 200 }]);
 });
 
+test('a $batch sent with Expect: 100-continue and Keep-Alive is answered', async () => {
+	// curl sends Expect for large bodies, .NET by default; fetch refuses to send either header.
+	const m = await mock();
+	const { hostname, port } = new URL(m.odataUrl);
+	const boundary = 'batch_expect';
+	const body = batchBody(boundary, ['GET ProductSet?$top=1&$format=json HTTP/1.1']);
+	const answer = await new Promise<{ status: number; text: string }>((done, failed) => {
+		const sent = httpRequest(
+			{
+				hostname,
+				port,
+				method: 'POST',
+				path: `${BASE}/$batch`,
+				headers: {
+					'content-type': `multipart/mixed; boundary=${boundary}`,
+					'content-length': Buffer.byteLength(body),
+					expect: '100-continue',
+					'keep-alive': 'timeout=5'
+				}
+			},
+			(response) => {
+				let text = '';
+				response.setEncoding('utf8');
+				response.on('data', (chunk: string) => (text += chunk));
+				response.on('end', () => done({ status: response.statusCode ?? 0, text }));
+			}
+		);
+		sent.on('error', failed);
+		sent.on('continue', () => sent.end(body));
+	});
+	expect(answer.status, answer.text).toBe(200);
+	expect(answer.text).toContain('MK-1000');
+});
+
 test('a changeset waits for the requests running, and later requests wait for it', async () => {
 	// What a rollback restores must not undo writes of tests running next to it.
 	const access = new CoreAccess();
