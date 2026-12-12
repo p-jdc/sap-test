@@ -10,6 +10,7 @@ import {
 	startWorkflow,
 	workflow
 } from '#lib/server/workflow.js';
+import { workflowTitle } from '#lib/shared/workflow.js';
 import { getPlan, getPlanner } from './planner.remote.js';
 
 const workflowId = z.string().regex(/^[0-9a-f]{12}$/);
@@ -58,7 +59,7 @@ export const startWorkflowFrom = command(
 		await recordActivity({
 			key: 'workflowStarted',
 			source: started?.source ?? input.source,
-			what: (started?.plan ?? started?.goal ?? started?.address ?? '').slice(0, 300)
+			what: (started ? workflowTitle(started) : '').slice(0, 300)
 		});
 		await Promise.all([getWorkflows().refresh(), getPlanner().refresh()]);
 		return { id: result.id };

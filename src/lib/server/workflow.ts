@@ -40,24 +40,26 @@ const fileName = (plan: string) => plan.slice(plan.lastIndexOf('/') + 1);
 
 const latest = (row: Pick<Row, 'rounds'>) => row.rounds.at(-1)?.session;
 
+type Session = ReturnType<typeof planningState>;
+
 /**
- * The plan of a workflow that started without one: the one its planner session saved. It is
- * written to the row the first time it is seen, because the app keeps only its newest sessions.
+ * The plan of a workflow. A planner that started from the source chooses the name it saves under,
+ * so the plan is the one its latest such session saved, also when an earlier round saved another.
+ * The name is written to the row once that session has ended (while it works it names a file that
+ * may not be there yet), because the app keeps only its newest sessions.
  */
-function planOf(row: Row): string | undefined {
-	if (row.plan) return row.plan;
-	const session = latest(row);
-	const saved = session ? planningState(session)?.plan : undefined;
-	if (!saved) return undefined;
-	const plan = fileName(saved);
-	database().update(appWorkflow).set({ plan }).where(eq(appWorkflow.id, row.id)).run();
-	return plan;
+function planOf(row: Row, state: Session): string | undefined {
+	const saved = state?.from === undefined && state?.plan ? fileName(state.plan) : undefined;
+	if (!saved) return row.plan ?? undefined;
+	if (saved !== row.plan && state?.status !== 'running')
+		database().update(appWorkflow).set({ plan: saved }).where(eq(appWorkflow.id, row.id)).run();
+	return saved;
 }
 
 function view(row: Row): Workflow {
 	const session = latest(row);
 	const state = session ? planningState(session) : null;
-	const plan = planOf(row);
+	const plan = planOf(row, state);
 	const now = plan ? planToRead(plan) : null;
 	const shown: Workflow = {
 		id: row.id,
@@ -149,6 +151,10 @@ export async function startWorkflow(input: WorkflowInput, by?: string): Promise<
 	if (input.source === 'address' && !address) return { ok: false, error: say().giveAddress };
 	if (input.source === 'description' && !goal) return { ok: false, error: say().describe };
 	const flow = input.source === 'address' ? goal || FROM_ADDRESS : goal;
+	// The address is kept as the planner gets it, for the next start: one that masking would
+	// change holds a password of the settings, and would be kept unusable.
+	const kept = await masked({ address, goal });
+	if (kept.address !== address) return { ok: false, error: say().secretInAddress };
 	const started = await startPlanning({
 		...where({ system: input.system, address }),
 		flow,
@@ -157,7 +163,6 @@ export async function startWorkflow(input: WorkflowInput, by?: string): Promise<
 	if (!started.ok) return started;
 	const id = randomBytes(6).toString('hex');
 	const now = new Date();
-	const kept = await masked({ address, goal });
 	database()
 		.insert(appWorkflow)
 		.values({
@@ -227,6 +232,11 @@ export async function planAgain(
 			: { flow: note ? `${first}\n\n${note}` : first })
 	});
 	if (!started.ok) return started;
+	// Starting takes a while: a person may have cancelled the workflow meanwhile.
+	if (find(id)?.cancelledAt) {
+		stopPlanning(started.id);
+		return { ok: false, error: say().cancelled };
+	}
 	const round: WorkflowRound = {
 		at: new Date().toISOString(),
 		session: started.id,

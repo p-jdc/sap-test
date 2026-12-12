@@ -13,13 +13,16 @@ const planner = vi.hoisted(() => ({
 	plans: new Map<string, string>(),
 	started: [] as PlanningInput[],
 	stopped: [] as string[],
-	refuse: undefined as string | undefined
+	refuse: undefined as string | undefined,
+	/** Runs while the planner starts, after the workflow was checked. */
+	onStart: undefined as (() => unknown) | undefined
 }));
 
 vi.mock('./planner.js', () => ({
 	startPlanning: (input: PlanningInput) => {
 		if (planner.refuse) return Promise.resolve({ ok: false, error: planner.refuse });
 		planner.started.push(input);
+		planner.onStart?.();
 		const id = `session-${planner.started.length}`;
 		planner.sessions.set(id, {
 			status: 'running',
@@ -52,6 +55,7 @@ beforeEach(async () => {
 	planner.started.length = 0;
 	planner.stopped.length = 0;
 	planner.refuse = undefined;
+	planner.onStart = undefined;
 	workflows = await import('./workflow.js');
 });
 
@@ -144,6 +148,20 @@ describe('starting a workflow', () => {
 		});
 	});
 
+	test('refuses an address that holds a password of the settings', async () => {
+		expect(
+			await workflows.startWorkflow({
+				source: 'address',
+				address: `${CART}/Secret-123`,
+				goal: ''
+			})
+		).toEqual({
+			ok: false,
+			error: 'The address holds a password from the settings. Give the address without it.'
+		});
+		expect(planner.started).toEqual([]);
+	});
+
 	test('keeps what the person typed with passwords masked', async () => {
 		const id = await started('Sign in as tester with Secret-123 and check out');
 		expect(now(id).goal).toBe('Sign in as tester with *** and check out');
@@ -163,6 +181,30 @@ describe('the plan of a workflow', () => {
 		expect(now(id).plan).toBe(PLAN);
 		planner.sessions.clear();
 		expect(now(id)).toMatchObject({ step: 'review', plan: PLAN });
+	});
+
+	test('is not kept under a name the planner has not saved yet', async () => {
+		const id = await started();
+		// The planner names its plan when the save is allowed, before the file is there.
+		planner.sessions.set('session-1', { status: 'running', plan: `sap-tests/specs/${PLAN}` });
+		expect(now(id).step).toBe('planning');
+		// The save failed: the session ends without a plan, and none is left on the workflow.
+		planner.sessions.set('session-1', { status: 'failed' });
+		expect(now(id).plan).toBeUndefined();
+	});
+
+	test('is the one the planner saved last, when it started from the source again', async () => {
+		const id = await started();
+		planned('the plan');
+		expect(now(id).plan).toBe(PLAN);
+		// The plan is deleted; the planner starts from the source and saves under another name.
+		planner.plans.delete(PLAN);
+		expect(now(id).step).toBe('stopped');
+		await workflows.planAgain(id, { note: '' });
+		planned('the new plan', 'orders.plan.md');
+		expect(now(id)).toMatchObject({ step: 'review', plan: 'orders.plan.md' });
+		planner.sessions.clear();
+		expect(now(id)).toMatchObject({ step: 'review', plan: 'orders.plan.md' });
 	});
 
 	test('is none when the planner failed before it saved', async () => {
@@ -285,6 +327,17 @@ describe('sending the plan back', () => {
 });
 
 describe('cancelling a workflow', () => {
+	test('stops a planner that was starting while it was cancelled', async () => {
+		const id = await started();
+		planned('the plan');
+		planner.onStart = () => workflows.cancelWorkflow(id);
+		expect(
+			await workflows.planAgain(id, { note: 'Add the return', hash: 'hash of the plan' })
+		).toEqual({ ok: false, error: 'This workflow was cancelled.' });
+		expect(planner.stopped).toEqual(['session-2']);
+		expect(now(id).rounds).toHaveLength(1);
+	});
+
 	test('stops its planner and ends every decision', async () => {
 		const id = await started();
 		expect(workflows.cancelWorkflow(id)).toEqual({ ok: true, id });

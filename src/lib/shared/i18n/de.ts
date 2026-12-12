@@ -1718,6 +1718,8 @@ export const de: Translation<Catalogue> = {
 		},
 		workflow: {
 			giveAddress: 'Gib die Adresse der Anwendung an.',
+			secretInAddress:
+				'Die Adresse enthält ein Passwort aus den Einstellungen. Gib die Adresse ohne es an.',
 			describe: 'Beschreibe den Geschäftsprozess, der getestet werden soll.',
 			gone: 'Diesen Workflow gibt es nicht.',
 			cancelled: 'Dieser Workflow wurde abgebrochen.',

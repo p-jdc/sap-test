@@ -31,6 +31,8 @@
 	// The plan as it is now: what a person approves or sends back is this text, by its hash.
 	const toRead = $derived(workflow?.plan ? getPlan(workflow.plan) : null);
 	const plan = $derived(toRead?.current ?? null);
+	/** No plan to read, as the server said: not a plan that is still being fetched. */
+	const noPlan = $derived(!workflow?.plan || toRead?.current === null);
 	let readHash = $state<string | null>(null);
 	const readPlan = $derived(readHash !== null && readHash === plan?.hash);
 
@@ -207,7 +209,7 @@
 					</ul>
 				</div>
 			{/if}
-			{#if workflow.step === 'stopped' && !plan}
+			{#if workflow.step === 'stopped' && noPlan}
 				<ui5-message-strip design="Critical" hide-close-button>
 					{t().workflows.stoppedNoPlan}
 				</ui5-message-strip>

@@ -1660,6 +1660,8 @@ export const en = {
 		},
 		workflow: {
 			giveAddress: 'Give the address of the application.',
+			secretInAddress:
+				'The address holds a password from the settings. Give the address without it.',
 			describe: 'Describe the business process to test.',
 			gone: 'There is no such workflow.',
 			cancelled: 'This workflow was cancelled.',
