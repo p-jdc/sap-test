@@ -170,6 +170,24 @@ test('recorded', async ({ page }) => {
 		]);
 	});
 
+	test('a constant that held a locateUI5 locator says nothing about the same name elsewhere', () => {
+		const spec = parseSpec(
+			'webgui/names.spec.ts',
+			`test('a', async ({ page }) => {
+	const row = page.locateUI5('//A');
+	await row.click();
+	await expect(page.getByRoleSID('GuiStatusbar')).toBeVisible();
+});
+test('b', async ({ page }) => {
+	const row = page.getByRoleSID('GuiButton', { name: 'Save' });
+	await row.click();
+	await expect(page.getByRoleSID('GuiStatusbar')).toHaveText(data.row);
+});`
+		);
+		expect(must(spec.tests[0]).issues.map((i) => [i.rule, i.line])).toEqual([['no-locate-ui5', 3]]);
+		expect(must(spec.tests[1]).issues).toEqual([]);
+	});
+
 	test('reads the methods the SAP plugin adds: UI5 wait and model reads', () => {
 		const spec = parseSpec(
 			'fiori/model.spec.ts',

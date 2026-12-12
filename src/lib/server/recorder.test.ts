@@ -827,6 +827,21 @@ describe('withoutLocateUI5', () => {
 	});
 });
 
+describe('locateUI5Note', () => {
+	test('says how many steps were left out, and nothing when none was', async () => {
+		const { recorder } = await recorderWith(SAP);
+		const one = "  await page.locateUI5('//A').click();\n";
+		const kept = "  await page.locateSID('wnd[0]').click();\n";
+		expect(recorder.locateUI5Note(kept, recorder.withoutLocateUI5(kept))).toEqual([]);
+		expect(recorder.locateUI5Note(one, recorder.withoutLocateUI5(one))).toEqual([
+			expect.stringContaining('1 recorded step was left out of the test')
+		]);
+		expect(recorder.locateUI5Note(one + one, recorder.withoutLocateUI5(one + one))).toEqual([
+			expect.stringContaining('2 recorded steps were left out of the test')
+		]);
+	});
+});
+
 describe('countChecks', () => {
 	test('counts the checks of a recording, not the word in an import or a comment', async () => {
 		const { recorder } = await recorderWith(SAP);

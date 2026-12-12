@@ -572,6 +572,8 @@ const RECORDING_LIMIT_MS = 60 * 60_000;
 const recordingFile = (file: string) => file.replace(/\.spec\.ts$/, '.recording.ts');
 
 const LOCATE_UI5 = '.locateUI5(';
+const LOCATE_UI5_FIXME =
+	'FIXME: this step was recorded with locateUI5, a locator the SAP plugin no longer has. Write it with getByRoleUI5 or locateUI5Control, or record it again as a Fiori test.';
 
 /**
  * The Playwright-SAP recorder, which records WebGUI, proposes `locateUI5('<xpath>')` on a page
@@ -614,7 +616,7 @@ export function withoutLocateUI5(source: string): string {
 		}
 		const indent = /^\s*/.exec(lines[at] ?? '')?.[0] ?? '';
 		out.push(
-			`${indent}// FIXME: this step was recorded with locateUI5, a locator the SAP plugin no longer has. Write it with getByRoleUI5 or locateUI5Control, or record it again as a Fiori test.`,
+			`${indent}// ${LOCATE_UI5_FIXME}`,
 			...lines
 				.slice(at, end + 1)
 				.map(
@@ -625,6 +627,15 @@ export function withoutLocateUI5(source: string): string {
 		at = end;
 	}
 	return out.join('\n');
+}
+
+/** What the log says when `withoutLocateUI5` left steps out of a recording: how many, and where to look. */
+export function locateUI5Note(before: string, after: string): string[] {
+	if (before === after) return [];
+	const left = after.split('\n').filter((line) => line.includes(LOCATE_UI5_FIXME)).length;
+	return [
+		`${left} recorded ${left === 1 ? 'step was' : 'steps were'} left out of the test, because the recorder wrote ${left === 1 ? 'it' : 'them'} with locateUI5, which the SAP plugin no longer has: see the FIXME ${left === 1 ? 'comment' : 'comments'} in the test and write ${left === 1 ? 'it' : 'them'} again. Until then the test may fail at a later step or check less than was recorded.`
+	];
 }
 
 /** A recording as the app keeps it: without the path of a saved session and without typed passwords. */
@@ -860,11 +871,14 @@ export async function startRecording(
 		try {
 			const recorded = readFileSync(recordingFull, 'utf8');
 			// Passwords first: a step that becomes a comment is no longer looked at for one.
-			spec = withPluginImport(withoutLocateUI5(cleaned(recorded, passwords)), full);
+			const clean = cleaned(recorded, passwords);
+			const runnable = withoutLocateUI5(clean);
+			spec = withPluginImport(runnable, full);
 			const savedAs = saveNew(file, spec);
 			rmSync(recordingFull, { force: true });
 			const notes = [
 				...typedNote(target.recorder, spec),
+				...locateUI5Note(clean, runnable),
 				...(savedAs === file
 					? []
 					: [`${file} appeared during the recording and was left as it is.`]),

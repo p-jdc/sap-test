@@ -181,7 +181,14 @@ function usesLocateUI5(node: ts.Node, names: Set<string>): boolean {
 	) {
 		return true;
 	}
-	if (ts.isIdentifier(node) && names.has(node.text)) return true;
+	if (ts.isIdentifier(node) && names.has(node.text)) {
+		// `data.row` and `{ row: 1 }` only share the name with a constant `row`.
+		const parent = node.parent;
+		const label =
+			(ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent)) &&
+			parent.name === node;
+		if (!label) return true;
+	}
 	return ts.forEachChild(node, (child) => usesLocateUI5(child, names)) ?? false;
 }
 
@@ -511,13 +518,11 @@ function collectStatements(ctx: Ctx, statements: readonly ts.Statement[], out: F
 		else if (ts.isVariableStatement(stmt)) {
 			const declaration = stmt.declarationList.declarations[0];
 			expr = declaration?.initializer;
-			if (
-				declaration &&
-				expr &&
-				ts.isIdentifier(declaration.name) &&
-				usesLocateUI5(expr, ctx.locateUI5Names)
-			)
-				ctx.locateUI5Names.add(declaration.name.text);
+			if (declaration && expr && ts.isIdentifier(declaration.name)) {
+				// The same name declared again, in another block, holds what it is given there.
+				if (usesLocateUI5(expr, ctx.locateUI5Names)) ctx.locateUI5Names.add(declaration.name.text);
+				else ctx.locateUI5Names.delete(declaration.name.text);
+			}
 		} else if (isControlFlow(stmt)) {
 			// Control flow inside a test is rare in recordings; show it as one opaque node. Its steps
 			// are still collected, so the rule check sees what the node hides.
@@ -912,6 +917,7 @@ export function parseSpec(file: string, source: string, helpers: HelperMap = {})
 			if (!ts.isExpressionStatement(stmt) || !ts.isCallExpression(stmt.expression)) continue;
 			if (testCallKind(ctx, stmt.expression) === 'beforeEach') {
 				const steps: FlowStep[] = [];
+				ctx.locateUI5Names.clear();
 				collectSteps(ctx, fnArg(stmt.expression)?.body, steps);
 				// Copies on purpose: every test gets its own step objects (checkRules mutates issues).
 				// oxlint-disable-next-line oxc/no-map-spread
@@ -966,6 +972,8 @@ export function parseSpec(file: string, source: string, helpers: HelperMap = {})
 				const title = titleText(ctx, first);
 				// oxlint-disable-next-line oxc/no-map-spread -- per-test copies, see scopeHooks above
 				const steps: FlowStep[] = scopeHooks.map((h) => ({ ...h, issues: [] }));
+				// A constant belongs to the test that declares it.
+				ctx.locateUI5Names.clear();
 				collectSteps(ctx, fnArg(call)?.body, steps);
 				const titlePath = [...titles, title.text];
 				const surface = detectSurface(file, steps);
