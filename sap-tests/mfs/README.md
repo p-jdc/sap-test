@@ -121,7 +121,8 @@ bun run mfs:check --all                      # every layout, setup and scenario 
 ```
 
 It lists everything that is wrong (a mistyped key, a point or device the setup does not have, an HU used before it
-enters, a PLC id too long for the layout's sender field) or sums up what the file holds, and ends with an error
+enters, a PLC id too long for the layout's sender field, a file or folder name the Mock PLC or the app would not
+take, a setup whose `name` is not its folder's) or sums up what the file holds, and ends with an error
 when something is wrong. A scenario is checked as the Mock PLC checks it at the start of a run, only earlier: no
 Mock PLC needs to run. A name that is more than one of the three asks for the path.
 

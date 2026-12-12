@@ -12,13 +12,13 @@
 //   bun run mfs:schema   writes schemas/*.schema.json, the JSON Schemas editors check these files with.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, relative, resolve } from 'node:path';
+import { basename, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { checkTelegram, describeCheck, describeLayout } from './layout-check.mts';
-import { enteringHus, ScenarioSchema, validateScenario } from './scenario.mts';
+import { enteringHus, SCENARIO_NAME, ScenarioSchema, validateScenario } from './scenario.mts';
 import { jsonSchemaOf, SCHEMA_KINDS, schemaFileName } from './schemas.mts';
-import { loadLayout, loadSetup, setupProblems, SetupSchema } from './setup.mts';
+import { loadLayout, loadSetup, SETUP_NAME, setupProblems, SetupSchema } from './setup.mts';
 import { TelegramLayoutSchema } from './telegram.mts';
 
 const mfsDir = fileURLToPath(new URL('./', import.meta.url));
@@ -128,7 +128,24 @@ function checkSetup(file: string, json: unknown): string {
 	const layout = named(file, `telegram layout "${setup.telegramLayout}"`, () =>
 		loadLayout(setup.telegramLayout)
 	);
-	listed(file, setupProblems(setup, layout));
+	// A setup is found by its folder: the Mock PLC and the scenarios name it so, and the app lists folders.
+	const folder = basename(dirname(file));
+	listed(file, [
+		...(basename(file) === 'setup.json'
+			? []
+			: ["the file must be called setup.json, in a folder of the setup's name"]),
+		...(SETUP_NAME.test(folder)
+			? []
+			: [
+					`the folder "${folder}" is no setup name (lower case letters, digits and hyphens): the app would not list it`
+				]),
+		...(setup.name === folder
+			? []
+			: [
+					`"name" is "${setup.name}", but the folder is "${folder}": scenarios written for either would be refused`
+				]),
+		...setupProblems(setup, layout)
+	]);
 	const count = (type: string) => setup.devices.filter((device) => device.type === type).length;
 	return [
 		`${file}: the setup is consistent.`,
@@ -146,7 +163,15 @@ function checkSetup(file: string, json: unknown): string {
 function checkScenario(file: string, json: unknown): string {
 	const scenario = { name: basename(file, '.json'), ...parsed(file, ScenarioSchema, json) };
 	const setup = named(file, `setup "${scenario.setup}"`, () => loadSetup(scenario.setup));
-	listed(file, validateScenario(scenario, setup));
+	listed(file, [
+		// The Mock PLC lists every file in scenarios/ by its name, and one bad name fails the whole list.
+		...(SCENARIO_NAME.test(scenario.name)
+			? []
+			: [
+					`the file name "${scenario.name}" is no scenario name (lower case letters, digits and hyphens, at most 63): the Mock PLC would refuse it, and with it the list of all scenarios`
+				]),
+		...validateScenario(scenario, setup)
+	]);
 	const hus = enteringHus(scenario);
 	return [
 		`${file}: the scenario is consistent.`,

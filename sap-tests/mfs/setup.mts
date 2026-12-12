@@ -112,6 +112,9 @@ export interface LoadedSetup extends Setup {
 
 const mfsDir = new URL('./', import.meta.url);
 
+/** The names the app lists setups by (src/lib/server/mfs.ts has the same rule): a folder of another name is not offered. */
+export const SETUP_NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
+
 /** A setup or layout is a folder or file name here, never a path: it comes from the environment or a request. */
 const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
