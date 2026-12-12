@@ -41,8 +41,14 @@ const fioriApp = z.strictObject({
 	launchpad: required.regex(/^\//, 'a path on the host, such as /sap/bc/ui2/flp').optional()
 });
 
-/** A day as YYYY-MM-DD. */
-const isoDate = required.regex(/^\d{4}-\d{2}-\d{2}$/, 'a day as YYYY-MM-DD');
+/**
+ * A day as YYYY-MM-DD that exists: Date rolls 2030-02-31 over into March, so it reads back as
+ * another day, and finds no time at all in month 13.
+ */
+const isoDate = required.regex(/^\d{4}-\d{2}-\d{2}$/, 'a day as YYYY-MM-DD').refine((value) => {
+	const time = Date.parse(`${value}T00:00:00Z`);
+	return !Number.isNaN(time) && new Date(time).toISOString().startsWith(value);
+}, 'a day of the calendar');
 
 /** A price of a material for a customer, by condition type, valid up to and including a day. */
 const priceValidUntil = customerInSalesArea.extend({
