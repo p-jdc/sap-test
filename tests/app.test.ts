@@ -117,6 +117,43 @@ test('the planner can start from a plan, which is read first', async ({ page }) 
 	await expect(page.getByRole('checkbox', { name: /I have read this plan/ })).toHaveCount(0);
 });
 
+test('a workflow starts from a source, which is chosen first', async ({ page }) => {
+	await page.goto('/workflows');
+	await expect(page.getByRole('heading', { name: 'Workflows' })).toBeVisible();
+	await expect(page.getByText('No workflow yet')).toBeVisible();
+	// It starts the planner, which is off: nothing starts, whatever is filled in.
+	await expect(page.getByText(/^The planner is off\./)).toBeVisible();
+	const start = page.locator('ui5-button', { hasText: 'Start the workflow' });
+	await page.locator('#workflow-address').locator('input').fill('https://example.org/app');
+	await expect(start).toHaveAttribute('disabled');
+	// An address alone is a source: what to test may stay empty, and the page says what follows.
+	await expect(page.getByText('What to test', { exact: true })).toBeVisible();
+	await expect(
+		page.getByText(/^Without a description the plan says what the application does/)
+	).toBeVisible();
+	// A plan as the source is shown to be read. Imports are sources of their own.
+	const source = page.locator('#workflow-source');
+	await choose(source, source.locator('ui5-option[data-value="plan"]'));
+	await choose(
+		page.locator('#workflow-plan'),
+		page.locator('#workflow-plan ui5-option[data-value="shopping-cart-checkout.plan.md"]')
+	);
+	await expect(page.locator('[data-plan-to-read="shopping-cart-checkout.plan.md"]')).toContainText(
+		'# Shopping Cart: checkout'
+	);
+	await expect(page.getByRole('checkbox', { name: /I have read this plan/ })).toBeVisible();
+	await choose(source, source.locator('ui5-option[data-value="octane"]'));
+	await expect(page.locator('[data-no-plans]')).toContainText(
+		'No test case imported from Octane has a plan yet.'
+	);
+	await expect(page.locator('[data-plan-to-read]')).toHaveCount(0);
+	await page.locator('[data-no-plans]').getByRole('link', { name: 'Import from Octane' }).click();
+	await expect(page).toHaveURL(/\/octane$/);
+	// A workflow that is not there says so.
+	await page.goto('/workflows/000000000000');
+	await expect(page.getByText('There is no such workflow.')).toBeVisible();
+});
+
 test('a plan is corrected on its page, and a plan changed meanwhile is not overwritten', async ({
 	page
 }) => {
@@ -240,7 +277,7 @@ test('the navigation is short in plain view, and the tools come with technical d
 }) => {
 	await page.goto('/');
 	const top = page.locator('ui5-side-navigation > ui5-side-navigation-item:not([slot])');
-	await expect(top).toHaveCount(6);
+	await expect(top).toHaveCount(7);
 	const group = (id: string) => page.locator(`ui5-side-navigation-item[data-group="${id}"]`);
 	await expect(group('import')).toHaveAttribute('text', 'Bring tests in');
 	// One line until it is opened: its pages are listed only then.

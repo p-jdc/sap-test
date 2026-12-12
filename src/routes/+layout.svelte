@@ -28,7 +28,8 @@
 		{ href: '/tests', link: resolve('/tests'), text: 'tests', icon: 'process' },
 		{ href: '/runs', link: resolve('/runs'), text: 'runs', icon: 'history' },
 		{ href: '/processes', link: resolve('/processes'), text: 'processes', icon: 'org-chart' },
-		{ href: '/recorder', link: resolve('/recorder'), text: 'recorder', icon: 'record' }
+		{ href: '/recorder', link: resolve('/recorder'), text: 'recorder', icon: 'record' },
+		{ href: '/workflows', link: resolve('/workflows'), text: 'workflows', icon: 'workflow-tasks' }
 	];
 	/**
 	 * The rest is grouped by job, each group one line until it is opened. `technical` groups are

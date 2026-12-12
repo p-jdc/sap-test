@@ -181,6 +181,7 @@ export const de: Translation<Catalogue> = {
 		runs: 'Ergebnisse',
 		processes: 'Prozesse',
 		recorder: 'Test aufzeichnen',
+		workflows: 'Workflows',
 		import: 'Tests übernehmen',
 		octane: 'Aus Octane importieren',
 		uft: 'Von UFT umziehen',
@@ -840,6 +841,97 @@ export const de: Translation<Catalogue> = {
 		gone: 'Den Plan {plan} gibt es nicht mehr.',
 		earlier: (writing) => (writing ? 'Frühere Sitzungen' : 'Frühere Pläne'),
 		tests: (n) => (n === 1 ? '1 Test' : `${n} Tests`)
+	},
+
+	workflows: {
+		title: 'Workflows',
+		intro:
+			'Ein Workflow bringt einen Testfall Schritt für Schritt von seiner Quelle bis zu Tests. Der KI-Planner erkundet die Anwendung und schreibt den Plan, du liest ihn und gibst ihn frei oder schickst ihn mit einem Kommentar zurück, und danach werden daraus Tests geschrieben. Ohne deine Freigabe geht nichts weiter.',
+		introTechnical:
+			'Jeder Start des Planners in einem Workflow ist eine Planner-Sitzung wie jede andere, mit denselben Grenzen; die Pläne liegen in `sap-tests/specs`. Der Workflow hält fest, woher der Testfall kam, was zurückgeschickt wurde und wer welchen Text freigegeben hat.',
+		start: 'Workflow starten',
+		source: 'Quelle',
+		sources: {
+			address: 'Eine Adresse (URL)',
+			description: 'Eine Beschreibung des Geschäftsprozesses',
+			octane: 'Ein aus Octane importierter Testfall',
+			uft: 'Ein aus UFT übernommener Test',
+			signavio: 'Ein Prozess aus Signavio',
+			plan: 'Ein anderer Plan'
+		},
+		sourceShort: {
+			address: 'Adresse',
+			description: 'Beschreibung',
+			octane: 'Octane',
+			uft: 'UFT',
+			signavio: 'Signavio',
+			plan: 'Plan'
+		},
+		noPlans: {
+			octane: 'Noch kein aus Octane importierter Testfall hat einen Plan.',
+			uft: 'Noch kein aus UFT übernommener Test hat einen Plan.',
+			signavio: 'Noch wurde kein Plan aus einem Signavio-Prozess geschrieben.',
+			plan: 'Es gibt keinen anderen Plan.'
+		},
+		bringIn: {
+			octane: 'Aus Octane importieren',
+			uft: 'Von UFT umziehen',
+			signavio: 'Einen Plan aus einem Prozess schreiben'
+		},
+		goal: 'Was getestet werden soll',
+		goalPlaceholder:
+			'Optional. Bleibt das Feld leer, schlägt der Planner Szenarien aus dem vor, was die Anwendung bietet.',
+		fromAddress:
+			'Ohne Beschreibung sagt der Plan, was die Anwendung tut, nicht was sie tun soll: du bestätigst jedes erwartete Ergebnis, wenn du den Plan liest.',
+		begin: 'Workflow starten',
+		none: 'Noch kein Workflow',
+		noneHint: 'Wähle oben eine Quelle und starte einen.',
+		what: 'Testfall',
+		stands: 'Stand',
+		started: 'Gestartet',
+		step: {
+			planning: 'Der Planner arbeitet',
+			review: 'Wartet auf eine Freigabe',
+			stopped: 'Der Planner hat aufgehört',
+			approved: 'Plan freigegeben',
+			cancelled: 'Abgebrochen'
+		},
+		all: 'Alle Workflows',
+		notFound: 'Diesen Workflow gibt es nicht.',
+		steps: { source: 'Quelle', plan: 'Plan', approval: 'Freigabe', tests: 'Tests' },
+		application: 'Anwendung',
+		startedBy: (when, by) => (by ? `Gestartet ${when} von ${by}` : `Gestartet ${when}`),
+		planningNow:
+			'Der Planner erkundet die Anwendung und schreibt den Plan. Diese Seite zeigt, was er tut; du kannst sie verlassen und zurückkommen.',
+		stoppedNoPlan:
+			'Der Planner hat ohne Plan aufgehört. Starte ihn noch einmal, mit einem Hinweis, wenn du einen hast, oder brich den Workflow ab.',
+		stoppedPlan:
+			'Der Planner hat aufgehört, ohne den Plan zu vervollständigen: der Plan ist, wie er war. Schick ihn mit dem zurück, was der Planner tun soll, oder gib ihn frei, wie er ist.',
+		hint: 'Ein Hinweis für den Planner (optional)',
+		startAgain: 'Planner noch einmal starten',
+		toApprove:
+			'Lies den Plan. Korrigiere ihn hier, gib ihn frei oder schick ihn an den Planner zurück.',
+		readTick: 'Ich habe diesen Plan gelesen, wie er hier steht',
+		approve: 'Plan freigeben',
+		change: 'Was soll der Planner ändern?',
+		changePlaceholder:
+			'Zum Beispiel: Szenario 2 muss mit dem gebuchten Beleg enden. Den Export weglassen.',
+		sendBack: 'An den Planner zurückschicken',
+		sendBackHint:
+			'Der Planner startet mit dem Plan, wie er hier steht, und deinem Kommentar und ersetzt ihn durch den Plan, den er vervollständigt. Den liest du wieder.',
+		approvedBy: (when, by) => (by ? `Freigegeben ${when} von ${by}.` : `Freigegeben ${when}.`),
+		changedSince:
+			'Der Plan wurde nach der Freigabe geändert. Lies ihn und gib ihn noch einmal frei, bevor daraus Tests geschrieben werden.',
+		next: 'Als Nächstes: die Tests',
+		nextHint:
+			'Aus dem freigegebenen Plan werden Tests geschrieben: vom KI-Generator, dessen Tests du liest, bevor sie laufen, oder von dir, indem du die Schritte aufzeichnest.',
+		write: 'Die Tests von der KI schreiben lassen',
+		record: 'Selbst aufzeichnen',
+		cancel: 'Workflow abbrechen',
+		wasCancelled:
+			'Dieser Workflow wurde abgebrochen. Sein Plan, wenn es einen gibt, bleibt, wo er ist.',
+		sentBack: 'An den Planner zurückgeschickt',
+		round: (when, by) => (by ? `${when}, ${by}` : when)
 	},
 
 	planEditor: {
@@ -1624,6 +1716,20 @@ export const de: Translation<Catalogue> = {
 			dataSheet:
 				'UFT führt einen Test einmal für jede Zeile seines globalen Datenblatts aus (außer er ist auf eine Iteration eingestellt); die Testdatei führt ihn einmal aus, mit den Werten in DATA.'
 		},
+		workflow: {
+			giveAddress: 'Gib die Adresse der Anwendung an.',
+			secretInAddress:
+				'Die Adresse enthält ein Passwort aus den Einstellungen. Gib die Adresse ohne es an.',
+			describe: 'Beschreibe den Geschäftsprozess, der getestet werden soll.',
+			gone: 'Diesen Workflow gibt es nicht.',
+			cancelled: 'Dieser Workflow wurde abgebrochen.',
+			planning:
+				'Der Planner arbeitet an diesem Workflow. Warte, bis er fertig ist, oder stoppe ihn.',
+			noPlan: 'Dieser Workflow hat keinen Plan, der freigegeben werden könnte.',
+			notAsRead:
+				'Der Plan ist nicht der Text, den du gelesen hast: er wurde seitdem geändert. Er wird noch einmal gezeigt; lies ihn, bevor du ihn freigibst.',
+			sayWhat: 'Sag, was der Planner ändern soll.'
+		},
 		assistant: {
 			describeProcess: 'Beschreibe den Geschäftsprozess, der geplant werden soll.',
 			notAPlan: 'Das ist kein Plan aus sap-tests/specs.',
@@ -1796,6 +1902,10 @@ export const de: Translation<Catalogue> = {
 			generatedRan: (e) => `Tests des Generators gelesen und ausgeführt: ${e.id} ${e.files}`,
 			generatedKept: (e) => `Tests des Generators gelesen und behalten: ${e.id}`,
 			generatedDiscarded: (e) => `Tests des Generators verworfen: ${e.id}`,
+			workflowStarted: (e) => `Einen Workflow gestartet (${e.source}): ${e.what}`,
+			workflowApproved: (e) => `Den Plan eines Workflows freigegeben: ${e.plan}`,
+			workflowSentBack: (e) => `Den Plan eines Workflows an den Planner zurückgeschickt: ${e.plan}`,
+			workflowCancelled: (e) => `Einen Workflow abgebrochen: ${e.id}`,
 			reviewAsked: (e) =>
 				`Um eine Prüfung von KI-geschriebenen Tests gebeten: ${e.runId} ${e.testId}`,
 			healerStarted: (e) => `Den Healer gestartet: ${e.runId} ${e.testId}`,

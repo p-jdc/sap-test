@@ -123,6 +123,7 @@ export const en = {
 		runs: 'Results',
 		processes: 'Processes',
 		recorder: 'Record a test',
+		workflows: 'Workflows',
 		import: 'Bring tests in',
 		octane: 'Import from Octane',
 		uft: 'Move from UFT',
@@ -763,6 +764,97 @@ export const en = {
 		gone: 'The plan {plan} is no longer there.',
 		earlier: (writing: boolean): string => (writing ? 'Earlier sessions' : 'Earlier plans'),
 		tests: (n: number) => plural(n, 'test')
+	},
+
+	workflows: {
+		title: 'Workflows',
+		intro:
+			'A workflow takes one test case from its source to tests, step by step. The AI planner explores the application and writes the plan, you read it and approve it or send it back with a comment, and then tests are written from it. Nothing goes on without your approval.',
+		introTechnical:
+			'Each start of the planner in a workflow is a planner session like any other, with the same limits; the plans are in `sap-tests/specs`. The workflow keeps where the test case came from, what was sent back, and who approved which text.',
+		start: 'Start a workflow',
+		source: 'Source',
+		sources: {
+			address: 'An address (URL)',
+			description: 'A description of the business process',
+			octane: 'A test case imported from Octane',
+			uft: 'A test moved from UFT',
+			signavio: 'A process from Signavio',
+			plan: 'Another plan'
+		},
+		sourceShort: {
+			address: 'Address',
+			description: 'Description',
+			octane: 'Octane',
+			uft: 'UFT',
+			signavio: 'Signavio',
+			plan: 'Plan'
+		},
+		noPlans: {
+			octane: 'No test case imported from Octane has a plan yet.',
+			uft: 'No test moved from UFT has a plan yet.',
+			signavio: 'No plan was written from a Signavio process yet.',
+			plan: 'There is no other plan.'
+		},
+		bringIn: {
+			octane: 'Import from Octane',
+			uft: 'Move from UFT',
+			signavio: 'Write a plan from a process'
+		},
+		goal: 'What to test',
+		goalPlaceholder:
+			'Optional. Left empty, the planner proposes scenarios from what the application offers.',
+		fromAddress:
+			'Without a description the plan says what the application does, not what it should do: you confirm each expected result when you read the plan.',
+		begin: 'Start the workflow',
+		none: 'No workflow yet',
+		noneHint: 'Choose a source above and start one.',
+		what: 'Test case',
+		stands: 'Where it stands',
+		started: 'Started',
+		step: {
+			planning: 'The planner is working',
+			review: 'Waiting for an approval',
+			stopped: 'The planner stopped',
+			approved: 'Plan approved',
+			cancelled: 'Cancelled'
+		},
+		all: 'All workflows',
+		notFound: 'There is no such workflow.',
+		steps: { source: 'Source', plan: 'Plan', approval: 'Approval', tests: 'Tests' },
+		application: 'Application',
+		startedBy: (when: string, by?: string): string =>
+			by ? `Started ${when} by ${by}` : `Started ${when}`,
+		planningNow:
+			'The planner explores the application and writes the plan. This page shows what it does; you can leave it and come back.',
+		stoppedNoPlan:
+			'The planner ended without a plan. Start it again, with a hint if you have one, or cancel the workflow.',
+		stoppedPlan:
+			'The planner ended without completing the plan: the plan is as it was. Send it back with what the planner should do, or approve it as it is.',
+		hint: 'A hint for the planner (optional)',
+		startAgain: 'Start the planner again',
+		toApprove: 'Read the plan. Correct it here, approve it, or send it back to the planner.',
+		readTick: 'I have read this plan, as shown here',
+		approve: 'Approve the plan',
+		change: 'What should the planner change?',
+		changePlaceholder:
+			'For example: scenario 2 must end with the posted document. Leave out the export.',
+		sendBack: 'Send back to the planner',
+		sendBackHint:
+			'The planner starts from the plan as shown here, with your comment, and replaces it with the plan it completes. You read that one again.',
+		approvedBy: (when: string, by?: string): string =>
+			by ? `Approved ${when} by ${by}.` : `Approved ${when}.`,
+		changedSince:
+			'The plan was changed after it was approved. Read it and approve it again before tests are written from it.',
+		next: 'Next: the tests',
+		nextHint:
+			'Tests are written from the approved plan: by the AI generator, whose tests you read before they run, or by you, recording the steps.',
+		write: 'Let the AI write the tests',
+		record: 'Record them yourself',
+		cancel: 'Cancel the workflow',
+		wasCancelled: 'This workflow was cancelled. Its plan, if there is one, stays where it is.',
+		sentBack: 'Sent back to the planner',
+		round: (when: string, by?: string): string => (by ? `${when}, ${by}` : when)
 	},
 
 	planEditor: {
@@ -1566,6 +1658,19 @@ export const en = {
 			dataSheet:
 				'UFT runs a test once per row of its global data sheet (unless set to one iteration); the test file runs it once, with the values in DATA.'
 		},
+		workflow: {
+			giveAddress: 'Give the address of the application.',
+			secretInAddress:
+				'The address holds a password from the settings. Give the address without it.',
+			describe: 'Describe the business process to test.',
+			gone: 'There is no such workflow.',
+			cancelled: 'This workflow was cancelled.',
+			planning: 'The planner is working on this workflow. Wait until it has finished, or stop it.',
+			noPlan: 'This workflow has no plan to approve.',
+			notAsRead:
+				'The plan is not the text you read: it was changed since. It is shown again; read it before you approve it.',
+			sayWhat: 'Say what the planner should change.'
+		},
 		assistant: {
 			describeProcess: 'Describe the business process to plan.',
 			notAPlan: 'This is no plan of sap-tests/specs.',
@@ -1760,6 +1865,12 @@ export const en = {
 				`Read and ran tests of the generator: ${e.id} ${e.files}`,
 			generatedKept: (e: { id: string }) => `Read and kept tests of the generator: ${e.id}`,
 			generatedDiscarded: (e: { id: string }) => `Discarded tests of the generator: ${e.id}`,
+			workflowStarted: (e: { source: string; what: string }) =>
+				`Started a workflow (${e.source}): ${e.what}`,
+			workflowApproved: (e: { plan: string }) => `Approved the plan of a workflow: ${e.plan}`,
+			workflowSentBack: (e: { plan: string }) =>
+				`Sent the plan of a workflow back to the planner: ${e.plan}`,
+			workflowCancelled: (e: { id: string }) => `Cancelled a workflow: ${e.id}`,
 			reviewAsked: (e: { runId: string; testId: string }) =>
 				`Asked for a review of AI-written tests: ${e.runId} ${e.testId}`,
 			healerStarted: (e: { runId: string; testId: string }) =>
