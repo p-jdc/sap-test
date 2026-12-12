@@ -209,9 +209,63 @@ export const MfsEventSchema = z.object({
 	n: z.number(),
 	at: z.number(),
 	text,
+	/** What happened, as the Mock PLC names it (`task-refused`, …); missing from a Mock PLC older than the app. */
+	kind: text.optional(),
+	/** `UP` or `DOWN`, for a device-status event. */
+	status: text.optional(),
 	hu: text.optional(),
 	device: text.optional()
 });
+
+/** Went wrong: a task, report or telegram is lost or refused, and nothing recovers it by itself. */
+export const PROBLEM_EVENTS = [
+	'task-refused',
+	'telegram-given-up',
+	'telegrams-dropped',
+	'telegram-not-sent',
+	'no-telegram'
+] as const;
+/** Out of the ordinary, but recovered or handled: a connection lost and made again, a task sent again. */
+export const WARNING_EVENTS = [
+	'ewm-disconnected',
+	'connection-refused',
+	'connection-replaced',
+	'connection-dropped',
+	'telegrams-kept',
+	'telegram-ignored',
+	'task-repeated',
+	'bin-occupied'
+] as const;
+const PROBLEMS = new Set<string>(PROBLEM_EVENTS);
+const WARNINGS = new Set<string>(WARNING_EVENTS);
+
+/** How the page marks an event: a problem, a warning, or not at all. */
+export function eventTone(
+	event: Pick<MfsEvent, 'kind' | 'status'>
+): 'Negative' | 'Critical' | undefined {
+	if (!event.kind) return undefined;
+	if (PROBLEMS.has(event.kind)) return 'Negative';
+	if (WARNINGS.has(event.kind)) return 'Critical';
+	if (event.kind === 'device-status' && event.status === 'DOWN') return 'Critical';
+	return undefined;
+}
+
+/**
+ * The problems and warnings of the current run, for the header of the event list: counted from the last reset
+ * (every demo scenario starts with one), over all events kept, not only those shown. Empty when there are none.
+ */
+export function troubleSummary(events: readonly Pick<MfsEvent, 'kind' | 'status'>[]): string {
+	const reset = events.findLastIndex((event) => event.kind === 'reset');
+	const tones = events.slice(reset + 1).map((event) => eventTone(event));
+	const problems = tones.filter((tone) => tone === 'Negative').length;
+	const warnings = tones.filter((tone) => tone === 'Critical').length;
+	const counts = [
+		problems > 0 && `${problems} problem${problems === 1 ? '' : 's'}`,
+		warnings > 0 && `${warnings} warning${warnings === 1 ? '' : 's'}`
+	].filter(Boolean);
+	if (counts.length === 0) return '';
+	return ` · ${counts.join(', ')}${reset >= 0 ? ' since the last reset' : ''}`;
+}
 
 export const EwmStateSchema = z.object({
 	hus: z.array(
