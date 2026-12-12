@@ -11,7 +11,9 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { z } from 'zod';
+import { texts } from '#lib/shared/i18n/catalogue.js';
 import { APP_ROOT, DATA_DIR, TESTS_DIR, TESTS_ROOT, toPosix, within } from './paths.js';
+import { requestLang } from './request-lang.js';
 
 /**
  * The test code an AI assistant wrote that no person has read yet: a repair of the healer, or the
@@ -194,9 +196,11 @@ function namedElsewhere(unread: string[]): { file: string; names: string } | nul
 
 /** What one review blocks: the sentence that says whose code waits, and what to do. */
 function waiting(open: Unreviewed): string {
-	if (open.by === 'generator')
-		return `The tests the generator wrote from ${open.title} (${open.files.join(', ')}) have not been read yet. Open "Record a test", "Let the AI write tests", read them and run, keep or discard them`;
-	return `The healer's repair of "${open.title}" (${open.files.join(', ')}) has not been read yet. Open its run (${open.runId}), read the diff and press "Run the repaired test", or discard the repair`;
+	const say = texts(requestLang()).server.review;
+	const files = open.files.join(', ');
+	return open.by === 'generator'
+		? say.generatorWaits(open.title, files)
+		: say.healerWaits(open.title, files, open.runId);
 }
 
 /**
@@ -215,7 +219,10 @@ export function reviewGate(except?: ReviewKey): ReviewGate {
 		records = read();
 	} catch (e) {
 		return {
-			block: `The record of unread test code an AI assistant wrote (${RECORD}) cannot be read, so no test code runs: ${e instanceof Error ? e.message : String(e)}`
+			block: texts(requestLang()).server.review.unreadable(
+				RECORD,
+				e instanceof Error ? e.message : String(e)
+			)
 		};
 	}
 	const skip: string[] = [];
@@ -230,7 +237,7 @@ export function reviewGate(except?: ReviewKey): ReviewGate {
 			const inTests = within(TESTS_DIR, relative(TESTS_DIR, abs)) !== null;
 			if (!inTests || !TEST_FILE.test(abs))
 				return {
-					block: `${waiting(open)}. It changed ${repoPath(abs)}, which other tests load too, so until then no test runs.`
+					block: texts(requestLang()).server.review.loadedByOthers(waiting(open), repoPath(abs))
 				};
 			skip.push(toPosix(relative(TESTS_DIR, abs)));
 			unreadAbs.push(abs);
@@ -241,8 +248,13 @@ export function reviewGate(except?: ReviewKey): ReviewGate {
 		const named = namedElsewhere(unreadAbs);
 		if (named) {
 			const open = skipped.find((s) => s.files.includes(named.names));
+			const say = texts(requestLang()).server.review;
 			return {
-				block: `${open ? waiting(open) : `${named.names} has not been read yet`}. ${named.file} names ${named.names}, so it could load that code: until then no test runs.`
+				block: say.namedBy(
+					open ? waiting(open) : say.notReadYet(named.names),
+					named.file,
+					named.names
+				)
 			};
 		}
 	}
@@ -280,11 +292,8 @@ export function withoutUnread(
 	if (files.length > 0 && kept.length === 0) {
 		const found = left[0] ?? '';
 		const open = gate.skipped.find((s) => s.files.some((f) => f.endsWith(`/${found}`)));
-		return {
-			error: open
-				? `${waiting(open)}; until then ${found} does not run.`
-				: `${found} holds code nobody has read yet, so it does not run.`
-		};
+		const say = texts(requestLang()).server.review;
+		return { error: open ? say.untilThen(waiting(open), found) : say.nobodyRead(found) };
 	}
 	return { files: kept, left };
 }

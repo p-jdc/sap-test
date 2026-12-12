@@ -5,6 +5,8 @@
 // recovery link the server logs when started with TEST_APP_RECOVERY=on (a new admin, for when no
 // admin can sign in any more; `force` while an admin still could).
 // Runs on Bun only; hooks.server.ts loads it when sign-in is on.
+import { requestLang } from '#lib/server/request-lang.js';
+import { texts } from '#lib/shared/i18n/catalogue.js';
 import { passkey } from '@better-auth/passkey';
 import { APIError, betterAuth, type BetterAuthOptions } from 'better-auth';
 import { createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
@@ -193,14 +195,16 @@ function createAuth(db: AppDatabase, store: Store, setup: { token: string | null
 						const right = registrationRight(context);
 						const registration = parseRegistration(context);
 						if (registration && 'invite' in registration && !store.useInvite(registration.invite))
-							throw new APIError('FORBIDDEN', { message: 'This invite was used already.' });
+							throw new APIError('FORBIDDEN', {
+								message: texts(requestLang()).server.auth.inviteUsed
+							});
 						if (
 							registration &&
 							'recover' in registration &&
 							!store.useRecovery(registration.recover)
 						)
 							throw new APIError('FORBIDDEN', {
-								message: 'This recovery link was used already.'
+								message: texts(requestLang()).server.auth.recoveryUsed
 							});
 						if (right.role === 'admin' && registration && 'setup' in registration)
 							setup.token = null;

@@ -39,8 +39,11 @@ type Severity = 'error' | 'warning' | 'info';
 export interface Issue {
 	rule: string;
 	severity: Severity;
+	/** In English; the pages word a known rule in the reader's language (issueText in i18n/finding.ts). */
 	message: string;
 	line: number;
+	/** The kind of selector a no-css-xpath finding is about (css or xpath). */
+	selector?: string;
 }
 
 export interface LocatorInfo {

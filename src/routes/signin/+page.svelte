@@ -67,13 +67,15 @@
 	const done = () => location.replace(back);
 
 	async function attempt(
-		action: () => Promise<{ error?: { message?: string } | null } | undefined>
+		action: () => Promise<{ error?: { message?: string; code?: string } | null } | undefined>
 	) {
 		busy = true;
 		error = null;
 		try {
 			const result = await action();
-			if (result?.error) error = result.error.message ?? t().signin.failed;
+			// Better Auth's own refusal of a blocked person comes in English; the code says which it is.
+			if (result?.error?.code === 'BANNED_USER') error = t().signin.banned;
+			else if (result?.error) error = result.error.message ?? t().signin.failed;
 			else done();
 		} catch (e) {
 			error = e instanceof Error ? e.message : String(e);

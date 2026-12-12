@@ -111,16 +111,19 @@ test("a run of a process takes each linked test once, a run of a step only that 
 	// Both tests are linked twice: by the describe block to the process, and to a step.
 	expect(linkedSelection(process, [spec])).toEqual({
 		files: ['fiori/order.spec.ts:2', 'fiori/order.spec.ts:3'],
-		about: 'the process "Order to cash"'
+		about: 'the process "Order to cash"',
+		link: { process: 'Order to cash' }
 	});
 	expect(linkedSelection(process, [spec], 'sid-order')).toEqual({
 		files: ['fiori/order.spec.ts:2'],
-		about: 'the step "Create order" of the process "Order to cash"'
+		about: 'the step "Create order" of the process "Order to cash"',
+		link: { process: 'Order to cash', step: { name: 'Create order', labelled: true } }
 	});
 	// A step the process no longer has still has its tests; one without a test has none.
 	expect(linkedSelection(process, [spec], 'sid-billing')).toEqual({
 		files: ['fiori/order.spec.ts:3'],
-		about: 'the step sid-billing of the process "Order to cash"'
+		about: 'the step sid-billing of the process "Order to cash"',
+		link: { process: 'Order to cash', step: { name: 'sid-billing', labelled: false } }
 	});
 	expect(linkedSelection(process, [spec], 'sid-delivery').files).toEqual([]);
 	expect(linkedSelection({ ...process, model: { id: 'c1', name: 'Other' } }, [spec]).files).toEqual(

@@ -1,5 +1,7 @@
 // Die Texte der App auf Deutsch. Angesprochen wird mit „du“. Fehlt ein Text, zeigt die App ihn auf
 // Englisch, und catalogue.test.ts nennt ihn.
+import type { LinkAbout } from '../signavio.js';
+import type { AiSwitch } from '../types.js';
 import type { Catalogue, Translation } from './catalogue.js';
 import {
 	cap,
@@ -53,6 +55,23 @@ const testsDe = (n: number) => (n === 1 ? '1 Test' : `${n} Tests`);
 const stepsDe = (n: number) => (n === 1 ? '1 Schritt' : `${n} Schritte`);
 const tasksDe = (n: number) => (n === 1 ? '1 Aufgabe' : `${n} Aufgaben`);
 const scenariosDe = (n: number) => (n === 1 ? '1 Szenario' : `${n} Szenarien`);
+
+/** Mit wem Tests verknüpft sind, im Dativ: „dem Schritt „Prüfen“ des Prozesses „Auftrag““. */
+const linkedToDe = (about: LinkAbout) =>
+	about.step === undefined
+		? `dem Prozess „${about.process}“`
+		: `dem Schritt ${about.step.labelled ? `„${about.step.name}“` : about.step.name} des Prozesses „${about.process}“`;
+/** Die KI-Assistenten als Subjekt und im Genitiv. */
+const AGENT_DE: Record<AiSwitch, string> = {
+	planner: 'Der Planner',
+	generator: 'Der Generator',
+	healer: 'Der Healer'
+};
+const AGENT_OF_DE: Record<AiSwitch, string> = {
+	planner: 'des Planners',
+	generator: 'des Generators',
+	healer: 'des Healers'
+};
 
 const CODEGEN_CHECK =
 	'Wähle in der Werkzeugleiste des Recorders oben im Browserfenster einen der „Assert“-Knöpfe (Text, Wert oder Sichtbarkeit) und klicke dann auf das, was der Test prüfen soll.';
@@ -1333,6 +1352,137 @@ export const de: Translation<Catalogue> = {
 		needsSetup:
 			'Noch ist niemand registriert. Das Log des Servers zeigt einen Link, um das erste Konto anzulegen.',
 		signIn: 'Mit einem Passkey anmelden',
-		noPasskey: 'Noch keinen Passkey? Bitte einen Admin um einen Einladungslink.'
+		noPasskey: 'Noch keinen Passkey? Bitte einen Admin um einen Einladungslink.',
+		banned: 'Dein Zugang ist gesperrt. Wende dich an einen Admin von SAP Test Lab.'
+	},
+
+	server: {
+		run: {
+			stillRunning: (id) => `Lauf ${id} läuft noch.`,
+			playwrightMissing: (dir) =>
+				`Playwright ist in ${dir} nicht installiert. Führe im Hauptordner des Repositorys „bun run setup“ aus.`,
+			notImported: 'Dieser Prozess ist nicht importiert.',
+			noTestLinked: (about) => `Mit ${linkedToDe(about)} ist kein Test verknüpft.`,
+			tooManyLinked: (max, about) =>
+				`Mehr als ${max} Tests in Dateien, die nur zum Teil mit ${linkedToDe(about)} verknüpft sind: Führe einen seiner Schritte aus oder die Dateien auf der Seite Tests.`
+		},
+		review: {
+			generatorWaits: (title, files) =>
+				`Die Tests, die der Generator aus ${title} (${files}) geschrieben hat, wurden noch nicht gelesen. Öffne „Test aufzeichnen“, „Von der KI schreiben lassen“, lies sie und führe sie aus, behalte oder verwirf sie`,
+			healerWaits: (title, files, runId) =>
+				`Die Reparatur des Healers an „${title}“ (${files}) wurde noch nicht gelesen. Öffne ihren Lauf (${runId}), lies den Diff und klicke auf „Reparierten Test ausführen“, oder verwirf die Reparatur`,
+			unreadable: (record, problem) =>
+				`Die Liste des ungelesenen Testcodes, den ein KI-Assistent geschrieben hat (${record}), lässt sich nicht lesen, daher läuft kein Testcode: ${problem}`,
+			loadedByOthers: (waiting, file) =>
+				`${waiting}. Dabei wurde ${file} geändert, das auch andere Tests laden, daher läuft bis dahin kein Test.`,
+			notReadYet: (file) => `${file} wurde noch nicht gelesen`,
+			namedBy: (waiting, file, names) =>
+				`${waiting}. ${file} nennt ${names} und könnte diesen Code also laden: Bis dahin läuft kein Test.`,
+			untilThen: (waiting, file) => `${waiting}; bis dahin läuft ${file} nicht.`,
+			nobodyRead: (file) =>
+				`${file} enthält Code, den noch niemand gelesen hat, und läuft daher nicht.`
+		},
+		odata: {
+			lost: 'Der OData-Mock hat aufgehört zu laufen',
+			stopped: 'Der OData-Mock wurde gestoppt',
+			blocked: (what) =>
+				`${what}, während die API-Tests auf ihn eingestellt waren, daher startet kein Lauf: Sie würden stattdessen das SAP-System aus den Einstellungen aufrufen. Starte den Mock auf der Seite Mock OData erneut, das stellt die API-Tests wieder auf ihn um, oder lass dort einen Admin bestätigen, dass sie das SAP-System aufrufen dürfen.`,
+			switchedOff:
+				'Die API-Tests wurden vom OData-Mock auf das SAP-System aus den Einstellungen umgestellt, daher startet kein Lauf, bis das bestätigt ist. Lass einen Admin sie auf der Seite Mock OData wieder auf den Mock umstellen oder dort bestätigen, dass sie das SAP-System aufrufen dürfen; den Mock zu stoppen und neu zu starten, stellt die API-Tests ebenfalls wieder auf ihn um.'
+		},
+		ai: {
+			adminsOnly:
+				'Nur ein Admin kann die KI-Assistenten verwenden und ihre Sitzungen sehen: Sie zeigen, was die Masken der Anwendung enthalten.',
+			healerAdminsOnly: 'Nur ein Admin kann den Healer verwenden.',
+			plannerOff:
+				'Der Planner ist aus. Er erkundet die Anwendung selbstständig, mit den Rechten eines Testbenutzers, und schickt, was die Masken zeigen, an den KI-Anbieter der App (TEST_APP_AI); daher schaltet ein Admin ihn ein, sobald das genehmigt ist: Einstellungen, „KI-Assistenten“ (oder TEST_APP_PLANNER=on dort, wo die App gestartet wird).',
+			generatorOff:
+				'Der Generator ist aus. Er geht die Anwendung selbstständig durch, mit den Rechten eines Testbenutzers, und schickt, was die Masken zeigen, an den KI-Anbieter der App (TEST_APP_AI); daher schaltet ein Admin ihn ein, sobald das genehmigt ist: Einstellungen, „KI-Assistenten“ (oder TEST_APP_GENERATOR=on dort, wo die App gestartet wird).',
+			healerOff:
+				'Der Healer ist aus. Er schickt den Test, seinen Fehler und was die SAP-Masken zeigen an den KI-Anbieter der App (TEST_APP_AI); daher schaltet ein Admin ihn ein, sobald das genehmigt ist: Einstellungen, „KI-Assistenten“ (oder TEST_APP_HEALER=on dort, wo die App gestartet wird).',
+			healerNeedsProvider:
+				'Der Healer erreicht Claude über den KI-Anbieter der App: Setz TEST_APP_AI auf vertex oder foundry. Nur eine lokale App darf die Claude-Anmeldung ihres Computers verwenden.',
+			needs: (names) => `Die KI braucht noch ${names.join(' und ')}.`,
+			otherProject: (name) =>
+				`${AGENT_DE[name]} funktioniert nur mit dem Testprojekt in diesem Repository (SAP_TESTS_DIR zeigt woandershin).`,
+			definitionMissing: (name, file) => `Die Definition ${AGENT_OF_DE[name]} fehlt: ${file}.`,
+			needsBun: (name) =>
+				`${AGENT_DE[name]} braucht die App auf Bun aus diesem Repository (er startet src/lib/server/healer-mask.ts).`,
+			playwrightMissing:
+				'Playwright ist nicht installiert. Führe im Hauptordner des Repositorys „bun run setup“ aus.'
+		},
+		aiStatus: {
+			badProvider:
+				'TEST_APP_AI muss off, vertex oder foundry sein (oder anthropic für lokale Tests). Die KI wird nur über Vertex AI oder Microsoft Foundry der Firma verwendet.',
+			badModel: 'TEST_APP_AI_MODEL darf nur Buchstaben, Ziffern und . - _ @ enthalten.',
+			badResource:
+				'ANTHROPIC_FOUNDRY_RESOURCE muss der Name der Foundry-Ressource sein (Buchstaben, Ziffern und Bindestriche), nicht ihre Adresse.',
+			anthropicLocal:
+				'TEST_APP_AI=anthropic ist nur für lokale Tests: nicht mit Anmeldung und nicht mit HOST im Netzwerk. Verwende dort vertex oder foundry.',
+			vertex: (project, location) => `Vertex AI, Projekt ${project}, Region ${location}`,
+			foundry: (resource) => `Microsoft Foundry, Ressource ${resource}`,
+			anthropic: 'Anthropic API, nur für lokale Tests'
+		},
+		setup: {
+			octaneUrl: 'OCTANE_URL ist keine Webadresse wie https://octane.example.com.',
+			octaneHttps:
+				'OCTANE_URL muss mit https:// beginnen. Über http:// ginge der API-Zugriffsschlüssel unverschlüsselt durchs Netz; nur eine Adresse auf diesem Computer (localhost) darf http:// verwenden.',
+			octaneNumber: (name) =>
+				`${name} muss eine Zahl sein: in einem Link zu Octane ?p=<Shared Space>/<Workspace>.`,
+			signavioUrl: 'SIGNAVIO_URL ist keine Webadresse wie https://editor.signavio.com.',
+			signavioHttps:
+				'SIGNAVIO_URL muss mit https:// beginnen. Über http:// ginge das Passwort unverschlüsselt durchs Netz; nur eine Adresse auf diesem Computer darf http:// verwenden.',
+			signavioTenant:
+				'SIGNAVIO_TENANT muss die Workspace-ID sein, nur Buchstaben und Ziffern: in Signavio unter Hilfe > Workspace-Informationen.',
+			gitUrl:
+				'UFT_GIT_URL muss die HTTPS-Adresse des Repositorys sein, z. B. https://github.com/org/uft-tests.git.',
+			gitHttps:
+				'UFT_GIT_URL muss mit https:// beginnen: Das Zugriffstoken ginge sonst unverschlüsselt durchs Netz.',
+			gitCredentials:
+				'UFT_GIT_URL darf keinen Benutzer und kein Token enthalten: Trag sie in UFT_GIT_USER und UFT_GIT_TOKEN ein.',
+			correctIt: (problem) => `${problem} Korrigiere es auf der Seite Einstellungen.`,
+			octaneNotSetUp: (names) =>
+				`Octane ist noch nicht eingerichtet. Setz ${names} auf der Seite Einstellungen.`,
+			signavioNotSetUp: (names) =>
+				`Signavio ist noch nicht eingerichtet. Setz ${names} auf der Seite Einstellungen.`
+		},
+		notes: {
+			uftNoTest:
+				'Kein UFT-Test gefunden: Ein Test ist ein Ordner mit den Ordnern Action0, Action1, …, jeder mit einer Script.mts.',
+			uftNoRepository:
+				'Kein Objekt-Repository als XML gefunden. UFT hält sie in Binärdateien (ObjectRepository.bdb, *.tsr), die der Import nicht lesen kann: Exportiere sie in UFT (Object Repository Manager › File › Export to XML) neben die Tests, dann kennt der Import die technischen Namen der Felder.',
+			uftKept: (file) =>
+				`Die Testdatei wurde schon früher importiert und bleibt, wie sie ist: ${file}.`,
+			octaneCalls: (calls) => `Ruft ${calls} auf: Diese Schritte werden nicht importiert.`,
+			octaneNoSteps: 'Der Test hat in Octane keine Schritte.',
+			octaneImportedBefore: (file) => `Seine Testdatei wurde schon früher importiert: ${file}.`
+		},
+		auth: {
+			inviteUsed: 'Diese Einladung wurde schon verwendet.',
+			recoveryUsed: 'Dieser Wiederherstellungslink wurde schon verwendet.'
+		}
+	},
+
+	finding: {
+		'no-fixed-wait':
+			'Feste Wartezeit. Warte stattdessen auf ein Steuerelement oder eine Statusmeldung.',
+		'no-css-xpath': (selector) =>
+			`${selector.toUpperCase()}-Selektor auf einer SAP-Maske. Verwende getByRoleUI5 / getByRoleSID / locateSID.`,
+		'prefer-role-ui5':
+			'Pfad durch den UI5-Steuerelementbaum. Nimm lieber getByRoleUI5, wo eine Eigenschaft das Steuerelement erkennt.',
+		'avoid-nth': '.nth() nur, wenn keine Eigenschaft das Steuerelement eindeutig erkennt.',
+		'prefer-sap-locator':
+			'Standard-Lokator auf einer SAP-Maske. Nimm lieber den SAP-Lokator oder eine Hilfsfunktion.',
+		'no-literal-secret': 'Passwort als Text im Test. Lies es aus .env.',
+		'no-secret-fill':
+			'fill schreibt das Passwort in den Bericht und die Schrittliste. Verwende fillSecret aus sap-plugin.',
+		'assert-after-change': 'Schritt, der Daten ändert, ohne Prüfung direkt danach.',
+		'has-assertion': 'Der Test hat keine Prüfung.',
+		'process-link':
+			'Dieser Link zu einem Signavio-Prozess lässt sich nicht lesen. Schreib die Beschreibung als Text in die Datei: die Modell-ID, „#“ und die BPMN-ID des Schritts, so wie die Seite Prozesse aus Signavio sie kopiert.',
+		'ai-review':
+			'KI-generierter Test ohne genannten Prüfer. Wer ihn geprüft hat, trägt den eigenen Namen in den Kommentar oben in der Datei ein.',
+		'uft-review':
+			'Aus UFT übersetzter Test ohne genannten Prüfer. Wer die Übersetzung geprüft hat, trägt den eigenen Namen in den Kommentar oben in der Datei ein.'
 	}
 };

@@ -1,3 +1,5 @@
+import { requestLang } from '#lib/server/request-lang.js';
+import { texts } from '#lib/shared/i18n/catalogue.js';
 import { z } from 'zod';
 import { OctaneError } from './octane-error.js';
 import { allowsCredentials } from './origin.js';
@@ -30,26 +32,15 @@ export function octaneConfig(
 	const missing = OCTANE_SETTINGS.filter((name) => !settings[name]?.trim());
 	if (missing.length > 0) return { missing };
 	const value = (name: OctaneSetting) => settings[name]?.trim() ?? '';
+	const say = texts(requestLang()).server.setup;
 	const url = URL.parse(value('OCTANE_URL'));
 	if (url?.protocol !== 'https:' && url?.protocol !== 'http:')
-		return {
-			missing: [],
-			problem: 'OCTANE_URL is not a web address such as https://octane.example.com.'
-		};
+		return { missing: [], problem: say.octaneUrl };
 	// Also for a value from the environment, which never passed the Settings page: the client
 	// secret is posted to this address.
-	if (!allowsCredentials(url.href))
-		return {
-			missing: [],
-			problem:
-				'OCTANE_URL must start with https://. Over http:// the API access key would cross the network unencrypted; only an address on this computer (localhost) may use http://.'
-		};
+	if (!allowsCredentials(url.href)) return { missing: [], problem: say.octaneHttps };
 	for (const name of ['OCTANE_SHARED_SPACE', 'OCTANE_WORKSPACE'] as const)
-		if (!/^\d+$/.test(value(name)))
-			return {
-				missing: [],
-				problem: `${name} must be a number: in a link to Octane, ?p=<shared space>/<workspace>.`
-			};
+		if (!/^\d+$/.test(value(name))) return { missing: [], problem: say.octaneNumber(name) };
 	return {
 		config: {
 			url: value('OCTANE_URL').replace(/\/+$/, ''),

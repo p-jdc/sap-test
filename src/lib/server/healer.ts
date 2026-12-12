@@ -51,6 +51,8 @@ import { settingNames, signInSystems, systemOfTest } from './systems.js';
 import { idocTestEnv } from './idoc.js';
 import { childEnv, extraChildNames, PLAYWRIGHT_PACKAGE, playwrightCommand } from './node-cli.js';
 import { APP_ROOT, RUNS_DIR, TESTS_DIR, TESTS_ROOT, toPosix, within } from './paths.js';
+import { requestLang } from './request-lang.js';
+import { texts } from '#lib/shared/i18n/catalogue.js';
 import { redactor } from './redact.js';
 import { signReviewed } from './review-sign.js';
 import { parseSpec } from './spec-parser.js';
@@ -62,6 +64,7 @@ import { readRunState } from './runs-store.js';
 import {
 	LOCATOR_KINDS,
 	STEP_KINDS,
+	type AiSwitch,
 	type HealerState,
 	type RunTest,
 	type StepChange,
@@ -111,15 +114,10 @@ export function modelAccess(
 	if (status.provider === 'off') {
 		if (status.problem) return { problem: status.problem };
 		const local = appIsLocal(env);
-		return local
-			? { env: {} }
-			: {
-					problem:
-						"The healer reaches Claude through the app's AI provider: set TEST_APP_AI to vertex or foundry. Only a local app may use the Claude login of its computer."
-				};
+		return local ? { env: {} } : { problem: texts(requestLang()).server.ai.healerNeedsProvider };
 	}
 	if (!aiReady(status))
-		return { problem: status.problem ?? `The AI needs ${status.missing.join(' and ')}.` };
+		return { problem: status.problem ?? texts(requestLang()).server.ai.needs(status.missing) };
 	const setting = (name: string) => env[name]?.trim() ?? '';
 	const { model } = status;
 	if (status.provider === 'vertex')
@@ -149,23 +147,20 @@ export function modelAccess(
 }
 
 export function healerProblem(): string | undefined {
-	if (!healerOn())
-		return 'The healer is off. It sends the test, its error and what the SAP screens show to the app\'s AI provider (TEST_APP_AI), so an admin turns it on once that is approved: Settings, "AI assistants" (or TEST_APP_HEALER=on where the app is started).';
+	if (!healerOn()) return texts(requestLang()).server.ai.healerOff;
 	return agentProblem('healer', HEALER_AGENT);
 }
 
 /** Why an agent of .claude/agents cannot run from this app, or undefined when it can. */
-export function agentProblem(name: string, agentFile: string): string | undefined {
+export function agentProblem(name: AiSwitch, agentFile: string): string | undefined {
 	const access = modelAccess();
 	if ('problem' in access) return access.problem;
+	const say = texts(requestLang()).server.ai;
 	// The agent file and its paths assume the test project of this repository.
-	if (resolve(TESTS_ROOT) !== resolve(APP_ROOT, 'sap-tests'))
-		return `The ${name} works only on the test project in this repository (SAP_TESTS_DIR points elsewhere).`;
-	if (!existsSync(agentFile)) return `The ${name}'s definition is missing: ${agentFile}.`;
-	if (!process.versions.bun || !existsSync(MASK_SCRIPT))
-		return `The ${name} needs the app to run on Bun from this repository (it starts src/lib/server/healer-mask.ts).`;
-	if (!existsSync(PLAYWRIGHT_PACKAGE))
-		return 'Playwright is not installed. Run "bun run setup" in the repository root.';
+	if (resolve(TESTS_ROOT) !== resolve(APP_ROOT, 'sap-tests')) return say.otherProject(name);
+	if (!existsSync(agentFile)) return say.definitionMissing(name, agentFile);
+	if (!process.versions.bun || !existsSync(MASK_SCRIPT)) return say.needsBun(name);
+	if (!existsSync(PLAYWRIGHT_PACKAGE)) return say.playwrightMissing;
 	return undefined;
 }
 

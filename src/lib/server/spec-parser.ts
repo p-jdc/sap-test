@@ -582,8 +582,14 @@ function checkRules(ctx: Ctx, test: Pick<SpecTest, 'surface' | 'steps'>): Issue[
 			const node = shown ?? step;
 			const next = steps[i + 1] ?? after;
 			const facts = ctx.facts.get(step.id);
-			const add = (rule: string, severity: Issue['severity'], message: string) => {
-				const issue = { rule, severity, message, line: step.line };
+			const add = (
+				rule: string,
+				severity: Issue['severity'],
+				message: string,
+				selector?: string
+			) => {
+				const issue: Issue = { rule, severity, message, line: step.line };
+				if (selector) issue.selector = selector;
 				node.issues.push(issue);
 				issues.push(issue);
 			};
@@ -596,7 +602,8 @@ function checkRules(ctx: Ctx, test: Pick<SpecTest, 'surface' | 'steps'>): Issue[
 				add(
 					'no-css-xpath',
 					'error',
-					`${kind.toUpperCase()} selector on an SAP screen. Use getByRoleUI5 / getByRoleSID / locateSID.`
+					`${kind.toUpperCase()} selector on an SAP screen. Use getByRoleUI5 / getByRoleSID / locateSID.`,
+					kind
 				);
 			}
 			if (kind === 'ui5-xpath') {

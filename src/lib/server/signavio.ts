@@ -1,3 +1,5 @@
+import { requestLang } from '#lib/server/request-lang.js';
+import { texts } from '#lib/shared/i18n/catalogue.js';
 import { z } from 'zod';
 import { allowsCredentials } from './origin.js';
 import { SignavioError } from './signavio-error.js';
@@ -47,24 +49,12 @@ export function signavioConfig(
 	const missing = SIGNAVIO_SETTINGS.filter((name) => !settings[name]?.trim());
 	if (missing.length > 0) return { missing };
 	const value = (name: SignavioSetting) => settings[name]?.trim() ?? '';
+	const say = texts(requestLang()).server.setup;
 	const url = URL.parse(value('SIGNAVIO_URL'));
 	if (url?.protocol !== 'https:' && url?.protocol !== 'http:')
-		return {
-			missing: [],
-			problem: 'SIGNAVIO_URL is not a web address such as https://editor.signavio.com.'
-		};
-	if (!allowsCredentials(url.href))
-		return {
-			missing: [],
-			problem:
-				'SIGNAVIO_URL must start with https://. Over http:// the password would cross the network unencrypted; only an address on this computer may use http://.'
-		};
-	if (!ID.test(value('SIGNAVIO_TENANT')))
-		return {
-			missing: [],
-			problem:
-				'SIGNAVIO_TENANT must be the workspace ID, letters and digits only: in Signavio, Help > Workspace information.'
-		};
+		return { missing: [], problem: say.signavioUrl };
+	if (!allowsCredentials(url.href)) return { missing: [], problem: say.signavioHttps };
+	if (!ID.test(value('SIGNAVIO_TENANT'))) return { missing: [], problem: say.signavioTenant };
 	return {
 		config: {
 			url: url.origin,
