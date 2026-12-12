@@ -111,6 +111,9 @@ test('a workflow waits for a person where nothing goes on without one, and nowhe
 	);
 	expect(workflowWait({ step: 'reading' })).toBe('read');
 	expect(workflowWait({ step: 'recording' })).toBe('record');
+	expect(workflowWait({ step: 'recording', approved: { ...approved, current: false } })).toBe(
+		'approveAgain'
+	);
 	// While an AI works, and after the end, nobody is waited for.
 	for (const step of ['planning', 'writing', 'done', 'cancelled'] as const)
 		expect(workflowWait({ step })).toBeNull();

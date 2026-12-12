@@ -17,6 +17,19 @@
 			return wait ? [{ one, wait }] : [];
 		})
 	);
+
+	// While an AI works for a workflow, its step changes when the session ends: look again, so
+	// that it shows here once it waits.
+	const working = $derived(
+		(workflows.current ?? []).some((one) => one.step === 'planning' || one.step === 'writing')
+	);
+	$effect(() => {
+		if (!working) return;
+		const timer = setInterval(() => void workflows.refresh(), 3000);
+		return () => {
+			clearInterval(timer);
+		};
+	});
 </script>
 
 {#if waiting.length}

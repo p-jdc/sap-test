@@ -165,7 +165,9 @@ const WAITS: Record<WorkflowStep, WorkflowWait | null> = {
  */
 export function workflowWait(workflow: Pick<Workflow, 'step' | 'approved'>): WorkflowWait | null {
 	// A plan changed after its approval is read and approved again before tests are written.
-	if (workflow.step === 'approved' && workflow.approved?.current === false) return 'approveAgain';
+	// The same holds for a recording: it is not finished on a plan nobody approved.
+	const changed = workflow.step === 'approved' || workflow.step === 'recording';
+	if (changed && workflow.approved?.current === false) return 'approveAgain';
 	return WAITS[workflow.step];
 }
 
