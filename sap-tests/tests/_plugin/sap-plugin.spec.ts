@@ -114,13 +114,16 @@ test('pages of a context the test opens itself get the SAP methods too', async (
 // A worklist app on an OData V2 model, served by a mock server inside the page.
 const WORKLIST_PAGE =
 	'https://ui5.sap.com/test-resources/sap/m/demokit/tutorial/worklist/07/webapp/test/mockServer.html';
+// The app is not bundled: the page fetches some 235 files before its first row is there. That takes
+// 5 to 9 s on a good line and about 14 s in CI, too close to the 15 s an expect waits by default.
+const WORKLIST_LOADS = { timeout: 60_000 };
 
 const tag = (element: Element) => element.tagName;
 
 test('ui5role: a row, a table and a field each resolve to their own element', async ({ page }) => {
 	await page.goto(WORKLIST_PAGE);
 	const rows = page.getByRoleUI5('ColumnListItem');
-	await expect(rows.first()).toBeVisible();
+	await expect(rows.first()).toBeVisible(WORKLIST_LOADS);
 	// The row itself, not the navigation button inside it: it has the row's text.
 	expect(await rows.first().evaluate(tag)).toBe('TR');
 	const name = await rows.first().getByRoleUI5('ObjectIdentifier').innerText();
@@ -193,7 +196,7 @@ test('ui5role: an entry with sub-entries resolves to its own link, not to its su
 test('ui5role: a locator chained on another one stays inside it', async ({ page }) => {
 	await page.goto(WORKLIST_PAGE);
 	const rows = page.getByRoleUI5('ColumnListItem');
-	await expect(rows.first()).toBeVisible();
+	await expect(rows.first()).toBeVisible(WORKLIST_LOADS);
 	await page.waitForUI5();
 	const onPage = await page.getByRoleUI5('ObjectNumber').count();
 	const inRow = onPage / (await rows.count());
@@ -213,7 +216,7 @@ test('ui5role: a locator chained on another one stays inside it', async ({ page 
 test('ui5control: a selector UI5 cannot evaluate says what to add', async ({ page }) => {
 	await page.goto(WORKLIST_PAGE);
 	const rows = page.getByRoleUI5('ColumnListItem');
-	await expect(rows.first()).toBeVisible();
+	await expect(rows.first()).toBeVisible(WORKLIST_LOADS);
 	const path = `/Products(${String(await page.ui5ModelProperty(rows.first(), 'ProductID'))})`;
 	await expect(
 		page.locateUI5Control({ controlType: 'sap.m.ColumnListItem', bindingPath: { path } })
