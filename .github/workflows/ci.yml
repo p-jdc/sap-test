@@ -98,7 +98,6 @@ jobs:
           fail=0
           echo "::group::oxlint (type-aware)"; bunx oxlint --type-aware --deny-warnings || fail=1; echo "::endgroup::"
           echo "::group::oxfmt (check)";       bunx oxfmt --check                       || fail=1; echo "::endgroup::"
-          echo "::group::prettier (svelte)";   bunx prettier --check "**/*.svelte"      || fail=1; echo "::endgroup::"
           echo "::group::knip";                bunx knip                                || fail=1; echo "::endgroup::"
           echo "::group::eslint";              bunx eslint .                            || fail=1; echo "::endgroup::"
           exit $fail

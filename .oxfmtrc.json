@@ -5,6 +5,8 @@
 	"trailingComma": "none",
 	"printWidth": 100,
 	"sortPackageJson": false,
+	// .svelte files too, with the Svelte plugin built into oxfmt (it uses the svelte package installed here).
+	"svelte": true,
 	"overrides": [
 		{
 			"files": ["*.md"],
@@ -28,7 +30,6 @@
 		"test-results",
 		"blob-report",
 		"coverage",
-		"*.svelte",
 		// Third-party source kept as it came, and generated files.
 		"sap-tests/sap-plugin/vendor",
 		"tools/oxlint/anti-slop",

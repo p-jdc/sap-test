@@ -348,7 +348,7 @@ to `@sveltejs/adapter-bun`, `patches/`, the same approach as the reference app).
 | `dev`, `build`, `preview`, `start`                                                     | The app (`start` serves the production build via adapter-bun; HTTPS + HTTP/2 when `cert/` exists)                                                                                                                                                                                               |
 | `setup:cert`                                                                           | Creates `cert/` with mkcert (trusted local certificate for localhost)                                                                                                                                                                                                                           |
 | `check`                                                                                | svelte-check for the app, `tsc` for sap-tests                                                                                                                                                                                                                                                   |
-| `lint`, `lint:light`, `format`                                                         | oxlint/oxfmt/Prettier/knip/ESLint, one run for the app and sap-tests (oxlint takes `sap-tests/.oxlintrc.json` for the files there)                                                                                                                                                              |
+| `lint`, `lint:light`, `format`                                                         | oxlint/oxfmt/knip/ESLint, one run for the app and sap-tests (oxlint takes `sap-tests/.oxlintrc.json` for the files there)                                                                                                                                                                       |
 | `test`, `test:unit`, `test:e2e`                                                        | App tests (Vitest once / watch, Playwright e2e)                                                                                                                                                                                                                                                 |
 | `test:coverage`                                                                        | Vitest with v8 coverage of `src/lib` (text summary + HTML in `coverage/`)                                                                                                                                                                                                                       |
 | `test:sap`, `test:sap:list`                                                            | Run the SAP suite directly / list its tests                                                                                                                                                                                                                                                     |
@@ -1386,9 +1386,9 @@ bun run test       # Vitest, two projects (like the reference app):
 bun run test:unit  # same, in watch mode
 bun run test:e2e   # Playwright: builds + previews the app, drives home page, steps, rule check
                    # and a real live run of the _demo tests (uses .data-e2e, not your run history)
-bun run lint:light # oxlint (type-aware) + oxfmt + prettier (.svelte) + knip – fast, use while iterating
+bun run lint:light # oxlint (type-aware) + oxfmt + knip – fast, use while iterating
 bun run lint       # lint:light + eslint
-bun run format     # oxfmt + prettier for .svelte
+bun run format     # oxfmt, .svelte files included
 ```
 
 ### Lint and format
@@ -1402,7 +1402,8 @@ Same layout as the reference app, but stricter:
   turned off in the config, each with its reason.
 - **TypeScript** runs with `noUncheckedIndexedAccess`, so `arr[i]` and `record[key]` are typed as
   possibly missing and have to be checked.
-- **oxfmt** formats TS/JS/JSON/Markdown/YAML; **Prettier** only formats `.svelte` files.
+- **oxfmt** formats TS/JS/Svelte/JSON/Markdown/YAML (`.svelte` through its built-in Svelte
+  plugin, `"svelte": true` in `.oxfmtrc.json`).
 - **knip** reports unused files, exports and dependencies.
 - **Security and type-safety rules** run in oxlint as JS plugins, in the app and in `sap-tests`:
   `eslint-plugin-secure-coding` and `eslint-plugin-browser-security` (credentials in code or URLs,
