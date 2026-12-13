@@ -62,6 +62,15 @@
 		"numerator": 12,
 		"denominator": 1
 	},
+	"posting-period-closed": {
+		"companyCode": "1010",
+		"documentType": "SA",
+		"currency": "EUR",
+		"glAccount": "EXAMPLE-GL-1",
+		"closedDate": "2020-01-15",
+		"closedFiscalYear": "2020",
+		"openDate": "2031-01-15"
+	},
 	"fiori-draft-app-sales-order": {
 		"intent": "SalesOrder-exampleDrafts",
 		"parameter": "SalesOrder",
