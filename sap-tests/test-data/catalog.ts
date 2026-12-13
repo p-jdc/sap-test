@@ -95,11 +95,11 @@ export const catalog = {
 	),
 	'order-currency-no-places': entry(
 		orderInCurrency,
-		'A sales order in a currency without places, such as JPY: a customer in this sales area that may order in it, a material it may order (unit: a sales unit of the material), the currency, and a price condition type the pricing procedure lets a person enter by hand on an item (such as PMP0, or PR00 where it is manual).'
+		'A sales order in a currency without places, such as JPY: a customer in this sales area that may order in it, a material it may order (unit: a sales unit of the material), the currency, and a price condition type the pricing procedure lets a person enter by hand on an item (such as PMP0, or PR00 where it is manual). Pricing must add no other price, discount or surcharge for this customer and material, so the net value is the price entered times the quantity.'
 	),
 	'order-currency-three-places': entry(
 		orderInCurrency,
-		'A sales order in a currency with three places, such as KWD or BHD: a customer in this sales area that may order in it, a material it may order (unit: a sales unit of the material), the currency, and a price condition type the pricing procedure lets a person enter by hand on an item (such as PMP0, or PR00 where it is manual).'
+		'A sales order in a currency with three places, such as KWD or BHD: a customer in this sales area that may order in it, a material it may order (unit: a sales unit of the material), the currency, and a price condition type the pricing procedure lets a person enter by hand on an item (such as PMP0, or PR00 where it is manual). Pricing must add no other price, discount or surcharge for this customer and material, so the net value is the price entered times the quantity.'
 	),
 	'fiori-draft-app-sales-order': entry(
 		fioriApp,

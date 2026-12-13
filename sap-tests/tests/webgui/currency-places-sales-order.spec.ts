@@ -108,15 +108,10 @@ for (const { key, places, rate } of CASES) {
 				// be a hundred times too small (JPY) or ten times too large (KWD).
 				expect(manual[0].conditionRateValue?.toFixed()).toBe(price.toFixed());
 				expect(manual[0].conditionAmount?.toFixed()).toBe(value.toFixed());
-				for (const [name, amount] of [
-					['the item', savedItem.netAmount],
-					['the order', read.totalNetAmount]
-				] as const) {
-					expect(amount, `the net value of ${name}`).toBeTruthy();
-					expect(amount!.decimalPlaces(), `the places of ${name}'s net value`).toBeLessThanOrEqual(
-						places
-					);
-				}
+				// The entry promises no other price, discount or surcharge, so the net values are that
+				// value too. Comparing places alone would miss KWD moved by two: 24691.34 has two places.
+				expect(savedItem.netAmount?.toFixed(), 'the net value of the item').toBe(value.toFixed());
+				expect(read.totalNetAmount?.toFixed(), 'the net value of the order').toBe(value.toFixed());
 				return read;
 			});
 
