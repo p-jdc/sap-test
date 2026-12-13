@@ -117,7 +117,7 @@ test('a workflow waits for a person where nothing goes on without one, and nowhe
 		'approveAgain'
 	);
 	// While an AI works, and after the end, nobody is waited for.
-	for (const step of ['queued', 'planning', 'writing', 'done', 'cancelled'] as const)
+	for (const step of ['queued', 'planning', 'writing', 'testing', 'done', 'cancelled'] as const)
 		expect(workflowWait({ step })).toBeNull();
 });
 
@@ -138,4 +138,11 @@ test('tests that still fail keep a finished workflow open for their repair', () 
 	expect(workflowStep(facts({ approved: true, finished: true }))).toBe('done');
 	expect(workflowStep(facts({ approved: true, finished: true, failing: true }))).toBe('repair');
 	expect(workflowStep(facts({ cancelled: true, finished: true, failing: true }))).toBe('cancelled');
+});
+
+test('a workflow whose tests are running is not done yet', () => {
+	expect(workflowStep(facts({ approved: true, finished: true, testing: true }))).toBe('testing');
+	expect(
+		workflowStep(facts({ approved: true, finished: true, testing: true, failing: true }))
+	).toBe('repair');
 });

@@ -89,11 +89,13 @@
 			step === 'writing' ||
 			step === 'reading' ||
 			step === 'recording' ||
+			step === 'testing' ||
 			step === 'repair' ||
 			step === 'done' ||
 			// The generator waits for its turn: the plan is approved.
 			(step === 'queued' && workflow?.queued?.kind === 'write');
-		const waits = step === 'repair' || (approved && workflow?.approved?.current);
+		const waits =
+			step === 'testing' || step === 'repair' || (approved && workflow?.approved?.current);
 		const tests = step === 'done' ? 'done' : waits ? 'now' : 'later';
 		return [
 			{ name: t().workflows.steps.source, state: 'done' },
@@ -168,6 +170,7 @@
 			workflow?.step !== 'queued' &&
 			workflow?.step !== 'writing' &&
 			workflow?.step !== 'reading' &&
+			workflow?.step !== 'testing' &&
 			workflow?.step !== 'repair' &&
 			workflow?.step !== 'done'
 	);
@@ -501,6 +504,14 @@
 							{t().workflows.finishAsItIs}
 						</ui5-button>
 					</div>
+				{:else if workflow.step === 'testing' && workflow.tests?.run}
+					<ui5-message-strip design="Information" hide-close-button>
+						{t().workflows.testingNow}
+					</ui5-message-strip>
+					<div class="row" data-run={workflow.tests.run.status}>
+						<a href={runHref(workflow.tests.run.id)}>{t().workflows.theRun}</a>
+						<StatusTag status={workflow.tests.run.status} />
+					</div>
 				{:else if workflow.step === 'done' && workflow.finished}
 					<ui5-message-strip design="Positive" hide-close-button>
 						{t().workflows.finishedBy(when(workflow.finished.at, lang()), workflow.finished.by)}
@@ -541,7 +552,7 @@
 		<ui5-message-strip design="Information" hide-close-button>
 			{t().workflows.wasCancelled}
 		</ui5-message-strip>
-	{:else if workflow.step !== 'done' && workflow.step !== 'repair'}
+	{:else if workflow.step !== 'done' && workflow.step !== 'repair' && workflow.step !== 'testing'}
 		<div class="row">
 			<ui5-button design="Negative" disabled={acting || undefined} onclick={cancel}>
 				{t().workflows.cancel}

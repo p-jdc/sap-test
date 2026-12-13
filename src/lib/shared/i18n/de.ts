@@ -899,6 +899,7 @@ export const de: Translation<Catalogue> = {
 			writing: 'Der Generator schreibt die Tests',
 			reading: 'Tests warten darauf, gelesen zu werden',
 			recording: 'Du zeichnest die Tests auf',
+			testing: 'Die Tests laufen',
 			repair: 'Tests fehlgeschlagen: repariere sie',
 			done: 'Abgeschlossen',
 			cancelled: 'Abgebrochen'
@@ -952,6 +953,7 @@ export const de: Translation<Catalogue> = {
 		doneKept: 'Die Tests wurden gelesen und ohne Lauf behalten.',
 		doneRecorded: 'Die Tests wurden aufgezeichnet.',
 		theRun: 'Der Lauf der Tests',
+		testingNow: 'Die Tests wurden gelesen, und ihr Lauf ist im Gang.',
 		repairNow:
 			'Die Tests wurden gelesen und ausgeführt, und der Lauf ist fehlgeschlagen. Lass den Healer einen fehlgeschlagenen Test ansehen: er sagt, was nicht stimmt, und schlägt vielleicht eine Reparatur vor, die du hier liest und ausführst. Ein Test, der fehlschlägt, weil die Anwendung falsch ist, braucht keine Reparatur: schließe den Workflow ab, wie er ist, oder führe den Test noch einmal aus, wenn die Anwendung korrigiert ist.',
 		failedTests: 'Die fehlgeschlagenen Tests',
@@ -1801,6 +1803,7 @@ export const de: Translation<Catalogue> = {
 			writing:
 				'Der Generator schreibt die Tests dieses Workflows. Warte, bis er fertig ist, oder stoppe ihn.',
 			done: 'Dieser Workflow ist abgeschlossen.',
+			testing: 'Die Tests dieses Workflows laufen. Warte, bis der Lauf zu Ende ist.',
 			repairFirst:
 				'Die Tests dieses Workflows liefen und sind fehlgeschlagen. Repariere sie auf seiner Seite oder schließe ihn ab, wie er ist.',
 			noRepair: 'Dieser Test des Workflows wartet nicht auf eine Reparatur.',
@@ -1815,6 +1818,8 @@ export const de: Translation<Catalogue> = {
 			queued:
 				'Dieser Workflow wartet in der Warteschlange. Warte, bis er an der Reihe ist, oder nimm ihn aus der Warteschlange.',
 			notQueued: 'Dieser Workflow wartet nicht in der Warteschlange.',
+			queuedNoAdmin:
+				'Die Person, die ihn in die Warteschlange gestellt hat, ist kein Admin der App mehr. Ein Admin startet ihn noch einmal.',
 			queuedUnsigned:
 				'Er kam in die Warteschlange, als die Anmeldung aus war. Mit Anmeldung startet ihn ein Admin noch einmal.'
 		},
@@ -1998,6 +2003,8 @@ export const de: Translation<Catalogue> = {
 				`Einen Workflow in die Warteschlange gestellt; er startet, wenn er an der Reihe ist: ${e.id}`,
 			workflowClosed: (e) =>
 				`Einen Workflow mit Tests abgeschlossen, die noch fehlschlagen: ${e.plan}`,
+			workflowQueueStarted: (e) =>
+				`Ein Workflow in der Warteschlange war an der Reihe, und seine KI-Sitzung ist gestartet: ${e.id}`,
 			workflowUnqueued: (e) => `Einen Workflow aus der Warteschlange genommen: ${e.id}`,
 			workflowWrites: (e) =>
 				`Den Generator mit dem freigegebenen Plan eines Workflows gestartet: ${e.plan}`,

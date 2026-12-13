@@ -37,6 +37,7 @@ export function sourceOfPlan(name: string): PlanSource {
  * - `writing`: the generator is writing the tests.
  * - `reading`: the generator has finished and its tests wait for a person to read them.
  * - `recording`: the person records the tests themselves.
+ * - `testing`: the tests were read and their run is going.
  * - `repair`: the tests were read and run, and the run failed: the healer looks at a failed test
  *   when a person asks it to, they read its repair and run the test again, or they finish the
  *   workflow as it is.
@@ -55,6 +56,7 @@ export type WorkflowStep =
 	| 'writing'
 	| 'reading'
 	| 'recording'
+	| 'testing'
 	| 'repair'
 	| 'done'
 	| 'cancelled';
@@ -77,6 +79,8 @@ export type WorkflowFacts = {
 	unstarted?: boolean;
 	/** Whether the tests are done: read and run or kept, or recorded. */
 	finished?: boolean;
+	/** Whether the run of the tests a person read is still going. */
+	testing?: boolean;
 	/** Whether tests of their run still fail, and no person has finished the workflow as it is. */
 	failing?: boolean;
 	/** Whether a start of the planner or the generator waits in the queue. */
@@ -107,7 +111,7 @@ function testsStep(tests: NonNullable<WorkflowFacts['tests']>): WorkflowStep {
 
 export function workflowStep(facts: WorkflowFacts): WorkflowStep {
 	if (facts.cancelled) return 'cancelled';
-	if (facts.finished) return facts.failing ? 'repair' : 'done';
+	if (facts.finished) return facts.failing ? 'repair' : facts.testing ? 'testing' : 'done';
 	if (facts.queued) return 'queued';
 	if (facts.approved) return facts.tests ? testsStep(facts.tests) : 'approved';
 	if (facts.session?.status === 'running') return 'planning';
@@ -156,6 +160,8 @@ export interface WorkflowQueued {
 	at: string;
 	kind: 'plan' | 'again' | 'write';
 	by?: string;
+	/** Who asked for it, with sign-in on: checked again when its turn comes. */
+	userId?: string;
 	/** What the person told the planner, with passwords masked. */
 	note?: string;
 	/** The SHA-256 of the plan the person read. */
@@ -224,6 +230,7 @@ const WAITS: Record<WorkflowStep, WorkflowWait | null> = {
 	writing: null,
 	reading: 'read',
 	recording: 'record',
+	testing: null,
 	repair: 'repair',
 	done: null,
 	cancelled: null

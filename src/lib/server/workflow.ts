@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { desc, eq, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull } from 'drizzle-orm';
+import { adminStill, recordFor } from './auth/later.js';
 import { authMode } from './auth/policy.js';
 import { database } from './db/database.js';
 import { appWorkflow } from './db/schema.js';
@@ -193,6 +194,7 @@ function view(row: Row): Workflow {
 			finished: tests.finished !== undefined,
 			// Tests that still fail keep the workflow open until a person finishes it as it is.
 			failing: row.closedAt === null && (tests.tests?.failed ?? []).some((test) => !test.settled),
+			testing: tests.tests?.run?.status === 'running',
 			queued: row.queued !== null,
 			...(tests.facts ? { tests: tests.facts } : {})
 		}),
@@ -218,8 +220,29 @@ function view(row: Row): Workflow {
 		const ahead = queue().filter((other) => other.queued.at < at).length;
 		shown.queued = { at, kind, ...(by ? { by } : {}), ahead };
 	}
-	if (row.queueError) shown.problem = row.queueError;
+	if (row.queueError) shown.problem = reworded(row.queueError);
 	return shown;
+}
+
+/** The parts of the catalogue whose fixed sentences say why a start was refused. */
+const REFUSALS = ['workflow', 'assistant', 'ai'] as const;
+
+/**
+ * Why a queued start did not happen, in the language of the person reading it. The reason was
+ * worded at the queue's turn, when nobody was asking, so it is kept in English: a fixed sentence
+ * of the catalogue is found again and said in the reader's language. Anything else, such as a
+ * sentence that names a file or an error from elsewhere, stays as it was kept.
+ */
+function reworded(english: string): string {
+	const lang = requestLang();
+	if (lang === 'en') return english;
+	for (const part of REFUSALS) {
+		const kept = Object.entries(texts('en').server[part]).find(([, said]) => said === english);
+		if (!kept) continue;
+		const now = Object.entries(texts(lang).server[part]).find(([name]) => name === kept[0]);
+		if (typeof now?.[1] === 'string') return now[1];
+	}
+	return english;
 }
 
 /** The workflows whose start waits, the one that waits longest first. */
@@ -249,6 +272,37 @@ export function listWorkflows(): Workflow[] {
 		.orderBy(desc(appWorkflow.createdAt), desc(appWorkflow.id))
 		.limit(LIST_MAX)
 		.all()
+		.map((row) => view(row));
+}
+
+/**
+ * The workflows that may wait for a person, the newest first: every one that is neither
+ * cancelled nor finished, however old, and the newest of those whose tests ran and may have
+ * failed. The list above shows only the newest workflows; an old one that still waits is here.
+ */
+export function openWorkflows(): Workflow[] {
+	watchQueue();
+	const unfinished = database()
+		.select()
+		.from(appWorkflow)
+		.where(and(isNull(appWorkflow.cancelledAt), isNull(appWorkflow.finishedAt)))
+		.all();
+	const ran = database()
+		.select()
+		.from(appWorkflow)
+		.where(
+			and(
+				isNull(appWorkflow.cancelledAt),
+				isNotNull(appWorkflow.finishedAt),
+				isNotNull(appWorkflow.run),
+				isNull(appWorkflow.closedAt)
+			)
+		)
+		.orderBy(desc(appWorkflow.createdAt), desc(appWorkflow.id))
+		.limit(LIST_MAX)
+		.all();
+	return [...unfinished, ...ran]
+		.toSorted((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id))
 		.map((row) => view(row));
 }
 
@@ -293,7 +347,11 @@ const where = (input: { system?: string | null; address?: string | null }) => ({
  * in the queue: the planner starts for it when its turn has come. `by` is the person's name, with
  * sign-in on.
  */
-export async function startWorkflow(input: WorkflowInput, by?: string): Promise<Result> {
+export async function startWorkflow(
+	input: WorkflowInput,
+	by?: string,
+	userId?: string
+): Promise<Result> {
 	const goal = input.goal.trim();
 	const address = input.address?.trim() ?? '';
 	const from = input.source === 'plan' ? { plan: input.plan, hash: input.hash } : undefined;
@@ -325,6 +383,7 @@ export async function startWorkflow(input: WorkflowInput, by?: string): Promise<
 			at: now.toISOString(),
 			kind: 'plan',
 			...(by ? { by } : {}),
+			...(userId ? { userId } : {}),
 			...(from ? { hash: from.hash } : {})
 		};
 		database()
@@ -398,6 +457,7 @@ function open(id: string, turn?: WorkflowQueued): { row: Row; now: Workflow } | 
 	if (now.step === 'planning') return say().planning;
 	if (now.step === 'writing') return say().writing;
 	if (now.step === 'done') return say().done;
+	if (now.step === 'testing') return say().testing;
 	if (now.step === 'repair') return say().repairFirst;
 	return { row, now };
 }
@@ -429,7 +489,8 @@ export async function planAgain(
 	id: string,
 	input: { note: string; hash?: string },
 	by?: string,
-	turn?: WorkflowQueued
+	turn?: WorkflowQueued,
+	userId?: string
 ): Promise<Result> {
 	const found = open(id, turn);
 	if (typeof found === 'string') return { ok: false, error: found };
@@ -446,6 +507,7 @@ export async function planAgain(
 			at: new Date().toISOString(),
 			kind: 'again',
 			...(by ? { by } : {}),
+			...(userId ? { userId } : {}),
 			...(note ? { note: await masked(note) } : {}),
 			...(plan && input.hash ? { hash: input.hash } : {})
 		});
@@ -495,6 +557,7 @@ export function cancelWorkflow(id: string): Result {
 	if (row.cancelledAt !== null) return { ok: false, error: say().cancelled };
 	const { step } = view(row);
 	if (step === 'done') return { ok: false, error: say().done };
+	if (step === 'testing') return { ok: false, error: say().testing };
 	if (step === 'repair') return { ok: false, error: say().repairFirst };
 	for (const session of [latest(row), writing(row)])
 		if (session && planningState(session)?.status === 'running') stopPlanning(session);
@@ -516,7 +579,12 @@ function change(id: string, values: Partial<typeof appWorkflow.$inferInsert>) {
  * read it: a plan changed since is approved again first. The tests wait for a person to read them
  * like those of any generator session.
  */
-export async function writeTests(id: string, by?: string, turn?: WorkflowQueued): Promise<Result> {
+export async function writeTests(
+	id: string,
+	by?: string,
+	turn?: WorkflowQueued,
+	userId?: string
+): Promise<Result> {
 	const found = open(id, turn);
 	if (typeof found === 'string') return { ok: false, error: found };
 	const { row, now } = found;
@@ -527,7 +595,12 @@ export async function writeTests(id: string, by?: string, turn?: WorkflowQueued)
 	if (!turn && sessionsWait()) {
 		const problem = generatorProblem();
 		if (problem) return { ok: false, error: problem };
-		enqueue(id, { at: new Date().toISOString(), kind: 'write', ...(by ? { by } : {}) });
+		enqueue(id, {
+			at: new Date().toISOString(),
+			kind: 'write',
+			...(by ? { by } : {}),
+			...(userId ? { userId } : {})
+		});
 		return { ok: true, id, queued: true };
 	}
 	const started = await startGenerating({ ...where(row), plan: now.plan, hash: row.approvedHash });
@@ -577,19 +650,29 @@ function watchQueue() {
 }
 
 /** The start a workflow waited for, made now. */
-function takeTurn(row: Row, queued: WorkflowQueued): Promise<Result> {
+async function takeTurn(row: Row, queued: WorkflowQueued): Promise<Result> {
 	// A start nobody signed in for was queued while sign-in was off: with sign-in on, only an
-	// admin starts an AI session, so a person starts it again.
-	if (authMode() !== 'off' && !queued.by)
-		return Promise.resolve({ ok: false, error: say().queuedUnsigned });
-	if (queued.kind === 'plan') return planFirst(row, queued);
-	if (queued.kind === 'write') return writeTests(row.id, queued.by, queued);
-	return planAgain(
-		row.id,
-		{ note: queued.note ?? '', ...(queued.hash ? { hash: queued.hash } : {}) },
-		queued.by,
-		queued
-	);
+	// admin starts an AI session, so a person starts it again. The same holds for a person who
+	// is no admin any more, or cannot sign in any more.
+	if (authMode() !== 'off' && !queued.by) return { ok: false, error: say().queuedUnsigned };
+	if (!(await adminStill(queued.userId))) return { ok: false, error: say().queuedNoAdmin };
+	const result = await (queued.kind === 'plan'
+		? planFirst(row, queued)
+		: queued.kind === 'write'
+			? writeTests(row.id, queued.by, queued)
+			: planAgain(
+					row.id,
+					{ note: queued.note ?? '', ...(queued.hash ? { hash: queued.hash } : {}) },
+					queued.by,
+					queued
+				));
+	// Nobody is asking now: the start is noted for the person who asked for it.
+	if (result.ok)
+		await recordFor(queued.userId && queued.by ? { id: queued.userId, name: queued.by } : null, {
+			key: 'workflowQueueStarted',
+			id: row.id
+		});
+	return result;
 }
 
 /**

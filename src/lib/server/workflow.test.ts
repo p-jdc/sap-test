@@ -19,6 +19,10 @@ const planner = vi.hoisted(() => ({
 	runs: new Map<string, string>(),
 	/** The ids of the tests that failed in a run. */
 	failing: new Map<string, string[]>(),
+	/** The ids of the admins, with sign-in on. */
+	admins: new Set<string>(),
+	/** What the queue noted in the activity log. */
+	noted: [] as { who: string | null; what: unknown }[],
 	/** The runs that passed with their test skipped. */
 	skipped: new Set<string>(),
 	stopped: [] as string[],
@@ -69,6 +73,14 @@ vi.mock('./planner.js', () => ({
 		return true;
 	}
 }));
+vi.mock('./auth/later.js', () => ({
+	adminStill: (userId: string | undefined) =>
+		Promise.resolve(process.env.TEST_APP_AUTH !== 'passkey' || planner.admins.has(userId ?? '')),
+	recordFor: (who: { id: string; name: string } | null, what: unknown) => {
+		planner.noted.push({ who: who?.name ?? null, what });
+		return Promise.resolve();
+	}
+}));
 vi.mock('./runs-store.js', () => ({
 	readRunState: (id: string) => {
 		const status = planner.runs.get(id);
@@ -102,6 +114,8 @@ beforeEach(async () => {
 	planner.generating.length = 0;
 	planner.runs.clear();
 	planner.failing.clear();
+	planner.admins.clear();
+	planner.noted.length = 0;
 	planner.skipped.clear();
 	planner.stopped.length = 0;
 	planner.refuse = undefined;
@@ -483,11 +497,15 @@ describe('the tests of an approved plan', () => {
 		wrote([TEST], 'run');
 		workflows.noteRun(id, 'run-1');
 		planner.runs.set('run-1', 'running');
+		// While that run is going the workflow is not done, and takes no decision.
 		expect(now(id)).toMatchObject({
-			step: 'done',
+			step: 'testing',
 			finished: { by: 'Grace' },
 			tests: { run: { id: 'run-1', status: 'running' } }
 		});
+		expect(errorOf(workflows.cancelWorkflow(id))).toMatch(
+			/^The tests of this workflow are running/
+		);
 		planner.runs.set('run-1', 'failed');
 		expect(now(id).tests?.run).toEqual({ id: 'run-1', status: 'failed' });
 		// Done stays done after the app dropped the session, and takes no more decisions.
@@ -885,6 +903,48 @@ describe('the queue', () => {
 		expect(now(id).problem).toMatch(/^It was put in the queue while sign-in was off/);
 	});
 
+	test('starts only for a person who is still an admin, and notes the start for them', async () => {
+		vi.stubEnv('TEST_APP_AUTH', 'passkey');
+		try {
+			planner.busy = true;
+			const gone = idOf(await workflows.startWorkflow(address(1), 'Ada', 'user-ada'));
+			await wait(5);
+			const stays = idOf(await workflows.startWorkflow(address(2), 'Grace', 'user-grace'));
+			planner.admins.add('user-grace');
+			planner.busy = false;
+			await workflows.advanceQueue();
+			expect(planner.started).toEqual([]);
+			expect(now(gone).problem).toMatch(/is no longer an admin of the app/);
+			await workflows.advanceQueue();
+			expect(now(stays).step).toBe('planning');
+			expect(planner.noted).toEqual([
+				{ who: 'Grace', what: { key: 'workflowQueueStarted', id: stays } }
+			]);
+		} finally {
+			vi.unstubAllEnvs();
+		}
+	});
+
+	test('says why a start did not happen in the language of the person reading it', async () => {
+		const id = await approved();
+		planner.busy = true;
+		await workflows.writeTests(id);
+		planner.busy = false;
+		planner.refuse = 'This workflow was cancelled.';
+		await workflows.advanceQueue();
+		expect(now(id).problem).toBe('This workflow was cancelled.');
+		const { withRequestLang } = await import('./request-lang.js');
+		expect(withRequestLang('de', () => now(id).problem)).toBe('Dieser Workflow wurde abgebrochen.');
+		// A reason from elsewhere stays as it was kept.
+		planner.refuse = undefined;
+		planner.busy = true;
+		await workflows.writeTests(id);
+		planner.busy = false;
+		planner.refuse = 'No such file: a.spec.ts';
+		await workflows.advanceQueue();
+		expect(withRequestLang('de', () => now(id).problem)).toBe('No such file: a.spec.ts');
+	});
+
 	test('says that the planner has not started when a first start is taken out', async () => {
 		planner.busy = true;
 		const id = idOf(await workflows.startWorkflow(address(1)));
@@ -903,5 +963,22 @@ describe('the queue', () => {
 		await workflows.advanceQueue();
 		expect(planner.stopped).toEqual(['session-1']);
 		expect(now(id).step).toBe('cancelled');
+	});
+});
+
+describe('the workflows that may wait for a person', () => {
+	test('are every open one, and those whose tests ran; not a cancelled or recorded one', async () => {
+		const reading = await started();
+		const cancelled = await started();
+		workflows.cancelWorkflow(cancelled);
+		const recorded = await approved();
+		workflows.recordTests(recorded);
+		workflows.finishRecording(recorded);
+		const failed = await ran(['a']);
+		const ids = workflows.openWorkflows().map((one) => one.id);
+		expect(ids).toContain(reading);
+		expect(ids).toContain(failed);
+		expect(ids).not.toContain(cancelled);
+		expect(ids).not.toContain(recorded);
 	});
 });
