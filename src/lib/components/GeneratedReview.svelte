@@ -196,7 +196,7 @@
 		padding: 0.75rem;
 		border: 1px solid var(--sapGroup_ContentBorderColor);
 		border-radius: 0.5rem;
-		font-family: var(--sapFontFamilyMonospace, monospace);
+		font-family: var(--sapContent_MonospaceFontFamily, monospace);
 		font-size: 0.8125rem;
 		max-height: 40rem;
 		overflow: auto;

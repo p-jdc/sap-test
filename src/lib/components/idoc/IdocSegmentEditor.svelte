@@ -194,7 +194,7 @@
 		margin-block: 0.25rem;
 	}
 	.mono {
-		font-family: var(--sapFontFamilyMono, monospace);
+		font-family: var(--sapContent_MonospaceFontFamily, monospace);
 	}
 	.muted {
 		color: var(--sapContent_LabelColor);

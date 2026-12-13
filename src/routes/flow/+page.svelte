@@ -524,7 +524,7 @@
 		flex: 1;
 		min-height: 160px;
 		overflow: auto;
-		font-family: var(--sapFontFamilyMono, ui-monospace, monospace);
+		font-family: var(--sapContent_MonospaceFontFamily, ui-monospace, monospace);
 		font-size: 0.75rem;
 		tab-size: 2;
 		gap: 0 !important;

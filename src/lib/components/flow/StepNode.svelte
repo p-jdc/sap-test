@@ -197,7 +197,7 @@
 		line-height: 1.3;
 	}
 	.mono {
-		font-family: var(--sapFontFamilyMono, ui-monospace, monospace);
+		font-family: var(--sapContent_MonospaceFontFamily, ui-monospace, monospace);
 		font-size: 0.75rem;
 	}
 	.meta {
