@@ -291,6 +291,13 @@ then shows the net value with the currency's places in the user's format. The te
 entry's currency has the places its key says, so an entry in EUR fails instead of passing. It has
 not run on an SAP system yet.
 
+Units of measure are tested over the API, `tests/api/sales-order-units.spec.ts`: a sales order for
+three units of a material in a unit other than its base unit (test data `order-alternative-unit`,
+such as cases of 12 pieces) keeps the quantity in that unit, and the delivery made from it holds
+the same quantity in the sales unit and, converted by the material master's factor, in the base
+unit (36 PC). The entry names both units and the factor; the material needs stock for the delivery.
+The test runs on the mock too, which converts by the same factor (below).
+
 ## What the app does
 
 The app speaks plain language by default, so people who do not write tests can run them and read
@@ -463,7 +470,10 @@ do and refuse:
   it; the mock prices nothing, so a test of prices (`tests/api/sales-order-dates.spec.ts`) runs
   only against SAP.
 - `A_OutbDeliveryHeader.js` creates a delivery from the sales order items it refers to (material,
-  plant, unit, quantity) and marks them delivered; the actions `PickAllItems`, `PostGoodsIssue` and
+  plant, unit, quantity) and marks them delivered. It gives the quantity in the base unit too,
+  converted by the factor in its `MATERIAL_UNITS` (1 CS = 12 PC for TG11, the values of
+  `order-alternative-unit` in `odata/mock/test-data.json`; a unit not listed counts as the base
+  unit); the actions `PickAllItems`, `PostGoodsIssue` and
   `ReverseGoodsIssue` set the statuses. Goods issue needs complete picking, a delivery with goods
   issue cannot be deleted, and the other actions of the service answer 501. There is no stock,
   warehouse or availability check.

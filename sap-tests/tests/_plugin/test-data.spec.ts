@@ -89,6 +89,33 @@ test('a file with part of the catalog is read; keys and fields outside it are re
 	);
 });
 
+/** Reads a file with only this 'order-alternative-unit' entry. */
+const readAlternativeUnit = (value: object) =>
+	parseTestData(JSON.stringify({ 'order-alternative-unit': value }), 'f.json');
+
+test('an order in an alternative unit needs another unit than the base unit and a whole factor', () => {
+	const units = {
+		...blocked,
+		material: 'M',
+		baseUnit: 'PC',
+		salesUnit: 'CS',
+		numerator: 12,
+		denominator: 1
+	};
+	expect(readAlternativeUnit(units)['order-alternative-unit']?.numerator).toBe(12);
+	// The base unit as sales unit would convert by 1 and test no conversion.
+	expect(() => readAlternativeUnit({ ...units, salesUnit: 'PC' })).toThrow(
+		/order-alternative-unit\.salesUnit: a unit other than the base unit/
+	);
+	for (const numerator of [0, -12, 1.5, '12'])
+		expect(() => readAlternativeUnit({ ...units, numerator }), String(numerator)).toThrow(
+			/order-alternative-unit\.numerator/
+		);
+	expect(() => readAlternativeUnit({ ...units, denominator: 0 })).toThrow(
+		/order-alternative-unit\.denominator/
+	);
+});
+
 test('a test is skipped when no file is chosen or the file lacks the entry', () => {
 	expect(lookup(undefined, undefined, 'customer-blocked')).toEqual({
 		skip: expect.stringContaining('set SAP_TEST_DATA')

@@ -70,6 +70,24 @@ const orderInCurrency = customerInSalesArea.extend({
 	conditionType: required
 });
 
+/**
+ * A material sold in a unit other than its base unit, and the factor between the two as the material
+ * master holds it (MM03, Additional Data, Units of Measure): `numerator` base units make
+ * `denominator` sales units, so 12 PC = 1 CS is numerator 12, denominator 1.
+ */
+const orderInSalesUnit = customerInSalesArea
+	.extend({
+		material: required,
+		baseUnit: required,
+		salesUnit: required,
+		numerator: z.number().int().positive(),
+		denominator: z.number().int().positive()
+	})
+	.refine((value) => value.salesUnit !== value.baseUnit, {
+		message: 'a unit other than the base unit',
+		path: ['salesUnit']
+	});
+
 const entry = <S extends z.ZodType>(schema: S, description: string) => ({ schema, description });
 
 export const catalog = {
@@ -100,6 +118,10 @@ export const catalog = {
 	'order-currency-three-places': entry(
 		orderInCurrency,
 		'A sales order in a currency with three places, such as KWD or BHD: a customer in this sales area that may order in it, a material it may order (unit: a sales unit of the material), the currency, and a price condition type the pricing procedure lets a person enter by hand on an item (such as PMP0, or PR00 where it is manual). Pricing must add no other price, discount or surcharge for this customer and material, so the net value is the price entered times the quantity.'
+	),
+	'order-alternative-unit': entry(
+		orderInSalesUnit,
+		"A sales order in a unit other than the material's base unit: a customer in this sales area, a material it may order with salesUnit as an alternative unit of measure, its baseUnit, and the factor between them as the material master holds it (MM03, Additional Data, Units of Measure): numerator base units make denominator sales units (12 PC = 1 CS: numerator 12, denominator 1). Units as SAP shows them in the logon language of the API user (PC, not the internal ST). The test orders and delivers three sales units, so the material needs that much unrestricted-use stock in its delivering plant."
 	),
 	'fiori-draft-app-sales-order': entry(
 		fioriApp,
