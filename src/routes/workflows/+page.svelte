@@ -73,7 +73,9 @@
 	// it ends.
 	const waiting = $derived(
 		busy ||
-			(workflows.current ?? []).some((one) => one.step === 'planning' || one.step === 'queued')
+			(workflows.current ?? []).some(
+				(one) => one.step === 'planning' || one.step === 'queued' || one.step === 'testing'
+			)
 	);
 	$effect(() => {
 		if (!waiting) return;
@@ -120,6 +122,7 @@
 		writing: 'Information',
 		reading: 'Critical',
 		recording: 'Critical',
+		testing: 'Information',
 		repair: 'Negative',
 		done: 'Positive',
 		cancelled: 'Neutral'

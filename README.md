@@ -1495,7 +1495,8 @@ and who approved which text. Nothing in it goes on without a person.
    waits for a repair too, as long as the app keeps that run.
 
    The workflow is done when the tests were read and run or kept, or recorded, and none of them
-   still fails in that run unless a person finished it so. While the
+   still fails in that run unless a person finished it so. While that run is going the workflow
+   stands at "The tests are running" and takes no decision. While the
    generator writes, the plan can be neither approved again nor sent back; sending the plan back
    before that asks for the choice again once it is approved. Where the generator cannot run what
    it wrote (a session that signs in to a system has no run boundary, see "The generator in the
@@ -1507,8 +1508,10 @@ stopped without a plan, a plan changed after its approval, the choice of how the
 written, tests of the generator to read, tests that failed in their run, or a recording to
 finish. The workflows list says the
 same under each step. Unread tests of a workflow also stay under "Waiting for a review" on Home,
-and that entry leads to the workflow. Like the workflows, the list is an admin's to see with
-sign-in on.
+and that entry leads to the workflow. Home also lists a workflow that is too old for the
+workflows list, which shows the newest 200: every one that is not finished, and of those whose
+tests ran the newest 200. Like the workflows, the list is an admin's to see
+with sign-in on.
 
 **The queue.** Only one AI session works at a time, and none beside the healer or a run of
 tests. A workflow started meanwhile, a plan sent back or a generator asked for does not have to
@@ -1520,8 +1523,13 @@ in the database, so it goes on after the app was restarted, once the workflows a
 lifts no limit: when the turn comes the planner or the generator starts under its own rules, and
 if it is refused then (the plan was changed meanwhile, the assistant was switched off), the
 workflow says why and waits for you again. An assistant that is switched off is said at once,
-before anything waits; a start put in the queue while sign-in was off is not made once sign-in
-is on.
+before anything waits. With sign-in on, a start is made only for the person who asked for it
+and only while they are still an admin who can sign in: one put in the queue while sign-in was
+off, by an earlier version of the app that did not keep who asked, or by someone who has since
+lost that role, is not made. The start is noted in the activity
+log under that person's name at the moment it happens. Why a start was refused is shown in the
+language of the person reading it where the reason is a fixed sentence of the app; a reason that
+names a file or comes from elsewhere stays in English.
 
 A workflow adds no rights and lifts no limit: each start of the planner or the generator is a
 session of theirs with its rules (admins only with sign-in on, one AI session at a time, the host limit, the masked

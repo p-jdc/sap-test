@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { workflowHref } from '#lib/client/links.js';
 	import { t } from '#lib/client/view.svelte.js';
-	import { getWorkflows } from '#lib/remote/workflow.remote.js';
+	import { getOpenWorkflows } from '#lib/remote/workflow.remote.js';
 	import { workflowTitle, workflowWait } from '#lib/shared/workflow.js';
 
 	/**
@@ -9,7 +9,7 @@
 	 * decided something, each with what it waits for. Admins only, like the workflows themselves;
 	 * nothing shows for anyone else, or when nothing waits.
 	 */
-	const workflows = getWorkflows();
+	const workflows = getOpenWorkflows();
 
 	const waiting = $derived(
 		(workflows.current ?? []).flatMap((one) => {
@@ -22,7 +22,11 @@
 	// that it shows here once it waits.
 	const working = $derived(
 		(workflows.current ?? []).some(
-			(one) => one.step === 'planning' || one.step === 'writing' || one.step === 'queued'
+			(one) =>
+				one.step === 'planning' ||
+				one.step === 'writing' ||
+				one.step === 'queued' ||
+				one.step === 'testing'
 		)
 	);
 	$effect(() => {

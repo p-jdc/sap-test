@@ -822,6 +822,7 @@ export const en = {
 			writing: 'The generator is writing the tests',
 			reading: 'Tests wait to be read',
 			recording: 'You record the tests',
+			testing: 'The tests are running',
 			repair: 'Tests failed: repair them',
 			done: 'Done',
 			cancelled: 'Cancelled'
@@ -877,6 +878,7 @@ export const en = {
 		doneKept: 'The tests were read and kept without a run.',
 		doneRecorded: 'The tests were recorded.',
 		theRun: 'The run of the tests',
+		testingNow: 'The tests were read, and their run is going.',
 		repairNow:
 			'The tests were read and run, and the run failed. Let the healer look at a failed test: it says what is wrong and may propose a repair, which you read and run here. A test that fails because the application is wrong needs no repair: finish the workflow as it is, or run the test again once the application is corrected.',
 		failedTests: 'The tests that failed',
@@ -1739,6 +1741,7 @@ export const en = {
 			writing:
 				'The generator is writing the tests of this workflow. Wait until it has finished, or stop it.',
 			done: 'This workflow is done.',
+			testing: 'The tests of this workflow are running. Wait until the run has ended.',
 			repairFirst:
 				'The tests of this workflow ran and failed. Repair them on its page, or finish it as it is.',
 			noRepair: 'This test of the workflow does not wait for a repair.',
@@ -1751,8 +1754,12 @@ export const en = {
 			queued:
 				'This workflow waits in the queue. Wait until its turn has come, or take it out of the queue.',
 			notQueued: 'This workflow does not wait in the queue.',
+			queuedNoAdmin:
+				'The person who put it in the queue is no longer an admin of the app. An admin starts it again.',
 			queuedUnsigned:
-				'It was put in the queue while sign-in was off. With sign-in on, an admin starts it again.'
+				'It was put in the queue while sign-in was off. With sign-in on, an admin starts it again.',
+			queuedBefore:
+				'It was put in the queue by an earlier version of the app, which did not keep who asked. An admin starts it again.'
 		},
 		assistant: {
 			describeProcess: 'Describe the business process to plan.',
@@ -1958,6 +1965,8 @@ export const en = {
 				`Put a workflow in the queue, to start when its turn comes: ${e.id}`,
 			workflowClosed: (e: { plan: string }) =>
 				`Finished a workflow with tests that still fail: ${e.plan}`,
+			workflowQueueStarted: (e: { id: string }) =>
+				`The turn of a workflow in the queue came, and its AI session started: ${e.id}`,
 			workflowUnqueued: (e: { id: string }) => `Took a workflow out of the queue: ${e.id}`,
 			workflowWrites: (e: { plan: string }) =>
 				`Started the generator on the approved plan of a workflow: ${e.plan}`,

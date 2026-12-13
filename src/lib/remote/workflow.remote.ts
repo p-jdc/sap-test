@@ -13,6 +13,7 @@ import {
 	finishRecording,
 	leaveQueue,
 	listWorkflows,
+	openWorkflows,
 	noteRepair,
 	noteRun,
 	planAgain,
@@ -40,12 +41,23 @@ const failedTest = z.string().regex(/^[\w-]{1,200}$/);
  */
 export const getWorkflows = query(() => (isAdmin() ? listWorkflows() : []));
 
+/**
+ * The workflows that may wait for a person, for the inbox on Home: also one that is too old for
+ * the list above. Admins only, like the list.
+ */
+export const getOpenWorkflows = query(() => (isAdmin() ? openWorkflows() : []));
+
 /** One workflow, as it stands now. Admins only. */
 export const getWorkflow = query(workflowId, (id) => (isAdmin() ? (workflow(id) ?? null) : null));
 
 /** After a workflow changed: what the pages show of it and of the planner. */
 const changed = (id: string) =>
-	Promise.all([getWorkflow(id).refresh(), getWorkflows().refresh(), getPlanner().refresh()]);
+	Promise.all([
+		getWorkflow(id).refresh(),
+		getWorkflows().refresh(),
+		getOpenWorkflows().refresh(),
+		getPlanner().refresh()
+	]);
 
 const application = {
 	system: z.string().max(100).optional(),
@@ -71,7 +83,7 @@ export const startWorkflowFrom = command(
 	]),
 	async (input) => {
 		requireAdmin();
-		const result = await startWorkflow(input, currentUser()?.name);
+		const result = await startWorkflow(input, currentUser()?.name, currentUser()?.id);
 		if (!result.ok) error(409, result.error);
 		const started = workflow(result.id);
 		await recordActivity(
@@ -83,7 +95,11 @@ export const startWorkflowFrom = command(
 						what: (started ? workflowTitle(started) : '').slice(0, 300)
 					}
 		);
-		await Promise.all([getWorkflows().refresh(), getPlanner().refresh()]);
+		await Promise.all([
+			getWorkflows().refresh(),
+			getOpenWorkflows().refresh(),
+			getPlanner().refresh()
+		]);
 		return { id: result.id };
 	}
 );
@@ -120,7 +136,9 @@ export const sendWorkflowBack = command(
 		const result = await planAgain(
 			id,
 			{ note, ...(read ? { hash: read } : {}) },
-			currentUser()?.name
+			currentUser()?.name,
+			undefined,
+			currentUser()?.id
 		);
 		if (!result.ok) error(409, result.error);
 		const now = workflow(id);
@@ -147,7 +165,7 @@ export const cancelWorkflowNow = command(workflowId, async (id) => {
  */
 export const writeWorkflowTests = command(workflowId, async (id) => {
 	requireAdmin();
-	const result = await writeTests(id, currentUser()?.name);
+	const result = await writeTests(id, currentUser()?.name, undefined, currentUser()?.id);
 	if (!result.ok) error(409, result.error);
 	await recordActivity(
 		result.queued
