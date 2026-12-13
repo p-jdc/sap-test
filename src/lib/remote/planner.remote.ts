@@ -2,6 +2,7 @@ import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
 import { currentUser, isAdmin, recordActivity, requireAdmin } from '#lib/server/auth/access.js';
+import { markdownHtml } from '#lib/server/markdown.js';
 import { requestLang } from '#lib/server/request-lang.js';
 import { texts } from '#lib/shared/i18n/catalogue.js';
 import { sessionInLanguage } from '#lib/shared/session-line.js';
@@ -77,10 +78,16 @@ export const getPlanning = query(sessionId, (id) => {
 	);
 });
 
-/** A plan of sap-tests/specs to read before tests are written from it, with the hash of its text. */
+/**
+ * A plan of sap-tests/specs to read before tests are written from it, with the hash of its text,
+ * and as HTML to show (null where it cannot be rendered: the page shows the text).
+ */
 const planName = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,80}\.plan\.md$/);
 
-export const getPlan = query(planName, (name) => (isAdmin() ? planToRead(name) : null));
+export const getPlan = query(planName, (name) => {
+	const plan = isAdmin() ? planToRead(name) : null;
+	return plan && { ...plan, html: markdownHtml(plan.text) };
+});
 
 /**
  * A person corrected a plan on the page and saves it. Admins only, with sign-in on, like reading
