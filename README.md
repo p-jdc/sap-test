@@ -258,7 +258,8 @@ when leaving with changes, resuming, discarding) is tested on SAP's public demo 
 A test user can sign in with a language of its own: `"language": "DE"` in its row, SAP's two-letter
 key in capitals. `systems.json` has two such users for the SAP system, `sales-en` (EN) and
 `sales-de` (DE), with settings of their own (`SAP_SALES_EN_USERNAME`, `SAP_SALES_DE_USERNAME` and
-their passwords); they may be the same SAP user as another entry, signed in once more. The sign-in
+their passwords). Give each its own SAP user, not one of another entry: tests run side by side,
+and a second WebGUI logon of the same SAP user can bring up SAP's multiple-logon popup. The sign-in
 opens the login page with `sap-language`, so the session is in that language as a person's would
 be who chose it there, and every address of the system that such a user's page opens
 (`page.goto`, `page.SAPLogin`, `page.userFormats()`) gets it too. A test asks for the language

@@ -60,10 +60,13 @@ test.describe('as a test user with a language', () => {
 		expect(english.user.language).toBe('EN');
 		expect(await who(english.page)).toBe(english.user.id);
 		expect(await languageAsked(english.page)).toBe('EN');
+		// A new tab of that user's page (a popup, window.open) follows its user, not the test's.
+		expect(await languageAsked(await english.page.context().newPage())).toBe('EN');
 		// One without a language opens addresses as they are, not in the test's language.
 		const plain = await userPage({ role: 'sales' });
 		expect(plain.user.language).toBeUndefined();
 		expect(await languageAsked(plain.page)).toBeNull();
+		expect(await languageAsked(await plain.page.context().newPage())).toBeNull();
 	});
 });
 

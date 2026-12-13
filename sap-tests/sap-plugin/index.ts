@@ -151,10 +151,11 @@ let currentTest:
 	| undefined;
 
 /**
- * The logon language of each page `userPage` opened, which is that of its user, not of the test's
- * own page (`currentTest`). Also when it has none, so the test's language is not taken for it.
+ * The logon language of each context `userPage` opened, which is that of its user, not of the
+ * test's own page (`currentTest`). Also when it has none, so the test's language is not taken for
+ * it. Per context, so popups and new tabs of such a page follow its user.
  */
-const pageLanguages = new WeakMap<Page, string | undefined>();
+const contextLanguages = new WeakMap<BrowserContext, string | undefined>();
 
 /** `mode` of Playwright's `trace` option, which is that or an object holding it. */
 const traceMode = (trace: unknown): unknown =>
@@ -200,8 +201,10 @@ function inClient<T extends string | undefined>(
 export function withSapMethods(page: Page): Page {
 	withSapLocatorMethods(page);
 	// The language of the page's user: one of `userPage`, or the test's own (`user`).
-	const language = () =>
-		pageLanguages.has(page) ? pageLanguages.get(page) : currentTest?.language;
+	const language = () => {
+		const context = page.context();
+		return contextLanguages.has(context) ? contextLanguages.get(context) : currentTest?.language;
+	};
 	const methods: SapPageMethods = {
 		getByRoleUI5: (role, properties, options) =>
 			page.locator(getByRoleUI5Selector(role, properties, options)),
@@ -451,10 +454,10 @@ export const test = base.extend<
 				storageState: sessionFile(userSessionKey(system!, user.id))
 			});
 			contexts.push({ context, user: user.id });
+			contextLanguages.set(context, user.language);
 			if (agentLimited(testInfo.project.testDir)) await limitHosts(context);
 			const page = await context.newPage();
 			stateNames.set(page, `webgui-state ${user.id}`);
-			pageLanguages.set(page, user.language);
 			return { page, user };
 		});
 		try {
