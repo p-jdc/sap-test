@@ -953,14 +953,15 @@ export const de: Translation<Catalogue> = {
 		doneRecorded: 'Die Tests wurden aufgezeichnet.',
 		theRun: 'Der Lauf der Tests',
 		repairNow:
-			'Die Tests wurden gelesen und ausgeführt, und der Lauf ist fehlgeschlagen. Lass den Healer einen fehlgeschlagenen Test ansehen: er sagt, was nicht stimmt, und schlägt vielleicht eine Reparatur vor, die du hier liest und ausführst. Ein Test, der fehlschlägt, weil die Anwendung falsch ist, braucht keine Reparatur: schließe den Workflow ab, wie er ist.',
+			'Die Tests wurden gelesen und ausgeführt, und der Lauf ist fehlgeschlagen. Lass den Healer einen fehlgeschlagenen Test ansehen: er sagt, was nicht stimmt, und schlägt vielleicht eine Reparatur vor, die du hier liest und ausführst. Ein Test, der fehlschlägt, weil die Anwendung falsch ist, braucht keine Reparatur: schließe den Workflow ab, wie er ist, oder führe den Test noch einmal aus, wenn die Anwendung korrigiert ist.',
 		failedTests: 'Die fehlgeschlagenen Tests',
-		repairRun: 'Der Lauf der Reparatur',
-		repairPassed: 'Repariert: der Test war erfolgreich.',
-		repairRunning: 'Der reparierte Test läuft.',
+		repairRun: 'Sein letzter Lauf',
+		runAgain: 'Noch einmal ausführen',
+		repairPassed: 'Der Test war erfolgreich, als er noch einmal lief.',
+		repairRunning: 'Der Test läuft.',
 		finishAsItIs: 'Abschließen, wie er ist',
 		allRepaired:
-			'Die Tests, die darin fehlgeschlagen sind, wurden repariert und waren erfolgreich.',
+			'Die Tests, die darin fehlgeschlagen sind, waren erfolgreich, als sie noch einmal liefen.',
 		closedBy: (when, by) =>
 			by
 				? `Abgeschlossen ${when} von ${by} mit Tests, die noch fehlschlagen.`

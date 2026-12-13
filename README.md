@@ -1463,9 +1463,12 @@ and who approved which text. Nothing in it goes on without a person.
    the run: "Diagnose with healer" starts it under its own rules, and its repair waits there to be
    read. Running the repair from the workflow is the review, as everywhere, and the workflow
    notes that run: a test that passes in it is repaired, one that fails again can be looked at
-   again, in the run it failed in. When no test fails any more the workflow is done. A test that
-   fails because the application is wrong needs no repair: "Finish as it is" ends the workflow
-   with the tests as they are, and it says who did. Such a workflow is not cancelled, and its
+   again, in the run it failed in. "Run it again" runs a failed test as it is now, like any run:
+   after the application was corrected, after a repair that was run from the page of the run, or
+   after a run that was stopped. A test counts as passed only when it ran and passed, not when
+   it was skipped. When no test fails any more the workflow is done. A test that fails because
+   the application is wrong needs no repair: "Finish as it is" ends the workflow with the tests
+   as they are, and it says who did. Such a workflow is not cancelled, and its
    plan is not sent back. A workflow that was done with a failed run before this step existed
    waits for a repair too, as long as the app keeps that run.
 

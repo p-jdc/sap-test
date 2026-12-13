@@ -446,8 +446,17 @@ test('a workflow whose tests fail in their run waits for a repair, or is finishe
 		await expect(
 			page.locator(`[data-open-workflows] [data-workflow="${failing.id}"]`)
 		).toContainText('Tests failed. Let the healer look at them, or finish the workflow as it is.');
-		// The person leaves the test failing: the workflow is done, and says so.
+		// The test runs again from the workflow, which stays open and follows that run: it fails
+		// again, and can be run once more without a reload.
 		await page.goto(`/workflows/${failing.id}`);
+		const failed = page.locator('[data-failed]');
+		const again = failed.locator('ui5-button', { hasText: 'Run it again' });
+		await again.click();
+		await expect(failed.getByRole('link', { name: 'Its latest run' })).toBeVisible();
+		await expect(failed.locator('ui5-tag', { hasText: 'Failed' })).toBeVisible({ timeout: 60_000 });
+		await expect(steps).toHaveAttribute('data-step', 'repair');
+		await expect(again).not.toHaveAttribute('disabled');
+		// The person leaves the test failing: the workflow is done, and says so.
 		await page.locator('ui5-button', { hasText: 'Finish as it is' }).click();
 		await expect(steps).toHaveAttribute('data-step', 'done');
 		await expect(page.locator('[data-closed]')).toContainText('with tests that still fail');

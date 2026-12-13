@@ -19,6 +19,8 @@ const planner = vi.hoisted(() => ({
 	runs: new Map<string, string>(),
 	/** The ids of the tests that failed in a run. */
 	failing: new Map<string, string[]>(),
+	/** The runs that passed with their test skipped. */
+	skipped: new Set<string>(),
 	stopped: [] as string[],
 	refuse: undefined as string | undefined,
 	/** What starting the planner throws. */
@@ -70,11 +72,17 @@ vi.mock('./planner.js', () => ({
 vi.mock('./runs-store.js', () => ({
 	readRunState: (id: string) => {
 		const status = planner.runs.get(id);
-		const tests = (planner.failing.get(id) ?? []).map((testId) => ({
-			testId,
-			title: `test ${testId}`,
-			status: 'failed'
-		}));
+		const failing = planner.failing.get(id) ?? [];
+		// A run that passed ran one test, unless the test was skipped in it.
+		const tests =
+			status === 'passed' && !planner.skipped.has(id)
+				? [{ testId: 'p', title: 'test', file: 'fiori/a.spec.ts', status: 'passed' }]
+				: failing.map((testId) => ({
+						testId,
+						title: `test ${testId}`,
+						file: `fiori/${testId}.spec.ts`,
+						status: 'failed'
+					}));
 		return status === undefined ? null : { status, tests };
 	}
 }));
@@ -94,6 +102,7 @@ beforeEach(async () => {
 	planner.generating.length = 0;
 	planner.runs.clear();
 	planner.failing.clear();
+	planner.skipped.clear();
 	planner.stopped.length = 0;
 	planner.refuse = undefined;
 	planner.throws = undefined;
@@ -538,6 +547,33 @@ describe('the tests of an approved plan', () => {
 		planner.runs.set('run-4', 'passed');
 		expect(now(id).step).toBe('done');
 		expect(now(id).closed).toBeUndefined();
+	});
+
+	test('run again as they are, in the run they last failed in; a skipped test settles nothing', async () => {
+		const id = await ran(['a']);
+		expect(workflows.retryOf(id, 'a')).toEqual({
+			ok: true,
+			file: 'fiori/a.spec.ts',
+			title: 'test a'
+		});
+		expect(workflows.retryOf(id, 'c')).toHaveProperty('ok', false);
+		// It ran again and passed, but only because the test was skipped there.
+		workflows.noteRepair(id, 'a', 'run-2');
+		planner.runs.set('run-2', 'passed');
+		planner.skipped.add('run-2');
+		expect(now(id).tests?.failed?.[0]).toMatchObject({
+			at: { run: 'run-1', testId: 'a' },
+			repair: { run: 'run-2', status: 'passed' },
+			settled: false
+		});
+		expect(now(id).step).toBe('repair');
+		// A run that was stopped says nothing either: the test can run again.
+		workflows.noteRepair(id, 'a', 'run-3');
+		planner.runs.set('run-3', 'interrupted');
+		expect(workflows.retryOf(id, 'a')).toHaveProperty('ok', true);
+		workflows.noteRepair(id, 'a', 'run-4');
+		planner.runs.set('run-4', 'passed');
+		expect(now(id).step).toBe('done');
 	});
 
 	test('can be left failing: a person finishes the workflow as it is', async () => {

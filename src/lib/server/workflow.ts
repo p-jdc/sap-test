@@ -98,7 +98,10 @@ function failedOf(row: Row, base: RunState | null): WorkflowFailed[] {
 			// A run the app no longer keeps says nothing: the test stands as before it.
 			if (!state) continue;
 			test.repair = { run: repair.run, status: state.status };
-			test.settled = state.status === 'passed';
+			// A run that passed because the test was skipped in it settles nothing.
+			test.settled =
+				state.status === 'passed' &&
+				state.tests.some((ran) => !ran.setup && ran.status === 'passed');
 			// Where the repaired test failed again, the healer looks at that run.
 			const again = failedIn(state)[0];
 			if (again) test.at = { run: repair.run, testId: again.testId };
@@ -679,7 +682,25 @@ export function repairOf(
 	return { ok: true, ...failed.at };
 }
 
-/** The run of a repair a person read, for a test that failed in the run of the workflow's tests. */
+/**
+ * A test of a workflow that still fails, to run again as it is now: after the application was
+ * corrected, after a repair that was run elsewhere, or after a run that ended without a result.
+ */
+export function retryOf(
+	id: string,
+	testId: string
+): { ok: true; file: string; title: string } | { ok: false; error: string } {
+	const target = repairOf(id, testId);
+	if (!target.ok) return target;
+	const test = readRunState(target.run)?.tests.find((one) => one.testId === target.testId);
+	if (!test) return { ok: false, error: say().noRepair };
+	return { ok: true, file: test.file, title: test.title };
+}
+
+/**
+ * A later run of a test that failed in the run of the workflow's tests: the run of a repair a
+ * person read, or the test run again as it is.
+ */
 export function noteRepair(id: string, testId: string, run: string) {
 	const row = find(id);
 	if (row) change(id, { repairs: [...(row.repairs ?? []), { testId, run }] });

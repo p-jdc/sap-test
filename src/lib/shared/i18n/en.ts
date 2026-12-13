@@ -878,13 +878,14 @@ export const en = {
 		doneRecorded: 'The tests were recorded.',
 		theRun: 'The run of the tests',
 		repairNow:
-			'The tests were read and run, and the run failed. Let the healer look at a failed test: it says what is wrong and may propose a repair, which you read and run here. A test that fails because the application is wrong needs no repair: finish the workflow as it is.',
+			'The tests were read and run, and the run failed. Let the healer look at a failed test: it says what is wrong and may propose a repair, which you read and run here. A test that fails because the application is wrong needs no repair: finish the workflow as it is, or run the test again once the application is corrected.',
 		failedTests: 'The tests that failed',
-		repairRun: 'The run of the repair',
-		repairPassed: 'Repaired: the test passed.',
-		repairRunning: 'The repaired test is running.',
+		repairRun: 'Its latest run',
+		runAgain: 'Run it again',
+		repairPassed: 'The test passed when it ran again.',
+		repairRunning: 'The test is running.',
 		finishAsItIs: 'Finish as it is',
-		allRepaired: 'The tests that failed in it were repaired and passed.',
+		allRepaired: 'The tests that failed in it passed when they ran again.',
 		closedBy: (when: string, by?: string): string =>
 			by
 				? `Finished ${when} by ${by} with tests that still fail.`

@@ -21,6 +21,7 @@
 		leaveWorkflowQueue,
 		recordWorkflowTests,
 		runWorkflowRepair,
+		runWorkflowTestAgain,
 		runWorkflowTests,
 		sendWorkflowBack,
 		writeWorkflowTests
@@ -122,6 +123,8 @@
 			void watched.generating?.refresh();
 			void watched.toRead?.refresh();
 			void planner.refresh();
+			// A run that has ended no longer keeps the healer's buttons busy.
+			void runs.refresh();
 		};
 	});
 
@@ -155,6 +158,7 @@
 	const record = () => act(() => recordWorkflowTests(id));
 	const finish = () => act(() => finishWorkflowRecording(id));
 	const close = () => act(() => finishWorkflowAsItIs(id));
+	const again = (testId: string) => act(() => runWorkflowTestAgain({ id, testId }));
 	/**
 	 * Whether the plan can still be approved or sent back: not while its tests are written or wait
 	 * to be read, or done.
@@ -478,6 +482,16 @@
 											await runWorkflowRepair({ id, testId: test.testId });
 										}}
 									/>
+									<div class="row">
+										<ui5-button
+											design="Transparent"
+											icon="refresh"
+											disabled={acting || !!runs.current?.active || undefined}
+											onclick={() => again(test.testId)}
+										>
+											{t().workflows.runAgain}
+										</ui5-button>
+									</div>
 								{/if}
 							</li>
 						{/each}

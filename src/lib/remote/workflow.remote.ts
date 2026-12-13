@@ -18,6 +18,7 @@ import {
 	planAgain,
 	recordTests,
 	repairOf,
+	retryOf,
 	startWorkflow,
 	testsToRead,
 	workflow,
@@ -31,6 +32,7 @@ import { getRuns } from './runs.remote.js';
 
 const workflowId = z.string().regex(/^[0-9a-f]{12}$/);
 const hash = z.string().regex(/^[0-9a-f]{64}$/);
+const failedTest = z.string().regex(/^[\w-]{1,200}$/);
 
 /**
  * The workflows. Like the planner's sessions they quote the application's screens: with sign-in
@@ -212,7 +214,7 @@ export const runWorkflowTests = command(
  * nowhere before it. The workflow notes the run: a test that passes there no longer fails.
  */
 export const runWorkflowRepair = command(
-	z.object({ id: workflowId, testId: z.string().regex(/^[\w-]{1,200}$/) }),
+	z.object({ id: workflowId, testId: failedTest }),
 	async ({ id, testId }) => {
 		requireAdmin();
 		const target = repairOf(id, testId);
@@ -220,9 +222,8 @@ export const runWorkflowRepair = command(
 		const at = { runId: target.run, testId: target.testId };
 		const repair = repairToRun(at.runId, at.testId);
 		if (!repair.ok) error(409, repair.error);
-		const result = await startRun(
-			{ files: [repair.file], grep: repair.title.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&') },
-			() => runGate(at)
+		const result = await startRun({ files: [repair.file], grep: only(repair.title) }, () =>
+			runGate(at)
 		);
 		// Only a run that starts settles the review: a refused one leaves the repair unread.
 		if (!result.ok) error(409, result.error);
@@ -237,6 +238,30 @@ export const runWorkflowRepair = command(
 			getOpenReviews().refresh(),
 			getRuns().refresh()
 		]);
+		return { id: result.id };
+	}
+);
+
+/** The title of a test as the filter of a run that runs only it. */
+const only = (title: string) => title.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * A test of a workflow that still fails runs again as it is now, like any run: code nobody has
+ * read holds it up as it holds up every run. The workflow notes the run.
+ */
+export const runWorkflowTestAgain = command(
+	z.object({ id: workflowId, testId: failedTest }),
+	async ({ id, testId: test }) => {
+		requireAdmin();
+		const retry = retryOf(id, test);
+		if (!retry.ok) error(409, retry.error);
+		const result = await startRun({ files: [retry.file], grep: only(retry.title) }, () =>
+			runGate()
+		);
+		if (!result.ok) error(409, result.error);
+		noteRepair(id, test, result.id);
+		await recordActivity({ key: 'runStarted', files: retry.file });
+		await Promise.all([changed(id), getHealer().refresh(), getRuns().refresh()]);
 		return { id: result.id };
 	}
 );
