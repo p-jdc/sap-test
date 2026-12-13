@@ -102,6 +102,7 @@ test('a workflow that is done stays done, and a cancelled one cancelled', () => 
 test('a workflow waits for a person where nothing goes on without one, and nowhere else', () => {
 	expect(workflowWait({ step: 'review' })).toBe('plan');
 	expect(workflowWait({ step: 'stopped' })).toBe('stopped');
+	expect(workflowWait({ step: 'unstarted' })).toBe('unstarted');
 	const approved = { at: '2026-01-01T00:00:00.000Z' };
 	expect(workflowWait({ step: 'approved', approved: { ...approved, current: true } })).toBe(
 		'choose'
@@ -115,6 +116,19 @@ test('a workflow waits for a person where nothing goes on without one, and nowhe
 		'approveAgain'
 	);
 	// While an AI works, and after the end, nobody is waited for.
-	for (const step of ['planning', 'writing', 'done', 'cancelled'] as const)
+	for (const step of ['queued', 'planning', 'writing', 'done', 'cancelled'] as const)
 		expect(workflowWait({ step })).toBeNull();
+});
+
+test('a workflow whose planner or generator waits for its turn is queued, unless it ended', () => {
+	expect(workflowStep(facts({ session: null, plan: false, queued: true }))).toBe('queued');
+	expect(workflowStep(facts({ approved: true, queued: true }))).toBe('queued');
+	expect(workflowStep(facts({ cancelled: true, queued: true }))).toBe('cancelled');
+});
+
+test('a workflow whose planner never started says so, and not that the planner stopped', () => {
+	expect(workflowStep(facts({ session: null, plan: false, unstarted: true }))).toBe('unstarted');
+	expect(workflowStep(facts({ session: null, plan: false }))).toBe('stopped');
+	// A plan that is there is read, whoever wrote it.
+	expect(workflowStep(facts({ session: null, plan: true, unstarted: true }))).toBe('review');
 });

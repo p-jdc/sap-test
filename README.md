@@ -1472,6 +1472,18 @@ same under each step. Unread tests of a workflow also stay under "Waiting for a 
 and that entry leads to the workflow. Like the workflows, the list is an admin's to see with
 sign-in on.
 
+**The queue.** Only one AI session works at a time, and none beside the healer or a run of
+tests. A workflow started meanwhile, a plan sent back or a generator asked for does not have to
+be tried again: it is kept as "Waiting in the queue" and starts by itself when its turn has come,
+the one that waits longest first. The workflow's page says how many start before it, and "Take it
+out of the queue" puts it back where it stood; cancelling it takes it out too. A workflow taken
+out before its first plan says "The planner has not started", and you start it on its page. The queue is kept
+in the database, so it goes on after the app was restarted, once the workflows are opened. It
+lifts no limit: when the turn comes the planner or the generator starts under its own rules, and
+if it is refused then (the plan was changed meanwhile, the assistant was switched off), the
+workflow says why and waits for you again. What would refuse it in any case is said at once,
+before anything waits.
+
 A workflow adds no rights and lifts no limit: each start of the planner or the generator is a
 session of theirs with its rules (admins only with sign-in on, one AI session at a time, the host limit, the masked
 answers), started through `src/lib/server/workflow.ts`. The record is a row of the app's database

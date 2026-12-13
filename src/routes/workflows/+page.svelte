@@ -72,7 +72,8 @@
 	// The list and the start button, while a planner works: the step of a workflow changes when
 	// it ends.
 	const waiting = $derived(
-		busy || (workflows.current ?? []).some((one) => one.step === 'planning')
+		busy ||
+			(workflows.current ?? []).some((one) => one.step === 'planning' || one.step === 'queued')
 	);
 	$effect(() => {
 		if (!waiting) return;
@@ -110,8 +111,10 @@
 	}
 
 	const DESIGN: Record<WorkflowStep, string> = {
+		queued: 'Information',
 		planning: 'Information',
 		review: 'Critical',
+		unstarted: 'Critical',
 		stopped: 'Negative',
 		approved: 'Critical',
 		writing: 'Information',
@@ -271,11 +274,11 @@
 				design="Emphasized"
 				icon="ai"
 				onclick={start}
-				disabled={!ready || busy || starting || !!problem || undefined}
+				disabled={!ready || starting || !!problem || undefined}
 			>
 				{t().workflows.begin}
 			</ui5-button>
-			{#if busy}<span class="muted">{t().planner.busy(false)}</span>{/if}
+			{#if busy}<span class="muted">{t().workflows.willQueue}</span>{/if}
 		</div>
 	</div>
 </ui5-card>

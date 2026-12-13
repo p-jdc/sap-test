@@ -1,6 +1,7 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { must } from '../../test/must.js';
 import type { PlannerState } from '#lib/shared/types.js';
@@ -18,6 +19,10 @@ const planner = vi.hoisted(() => ({
 	runs: new Map<string, string>(),
 	stopped: [] as string[],
 	refuse: undefined as string | undefined,
+	/** Whether an AI session, the healer or a run is going, which a start waits for. */
+	busy: false,
+	/** Why the planner or the generator cannot start at all (switched off, say). */
+	problem: undefined as string | undefined,
 	/** Runs while the planner starts, after the workflow was checked. */
 	onStart: undefined as (() => unknown) | undefined
 }));
@@ -42,6 +47,9 @@ vi.mock('./planner.js', () => ({
 		planner.sessions.set(id, { status: 'running', kind: 'write', tests: [] });
 		return Promise.resolve({ ok: true, id, flow: input.plan });
 	},
+	sessionsWait: () => planner.busy,
+	plannerProblem: () => planner.problem,
+	generatorProblem: () => planner.problem,
 	planningState: (id: string) => planner.sessions.get(id) ?? null,
 	generatedTests: (id: string) =>
 		(planner.sessions.get(id)?.tests ?? []).map((file) => ({ file, code: 'code', unread: true })),
@@ -77,6 +85,8 @@ beforeEach(async () => {
 	planner.runs.clear();
 	planner.stopped.length = 0;
 	planner.refuse = undefined;
+	planner.busy = false;
+	planner.problem = undefined;
 	planner.onStart = undefined;
 	workflows = await import('./workflow.js');
 });
@@ -569,5 +579,162 @@ describe('the tests of an approved plan', () => {
 		});
 		expect(planner.stopped).toEqual(['write-1']);
 		expect(now(id).tests).toBeUndefined();
+	});
+});
+
+/** A workflow from an address of its own. */
+const address = (n: number) => ({
+	source: 'address' as const,
+	address: `${CART}/${n}`,
+	goal: ''
+});
+
+describe('the queue', () => {
+	test('keeps a workflow that cannot start yet, and starts it when nothing else is going', async () => {
+		planner.busy = true;
+		const id = idOf(await workflows.startWorkflow(address(1), 'Ada'));
+		expect(planner.started).toEqual([]);
+		expect(now(id)).toMatchObject({
+			step: 'queued',
+			queued: { kind: 'plan', by: 'Ada', ahead: 0 }
+		});
+		// Still busy: its turn has not come.
+		await workflows.advanceQueue();
+		expect(planner.started).toEqual([]);
+		planner.busy = false;
+		await workflows.advanceQueue();
+		expect(planner.started).toMatchObject([{ address: `${CART}/1` }]);
+		expect(now(id)).toMatchObject({
+			step: 'planning',
+			rounds: [{ session: 'session-1', by: 'Ada' }]
+		});
+		expect(now(id).queued).toBeUndefined();
+	});
+
+	test('starts the workflows in the order they began to wait, one at a time', async () => {
+		planner.busy = true;
+		const first = idOf(await workflows.startWorkflow(address(1)));
+		await wait(2);
+		const second = idOf(await workflows.startWorkflow(address(2)));
+		expect(now(second).queued?.ahead).toBe(1);
+		planner.busy = false;
+		// The planner that starts is the session the next one waits for.
+		planner.onStart = () => (planner.busy = true);
+		await workflows.advanceQueue();
+		await workflows.advanceQueue();
+		expect(planner.started).toMatchObject([{ address: `${CART}/1` }]);
+		expect(now(first).step).toBe('planning');
+		expect(now(second)).toMatchObject({ step: 'queued', queued: { ahead: 0 } });
+		planner.busy = false;
+		await workflows.advanceQueue();
+		expect(planner.started).toHaveLength(2);
+		expect(now(second).step).toBe('planning');
+	});
+
+	test('does not take a workflow whose planner could never start', async () => {
+		planner.busy = true;
+		planner.problem = 'The planner is off.';
+		expect(errorOf(await workflows.startWorkflow(address(1)))).toBe('The planner is off.');
+		expect(workflows.listWorkflows()).toEqual([]);
+	});
+
+	test('takes a plan that is sent back, with what the person said, and takes no decision meanwhile', async () => {
+		const id = await started();
+		planned('the plan');
+		planner.busy = true;
+		expect(
+			await workflows.planAgain(
+				id,
+				{ note: 'Add the return, Secret-123', hash: 'hash of the plan' },
+				'Ada'
+			)
+		).toEqual({ ok: true, id });
+		expect(planner.started).toHaveLength(1);
+		expect(now(id)).toMatchObject({ step: 'queued', queued: { kind: 'again', ahead: 0 } });
+		expect(errorOf(workflows.approvePlan(id, 'hash of the plan'))).toMatch(
+			/^This workflow waits in the queue/
+		);
+		planner.busy = false;
+		await workflows.advanceQueue();
+		expect(planner.started[1]).toMatchObject({ plan: PLAN, hash: 'hash of the plan' });
+		expect(planner.started[1]?.flow).not.toContain('Secret-123');
+		expect(now(id)).toMatchObject({ step: 'planning', rounds: [{}, { by: 'Ada' }] });
+	});
+
+	test('takes the generator of an approved plan', async () => {
+		const id = await approved();
+		planner.busy = true;
+		expect(await workflows.writeTests(id, 'Ada')).toEqual({ ok: true, id });
+		expect(planner.generating).toEqual([]);
+		expect(now(id)).toMatchObject({ step: 'queued', queued: { kind: 'write' } });
+		planner.busy = false;
+		await workflows.advanceQueue();
+		expect(planner.generating).toEqual([{ address: CART, plan: PLAN, hash: 'hash of the plan' }]);
+		expect(now(id)).toMatchObject({ step: 'writing', tests: { way: 'generator' } });
+	});
+
+	test('says on the workflow why a start did not happen when its turn came', async () => {
+		const id = await approved();
+		planner.busy = true;
+		await workflows.writeTests(id);
+		// The plan is changed while the generator waits.
+		planner.plans.set(PLAN, 'the plan, changed');
+		planner.busy = false;
+		await workflows.advanceQueue();
+		expect(planner.generating).toEqual([]);
+		expect(now(id).step).toBe('approved');
+		expect(now(id).problem).toMatch(/^The plan was changed after it was approved/);
+		// The next start forgets it.
+		planner.plans.set(PLAN, 'the plan');
+		await workflows.writeTests(id);
+		expect(now(id).problem).toBeUndefined();
+	});
+
+	test('keeps a start whose turn was taken by something else', async () => {
+		planner.busy = true;
+		const id = idOf(await workflows.startWorkflow(address(1)));
+		planner.busy = false;
+		// A run started in the moment between: the planner refuses.
+		planner.refuse = 'A run of tests is going.';
+		const taken = workflows.advanceQueue();
+		planner.busy = true;
+		await taken;
+		expect(now(id)).toMatchObject({ step: 'queued' });
+		expect(now(id).problem).toBeUndefined();
+	});
+
+	test('lets a person take a workflow out, or cancel it, before its turn', async () => {
+		const id = await approved();
+		planner.busy = true;
+		await workflows.writeTests(id);
+		expect(workflows.leaveQueue(id)).toEqual({ ok: true, id });
+		expect(now(id).step).toBe('approved');
+		expect(errorOf(workflows.leaveQueue(id))).toBe('This workflow does not wait in the queue.');
+		await workflows.writeTests(id);
+		workflows.cancelWorkflow(id);
+		planner.busy = false;
+		await workflows.advanceQueue();
+		expect(planner.generating).toEqual([]);
+		expect(now(id).step).toBe('cancelled');
+	});
+
+	test('says that the planner has not started when a first start is taken out', async () => {
+		planner.busy = true;
+		const id = idOf(await workflows.startWorkflow(address(1)));
+		expect(workflows.leaveQueue(id)).toEqual({ ok: true, id });
+		expect(now(id).step).toBe('unstarted');
+		planner.busy = false;
+		await workflows.planAgain(id, { note: '' });
+		expect(now(id).step).toBe('planning');
+	});
+
+	test('stops a planner that started for a workflow cancelled in that moment', async () => {
+		planner.busy = true;
+		const id = idOf(await workflows.startWorkflow(address(1)));
+		planner.busy = false;
+		planner.onStart = () => workflows.cancelWorkflow(id);
+		await workflows.advanceQueue();
+		expect(planner.stopped).toEqual(['session-1']);
+		expect(now(id).step).toBe('cancelled');
 	});
 });

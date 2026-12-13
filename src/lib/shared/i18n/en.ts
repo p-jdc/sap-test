@@ -813,8 +813,10 @@ export const en = {
 		stands: 'Where it stands',
 		started: 'Started',
 		step: {
+			queued: 'Waiting in the queue',
 			planning: 'The planner is working',
 			review: 'Waiting for an approval',
+			unstarted: 'The planner has not started',
 			stopped: 'The planner stopped',
 			approved: 'Plan approved: choose how to write the tests',
 			writing: 'The generator is writing the tests',
@@ -831,6 +833,9 @@ export const en = {
 			by ? `Started ${when} by ${by}` : `Started ${when}`,
 		planningNow:
 			'The planner explores the application and writes the plan. This page shows what it does; you can leave it and come back.',
+		unstarted:
+			'The planner has not started for this workflow. Start it, with a hint if you have one, or cancel the workflow.',
+		startFirst: 'Start the planner',
 		stoppedNoPlan:
 			'The planner ended without a plan. Start it again, with a hint if you have one, or cancel the workflow.',
 		stoppedPlan:
@@ -875,10 +880,23 @@ export const en = {
 			'A test failed. On the page of the run you see what was expected, and can let the healer propose a repair.',
 		cancel: 'Cancel the workflow',
 		wasCancelled: 'This workflow was cancelled. Its plan, if there is one, stays where it is.',
+		queuedNow: (generator: boolean, ahead: number): string =>
+			`${generator ? 'The generator' : 'The planner'} starts for this workflow by itself when its turn has come: ${
+				ahead === 0
+					? 'it is the next'
+					: ahead === 1
+						? 'one workflow starts before it'
+						: `${ahead} workflows start before it`
+			}. An AI session, the healer or a run of tests is going, and only one of them works at a time.`,
+		leaveQueue: 'Take it out of the queue',
+		willQueue:
+			'An AI session, the healer or a run of tests is going. A workflow you start now waits in the queue and starts by itself.',
+		notStarted: (why: string) => `Its turn in the queue came, but it did not start: ${why}`,
 		inbox: 'Workflows waiting for you',
 		inboxSubtitle: 'Each of these goes on only after someone has read or decided something.',
 		waits: {
 			plan: 'The plan waits to be read and approved.',
+			unstarted: 'The planner has not started. Start it or cancel the workflow.',
 			stopped:
 				'The planner stopped without a finished plan. Start it again or cancel the workflow.',
 			approveAgain: 'The plan was changed after its approval. Read and approve it again.',
@@ -1711,7 +1729,10 @@ export const en = {
 				'The plan was changed after it was approved. Read it and approve it again before tests are written from it.',
 			notRecording: 'The tests of this workflow are not being recorded.',
 			noTestsToRead: 'This workflow has no tests waiting to be read.',
-			readFirst: 'Tests of this workflow wait to be read. Read or discard them first.'
+			readFirst: 'Tests of this workflow wait to be read. Read or discard them first.',
+			queued:
+				'This workflow waits in the queue. Wait until its turn has come, or take it out of the queue.',
+			notQueued: 'This workflow does not wait in the queue.'
 		},
 		assistant: {
 			describeProcess: 'Describe the business process to plan.',
@@ -1913,6 +1934,7 @@ export const en = {
 			workflowSentBack: (e: { plan: string }) =>
 				`Sent the plan of a workflow back to the planner: ${e.plan}`,
 			workflowCancelled: (e: { id: string }) => `Cancelled a workflow: ${e.id}`,
+			workflowUnqueued: (e: { id: string }) => `Took a workflow out of the queue: ${e.id}`,
 			workflowWrites: (e: { plan: string }) =>
 				`Started the generator on the approved plan of a workflow: ${e.plan}`,
 			workflowRecords: (e: { plan: string }) =>

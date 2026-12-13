@@ -21,7 +21,9 @@
 	// While an AI works for a workflow, its step changes when the session ends: look again, so
 	// that it shows here once it waits.
 	const working = $derived(
-		(workflows.current ?? []).some((one) => one.step === 'planning' || one.step === 'writing')
+		(workflows.current ?? []).some(
+			(one) => one.step === 'planning' || one.step === 'writing' || one.step === 'queued'
+		)
 	);
 	$effect(() => {
 		if (!working) return;

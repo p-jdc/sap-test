@@ -10,6 +10,7 @@ import {
 	approvePlan,
 	cancelWorkflow,
 	finishRecording,
+	leaveQueue,
 	listWorkflows,
 	noteRun,
 	planAgain,
@@ -77,6 +78,15 @@ export const startWorkflowFrom = command(
 		return { id: result.id };
 	}
 );
+
+/** A person takes a workflow out of the queue before its planner or generator has started. */
+export const leaveWorkflowQueue = command(workflowId, async (id) => {
+	requireAdmin();
+	const result = leaveQueue(id);
+	if (!result.ok) error(409, result.error);
+	await recordActivity({ key: 'workflowUnqueued', id });
+	await changed(id);
+});
 
 /** A person has read the plan the page showed them (`hash`) and approves it. */
 export const approveWorkflowPlan = command(

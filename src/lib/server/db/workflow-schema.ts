@@ -1,5 +1,10 @@
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
-import type { TestsWay, WorkflowRound, WorkflowSource } from '#lib/shared/workflow.js';
+import type {
+	TestsWay,
+	WorkflowQueued,
+	WorkflowRound,
+	WorkflowSource
+} from '#lib/shared/workflow.js';
 
 /**
  * The workflows (lib/server/workflow.ts): per test case where it comes from, the plan the planner
@@ -33,6 +38,10 @@ export const appWorkflow = sqliteTable('app_workflow', {
 	/** When the tests were read and run or kept, or recorded. */
 	finishedAt: integer('finished_at', { mode: 'timestamp_ms' }),
 	finishedBy: text('finished_by'),
+	/** A start of the planner or the generator that waits until no AI session or run is going. */
+	queued: text('queued', { mode: 'json' }).$type<WorkflowQueued>(),
+	/** Why that start did not happen when its turn came; gone with the next start. */
+	queueError: text('queue_error'),
 	createdBy: text('created_by'),
 	createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull()
 });

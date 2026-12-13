@@ -14,7 +14,9 @@ const seeded = z.object({
 	hash: z.string(),
 	address: z.string(),
 	/** The generator session that wrote its tests, if the generator did. */
-	write: z.string().optional()
+	write: z.string().optional(),
+	/** Whether its generator waits in the queue for its turn. */
+	queued: z.boolean().optional()
 });
 /** A workflow whose plan is approved, as the e2e tests describe it. */
 export type SeededWorkflow = z.infer<typeof seeded>;
@@ -40,6 +42,7 @@ for (const one of put)
 			createdAt: at,
 			...(one.write
 				? { way: 'generator', writes: [{ at: at.toISOString(), session: one.write }] }
-				: {})
+				: {}),
+			...(one.queued ? { queued: { at: at.toISOString(), kind: 'write' } } : {})
 		})
 		.run();
