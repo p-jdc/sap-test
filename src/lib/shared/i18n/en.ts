@@ -1732,7 +1732,9 @@ export const en = {
 			readFirst: 'Tests of this workflow wait to be read. Read or discard them first.',
 			queued:
 				'This workflow waits in the queue. Wait until its turn has come, or take it out of the queue.',
-			notQueued: 'This workflow does not wait in the queue.'
+			notQueued: 'This workflow does not wait in the queue.',
+			queuedUnsigned:
+				'It was put in the queue while sign-in was off. With sign-in on, an admin starts it again.'
 		},
 		assistant: {
 			describeProcess: 'Describe the business process to plan.',
@@ -1934,6 +1936,8 @@ export const en = {
 			workflowSentBack: (e: { plan: string }) =>
 				`Sent the plan of a workflow back to the planner: ${e.plan}`,
 			workflowCancelled: (e: { id: string }) => `Cancelled a workflow: ${e.id}`,
+			workflowQueued: (e: { id: string }) =>
+				`Put a workflow in the queue, to start when its turn comes: ${e.id}`,
 			workflowUnqueued: (e: { id: string }) => `Took a workflow out of the queue: ${e.id}`,
 			workflowWrites: (e: { plan: string }) =>
 				`Started the generator on the approved plan of a workflow: ${e.plan}`,

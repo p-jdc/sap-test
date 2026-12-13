@@ -1481,8 +1481,9 @@ out before its first plan says "The planner has not started", and you start it o
 in the database, so it goes on after the app was restarted, once the workflows are opened. It
 lifts no limit: when the turn comes the planner or the generator starts under its own rules, and
 if it is refused then (the plan was changed meanwhile, the assistant was switched off), the
-workflow says why and waits for you again. What would refuse it in any case is said at once,
-before anything waits.
+workflow says why and waits for you again. An assistant that is switched off is said at once,
+before anything waits; a start put in the queue while sign-in was off is not made once sign-in
+is on.
 
 A workflow adds no rights and lifts no limit: each start of the planner or the generator is a
 session of theirs with its rules (admins only with sign-in on, one AI session at a time, the host limit, the masked

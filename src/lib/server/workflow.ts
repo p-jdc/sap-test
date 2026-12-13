@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { desc, eq, isNotNull } from 'drizzle-orm';
+import { authMode } from './auth/policy.js';
 import { database } from './db/database.js';
 import { appWorkflow } from './db/schema.js';
 import { runSettings } from './env-file.js';
@@ -231,7 +232,8 @@ export type WorkflowInput = {
 	| { source: 'plan'; plan: string; hash: string }
 );
 
-type Result = { ok: true; id: string } | { ok: false; error: string };
+/** `queued`: the start was not made, it waits in the queue. */
+type Result = { ok: true; id: string; queued?: true } | { ok: false; error: string };
 
 /** What a person typed, as it is kept and shown: with every password of the settings masked. */
 async function masked<T>(value: T): Promise<T> {
@@ -289,7 +291,7 @@ export async function startWorkflow(input: WorkflowInput, by?: string): Promise<
 			.values({ ...values, rounds: [], queued })
 			.run();
 		watchQueue();
-		return { ok: true, id };
+		return { ok: true, id, queued: true };
 	}
 	const started = await startPlanning({
 		...where({ system: input.system, address }),
@@ -370,7 +372,7 @@ export function approvePlan(id: string, hash: string, by?: string): Result {
 	if (plan.hash !== hash) return { ok: false, error: say().notAsRead };
 	database()
 		.update(appWorkflow)
-		.set({ approvedHash: hash, approvedBy: by ?? null, approvedAt: new Date() })
+		.set({ approvedHash: hash, approvedBy: by ?? null, approvedAt: new Date(), queueError: null })
 		.where(eq(appWorkflow.id, id))
 		.run();
 	return { ok: true, id };
@@ -405,7 +407,7 @@ export async function planAgain(
 			...(note ? { note: await masked(note) } : {}),
 			...(plan && input.hash ? { hash: input.hash } : {})
 		});
-		return { ok: true, id };
+		return { ok: true, id, queued: true };
 	}
 	const first = row.source === 'address' ? row.goal || FROM_ADDRESS : row.goal;
 	const started = await startPlanning({
@@ -454,7 +456,7 @@ export function cancelWorkflow(id: string): Result {
 		if (session && planningState(session)?.status === 'running') stopPlanning(session);
 	database()
 		.update(appWorkflow)
-		.set({ cancelledAt: new Date(), queued: null })
+		.set({ cancelledAt: new Date(), queued: null, queueError: null })
 		.where(eq(appWorkflow.id, id))
 		.run();
 	return { ok: true, id };
@@ -482,7 +484,7 @@ export async function writeTests(id: string, by?: string, turn?: WorkflowQueued)
 		const problem = generatorProblem();
 		if (problem) return { ok: false, error: problem };
 		enqueue(id, { at: new Date().toISOString(), kind: 'write', ...(by ? { by } : {}) });
-		return { ok: true, id };
+		return { ok: true, id, queued: true };
 	}
 	const started = await startGenerating({ ...where(row), plan: now.plan, hash: row.approvedHash });
 	if (!started.ok) return started;
@@ -530,6 +532,22 @@ function watchQueue() {
 	watching.unref();
 }
 
+/** The start a workflow waited for, made now. */
+function takeTurn(row: Row, queued: WorkflowQueued): Promise<Result> {
+	// A start nobody signed in for was queued while sign-in was off: with sign-in on, only an
+	// admin starts an AI session, so a person starts it again.
+	if (authMode() !== 'off' && !queued.by)
+		return Promise.resolve({ ok: false, error: say().queuedUnsigned });
+	if (queued.kind === 'plan') return planFirst(row, queued);
+	if (queued.kind === 'write') return writeTests(row.id, queued.by, queued);
+	return planAgain(
+		row.id,
+		{ note: queued.note ?? '', ...(queued.hash ? { hash: queued.hash } : {}) },
+		queued.by,
+		queued
+	);
+}
+
 /**
  * The queue's turn: when no AI session, healer or run is going, the start that waits longest is
  * made, one at a time. A start that is refused for another reason does not wait on: the reason
@@ -548,17 +566,11 @@ export async function advanceQueue(): Promise<void> {
 		}
 		if (sessionsWait()) return;
 		const { queued } = next;
-		const result =
-			queued.kind === 'plan'
-				? await planFirst(next, queued)
-				: queued.kind === 'again'
-					? await planAgain(
-							next.id,
-							{ note: queued.note ?? '', ...(queued.hash ? { hash: queued.hash } : {}) },
-							queued.by,
-							queued
-						)
-					: await writeTests(next.id, queued.by, queued);
+		// A start that threw is not tried again: it would keep every workflow behind it waiting.
+		const result = await takeTurn(next, queued).catch((thrown: unknown): Result => ({
+			ok: false,
+			error: thrown instanceof Error ? thrown.message : String(thrown)
+		}));
 		// Something else started in between: the turn comes again. A workflow that was cancelled
 		// or taken out meanwhile no longer waits.
 		if (result.ok || sessionsWait() || !stillQueued(next.id, queued)) return;
@@ -574,7 +586,7 @@ export function recordTests(id: string): Result {
 	if (typeof found === 'string') return { ok: false, error: found };
 	if (found.now.step !== 'approved') return { ok: false, error: say().notApproved };
 	if (!found.now.approved?.current) return { ok: false, error: say().approveAgain };
-	change(id, { way: 'record', run: null });
+	change(id, { way: 'record', run: null, queueError: null });
 	return { ok: true, id };
 }
 

@@ -1794,7 +1794,9 @@ export const de: Translation<Catalogue> = {
 				'Tests dieses Workflows warten darauf, gelesen zu werden. Lies oder verwirf sie zuerst.',
 			queued:
 				'Dieser Workflow wartet in der Warteschlange. Warte, bis er an der Reihe ist, oder nimm ihn aus der Warteschlange.',
-			notQueued: 'Dieser Workflow wartet nicht in der Warteschlange.'
+			notQueued: 'Dieser Workflow wartet nicht in der Warteschlange.',
+			queuedUnsigned:
+				'Er kam in die Warteschlange, als die Anmeldung aus war. Mit Anmeldung startet ihn ein Admin noch einmal.'
 		},
 		assistant: {
 			describeProcess: 'Beschreibe den Geschäftsprozess, der geplant werden soll.',
@@ -1972,6 +1974,8 @@ export const de: Translation<Catalogue> = {
 			workflowApproved: (e) => `Den Plan eines Workflows freigegeben: ${e.plan}`,
 			workflowSentBack: (e) => `Den Plan eines Workflows an den Planner zurückgeschickt: ${e.plan}`,
 			workflowCancelled: (e) => `Einen Workflow abgebrochen: ${e.id}`,
+			workflowQueued: (e) =>
+				`Einen Workflow in die Warteschlange gestellt; er startet, wenn er an der Reihe ist: ${e.id}`,
 			workflowUnqueued: (e) => `Einen Workflow aus der Warteschlange genommen: ${e.id}`,
 			workflowWrites: (e) =>
 				`Den Generator mit dem freigegebenen Plan eines Workflows gestartet: ${e.plan}`,

@@ -55,7 +55,7 @@
 
 	const on = $derived(planner.current?.on);
 	const problem = $derived(planner.current?.problem);
-	const busy = $derived(!!planner.current?.active);
+	const busy = $derived(!!planner.current?.wait);
 	const somewhere = $derived(system !== NO_SIGN_IN || !!address.trim());
 	const ready = $derived.by(() => {
 		if (source === 'address') return !!address.trim();

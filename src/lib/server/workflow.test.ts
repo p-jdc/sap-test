@@ -19,6 +19,8 @@ const planner = vi.hoisted(() => ({
 	runs: new Map<string, string>(),
 	stopped: [] as string[],
 	refuse: undefined as string | undefined,
+	/** What starting the planner throws. */
+	throws: undefined as string | undefined,
 	/** Whether an AI session, the healer or a run is going, which a start waits for. */
 	busy: false,
 	/** Why the planner or the generator cannot start at all (switched off, say). */
@@ -29,6 +31,7 @@ const planner = vi.hoisted(() => ({
 
 vi.mock('./planner.js', () => ({
 	startPlanning: (input: PlanningInput) => {
+		if (planner.throws) return Promise.reject(new Error(planner.throws));
 		if (planner.refuse) return Promise.resolve({ ok: false, error: planner.refuse });
 		planner.started.push(input);
 		planner.onStart?.();
@@ -85,6 +88,7 @@ beforeEach(async () => {
 	planner.runs.clear();
 	planner.stopped.length = 0;
 	planner.refuse = undefined;
+	planner.throws = undefined;
 	planner.busy = false;
 	planner.problem = undefined;
 	planner.onStart = undefined;
@@ -648,7 +652,7 @@ describe('the queue', () => {
 				{ note: 'Add the return, Secret-123', hash: 'hash of the plan' },
 				'Ada'
 			)
-		).toEqual({ ok: true, id });
+		).toEqual({ ok: true, id, queued: true });
 		expect(planner.started).toHaveLength(1);
 		expect(now(id)).toMatchObject({ step: 'queued', queued: { kind: 'again', ahead: 0 } });
 		expect(errorOf(workflows.approvePlan(id, 'hash of the plan'))).toMatch(
@@ -664,7 +668,11 @@ describe('the queue', () => {
 	test('takes the generator of an approved plan', async () => {
 		const id = await approved();
 		planner.busy = true;
-		expect(await workflows.writeTests(id, 'Ada')).toEqual({ ok: true, id });
+		expect(await workflows.writeTests(id, 'Ada')).toEqual({
+			ok: true,
+			id,
+			queued: true
+		});
 		expect(planner.generating).toEqual([]);
 		expect(now(id)).toMatchObject({ step: 'queued', queued: { kind: 'write' } });
 		planner.busy = false;
@@ -716,6 +724,39 @@ describe('the queue', () => {
 		await workflows.advanceQueue();
 		expect(planner.generating).toEqual([]);
 		expect(now(id).step).toBe('cancelled');
+	});
+
+	test('does not try a start again that threw, and lets the next one have its turn', async () => {
+		planner.busy = true;
+		const first = idOf(await workflows.startWorkflow(address(1)));
+		await wait(5);
+		const second = idOf(await workflows.startWorkflow(address(2)));
+		planner.busy = false;
+		planner.throws = 'The credential store is locked.';
+		await workflows.advanceQueue();
+		expect(now(first).step).toBe('unstarted');
+		expect(now(first).problem).toBe('The credential store is locked.');
+		planner.throws = undefined;
+		await workflows.advanceQueue();
+		expect(now(second).step).toBe('planning');
+		// Cancelling forgets why it did not start.
+		workflows.cancelWorkflow(first);
+		expect(now(first).problem).toBeUndefined();
+	});
+
+	test('does not make a start nobody signed in for once sign-in is on', async () => {
+		planner.busy = true;
+		const id = idOf(await workflows.startWorkflow(address(1)));
+		planner.busy = false;
+		vi.stubEnv('TEST_APP_AUTH', 'passkey');
+		try {
+			await workflows.advanceQueue();
+		} finally {
+			vi.unstubAllEnvs();
+		}
+		expect(planner.started).toEqual([]);
+		expect(now(id).step).toBe('unstarted');
+		expect(now(id).problem).toMatch(/^It was put in the queue while sign-in was off/);
 	});
 
 	test('says that the planner has not started when a first start is taken out', async () => {

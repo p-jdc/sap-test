@@ -10,6 +10,7 @@ import { runGate } from '#lib/server/healer.js';
 import { GENERATED, openReview } from '#lib/server/healer-review.js';
 import {
 	activePlanning,
+	sessionsWait,
 	discardGenerated,
 	generatedTests,
 	generatedToRun,
@@ -53,6 +54,8 @@ export const getPlanner = query(() => {
 		on: plannerOn(),
 		problem: admin ? (plannerProblem() ?? null) : adminsOnly,
 		active: admin ? (activePlanning()?.id ?? null) : null,
+		/** Whether a start would wait: an AI session, the healer or a run of tests is going. */
+		wait: admin && sessionsWait(),
 		sessions: admin ? listPlannings().map((state) => inLanguage(state)) : [],
 		/** The generator, which writes tests from one of the plans. */
 		generator: { on: generatorOn(), problem: admin ? (generatorProblem() ?? null) : adminsOnly },
