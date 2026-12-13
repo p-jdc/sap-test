@@ -203,7 +203,9 @@ test('a delayed telegram goes out late, and is handed back if the connection end
 
 	await expect.poll(() => tanums(ewm)).toEqual([1]);
 	const late = plc.log.find((entry) => entry.note === 'delayed 300 ms (fault rule)');
-	expect((late?.at ?? 0) - sentAt).toBeGreaterThanOrEqual(300);
+	// Late, not to the millisecond: Node counts a timer from the event loop's cached time, which can
+	// trail Date.now() by a millisecond and more under load. Undelayed it would go out at once.
+	expect((late?.at ?? 0) - sentAt).toBeGreaterThanOrEqual(250);
 	plc.channel.close();
 	await expect.poll(() => plc.closedWith()).toBeDefined();
 	expect(plc.closedWith()?.map((telegram) => telegram.fields.tanum)).toEqual(['2']);
