@@ -58,6 +58,18 @@ const priceValidUntil = customerInSalesArea.extend({
 	validTo: isoDate
 });
 
+/**
+ * A sales order in a currency: a customer in one sales area, a material with a sales unit, the
+ * currency (ISO code, as the API names it) and a price condition type that may be entered by hand
+ * on an item in that sales area's pricing procedure.
+ */
+const orderInCurrency = customerInSalesArea.extend({
+	material: required,
+	unit: required,
+	currency: required.regex(/^[A-Z]{3}$/, 'a currency code of ISO 4217, such as JPY'),
+	conditionType: required
+});
+
 const entry = <S extends z.ZodType>(schema: S, description: string) => ({ schema, description });
 
 export const catalog = {
@@ -80,6 +92,14 @@ export const catalog = {
 	'material-price-valid-until': entry(
 		priceValidUntil,
 		'A material whose price for this customer in this sales area (condition type, such as PPR0; condition record in VK11/VK13) is valid up to and including validTo, with no other record of that condition type valid on the day after, so a sales order priced on validTo gets the price and one priced a day later does not. unit: a sales unit of the material.'
+	),
+	'order-currency-no-places': entry(
+		orderInCurrency,
+		'A sales order in a currency without places, such as JPY: a customer in this sales area that may order in it, a material it may order (unit: a sales unit of the material), the currency, and a price condition type the pricing procedure lets a person enter by hand on an item (such as PMP0, or PR00 where it is manual). Pricing must add no other price, discount or surcharge for this customer and material, so the net value is the price entered times the quantity.'
+	),
+	'order-currency-three-places': entry(
+		orderInCurrency,
+		'A sales order in a currency with three places, such as KWD or BHD: a customer in this sales area that may order in it, a material it may order (unit: a sales unit of the material), the currency, and a price condition type the pricing procedure lets a person enter by hand on an item (such as PMP0, or PR00 where it is manual). Pricing must add no other price, discount or surcharge for this customer and material, so the net value is the price entered times the quantity.'
 	),
 	'fiori-draft-app-sales-order': entry(
 		fioriApp,

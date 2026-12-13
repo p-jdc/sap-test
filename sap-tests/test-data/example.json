@@ -31,6 +31,26 @@
 		"conditionType": "PPR0",
 		"validTo": "2030-12-31"
 	},
+	"order-currency-no-places": {
+		"customer": "EXAMPLE-CUST-4",
+		"salesOrganization": "1010",
+		"distributionChannel": "10",
+		"division": "00",
+		"material": "EXAMPLE-MAT-4",
+		"unit": "PC",
+		"currency": "JPY",
+		"conditionType": "PMP0"
+	},
+	"order-currency-three-places": {
+		"customer": "EXAMPLE-CUST-5",
+		"salesOrganization": "1010",
+		"distributionChannel": "10",
+		"division": "00",
+		"material": "EXAMPLE-MAT-5",
+		"unit": "PC",
+		"currency": "KWD",
+		"conditionType": "PMP0"
+	},
 	"fiori-draft-app-sales-order": {
 		"intent": "SalesOrder-exampleDrafts",
 		"parameter": "SalesOrder",

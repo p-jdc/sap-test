@@ -279,6 +279,18 @@ format: to check more, give the test users different formats in SU01. How UI5 wr
 the launchpad hands over is tested on SAP's public demo app
 (`tests/fiori/demokit/user-formats.spec.ts`), which runs without a system.
 
+Currencies with other places than two have a test of their own,
+`tests/webgui/currency-places-sales-order.spec.ts`: a sales order in a currency without places
+(test data `order-currency-no-places`, such as JPY) and one with three (`order-currency-three-places`,
+such as KWD), each with a price entered by hand. The API must return the price as entered and the
+condition value, the item's net value and the order's net value as price × quantity: SAP stores
+amounts with two places inside, and a value moved by them would be a hundred times too small in JPY
+or ten times too large in KWD. The entries must therefore name a customer and material that pricing
+gives no other price, discount or surcharge. VA03
+then shows the net value with the currency's places in the user's format. The test checks that the
+entry's currency has the places its key says, so an entry in EUR fails instead of passing. It has
+not run on an SAP system yet.
+
 ## What the app does
 
 The app speaks plain language by default, so people who do not write tests can run them and read
