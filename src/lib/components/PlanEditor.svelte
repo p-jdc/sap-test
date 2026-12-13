@@ -2,6 +2,7 @@
 	import { errorMessage } from '#lib/client/run-actions.js';
 	import { t } from '#lib/client/view.svelte.js';
 	import { getPlan, savePlan } from '#lib/remote/planner.remote.js';
+	import Markdown from './Markdown.svelte';
 
 	/**
 	 * A plan of sap-tests/specs to read, and to correct right here: "Correct the plan" turns it
@@ -44,12 +45,7 @@
 	<details {open} data-plan-to-read={mark}>
 		<summary class="mono">sap-tests/specs/{name}</summary>
 		{#if draft === null}
-			{#if current.html !== null}
-				<!-- eslint-disable-next-line svelte/no-at-html-tags -- rendered on the server with raw HTML off and addresses checked (server/markdown.ts) -->
-				<div class="plan markdown">{@html current.html}</div>
-			{:else}
-				<pre class="plan">{current.text}</pre>
-			{/if}
+			<div class="plan"><Markdown html={current.html} text={current.text} /></div>
 			<div class="row">
 				<ui5-button design="Transparent" icon="edit" onclick={edit}>
 					{t().planEditor.correct}
@@ -104,77 +100,6 @@
 		font-size: 0.8125rem;
 		max-height: 40rem;
 		overflow: auto;
-	}
-	pre.plan {
-		white-space: pre-wrap;
-		font-family: var(--sapContent_MonospaceFontFamily, monospace);
-	}
-	/* The rendered plan is {@html}: Svelte does not scope its elements, hence :global. */
-	.markdown {
-		font-family: var(--sapFontFamily);
-		line-height: 1.5;
-		overflow-wrap: anywhere;
-	}
-	.markdown :global(:is(h1, h2, h3, h4)) {
-		font-family: var(--sapFontHeaderFamily);
-		margin: 1rem 0 0.5rem;
-		line-height: 1.25;
-	}
-	.markdown :global(h1) {
-		font-size: var(--sapFontHeader3Size);
-		margin-top: 0;
-	}
-	.markdown :global(h2) {
-		font-size: var(--sapFontHeader4Size);
-	}
-	.markdown :global(:is(h3, h4)) {
-		font-size: var(--sapFontHeader5Size);
-	}
-	.markdown :global(:is(p, ul, ol, table, pre, blockquote)) {
-		margin: 0 0 0.75rem;
-	}
-	.markdown :global(:is(ul, ol)) {
-		padding-left: 1.5rem;
-	}
-	.markdown :global(li + li) {
-		margin-top: 0.25rem;
-	}
-	.markdown :global(code) {
-		font-family: var(--sapContent_MonospaceFontFamily, monospace);
-		font-size: 0.75rem;
-		padding: 0.0625rem 0.25rem;
-		border-radius: 0.25rem;
-		background: var(--sapField_ReadOnly_Background);
-	}
-	.markdown :global(pre) {
-		padding: 0.5rem 0.75rem;
-		border-radius: 0.25rem;
-		background: var(--sapField_ReadOnly_Background);
-		white-space: pre-wrap;
-	}
-	.markdown :global(pre code) {
-		padding: 0;
-		background: none;
-	}
-	.markdown :global(table) {
-		border-collapse: collapse;
-	}
-	.markdown :global(:is(th, td)) {
-		border: 1px solid var(--sapList_BorderColor);
-		padding: 0.25rem 0.5rem;
-		text-align: left;
-		vertical-align: top;
-	}
-	.markdown :global(blockquote) {
-		padding-left: 0.75rem;
-		border-left: 0.25rem solid var(--sapGroup_ContentBorderColor);
-		color: var(--sapContent_LabelColor);
-	}
-	.markdown :global(a[href]) {
-		color: var(--sapLinkColor);
-	}
-	.markdown :global(img) {
-		max-width: 100%;
 	}
 	.plan-field {
 		width: 100%;

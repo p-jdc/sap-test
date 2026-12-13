@@ -1,5 +1,6 @@
 <script lang="ts">
 	import GeneratedReview from '#lib/components/GeneratedReview.svelte';
+	import Markdown from '#lib/components/Markdown.svelte';
 	import PlanEditor from '#lib/components/PlanEditor.svelte';
 	import Sentence from '#lib/components/Sentence.svelte';
 	import SettingsLink from '#lib/components/SettingsLink.svelte';
@@ -352,7 +353,9 @@ either way, and the e2e test waits for this before it checks that no "off" messa
 			{/if}
 
 			{#if session.report}
-				<pre class="report">{session.report}</pre>
+				<div class="report">
+					<Markdown html={planning?.current?.reportHtml ?? null} text={session.report} />
+				</div>
 			{/if}
 
 			{#if writing && !working}<GeneratedReview id={session.id} />{/if}
@@ -465,12 +468,10 @@ either way, and the e2e test waits for this before it checks that no "off" messa
 		white-space: pre-wrap;
 	}
 	.report {
-		white-space: pre-wrap;
 		margin: 0;
 		padding: 0.75rem;
 		border: 1px solid var(--sapGroup_ContentBorderColor);
 		border-radius: 0.5rem;
-		font-family: var(--sapFontFamily);
 		font-size: var(--sapFontSize);
 	}
 	.activity {

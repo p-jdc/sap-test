@@ -285,7 +285,7 @@ test('a workflow goes on from its approved plan to tests the generator wrote, wh
 			startedAt: '2026-01-01T00:00:00.000Z',
 			finishedAt: '2026-01-01T00:03:00.000Z',
 			activity: ['Sets up the page', 'Writes the test'],
-			report: 'Wrote one test.',
+			report: 'Wrote **one** test.\n\n- `workflow-e2e.spec.ts`',
 			plan: `sap-tests/specs/${plan}`,
 			kind: 'write',
 			tests: [file]
@@ -326,6 +326,10 @@ test('a workflow goes on from its approved plan to tests the generator wrote, wh
 		const steps = page.locator('ol.steps');
 		await expect(steps).toHaveAttribute('data-step', 'reading');
 		await expect(page.locator('[data-tests="reading"]')).toContainText('Wrote one test.');
+		// The generator's report is shown rendered from its markdown.
+		const report = page.locator('[data-tests="reading"] .report');
+		await expect(report.locator('strong')).toHaveText('one');
+		await expect(report.getByRole('listitem')).toHaveText('workflow-e2e.spec.ts');
 		await expect(page.locator(`[data-test="${file}"]`)).toContainText('expect(1).toBe(1)');
 		// Read and run: the run is the review, and the workflow is done with its result.
 		await page.locator('ui5-button', { hasText: 'I have read it: run' }).click();

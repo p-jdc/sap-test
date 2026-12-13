@@ -2,6 +2,7 @@
 	import { page } from '$app/state';
 	import GeneratedReview from '#lib/components/GeneratedReview.svelte';
 	import HealerPanel from '#lib/components/HealerPanel.svelte';
+	import Markdown from '#lib/components/Markdown.svelte';
 	import PlanEditor from '#lib/components/PlanEditor.svelte';
 	import SettingsLink from '#lib/components/SettingsLink.svelte';
 	import StatusTag from '#lib/components/StatusTag.svelte';
@@ -182,7 +183,12 @@
 	<a href={workflowsHref()}>{t().workflows.all}</a>
 </div>
 
-{#snippet sessionView(state: PlannerState, live: boolean, byGenerator: boolean)}
+{#snippet sessionView(
+	state: PlannerState,
+	reportHtml: string | null,
+	live: boolean,
+	byGenerator: boolean
+)}
 	<div class="row">
 		{#if live}
 			<ui5-busy-indicator active size="S"></ui5-busy-indicator>
@@ -210,7 +216,9 @@
 	{#if state.error}
 		<ui5-message-strip design="Negative" hide-close-button>{state.error}</ui5-message-strip>
 	{/if}
-	{#if state.report}<pre class="report">{state.report}</pre>{/if}
+	{#if state.report}
+		<div class="report"><Markdown html={reportHtml} text={state.report} /></div>
+	{/if}
 	{#if state.activity.length}
 		<details open={live || undefined}>
 			<summary>{t().planner.did(byGenerator, state.activity.length)}</summary>
@@ -274,7 +282,12 @@
 	<ui5-card class="part">
 		<ui5-card-header slot="header" title-text={t().workflows.steps.plan}></ui5-card-header>
 		<div class="card-body">
-			{#if session}{@render sessionView(session, working, false)}{/if}
+			{#if session}{@render sessionView(
+					session,
+					planning?.current?.reportHtml ?? null,
+					working,
+					false
+				)}{/if}
 			{#if sentBack.length > 0}
 				<div>
 					<strong>{t().workflows.sentBack}</strong>
@@ -390,7 +403,12 @@
 								? t().workflows.endedDiscarded
 								: t().workflows.endedNothing}
 						</ui5-message-strip>
-						{#if written}{@render sessionView(written, false, true)}{/if}
+						{#if written}{@render sessionView(
+								written,
+								generating?.current?.reportHtml ?? null,
+								false,
+								true
+							)}{/if}
 					{/if}
 					{#if !workflow.approved?.current}
 						<span class="muted">{t().workflows.changedSince}</span>
@@ -417,12 +435,22 @@
 						</div>
 					{/if}
 				{:else if workflow.step === 'writing'}
-					{#if written}{@render sessionView(written, true, true)}{/if}
+					{#if written}{@render sessionView(
+							written,
+							generating?.current?.reportHtml ?? null,
+							true,
+							true
+						)}{/if}
 				{:else if workflow.step === 'reading' && workflow.tests?.session}
 					<ui5-message-strip design="Information" hide-close-button>
 						{t().workflows.toRead}
 					</ui5-message-strip>
-					{#if written}{@render sessionView(written, false, true)}{/if}
+					{#if written}{@render sessionView(
+							written,
+							generating?.current?.reportHtml ?? null,
+							false,
+							true
+						)}{/if}
 					<GeneratedReview
 						id={workflow.tests.session}
 						run={(read) => runWorkflowTests({ id, read })}
@@ -597,12 +625,10 @@
 		white-space: pre-wrap;
 	}
 	.report {
-		white-space: pre-wrap;
 		margin: 0;
 		padding: 0.75rem;
 		border: 1px solid var(--sapGroup_ContentBorderColor);
 		border-radius: 0.5rem;
-		font-family: var(--sapFontFamily);
 		font-size: var(--sapFontSize);
 	}
 	.activity {

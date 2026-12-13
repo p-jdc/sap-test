@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import Markdown from '#lib/components/Markdown.svelte';
 	import { runHref } from '#lib/client/links.js';
 	import { errorMessage } from '#lib/client/run-actions.js';
 	import { lang, t, view } from '#lib/client/view.svelte.js';
@@ -173,7 +174,7 @@
 			{/if}
 
 			{#if heal.report}
-				<pre class="report">{heal.report}</pre>
+				<div class="report"><Markdown html={heal.reportHtml} text={heal.report} /></div>
 			{/if}
 
 			{#if heal.changes.length}
@@ -295,12 +296,10 @@
 		flex: 1;
 	}
 	.report {
-		white-space: pre-wrap;
 		margin: 0;
 		padding: 0.75rem;
 		border: 1px solid var(--sapGroup_ContentBorderColor);
 		border-radius: 0.5rem;
-		font-family: var(--sapFontFamily);
 		font-size: var(--sapFontSize);
 	}
 	.diff {
