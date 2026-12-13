@@ -95,25 +95,31 @@ describe('test users per role', () => {
 	test('their user and password settings are settings of their system, and the passwords are secrets', () => {
 		const { systems } = readSystems(repoSystems());
 		const sap = systems.find((s) => s.id === 'sap');
-		expect(sap?.users.map((u) => [u.id, u.roles])).toEqual([
-			['sales-1', ['sales']],
-			['sales-2', ['sales']],
-			['no-role', []]
+		expect(sap?.users.map((u) => [u.id, u.roles, u.language])).toEqual([
+			['sales-1', ['sales'], undefined],
+			['sales-2', ['sales'], undefined],
+			['sales-en', ['sales'], 'EN'],
+			['sales-de', ['sales'], 'DE'],
+			['no-role', [], undefined]
 		]);
 		const names = settingNames(systems);
 		// Right after the system's own, so the Settings page shows them in its group.
 		const own = names.indexOf('SAP_PASSWORD');
-		expect(names.slice(own + 1, own + 7)).toEqual([
+		expect(names.slice(own + 1, own + 11)).toEqual([
 			'SAP_SALES_1_USERNAME',
 			'SAP_SALES_1_PASSWORD',
 			'SAP_SALES_2_USERNAME',
 			'SAP_SALES_2_PASSWORD',
+			'SAP_SALES_EN_USERNAME',
+			'SAP_SALES_EN_PASSWORD',
+			'SAP_SALES_DE_USERNAME',
+			'SAP_SALES_DE_PASSWORD',
 			'SAP_NO_ROLE_USERNAME',
 			'SAP_NO_ROLE_PASSWORD'
 		]);
 		// Stored as typed and masked in everything a run records; the user names are not secrets.
 		const secrets = secretSettings(systems);
-		for (const id of ['SALES_1', 'SALES_2', 'NO_ROLE']) {
+		for (const id of ['SALES_1', 'SALES_2', 'SALES_EN', 'SALES_DE', 'NO_ROLE']) {
 			expect(secrets).toContain(`SAP_${id}_PASSWORD`);
 			expect(secrets).not.toContain(`SAP_${id}_USERNAME`);
 		}
@@ -122,6 +128,8 @@ describe('test users per role', () => {
 			'ARIBA_PASS',
 			'SAP_SALES_1_PASSWORD',
 			'SAP_SALES_2_PASSWORD',
+			'SAP_SALES_EN_PASSWORD',
+			'SAP_SALES_DE_PASSWORD',
 			'SAP_NO_ROLE_PASSWORD'
 		]);
 	});

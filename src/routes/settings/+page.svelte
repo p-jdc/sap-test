@@ -30,7 +30,7 @@
 					{
 						name: user.env.user,
 						label: words.system.testUser(user.id),
-						hint: words.system.testUserHint(user.roles)
+						hint: words.system.testUserHint(user.roles, user.language)
 					},
 					{ name: user.env.password, label: words.system.testUserPassword(user.id), secret: true }
 				])

@@ -17,7 +17,7 @@ import { sessionFile } from './session';
 import { forgetBroker } from './sign-in-broker';
 import { signInProject, signInSystem, signInSystems } from './systems';
 import { signInAccounts } from './systems-schema';
-import { withClient } from './target';
+import { withClient, withLanguage } from './target';
 import {
 	UI5_CHART_POINT_ENGINE,
 	UI5_CONTROL_ENGINE,
@@ -146,7 +146,16 @@ function withSapLocatorMethods(page: Page) {
  * time runs in a worker. Undefined outside a test of this plugin (a script of its own, the
  * recorder), which decides for itself.
  */
-let currentTest: { system: string | undefined; rules: LoginRules } | undefined;
+let currentTest:
+	| { system: string | undefined; rules: LoginRules; language: string | undefined }
+	| undefined;
+
+/**
+ * The logon language of each context `userPage` opened, which is that of its user, not of the
+ * test's own page (`currentTest`). Also when it has none, so the test's language is not taken for
+ * it. Per context, so popups and new tabs of such a page follow its user.
+ */
+const contextLanguages = new WeakMap<BrowserContext, string | undefined>();
 
 /** `mode` of Playwright's `trace` option, which is that or an object holding it. */
 const traceMode = (trace: unknown): unknown =>
@@ -178,13 +187,24 @@ function rulesFor(
  * without a host (`/sap/bc/ui2/flp`) too: it is read against the system's address, which is the
  * project's base address.
  */
-function inClient<T extends string | undefined>(url: T, system: string | undefined): T | string {
+function inClient<T extends string | undefined>(
+	url: T,
+	system: string | undefined,
+	language?: string
+): T | string {
 	const found = system ? signInSystems().find((s) => s.id === system) : undefined;
-	return url && found ? withClient(url, found, process.env[found.env.url]) : url;
+	if (!url || !found) return url;
+	const address = process.env[found.env.url];
+	return withLanguage(withClient(url, found, address), language, address);
 }
 
 export function withSapMethods(page: Page): Page {
 	withSapLocatorMethods(page);
+	// The language of the page's user: one of `userPage`, or the test's own (`user`).
+	const language = () => {
+		const context = page.context();
+		return contextLanguages.has(context) ? contextLanguages.get(context) : currentTest?.language;
+	};
 	const methods: SapPageMethods = {
 		getByRoleUI5: (role, properties, options) =>
 			page.locator(getByRoleUI5Selector(role, properties, options)),
@@ -192,7 +212,13 @@ export function withSapMethods(page: Page): Page {
 		locateSID: (sid) => page.locator(locateSIDSelector(sid)),
 		getByRoleSID: (role, options) => page.locator(getByRoleSIDSelector(role, options)),
 		SAPLogin: (username, password, url) =>
-			sapLogin(page, username, password, inClient(url, currentTest?.system), currentTest?.rules),
+			sapLogin(
+				page,
+				username,
+				password,
+				inClient(url, currentTest?.system, language()),
+				currentTest?.rules
+			),
 		waitForUI5: (options) => waitForUI5(page, options),
 		ui5BoundData,
 		ui5ModelProperty,
@@ -201,14 +227,14 @@ export function withSapMethods(page: Page): Page {
 			const system = currentTest?.system;
 			const found = system ? signInSystems().find((s) => s.id === system) : undefined;
 			const address = startUpAddress(process.env[found?.env.url ?? 'SAP_URL']);
-			return readUserFormats(page, inClient(address, system));
+			return readUserFormats(page, inClient(address, system, language()));
 		}
 	};
 	// page.goto as well: a test that opens a path of its system would otherwise land in the
 	// system's default client. Without a client in systems.json the address stays as it is.
 	const goto = page.goto.bind(page);
 	const inSystemClient: Pick<Page, 'goto'> = {
-		goto: (url, options) => goto(inClient(url, currentTest?.system), options)
+		goto: (url, options) => goto(inClient(url, currentTest?.system, language()), options)
 	};
 	return Object.assign(page, methods, inSystemClient);
 }
@@ -349,8 +375,12 @@ export const test = base.extend<
 	allowPasswordInTrace: [false, { option: true }],
 	user: [undefined, { option: true }],
 	sapLoginRules: [
-		async ({ system, trace, allowPasswordInTrace }, use) => {
-			currentTest = { system, rules: rulesFor(system, trace, allowPasswordInTrace) };
+		async ({ system, trace, allowPasswordInTrace, sapUser }, use) => {
+			currentTest = {
+				system,
+				rules: rulesFor(system, trace, allowPasswordInTrace),
+				language: sapUser?.language
+			};
 			await use();
 			currentTest = undefined;
 		},
@@ -424,6 +454,7 @@ export const test = base.extend<
 				storageState: sessionFile(userSessionKey(system!, user.id))
 			});
 			contexts.push({ context, user: user.id });
+			contextLanguages.set(context, user.language);
 			if (agentLimited(testInfo.project.testDir)) await limitHosts(context);
 			const page = await context.newPage();
 			stateNames.set(page, `webgui-state ${user.id}`);

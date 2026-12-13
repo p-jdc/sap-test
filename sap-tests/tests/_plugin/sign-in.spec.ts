@@ -323,6 +323,18 @@ test("signIn sapLogin: the password goes to the system's own host or a named log
 	await expectSignedIn(page);
 });
 
+test('signIn sapLogin as a user with a language: the login page is opened in it', async ({
+	page
+}) => {
+	await standIns(page, 'ias');
+	await page.route(`${IAS}/**`, (route) => route.fulfill(SAP_LOGIN_PAGE));
+	const requests: string[] = [];
+	page.on('request', (request) => requests.push(request.url()));
+	await signIn(page, system({ method: 'sapLogin', loginHosts: ['ias.test'] }), PASSWORD, env, 'DE');
+	await expectSignedIn(page);
+	expect(requests[0]).toBe(`${APP}/start?sap-language=DE`);
+});
+
 test('the recorder signs in on a login host its system names', async ({ page }) => {
 	// record.mjs knows its system by the names of its settings (--env) and signs in with sapLogin.
 	const systems = [

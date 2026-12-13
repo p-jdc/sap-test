@@ -24,7 +24,13 @@ import {
 	startBroker,
 	withoutPasswords
 } from '../../sap-plugin/sign-in-broker';
-import { apiTarget, targetProblem, targetWarning, withClient } from '../../sap-plugin/target';
+import {
+	apiTarget,
+	targetProblem,
+	targetWarning,
+	withClient,
+	withLanguage
+} from '../../sap-plugin/target';
 import { requireEnv } from '../../helpers/env';
 import { signInAccounts } from '../../sap-plugin/systems-schema';
 
@@ -274,6 +280,28 @@ test('target: an address on the system gets its client', () => {
 	expect(withClient('/start', targeted, 'http://localhost:4010/')).toBe('/start');
 	expect(withClient('/start', targeted)).toBe('/start');
 	expect(withClient('/start', open, home)).toBe('/start');
+});
+
+test("target: an address on the system's host gets the user's logon language", () => {
+	const home = 'https://s4-test.example.com/sap/bc/ui2/flp?sap-client=100';
+	expect(withLanguage('https://s4-test.example.com/fiori#Shell-home', 'DE', home)).toBe(
+		'https://s4-test.example.com/fiori?sap-language=DE#Shell-home'
+	);
+	// An address without a host is read against the system's own, and keeps what that has.
+	expect(withLanguage('#Shell-home', 'DE', home)).toBe(
+		'https://s4-test.example.com/sap/bc/ui2/flp?sap-client=100&sap-language=DE#Shell-home'
+	);
+	// One language only: the user's replaces another in the address.
+	expect(withLanguage('/x?sap-language=EN', 'DE', home)).toBe(
+		'https://s4-test.example.com/x?sap-language=DE'
+	);
+	// Not on the system's host (an identity service), without a language, or nothing to read it
+	// against: as it is.
+	expect(withLanguage('https://accounts.example.com/login', 'DE', home)).toBe(
+		'https://accounts.example.com/login'
+	);
+	expect(withLanguage('/x', undefined, home)).toBe('/x');
+	expect(withLanguage('/x', 'DE', undefined)).toBe('/x');
 });
 
 test('target: the API tests call the same system and client as the UI tests', () => {

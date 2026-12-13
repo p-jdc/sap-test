@@ -255,8 +255,16 @@ export interface SignInSystemInfo {
 	method: 'sapLogin' | 'ias' | 'form';
 	/** The settings that hold its address, user and password. */
 	env: { url: SettingName; user: SettingName; password: SettingName };
-	/** Its further test users, each with its roles and the settings of its user name and password. */
-	users: { id: string; roles: string[]; env: { user: SettingName; password: SettingName } }[];
+	/**
+	 * Its further test users, each with its roles, the settings of its user name and password, and
+	 * the language it signs in with, if it has one of its own.
+	 */
+	users: {
+		id: string;
+		roles: string[];
+		env: { user: SettingName; password: SettingName };
+		language?: string;
+	}[];
 	/** The folders a recording for this system can be saved in, each with its recorder. */
 	record: RecordTarget[];
 }

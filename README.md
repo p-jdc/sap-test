@@ -231,7 +231,7 @@ A test picks users by role:
 test.use({ user: { role: 'sales' } });
 
 test('a user without the role is refused', async ({ page, sapUser, userPage }) => {
-  // sapUser: the page's user ({ id, roles, name }).
+  // sapUser: the page's user ({ id, roles, name }, and language when it has one).
   const other = await userPage({ role: 'sales', without: true });
   // other.page: a page of its own, signed in as other.user.
 });
@@ -252,6 +252,23 @@ finds it locked by the first and gets no draft. It opens the app the test data
 deleted. It has not run on an SAP system yet. What drafts look like without a system (the warning
 when leaving with changes, resuming, discarding) is tested on SAP's public demo app
 (`tests/fiori/demokit/product-drafts.spec.ts`).
+
+#### Logon language
+
+A test user can sign in with a language of its own: `"language": "DE"` in its row, SAP's two-letter
+key in capitals. `systems.json` has two such users for the SAP system, `sales-en` (EN) and
+`sales-de` (DE), with settings of their own (`SAP_SALES_EN_USERNAME`, `SAP_SALES_DE_USERNAME` and
+their passwords). Give each its own SAP user, not one of another entry: tests run side by side,
+and a second WebGUI logon of the same SAP user can bring up SAP's multiple-logon popup. The sign-in
+opens the login page with `sap-language`, so the session is in that language as a person's would
+be who chose it there, and every address of the system that such a user's page opens
+(`page.goto`, `page.SAPLogin`, `page.userFormats()`) gets it too. A test asks for the language
+with the role, `test.use({ user: { role: 'sales', language: 'DE' } })` or
+`userPage({ role: 'sales', language: 'EN' })`. A test that names no language never gets one of
+these users, so the users that tests pick by role alone stay in their default language.
+`tests/webgui/logon-language.spec.ts` opens the number of a deleted sales order in VA03 as
+`sales-de` and as `sales-en`: both get an error (type E, read the same way in every language),
+each in its own words, and the two texts differ. It has not run on an SAP system yet.
 
 #### User formats
 

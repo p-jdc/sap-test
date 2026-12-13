@@ -32,6 +32,24 @@
 					}
 				},
 				{
+					"id": "sales-en",
+					"roles": ["sales"],
+					"language": "EN",
+					"env": {
+						"user": "SAP_SALES_EN_USERNAME",
+						"password": "SAP_SALES_EN_PASSWORD"
+					}
+				},
+				{
+					"id": "sales-de",
+					"roles": ["sales"],
+					"language": "DE",
+					"env": {
+						"user": "SAP_SALES_DE_USERNAME",
+						"password": "SAP_SALES_DE_PASSWORD"
+					}
+				},
+				{
 					"id": "no-role",
 					"roles": [],
 					"env": {

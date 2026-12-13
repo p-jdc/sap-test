@@ -99,6 +99,17 @@ test('systems.json: refuses test users that would sign in as someone else or not
 		expect(() => parseSystems(row(users)), JSON.stringify(users)).toThrow(message);
 });
 
+test('systems.json: a test user may sign in with a language of its own', () => {
+	const german = { ...user('sales-de', ['sales']), language: 'DE' };
+	expect(parseSystems(row([german]))[0].users).toEqual([german]);
+	const env = { user: 'SAP_A_USERNAME', password: 'SAP_A_PASSWORD' };
+	for (const language of ['de', 'GER', 'D', 1, ''])
+		expect(
+			() => parseSystems(row([{ id: 'a', roles: [], env, language }])),
+			String(language)
+		).toThrow(/users\[0\]\.language must be a two-letter language key in upper case/);
+});
+
 test('systems.json: test users only on a system with the SAP login, which ends their sessions', () => {
 	const users = [
 		{ id: 'a', roles: [], env: { user: 'SAP_A_USERNAME', password: 'SAP_A_PASSWORD' } }
@@ -155,6 +166,30 @@ test('chooseUser: a signed-in user with the role, or without it', () => {
 			}
 		)
 	).toEqual({ user: system.users[1] });
+});
+
+test('chooseUser: a user with a language only for a test that asks for it', () => {
+	const german = { ...user('sales-de', ['sales']), language: 'DE' };
+	const withGerman = { ...system, users: [...system.users, german] };
+	// Without a language, never the German one, which would show the test other texts.
+	const picked = [0, 1, 2].map((spread) =>
+		chooseUser(withGerman, { role: 'sales' }, { spread, status: signedIn })
+	);
+	expect(picked.map((p) => ('user' in p ? p.user.id : p))).toEqual([
+		'sales-1',
+		'sales-2',
+		'sales-1'
+	]);
+	expect(chooseUser(withGerman, { role: 'sales', language: 'DE' }, { status: signedIn })).toEqual({
+		user: german
+	});
+	expect(chooseUser(withGerman, { role: 'sales', language: 'FR' }, { status: signedIn })).toEqual({
+		fail: expect.stringContaining(
+			'systems.json declares no user of "sap" with the role "sales" and the language FR'
+		)
+	});
+	expect(testUser(german).language).toBe('DE');
+	expect(testUser(system.users[0])).not.toHaveProperty('language');
 });
 
 test('chooseUser: fails without a declared user or a working sign-in, skips one not set up', () => {
