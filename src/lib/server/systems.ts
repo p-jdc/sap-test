@@ -113,6 +113,16 @@ export function readSystems(file: string = SYSTEMS_FILE): {
 }
 
 /**
+ * The values file of the test data catalog a system names as its own (`testData`), as
+ * SAP_TEST_DATA would name one; undefined for a system without one, or no system.
+ */
+export const testDataOfSystem = (
+	id: string | undefined,
+	file: string = SYSTEMS_FILE
+): string | undefined =>
+	id === undefined ? undefined : parsed(file).systems.find((s) => s.id === id)?.testData;
+
+/**
  * For each spec file (relative to tests/), the system its tests start signed in to.
  */
 export function systemsOfFiles(

@@ -941,9 +941,10 @@ export const de: Translation<Catalogue> = {
 			ready: 'Alles ist da.',
 			gaps: 'Tests werden geschrieben, sobald hier alles da ist. Ein Test ohne seine Testdaten wird im Lauf übersprungen, sodass nichts zeigt, ob er funktioniert.',
 			noFile:
-				'Für das SAP-System ist keine Wertedatei gewählt: Setze SAP_TEST_DATA auf ihren Namen (README, „Test data“).',
-			unreadable:
-				'Die Wertedatei, die SAP_TEST_DATA nennt, lässt sich nicht lesen: Sie fehlt oder ist kein JSON.',
+				'Es ist keine Wertedatei gewählt: Nenne sie als testData des Systems in sap-tests/systems.json, oder setze SAP_TEST_DATA für alle Systeme (README, „Test data“).',
+			ownFile: 'Die Wertedatei ist die, die das System dieses Workflows in systems.json nennt.',
+			sharedFile: 'Die Wertedatei ist die, die SAP_TEST_DATA nennt.',
+			unreadable: 'Die Wertedatei lässt sich nicht lesen: Sie fehlt oder ist kein JSON.',
 			invalid:
 				'Die Wertedatei passt nicht zum Katalog: Sie hat einen Schlüssel, den der Katalog nicht kennt, oder einen Eintrag in falscher Form. Ein Lauf scheitert damit.',
 			there: 'Werte sind da',

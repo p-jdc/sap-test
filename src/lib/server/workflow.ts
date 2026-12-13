@@ -18,7 +18,7 @@ import {
 } from './planner.js';
 import { redactor } from './redact.js';
 import { requestLang, withRequestLang } from './request-lang.js';
-import { planTestData } from './test-data.js';
+import { planTestData, testDataChosen } from './test-data.js';
 import { readRunState } from './runs-store.js';
 import type { PlanTestData } from '#lib/shared/test-data.js';
 import type { RunState } from '#lib/shared/types.js';
@@ -319,7 +319,9 @@ export function workflowTestData(id: string): Promise<PlanTestData | null> {
 	const row = find(id);
 	const plan = row && view(row).plan;
 	const text = plan && planToRead(plan)?.text;
-	return text ? planTestData(text) : Promise.resolve(null);
+	return text
+		? planTestData(text, () => testDataChosen(row.system ?? undefined))
+		: Promise.resolve(null);
 }
 
 export type WorkflowInput = {
@@ -604,7 +606,8 @@ export async function writeTests(
 		return { ok: false, error: say().approveAgain };
 	// Tests written without their test data are skipped in the run: nothing would show they work.
 	const text = planToRead(now.plan)?.text;
-	if (text && !(await planTestData(text)).ready) return { ok: false, error: say().testDataMissing };
+	if (text && !(await planTestData(text, () => testDataChosen(row.system ?? undefined))).ready)
+		return { ok: false, error: say().testDataMissing };
 	if (!turn && sessionsWait()) {
 		const problem = generatorProblem();
 		if (problem) return { ok: false, error: problem };

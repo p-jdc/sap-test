@@ -865,9 +865,10 @@ export const en = {
 			ready: 'Everything is there.',
 			gaps: 'Tests are written once everything here is there. A test without its test data is skipped in the run, so nothing would show that it works.',
 			noFile:
-				'No values file is chosen for the SAP system: set SAP_TEST_DATA to its name (README, "Test data").',
-			unreadable:
-				'The values file SAP_TEST_DATA names cannot be read: it is not there, or it is not JSON.',
+				'No values file is chosen: name it as testData of the system in sap-tests/systems.json, or set SAP_TEST_DATA for all systems (README, "Test data").',
+			ownFile: 'The values file is the one the system of this workflow names in systems.json.',
+			sharedFile: 'The values file is the one SAP_TEST_DATA names.',
+			unreadable: 'The values file cannot be read: it is not there, or it is not JSON.',
 			invalid:
 				'The values file does not match the catalog: it has a key the catalog does not know, or an entry of the wrong shape. A run fails with it.',
 			there: 'Values are there',

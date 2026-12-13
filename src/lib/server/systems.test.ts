@@ -8,6 +8,7 @@ import {
 	settingNames,
 	signInPasswords,
 	systemsOfFiles,
+	testDataOfSystem,
 	userSettings
 } from './systems.js';
 import { copySystems } from '../../test/systems.js';
@@ -91,6 +92,13 @@ describe('systemsOfFiles', () => {
 	});
 });
 
+/** The settings of a system, named after it. */
+const env = (name: string) => ({
+	url: `${name}_URL`,
+	user: `${name}_USER`,
+	password: `${name}_PASSWORD`
+});
+
 describe('test users per role', () => {
 	test('their user and password settings are settings of their system, and the passwords are secrets', () => {
 		const { systems } = readSystems(repoSystems());
@@ -153,5 +161,23 @@ describe('test users per role', () => {
 		const { systems } = readSystems(file);
 		expect(systems[0]?.users).toEqual([]);
 		expect(userSettings(systems[0]!)).toEqual([]);
+	});
+
+	test('a system may name its own values file of the test data catalog', () => {
+		const file = join(mkdtempSync(join(tmpdir(), 'systems-')), 'systems.json');
+		const system = { title: 'A system', signIn: { method: 'ias' } };
+		writeFileSync(
+			file,
+			JSON.stringify({
+				systems: [
+					{ ...system, id: 'qas', env: env('QAS'), tests: ['qas'], testData: 'qas-100' },
+					{ ...system, id: 'dev', env: env('DEV'), tests: ['dev'] }
+				]
+			})
+		);
+		expect(testDataOfSystem('qas', file)).toBe('qas-100');
+		expect(testDataOfSystem('dev', file)).toBeUndefined();
+		expect(testDataOfSystem('none', file)).toBeUndefined();
+		expect(testDataOfSystem(undefined, file)).toBeUndefined();
 	});
 });

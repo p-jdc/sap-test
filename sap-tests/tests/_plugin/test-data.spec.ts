@@ -10,7 +10,8 @@ import {
 	lookup,
 	parseTestData,
 	TEST_DATA_DIR,
-	testDataFile
+	testDataFile,
+	testDataSetting
 } from '../../sap-plugin/test-data';
 
 const blocked = {
@@ -128,10 +129,19 @@ test('a test is skipped when no file is chosen or the file lacks the entry', () 
 	});
 });
 
+test("a test reads its system's own file, and the file SAP_TEST_DATA names without one", () => {
+	expect(testDataSetting({ testData: 'qas-100' }, 'other')).toBe('qas-100');
+	expect(testDataSetting({}, 'other')).toBe('other');
+	expect(testDataSetting(undefined, 'other')).toBe('other');
+	expect(testDataSetting(undefined, '')).toBe('');
+});
+
 // oxlint-disable-next-line no-empty-pattern -- Playwright requires the destructuring form
 test('a chosen file that is missing fails instead of skipping', ({}, testInfo) => {
 	const missing = testInfo.outputPath('missing.json');
-	expect(() => currentTestData(missing)).toThrow(/SAP_TEST_DATA=.*missing\.json.*cannot be read/);
+	expect(() => currentTestData(missing)).toThrow(
+		/missing\.json.*missing\.json, which cannot be read/
+	);
 	// '' and not undefined: undefined would read the SAP_TEST_DATA of this machine.
 	expect(currentTestData('')).toEqual({});
 });

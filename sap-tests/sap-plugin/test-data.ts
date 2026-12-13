@@ -1,5 +1,6 @@
 // Reads the values of the test data catalog (test-data/catalog.ts) for the SAP system and client
-// under test, from the file SAP_TEST_DATA names. The `testData` fixture (index.ts) uses it.
+// under test: from the file the system names in systems.json (`testData`), else from the file
+// SAP_TEST_DATA names. The `testData` fixture (index.ts) uses it.
 //
 // A missing entry, or no file chosen at all, skips the test that asks for it: the catalog grows
 // before every system has the data. A file that is chosen but missing or wrong fails the test:
@@ -80,7 +81,7 @@ export function lookup<K extends TestDataKey>(
 ): Lookup<K> {
 	if (!data || !source)
 		return {
-			skip: `test data "${key}" needed: set ${TEST_DATA_SETTING} to the file with the values for this SAP system (README, "Test data")`
+			skip: `test data "${key}" needed: name the file with the values for this SAP system as its testData in systems.json, or set ${TEST_DATA_SETTING} (README, "Test data")`
 		};
 	const value = data[key];
 	if (value === undefined) return { skip: `no test data "${key}" in ${source}` };
@@ -89,7 +90,16 @@ export function lookup<K extends TestDataKey>(
 
 const loaded = new Map<string, TestDataSet>();
 
-/** The values for the current SAP_TEST_DATA, read once per worker. */
+/**
+ * The file setting for a test: its system's own (`testData` in systems.json) before
+ * SAP_TEST_DATA, which is the file of every test that starts without a system.
+ */
+export const testDataSetting = (
+	system: { testData?: string } | undefined,
+	env: string | undefined = process.env[TEST_DATA_SETTING]
+): string | undefined => system?.testData ?? env;
+
+/** The values for a setting (SAP_TEST_DATA when none is given), read once per worker. */
 export function currentTestData(setting = process.env[TEST_DATA_SETTING]): {
 	data?: TestDataSet;
 	source?: string;
@@ -103,7 +113,7 @@ export function currentTestData(setting = process.env[TEST_DATA_SETTING]): {
 			text = readFileSync(file, 'utf8');
 		} catch (error) {
 			throw new Error(
-				`${TEST_DATA_SETTING}=${setting} names ${file}, which cannot be read: ${messageOf(error)}`,
+				`The test data setting "${setting}" (testData in systems.json, or ${TEST_DATA_SETTING}) names ${file}, which cannot be read: ${messageOf(error)}`,
 				{ cause: error }
 			);
 		}
