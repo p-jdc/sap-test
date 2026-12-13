@@ -51,6 +51,17 @@
 		"currency": "KWD",
 		"conditionType": "PMP0"
 	},
+	"order-alternative-unit": {
+		"customer": "EXAMPLE-CUST-6",
+		"salesOrganization": "1010",
+		"distributionChannel": "10",
+		"division": "00",
+		"material": "EXAMPLE-MAT-6",
+		"baseUnit": "PC",
+		"salesUnit": "CS",
+		"numerator": 12,
+		"denominator": 1
+	},
 	"fiori-draft-app-sales-order": {
 		"intent": "SalesOrder-exampleDrafts",
 		"parameter": "SalesOrder",

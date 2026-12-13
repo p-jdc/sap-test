@@ -3,6 +3,7 @@
 // - A new delivery without a number gets the next one. It must have items that refer to sales order items
 //   (ReferenceSDDocument, ReferenceSDDocumentItem) of the sales order mock; material, plant, unit
 //   and, unless given, the quantity come from there, and the order items count as delivered.
+//   The quantity is also given in the material's base unit, converted by its factor (MATERIAL_UNITS).
 //   The items of the deep insert are stored in A_OutbDeliveryItem (SAP's metadata names no
 //   referential constraints, so the mock would keep them inside the delivery). The create answer
 //   therefore holds the header only; read the items with $expand.
@@ -44,6 +45,25 @@ async function nextNumber(base, odataRequest) {
 }
 
 const SALES_ORDERS = 'API_SALES_ORDER_SRV';
+
+/**
+ * Units of measure of the mock's materials, as the material master holds them: each alternative
+ * unit with how many base units (numerator) make how many of it (denominator). The entry
+ * 'order-alternative-unit' of odata/mock/test-data.json has the same values, which the API tests
+ * read against the mock: change both together. A unit not listed counts as the base unit.
+ */
+const MATERIAL_UNITS = {
+	TG11: { baseUnit: 'PC', alternatives: { CS: { numerator: 12, denominator: 1 } } }
+};
+
+/** The base unit of a material and the factor from `unit` into it. */
+function conversion(material, unit) {
+	const units = MATERIAL_UNITS[material];
+	const factor = units?.alternatives[unit];
+	return factor
+		? { baseUnit: units.baseUnit, ...factor }
+		: { baseUnit: unit, numerator: 1, denominator: 1 };
+}
 
 /**
  * A function import parameter. OData V2 sends them in the URL as literals ('80000001'); the mock
@@ -165,6 +185,8 @@ export default {
 				row.ReferenceSDDocumentItem
 			);
 			const quantity = row.ActualDeliveryQuantity || orderItem.RequestedQuantity;
+			const unit = orderItem.OrderQuantityUnit || orderItem.RequestedQuantityUnit;
+			const { baseUnit, numerator, denominator } = conversion(orderItem.Material, unit);
 			await items.addEntry(
 				{
 					...row,
@@ -174,9 +196,13 @@ export default {
 					Material: orderItem.Material,
 					DeliveryDocumentItemText: orderItem.SalesOrderItemText,
 					Plant: orderItem.ProductionPlant,
-					DeliveryQuantityUnit: orderItem.OrderQuantityUnit || orderItem.RequestedQuantityUnit,
+					DeliveryQuantityUnit: unit,
 					ActualDeliveryQuantity: quantity,
 					OriginalDeliveryQuantity: quantity,
+					BaseUnit: baseUnit,
+					DeliveryToBaseQuantityNmrtr: String(numerator),
+					DeliveryToBaseQuantityDnmntr: String(denominator),
+					ActualDeliveredQtyInBaseUnit: String((Number(quantity) * numerator) / denominator),
 					SDProcessStatus: 'A',
 					PickingStatus: 'A',
 					GoodsMovementStatus: 'A',
