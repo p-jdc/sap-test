@@ -1,8 +1,8 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { must } from '../../test/must.js';
 import type { PlannerState } from '#lib/shared/types.js';
 import type { GeneratingInput, PlanningInput } from './planner.js';
@@ -99,6 +99,7 @@ vi.mock('./runs-store.js', () => ({
 	}
 }));
 vi.mock('./env-file.js', () => ({
+	readTestEnv: () => Promise.resolve({}),
 	runSettings: () => Promise.resolve({ env: {}, secrets: ['Secret-123'], logins: [] })
 }));
 
@@ -460,6 +461,79 @@ async function ran(failing: string[]) {
 	planner.failing.set('run-1', failing);
 	return id;
 }
+
+/** The values file of the SAP system under test holds this. */
+function values(content: unknown) {
+	const file = join(mkdtempSync(join(tmpdir(), 'workflow-data-')), 'values.json');
+	writeFileSync(file, JSON.stringify(content));
+	vi.stubEnv('SAP_TEST_DATA', file);
+}
+
+describe('the test data of an approved plan', () => {
+	const NEEDS = 'A blocked customer (`customer-blocked`).';
+	const needing = async () => {
+		const id = await started();
+		planned(NEEDS);
+		workflows.approvePlan(id, `hash of ${NEEDS}`, 'Ada');
+		return id;
+	};
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
+	test('keeps the generator from starting while values are missing', async () => {
+		vi.stubEnv('SAP_TEST_DATA', '');
+		const id = await needing();
+		expect(errorOf(await workflows.writeTests(id))).toMatch(/^The plan needs test data/);
+		expect(planner.generating).toEqual([]);
+		expect(now(id).step).toBe('approved');
+		expect(await workflows.workflowTestData(id)).toMatchObject({
+			file: 'none',
+			ready: false,
+			needs: [{ key: 'customer-blocked', known: true, values: 'unknown' }]
+		});
+	});
+
+	test('lets the generator start once the values are there, and never tells them', async () => {
+		const id = await needing();
+		values({});
+		expect(errorOf(await workflows.writeTests(id))).toMatch(/^The plan needs test data/);
+		values({
+			'customer-blocked': {
+				customer: 'SECRET-CUSTOMER',
+				salesOrganization: '1010',
+				distributionChannel: '10',
+				division: '00'
+			}
+		});
+		const data = await workflows.workflowTestData(id);
+		expect(data).toMatchObject({ file: 'ok', ready: true });
+		expect(JSON.stringify(data)).not.toContain('SECRET-CUSTOMER');
+		expect(await workflows.writeTests(id)).toEqual({ ok: true, id });
+	});
+
+	test('is checked before the start would wait in the queue', async () => {
+		const id = await needing();
+		values({});
+		planner.busy = true;
+		expect(errorOf(await workflows.writeTests(id))).toMatch(/^The plan needs test data/);
+		expect(now(id).step).toBe('approved');
+	});
+
+	test('does not hold up recording, but the generator asked for while recording', async () => {
+		const id = await needing();
+		values({});
+		expect(workflows.recordTests(id)).toEqual({ ok: true, id });
+		expect(now(id).step).toBe('recording');
+		expect(errorOf(await workflows.writeTests(id))).toMatch(/^The plan needs test data/);
+		expect(now(id).step).toBe('recording');
+	});
+
+	test('does not hold up a plan that names no test data', async () => {
+		const id = await approved();
+		expect(await workflows.workflowTestData(id)).toEqual({ file: 'none', needs: [], ready: true });
+	});
+});
 
 describe('the tests of an approved plan', () => {
 	test('are written by the generator from the plan as it was approved', async () => {

@@ -117,7 +117,11 @@ You will:
    - Clear, descriptive title
    - Detailed step-by-step instructions, each with the control from step 2
    - The test data it needs, described by what it is for (a customer who can order, a blocked customer, a material
-     without stock), with the key of `sap-tests/test-data/catalog.ts` where one fits. No customer, material or
+     without stock), with the key of `sap-tests/test-data/catalog.ts` in backticks where one fits. Where the
+     scenario needs master data no key fits, propose one under **Test data** in the overview, on a line of its own:
+     the key in backticks, then `(new):` and what the data must be in SAP so that a person can set it up
+     (`` `customer-delivery-blocked` (new): a customer with a delivery block in this sales area ``). A person adds
+     it to the catalog before tests are written; you cannot. No customer, material or
      document numbers: the plan is committed to a public repository, and the test takes these from the system
      and creates its own documents. Quantities and other values the user types may be given as values.
    - An expected outcome after every step that changes data, and wherever the process shows a result

@@ -860,6 +860,27 @@ export const en = {
 		nextHint:
 			'Tests are written from the approved plan: by the AI generator, whose tests you read before they run, or by you, recording the steps.',
 		write: 'Let the AI write the tests',
+		testData: {
+			title: 'Test data the plan needs',
+			ready: 'Everything is there.',
+			gaps: 'Tests are written once everything here is there. A test without its test data is skipped in the run, so nothing would show that it works.',
+			noFile:
+				'No values file is chosen for the SAP system: set SAP_TEST_DATA to its name (README, "Test data").',
+			unreadable:
+				'The values file SAP_TEST_DATA names cannot be read: it is not there, or it is not JSON.',
+			invalid:
+				'The values file does not match the catalog: it has a key the catalog does not know, or an entry of the wrong shape. A run fails with it.',
+			there: 'Values are there',
+			missing: 'No values',
+			wrong: 'Values do not have the shape the catalog asks for',
+			unknown: 'Values not checked',
+			proposed: 'Not in the catalog',
+			howValues:
+				'Missing values: set the data up in SAP as described and put it into the values file. The app does not show or take the values.',
+			howKey:
+				'A key the plan proposes: add it to sap-tests/test-data/catalog.ts and example.json, or change the plan so that it gets by with a key the catalog has. The app knows the catalog it was built with: build and start it again after a change to the catalog.',
+			again: 'Check again'
+		},
 		record: 'I record them myself',
 		endedDiscarded: 'The tests the generator wrote were discarded. Choose again.',
 		endedNothing: 'The generator ended without a test. Choose again.',
@@ -1758,6 +1779,8 @@ export const en = {
 				'The person who put it in the queue is no longer an admin of the app. An admin starts it again.',
 			queuedUnsigned:
 				'It was put in the queue while sign-in was off. With sign-in on, an admin starts it again.',
+			testDataMissing:
+				'The plan needs test data that is not there yet. The workflow lists what is missing.',
 			queuedBefore:
 				'It was put in the queue by an earlier version of the app, which did not keep who asked. An admin starts it again.'
 		},

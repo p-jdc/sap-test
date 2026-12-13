@@ -936,6 +936,27 @@ export const de: Translation<Catalogue> = {
 		nextHint:
 			'Aus dem freigegebenen Plan werden Tests geschrieben: vom KI-Generator, dessen Tests du liest, bevor sie laufen, oder von dir, indem du die Schritte aufzeichnest.',
 		write: 'Die Tests von der KI schreiben lassen',
+		testData: {
+			title: 'Testdaten, die der Plan braucht',
+			ready: 'Alles ist da.',
+			gaps: 'Tests werden geschrieben, sobald hier alles da ist. Ein Test ohne seine Testdaten wird im Lauf übersprungen, sodass nichts zeigt, ob er funktioniert.',
+			noFile:
+				'Für das SAP-System ist keine Wertedatei gewählt: Setze SAP_TEST_DATA auf ihren Namen (README, „Test data“).',
+			unreadable:
+				'Die Wertedatei, die SAP_TEST_DATA nennt, lässt sich nicht lesen: Sie fehlt oder ist kein JSON.',
+			invalid:
+				'Die Wertedatei passt nicht zum Katalog: Sie hat einen Schlüssel, den der Katalog nicht kennt, oder einen Eintrag in falscher Form. Ein Lauf scheitert damit.',
+			there: 'Werte sind da',
+			missing: 'Keine Werte',
+			wrong: 'Werte haben nicht die Form, die der Katalog verlangt',
+			unknown: 'Werte nicht geprüft',
+			proposed: 'Nicht im Katalog',
+			howValues:
+				'Fehlende Werte: Richte die Daten in SAP wie beschrieben ein und trage sie in die Wertedatei ein. Die App zeigt die Werte nicht und nimmt sie nicht entgegen.',
+			howKey:
+				'Ein Schlüssel, den der Plan vorschlägt: Nimm ihn in sap-tests/test-data/catalog.ts und example.json auf, oder ändere den Plan so, dass er mit einem Schlüssel des Katalogs auskommt. Die App kennt den Katalog, mit dem sie gebaut wurde: Baue und starte sie nach einer Änderung am Katalog neu.',
+			again: 'Noch einmal prüfen'
+		},
 		record: 'Ich zeichne sie selbst auf',
 		endedDiscarded: 'Die Tests des Generators wurden verworfen. Wähle noch einmal.',
 		endedNothing: 'Der Generator hat ohne Test aufgehört. Wähle noch einmal.',
@@ -1822,6 +1843,8 @@ export const de: Translation<Catalogue> = {
 				'Die Person, die ihn in die Warteschlange gestellt hat, ist kein Admin der App mehr. Ein Admin startet ihn noch einmal.',
 			queuedUnsigned:
 				'Er kam in die Warteschlange, als die Anmeldung aus war. Mit Anmeldung startet ihn ein Admin noch einmal.',
+			testDataMissing:
+				'Der Plan braucht Testdaten, die noch fehlen. Der Workflow zeigt, was fehlt.',
 			queuedBefore:
 				'Er kam mit einer früheren Version der App in die Warteschlange, die nicht festhielt, wer gefragt hat. Ein Admin startet ihn noch einmal.'
 		},

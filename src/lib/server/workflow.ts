@@ -18,7 +18,9 @@ import {
 } from './planner.js';
 import { redactor } from './redact.js';
 import { requestLang, withRequestLang } from './request-lang.js';
+import { planTestData } from './test-data.js';
 import { readRunState } from './runs-store.js';
+import type { PlanTestData } from '#lib/shared/test-data.js';
 import type { RunState } from '#lib/shared/types.js';
 import { texts } from '#lib/shared/i18n/catalogue.js';
 import {
@@ -312,6 +314,14 @@ export function workflow(id: string): Workflow | undefined {
 	return row && view(row);
 }
 
+/** The test data the workflow's plan needs and what of it is there; null without a plan. */
+export function workflowTestData(id: string): Promise<PlanTestData | null> {
+	const row = find(id);
+	const plan = row && view(row).plan;
+	const text = plan && planToRead(plan)?.text;
+	return text ? planTestData(text) : Promise.resolve(null);
+}
+
 export type WorkflowInput = {
 	/** Where the application is, as for the planner: a system to sign in to, an address, or both. */
 	system?: string;
@@ -592,6 +602,9 @@ export async function writeTests(
 		return { ok: false, error: say().notApproved };
 	if (!now.plan || !row.approvedHash || !now.approved?.current)
 		return { ok: false, error: say().approveAgain };
+	// Tests written without their test data are skipped in the run: nothing would show they work.
+	const text = planToRead(now.plan)?.text;
+	if (text && !(await planTestData(text)).ready) return { ok: false, error: say().testDataMissing };
 	if (!turn && sessionsWait()) {
 		const problem = generatorProblem();
 		if (problem) return { ok: false, error: problem };

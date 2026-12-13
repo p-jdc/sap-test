@@ -19,6 +19,7 @@
 		finishWorkflowAsItIs,
 		finishWorkflowRecording,
 		getWorkflow,
+		getWorkflowTestData,
 		leaveWorkflowQueue,
 		recordWorkflowTests,
 		runWorkflowRepair,
@@ -72,6 +73,21 @@
 	const noPlan = $derived(!workflow?.plan || toRead?.current === null);
 	let readHash = $state<string | null>(null);
 	const readPlan = $derived(readHash !== null && readHash === plan?.hash);
+
+	// Between the approval and the tests: the test data the plan names, and what of it is there.
+	// While the person records, the generator can still be asked: the same holds there.
+	const choosing = $derived(
+		(workflow?.step === 'approved' || workflow?.step === 'recording') &&
+			workflow.approved?.current === true
+	);
+	const data = $derived(choosing ? getWorkflowTestData(id) : null);
+	const testData = $derived(data?.current ?? null);
+	const DATA_DESIGN = {
+		there: 'Positive',
+		missing: 'Negative',
+		wrong: 'Negative',
+		unknown: 'Critical'
+	} as const;
 
 	let note = $state('');
 	let error = $state<string | null>(null);
@@ -143,7 +159,8 @@
 			readHash = null;
 		} catch (e) {
 			error = errorMessage(e);
-			await Promise.all([found.refresh(), toRead?.refresh()]);
+			// A refusal may be about test data that has changed since the page read it.
+			await Promise.all([found.refresh(), toRead?.refresh(), data?.refresh()]);
 		} finally {
 			acting = false;
 		}
@@ -185,6 +202,52 @@
 	<span class="spacer"></span>
 	<a href={workflowsHref()}>{t().workflows.all}</a>
 </div>
+
+{#snippet testDataBlock()}
+	{#if testData && testData.needs.length > 0}
+		<div class="test-data" data-ready={testData.ready}>
+			<ui5-title level="H5" size="H5">{t().workflows.testData.title}</ui5-title>
+			<ul>
+				{#each testData.needs as need (need.key)}
+					<li>
+						<code>{need.key}</code>
+						{#if need.known}
+							<ui5-tag design={DATA_DESIGN[need.values]}>
+								{t().workflows.testData[need.values]}
+							</ui5-tag>
+						{:else}
+							<ui5-tag design="Negative">{t().workflows.testData.proposed}</ui5-tag>
+						{/if}
+						{#if need.description}<span class="muted">{need.description}</span>{/if}
+					</li>
+				{/each}
+			</ul>
+			{#if testData.ready}
+				<ui5-message-strip design="Positive" hide-close-button>
+					{t().workflows.testData.ready}
+				</ui5-message-strip>
+			{:else}
+				<ui5-message-strip design="Critical" hide-close-button>
+					{t().workflows.testData.gaps}
+					{#if testData.file === 'none'}{t().workflows.testData.noFile}{/if}
+					{#if testData.file === 'unreadable'}{t().workflows.testData.unreadable}{/if}
+					{#if testData.file === 'invalid'}{t().workflows.testData.invalid}{/if}
+					{#if testData.needs.some((need) => need.known && need.values !== 'there')}
+						{t().workflows.testData.howValues}
+					{/if}
+					{#if testData.needs.some((need) => !need.known)}
+						{t().workflows.testData.howKey}
+					{/if}
+				</ui5-message-strip>
+			{/if}
+			<div class="row">
+				<ui5-button disabled={acting || undefined} onclick={() => data?.refresh()}>
+					{t().workflows.testData.again}
+				</ui5-button>
+			</div>
+		</div>
+	{/if}
+{/snippet}
 
 {#snippet sessionView(
 	state: PlannerState,
@@ -416,6 +479,7 @@
 					{#if !workflow.approved?.current}
 						<span class="muted">{t().workflows.changedSince}</span>
 					{:else}
+						{@render testDataBlock()}
 						<span>{t().workflows.nextHint}</span>
 						{#if generator?.problem}
 							<ui5-message-strip design="Critical" hide-close-button>
@@ -427,7 +491,7 @@
 							<ui5-button
 								design="Emphasized"
 								icon="ai"
-								disabled={acting || !!generator?.problem || undefined}
+								disabled={acting || !!generator?.problem || testData?.ready === false || undefined}
 								onclick={write}
 							>
 								{t().workflows.write}
@@ -464,6 +528,7 @@
 					<div class="row links">
 						<a href={recorderHref()}>{t().workflows.openRecorder}</a>
 					</div>
+					{@render testDataBlock()}
 					<div class="row">
 						<ui5-button
 							design="Emphasized"
@@ -475,7 +540,7 @@
 						</ui5-button>
 						<ui5-button
 							icon="ai"
-							disabled={acting || !!generator?.problem || undefined}
+							disabled={acting || !!generator?.problem || testData?.ready === false || undefined}
 							onclick={write}
 						>
 							{t().workflows.writeInstead}
@@ -590,6 +655,25 @@
 {/if}
 
 <style>
+	.test-data {
+		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
+	}
+	.test-data ul {
+		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	.test-data li {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: 0.25rem 0.5rem;
+	}
 	.steps {
 		display: flex;
 		flex-wrap: wrap;
