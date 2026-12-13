@@ -149,6 +149,11 @@ describe('markdownHtml', () => {
 		expect(html('<b>bold</b>')).toBe('<p>&lt;b&gt;bold&lt;/b&gt;</p>\n');
 	});
 
+	test('an address in angle brackets stays text; a bare one becomes a link', () => {
+		expect(html('<https://e.ch>')).toBe('<p>&lt;https://e.ch&gt;</p>\n');
+		expect(html('see https://e.ch')).toContain('<a href="https://e.ch"');
+	});
+
 	test('is null where Bun is not there', () => {
 		expect(markdownHtml('# x', null)).toBeNull();
 	});

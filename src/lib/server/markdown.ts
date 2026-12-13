@@ -25,6 +25,11 @@ function bunMarkdown(): Render | null {
 	return typeof markdown.html === 'function' ? (markdown.html as Render) : null;
 }
 
+/**
+ * Without raw HTML spans Bun also leaves angle-bracket autolinks (`<https://…>`) as text, brackets
+ * and all. That is accepted: bare addresses (`https://…`, `www.…`, e-mail) still become links, and
+ * rewriting `<…>` in the text before rendering would also change it inside code.
+ */
 const OPTIONS: Options = { noHtmlBlocks: true, noHtmlSpans: true, autolinks: true };
 
 /** What a relative address is read against: only to tell it from one that leaves the app. */
