@@ -17,7 +17,7 @@ import {
 	stopPlanning
 } from './planner.js';
 import { redactor } from './redact.js';
-import { requestLang } from './request-lang.js';
+import { requestLang, withRequestLang } from './request-lang.js';
 import { readRunState } from './runs-store.js';
 import type { RunState } from '#lib/shared/types.js';
 import { texts } from '#lib/shared/i18n/catalogue.js';
@@ -655,6 +655,8 @@ async function takeTurn(row: Row, queued: WorkflowQueued): Promise<Result> {
 	// admin starts an AI session, so a person starts it again. The same holds for a person who
 	// is no admin any more, or cannot sign in any more.
 	if (authMode() !== 'off' && !queued.by) return { ok: false, error: say().queuedUnsigned };
+	// Queued by a version of the app that did not keep who the person was: nothing to check.
+	if (authMode() !== 'off' && !queued.userId) return { ok: false, error: say().queuedBefore };
 	if (!(await adminStill(queued.userId))) return { ok: false, error: say().queuedNoAdmin };
 	const result = await (queued.kind === 'plan'
 		? planFirst(row, queued)
@@ -680,8 +682,16 @@ async function takeTurn(row: Row, queued: WorkflowQueued): Promise<Result> {
  * made, one at a time. A start that is refused for another reason does not wait on: the reason
  * is kept on the workflow for the person to read. Only the session's own limits decide whether
  * it starts; the queue lifts none.
+ *
+ * Its reasons are worded in English and said in the reader's language later (reworded). The
+ * timer that calls this keeps the language of the request it was started in, so English is set
+ * here.
  */
-export async function advanceQueue(): Promise<void> {
+export function advanceQueue(): Promise<void> {
+	return withRequestLang('en', advance);
+}
+
+async function advance(): Promise<void> {
 	if (advancing) return;
 	advancing = true;
 	try {

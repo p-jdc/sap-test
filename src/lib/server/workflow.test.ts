@@ -925,6 +925,35 @@ describe('the queue', () => {
 		}
 	});
 
+	test('does not make a start that an earlier version queued without the person', async () => {
+		vi.stubEnv('TEST_APP_AUTH', 'passkey');
+		try {
+			planner.busy = true;
+			const id = idOf(await workflows.startWorkflow(address(1), 'Ada'));
+			planner.busy = false;
+			await workflows.advanceQueue();
+			expect(planner.started).toEqual([]);
+			expect(now(id).problem).toMatch(/by an earlier version of the app/);
+		} finally {
+			vi.unstubAllEnvs();
+		}
+	});
+
+	test('keeps the reason in English when the queue was started by a German request', async () => {
+		const { withRequestLang } = await import('./request-lang.js');
+		planner.busy = true;
+		const id = idOf(await workflows.startWorkflow(address(1)));
+		planner.busy = false;
+		vi.stubEnv('TEST_APP_AUTH', 'passkey');
+		try {
+			await withRequestLang('de', () => workflows.advanceQueue());
+		} finally {
+			vi.unstubAllEnvs();
+		}
+		expect(now(id).problem).toMatch(/^It was put in the queue while sign-in was off/);
+		expect(withRequestLang('de', () => now(id).problem)).toMatch(/^Er kam in die Warteschlange/);
+	});
+
 	test('says why a start did not happen in the language of the person reading it', async () => {
 		const id = await approved();
 		planner.busy = true;

@@ -1757,7 +1757,9 @@ export const en = {
 			queuedNoAdmin:
 				'The person who put it in the queue is no longer an admin of the app. An admin starts it again.',
 			queuedUnsigned:
-				'It was put in the queue while sign-in was off. With sign-in on, an admin starts it again.'
+				'It was put in the queue while sign-in was off. With sign-in on, an admin starts it again.',
+			queuedBefore:
+				'It was put in the queue by an earlier version of the app, which did not keep who asked. An admin starts it again.'
 		},
 		assistant: {
 			describeProcess: 'Describe the business process to plan.',

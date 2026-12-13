@@ -5,7 +5,7 @@ import { authMode } from './policy.js';
 // workflows' queue. Nobody is asking then, so who it was is kept with the work and checked here.
 
 /** Whether this person is still an admin who can sign in; anyone is with sign-in off. */
-export async function adminStill(userId: string | undefined): Promise<boolean> {
+export async function adminStill(userId?: string): Promise<boolean> {
 	if (authMode() === 'off') return true;
 	if (!userId) return false;
 	const { signIn } = await import('./auth.js');

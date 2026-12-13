@@ -1821,7 +1821,9 @@ export const de: Translation<Catalogue> = {
 			queuedNoAdmin:
 				'Die Person, die ihn in die Warteschlange gestellt hat, ist kein Admin der App mehr. Ein Admin startet ihn noch einmal.',
 			queuedUnsigned:
-				'Er kam in die Warteschlange, als die Anmeldung aus war. Mit Anmeldung startet ihn ein Admin noch einmal.'
+				'Er kam in die Warteschlange, als die Anmeldung aus war. Mit Anmeldung startet ihn ein Admin noch einmal.',
+			queuedBefore:
+				'Er kam mit einer früheren Version der App in die Warteschlange, die nicht festhielt, wer gefragt hat. Ein Admin startet ihn noch einmal.'
 		},
 		assistant: {
 			describeProcess: 'Beschreibe den Geschäftsprozess, der geplant werden soll.',
