@@ -64,13 +64,18 @@ export const getPlanner = query(() => {
 	};
 });
 
-/** What the planner did or is doing in one session, with the plan it saved. Admins only. */
+/**
+ * What the planner did or is doing in one session, with the plan it saved. Admins only. Its
+ * closing report comes as text and rendered from its markdown (`reportHtml`, null where it cannot
+ * be rendered: the page shows the text).
+ */
 export const getPlanning = query(sessionId, (id) => {
 	if (!isAdmin()) return null;
 	const state = planningState(id);
 	return (
 		state && {
 			state: inLanguage(state),
+			reportHtml: state.report === undefined ? null : markdownHtml(state.report),
 			plan: planText(id),
 			tests: generatedTests(id),
 			asked: askedOf(id)

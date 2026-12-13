@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { currentUser, isAdmin, recordActivity, requireAdmin } from '#lib/server/auth/access.js';
 import { requestLang } from '#lib/server/request-lang.js';
 import { texts } from '#lib/shared/i18n/catalogue.js';
+import { markdownHtml } from '#lib/server/markdown.js';
 import { sessionInLanguage } from '#lib/shared/session-line.js';
 import {
 	activeHealing,
@@ -41,13 +42,19 @@ export const getHealer = query(() => ({
 
 /**
  * What the healer did or is doing for one test of a run: its steps, its report and its changes,
- * which quote the application's screens. Admins only, with sign-in on; a member gets none.
+ * which quote the application's screens. Admins only, with sign-in on; a member gets none. The
+ * report also comes rendered from its markdown (`reportHtml`, null where it cannot be rendered).
  */
 export const getHealing = query(target, ({ id, testId }) => {
 	if (!isAdmin()) return null;
 	const state = healingState(id, testId);
 	// Its activity and its error in the language of the person asking.
-	return state && sessionInLanguage(state, 'healer', requestLang());
+	return (
+		state && {
+			...sessionInLanguage(state, 'healer', requestLang()),
+			reportHtml: state.report === undefined ? null : markdownHtml(state.report)
+		}
+	);
 });
 
 /**
