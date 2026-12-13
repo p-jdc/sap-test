@@ -462,7 +462,7 @@
 		color: var(--sapContent_LabelColor);
 	}
 	.mono {
-		font-family: var(--sapFontFamilyMono, monospace);
+		font-family: var(--sapContent_MonospaceFontFamily, monospace);
 	}
 	ul {
 		margin: 0.25rem 0 0;
