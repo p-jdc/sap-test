@@ -124,6 +124,9 @@ test('a sales order in an alternative unit keeps it, and the delivery converts i
 		expect(item.deliveryQuantityUnit, 'the delivery keeps the sales unit').toBe(salesUnit);
 		expect(item.actualDeliveryQuantity?.toFixed()).toBe(String(QUANTITY));
 		expect(item.baseUnit).toBe(baseUnit);
+		// Both given: without them the comparison below would compare nothing with nothing.
+		expect(item.deliveryToBaseQuantityNmrtr, 'the numerator of the delivery').toBeTruthy();
+		expect(item.deliveryToBaseQuantityDnmntr, 'the denominator of the delivery').toBeTruthy();
 		// The same factor, also if SAP stores it with other numbers (24/2 for 12/1).
 		const stockFactor = `${item.deliveryToBaseQuantityNmrtr?.toFixed()} ${baseUnit} = ${item.deliveryToBaseQuantityDnmntr?.toFixed()} ${salesUnit}`;
 		expect(
