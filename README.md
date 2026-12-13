@@ -1452,13 +1452,25 @@ and who approved which text. Nothing in it goes on without a person.
      be read, as on the generator's own page: each test's steps as sentences, its code with
      "Technical details", and "I have read them: run", "keep without running", "Ask for a review"
      or "Discard". Until then they run nowhere in the app. The run you start is noted on the
-     workflow, which shows how it ended; a failed test links to the run, where the healer can
-     propose a repair. Discarded tests, or a generator that wrote none, bring back the choice.
+     workflow, which shows how it ended. Discarded tests, or a generator that wrote none, bring
+     back the choice.
    - **I record them myself** leaves the tests to you: the page links to the recorder, and "The
      tests are recorded: finish" ends the workflow. Until then you can still hand them to the
      generator.
 
-   The workflow is done when the tests were read and run or kept, or recorded. While the
+   **Tests that fail in that run** keep the workflow open: it stands at "Tests failed: repair
+   them" and lists them. For each, the healer's panel is on the workflow's page, as on the page of
+   the run: "Diagnose with healer" starts it under its own rules, and its repair waits there to be
+   read. Running the repair from the workflow is the review, as everywhere, and the workflow
+   notes that run: a test that passes in it is repaired, one that fails again can be looked at
+   again, in the run it failed in. When no test fails any more the workflow is done. A test that
+   fails because the application is wrong needs no repair: "Finish as it is" ends the workflow
+   with the tests as they are, and it says who did. Such a workflow is not cancelled, and its
+   plan is not sent back. A workflow that was done with a failed run before this step existed
+   waits for a repair too, as long as the app keeps that run.
+
+   The workflow is done when the tests were read and run or kept, or recorded, and none of them
+   still fails in that run unless a person finished it so. While the
    generator writes, the plan can be neither approved again nor sent back; sending the plan back
    before that asks for the choice again once it is approved. Where the generator cannot run what
    it wrote (a session that signs in to a system has no run boundary, see "The generator in the
@@ -1467,7 +1479,8 @@ and who approved which text. Nothing in it goes on without a person.
 **What waits for you.** Home lists the workflows that go on only after a person has read or
 decided something, each with what it waits for: a plan to read and approve, a planner that
 stopped without a plan, a plan changed after its approval, the choice of how the tests are
-written, tests of the generator to read, or a recording to finish. The workflows list says the
+written, tests of the generator to read, tests that failed in their run, or a recording to
+finish. The workflows list says the
 same under each step. Unread tests of a workflow also stay under "Waiting for a review" on Home,
 and that entry leads to the workflow. Like the workflows, the list is an admin's to see with
 sign-in on.

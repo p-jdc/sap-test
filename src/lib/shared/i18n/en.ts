@@ -822,6 +822,7 @@ export const en = {
 			writing: 'The generator is writing the tests',
 			reading: 'Tests wait to be read',
 			recording: 'You record the tests',
+			repair: 'Tests failed: repair them',
 			done: 'Done',
 			cancelled: 'Cancelled'
 		},
@@ -876,6 +877,18 @@ export const en = {
 		doneKept: 'The tests were read and kept without a run.',
 		doneRecorded: 'The tests were recorded.',
 		theRun: 'The run of the tests',
+		repairNow:
+			'The tests were read and run, and the run failed. Let the healer look at a failed test: it says what is wrong and may propose a repair, which you read and run here. A test that fails because the application is wrong needs no repair: finish the workflow as it is.',
+		failedTests: 'The tests that failed',
+		repairRun: 'The run of the repair',
+		repairPassed: 'Repaired: the test passed.',
+		repairRunning: 'The repaired test is running.',
+		finishAsItIs: 'Finish as it is',
+		allRepaired: 'The tests that failed in it were repaired and passed.',
+		closedBy: (when: string, by?: string): string =>
+			by
+				? `Finished ${when} by ${by} with tests that still fail.`
+				: `Finished ${when} with tests that still fail.`,
 		runFailed:
 			'A test failed. On the page of the run you see what was expected, and can let the healer propose a repair.',
 		cancel: 'Cancel the workflow',
@@ -902,7 +915,8 @@ export const en = {
 			approveAgain: 'The plan was changed after its approval. Read and approve it again.',
 			choose: 'The plan is approved. Choose how its tests are written.',
 			read: 'The AI wrote tests. They wait to be read.',
-			record: 'The tests are being recorded. Finish the workflow when they are there.'
+			record: 'The tests are being recorded. Finish the workflow when they are there.',
+			repair: 'Tests failed. Let the healer look at them, or finish the workflow as it is.'
 		},
 		sentBack: 'Sent back to the planner',
 		round: (when: string, by?: string): string => (by ? `${when}, ${by}` : when)
@@ -1724,6 +1738,9 @@ export const en = {
 			writing:
 				'The generator is writing the tests of this workflow. Wait until it has finished, or stop it.',
 			done: 'This workflow is done.',
+			repairFirst:
+				'The tests of this workflow ran and failed. Repair them on its page, or finish it as it is.',
+			noRepair: 'This test of the workflow does not wait for a repair.',
 			notApproved: 'The plan of this workflow is not approved, or its tests are already under way.',
 			approveAgain:
 				'The plan was changed after it was approved. Read it and approve it again before tests are written from it.',
@@ -1938,6 +1955,8 @@ export const en = {
 			workflowCancelled: (e: { id: string }) => `Cancelled a workflow: ${e.id}`,
 			workflowQueued: (e: { id: string }) =>
 				`Put a workflow in the queue, to start when its turn comes: ${e.id}`,
+			workflowClosed: (e: { plan: string }) =>
+				`Finished a workflow with tests that still fail: ${e.plan}`,
 			workflowUnqueued: (e: { id: string }) => `Took a workflow out of the queue: ${e.id}`,
 			workflowWrites: (e: { plan: string }) =>
 				`Started the generator on the approved plan of a workflow: ${e.plan}`,

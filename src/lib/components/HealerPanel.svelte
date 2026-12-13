@@ -18,10 +18,21 @@
 
 	/**
 	 * The healer for one failed test of a finished run: a button that starts it, what it is doing,
-	 * and its report with the changes it made, which stay in the working tree for review.
+	 * and its report with the changes it made, which stay in the working tree for review. With
+	 * `run`, the repair is run by the page that shows the panel (a workflow), which stays open;
+	 * without it the panel runs it and opens the new run.
 	 */
-	let { runId, testId, runActive }: { runId: string; testId: string; runActive: boolean } =
-		$props();
+	let {
+		runId,
+		testId,
+		runActive,
+		run
+	}: {
+		runId: string;
+		testId: string;
+		runActive: boolean;
+		run?: () => Promise<unknown>;
+	} = $props();
 
 	const healer = getHealer();
 	const healing = $derived(getHealing({ id: runId, testId }));
@@ -97,6 +108,10 @@
 	async function runRepaired() {
 		error = null;
 		try {
+			if (run) {
+				await run();
+				return;
+			}
 			const { id } = await runRepairedTest({ id: runId, testId });
 			await goto(runHref(id));
 		} catch (e) {

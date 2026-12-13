@@ -17,6 +17,8 @@ const planner = vi.hoisted(() => ({
 	generating: [] as GeneratingInput[],
 	/** The runs by id, with their status. */
 	runs: new Map<string, string>(),
+	/** The ids of the tests that failed in a run. */
+	failing: new Map<string, string[]>(),
 	stopped: [] as string[],
 	refuse: undefined as string | undefined,
 	/** What starting the planner throws. */
@@ -68,7 +70,12 @@ vi.mock('./planner.js', () => ({
 vi.mock('./runs-store.js', () => ({
 	readRunState: (id: string) => {
 		const status = planner.runs.get(id);
-		return status === undefined ? null : { status };
+		const tests = (planner.failing.get(id) ?? []).map((testId) => ({
+			testId,
+			title: `test ${testId}`,
+			status: 'failed'
+		}));
+		return status === undefined ? null : { status, tests };
 	}
 }));
 vi.mock('./env-file.js', () => ({
@@ -86,6 +93,7 @@ beforeEach(async () => {
 	planner.started.length = 0;
 	planner.generating.length = 0;
 	planner.runs.clear();
+	planner.failing.clear();
 	planner.stopped.length = 0;
 	planner.refuse = undefined;
 	planner.throws = undefined;
@@ -419,6 +427,17 @@ function wrote(
 }
 const TEST = 'sap-tests/tests/fiori/demokit/open-an-order.spec.ts';
 
+/** A workflow whose tests were read and run, with the tests that failed in that run. */
+async function ran(failing: string[]) {
+	const id = await approved();
+	await workflows.writeTests(id);
+	wrote([TEST], 'run');
+	workflows.noteRun(id, 'run-1');
+	planner.runs.set('run-1', failing.length > 0 ? 'failed' : 'passed');
+	planner.failing.set('run-1', failing);
+	return id;
+}
+
 describe('the tests of an approved plan', () => {
 	test('are written by the generator from the plan as it was approved', async () => {
 		const id = await approved();
@@ -469,6 +488,77 @@ describe('the tests of an approved plan', () => {
 		expect(await workflows.planAgain(id, { note: 'x', hash: 'hash of the plan' })).toEqual({
 			ok: false,
 			error: 'This workflow is done.'
+		});
+	});
+
+	test('wait for a repair where tests failed in the run, and are done when it passed', async () => {
+		expect(now(await ran([])).step).toBe('done');
+		const id = await ran(['a', 'b']);
+		expect(now(id)).toMatchObject({
+			step: 'repair',
+			tests: {
+				failed: [
+					{ testId: 'a', at: { run: 'run-1', testId: 'a' }, settled: false },
+					{ testId: 'b', at: { run: 'run-1', testId: 'b' }, settled: false }
+				]
+			}
+		});
+		// Nothing else is decided on it, and it is not cancelled: it is repaired or finished.
+		expect(errorOf(await workflows.planAgain(id, { note: 'x', hash: 'hash of the plan' }))).toMatch(
+			/^The tests of this workflow ran and failed/
+		);
+		expect(errorOf(workflows.cancelWorkflow(id))).toMatch(/^The tests of this workflow ran/);
+	});
+
+	test('are repaired one by one: a repair that passes settles its test', async () => {
+		const id = await ran(['a', 'b']);
+		expect(workflows.repairOf(id, 'a')).toEqual({ ok: true, run: 'run-1', testId: 'a' });
+		expect(workflows.repairOf(id, 'c')).toHaveProperty('ok', false);
+		// The repair of a is read and run: it fails again, under another id in that run.
+		workflows.noteRepair(id, 'a', 'run-2');
+		planner.runs.set('run-2', 'running');
+		expect(now(id).tests?.failed?.[0]).toMatchObject({
+			at: { run: 'run-1', testId: 'a' },
+			repair: { run: 'run-2', status: 'running' },
+			settled: false
+		});
+		planner.runs.set('run-2', 'failed');
+		planner.failing.set('run-2', ['a2']);
+		expect(workflows.repairOf(id, 'a')).toEqual({ ok: true, run: 'run-2', testId: 'a2' });
+		// The next repair passes: a is settled, b still fails.
+		workflows.noteRepair(id, 'a', 'run-3');
+		planner.runs.set('run-3', 'passed');
+		expect(now(id).tests?.failed?.[0]).toMatchObject({
+			repair: { run: 'run-3', status: 'passed' },
+			settled: true
+		});
+		expect(workflows.repairOf(id, 'a')).toHaveProperty('ok', false);
+		expect(now(id).step).toBe('repair');
+		workflows.noteRepair(id, 'b', 'run-4');
+		planner.runs.set('run-4', 'passed');
+		expect(now(id).step).toBe('done');
+		expect(now(id).closed).toBeUndefined();
+	});
+
+	test('can be left failing: a person finishes the workflow as it is', async () => {
+		const id = await ran(['a']);
+		expect(workflows.closeWorkflow(id, 'Ada')).toEqual({ ok: true, id });
+		expect(now(id)).toMatchObject({ step: 'done', closed: { by: 'Ada' } });
+		expect(now(id).tests?.failed?.[0]?.settled).toBe(false);
+		expect(errorOf(workflows.closeWorkflow(id))).toBe(
+			'This test of the workflow does not wait for a repair.'
+		);
+		expect(workflows.repairOf(id, 'a')).toHaveProperty('ok', false);
+	});
+
+	test('stand as before a repair whose run the app no longer keeps', async () => {
+		const id = await ran(['a']);
+		workflows.noteRepair(id, 'a', 'run-gone');
+		expect(now(id).tests?.failed?.[0]).toEqual({
+			testId: 'a',
+			title: 'test a',
+			at: { run: 'run-1', testId: 'a' },
+			settled: false
 		});
 	});
 

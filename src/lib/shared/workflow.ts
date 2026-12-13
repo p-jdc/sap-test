@@ -37,6 +37,9 @@ export function sourceOfPlan(name: string): PlanSource {
  * - `writing`: the generator is writing the tests.
  * - `reading`: the generator has finished and its tests wait for a person to read them.
  * - `recording`: the person records the tests themselves.
+ * - `repair`: the tests were read and run, and the run failed: the healer looks at a failed test
+ *   when a person asks it to, they read its repair and run the test again, or they finish the
+ *   workflow as it is.
  * - `done`: the tests are read and run or kept, or recorded.
  * - `cancelled`: a person ended the workflow.
  * - `queued`: the planner or the generator is to start for it, and waits until the AI session,
@@ -52,6 +55,7 @@ export type WorkflowStep =
 	| 'writing'
 	| 'reading'
 	| 'recording'
+	| 'repair'
 	| 'done'
 	| 'cancelled';
 
@@ -73,6 +77,8 @@ export type WorkflowFacts = {
 	unstarted?: boolean;
 	/** Whether the tests are done: read and run or kept, or recorded. */
 	finished?: boolean;
+	/** Whether tests of their run still fail, and no person has finished the workflow as it is. */
+	failing?: boolean;
 	/** Whether a start of the planner or the generator waits in the queue. */
 	queued?: boolean;
 	/** The way chosen for the tests, with the latest generator session if the app still keeps it. */
@@ -101,7 +107,7 @@ function testsStep(tests: NonNullable<WorkflowFacts['tests']>): WorkflowStep {
 
 export function workflowStep(facts: WorkflowFacts): WorkflowStep {
 	if (facts.cancelled) return 'cancelled';
-	if (facts.finished) return 'done';
+	if (facts.finished) return facts.failing ? 'repair' : 'done';
 	if (facts.queued) return 'queued';
 	if (facts.approved) return facts.tests ? testsStep(facts.tests) : 'approved';
 	if (facts.session?.status === 'running') return 'planning';
@@ -120,6 +126,26 @@ export interface WorkflowRound {
 	by?: string;
 	/** What the person told the planner when they sent the plan back. */
 	note?: string;
+}
+
+/**
+ * A test that failed in the run of a workflow's tests, as it stands now. `at` is where the healer
+ * looks at it: the run it last failed in. `repair` is the latest run of a repair a person read;
+ * a repair that passed settles the test.
+ */
+export interface WorkflowFailed {
+	/** The test in the run of the workflow's tests. */
+	testId: string;
+	title: string;
+	at: { run: string; testId: string };
+	repair?: { run: string; status?: string };
+	settled: boolean;
+}
+
+/** A run of a repaired test, for one of the tests that failed in the run of a workflow's tests. */
+export interface WorkflowRepair {
+	testId: string;
+	run: string;
 }
 
 /**
@@ -163,7 +189,11 @@ export interface Workflow {
 		ended?: 'discarded' | 'nothing';
 		/** The run of the tests a person read, with its result so far. */
 		run?: { id: string; status?: string };
+		/** The tests that failed in that run, each with where it stands now. */
+		failed?: WorkflowFailed[];
 	};
+	/** A person finished the workflow with tests that still fail. */
+	closed?: { at: string; by?: string };
 	/** When the tests were done, and who read or recorded them. */
 	finished?: { at: string; by?: string };
 	/** The start that waits in the queue, and how many workflows start before it. */
@@ -180,7 +210,8 @@ export type WorkflowWait =
 	| 'approveAgain'
 	| 'choose'
 	| 'read'
-	| 'record';
+	| 'record'
+	| 'repair';
 
 /** What each step waits for from a person; an approved plan that was changed since is told apart. */
 const WAITS: Record<WorkflowStep, WorkflowWait | null> = {
@@ -193,6 +224,7 @@ const WAITS: Record<WorkflowStep, WorkflowWait | null> = {
 	writing: null,
 	reading: 'read',
 	recording: 'record',
+	repair: 'repair',
 	done: null,
 	cancelled: null
 };

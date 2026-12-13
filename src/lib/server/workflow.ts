@@ -18,12 +18,14 @@ import {
 import { redactor } from './redact.js';
 import { requestLang } from './request-lang.js';
 import { readRunState } from './runs-store.js';
+import type { RunState } from '#lib/shared/types.js';
 import { texts } from '#lib/shared/i18n/catalogue.js';
 import {
 	sourceOfPlan,
 	workflowStep,
 	type Workflow,
 	type WorkflowFacts,
+	type WorkflowFailed,
 	type WorkflowQueued,
 	type WorkflowRound,
 	type WorkflowSource
@@ -75,6 +77,36 @@ const writing = (row: Pick<Row, 'way' | 'writes'>) =>
 	row.way === 'generator' ? row.writes?.at(-1)?.session : undefined;
 
 /** When a workflow was done, and by whom. */
+/** The tests that count as failed in a run: not the sign-ins of the setup. */
+const failedIn = (state: RunState) =>
+	state.tests.filter(
+		(test) => !test.setup && (test.status === 'failed' || test.status === 'timedOut')
+	);
+
+/**
+ * The tests that failed in the run of a workflow's tests, each as it stands now: a repair of the
+ * healer that a person read and ran counts with how that run ended.
+ */
+function failedOf(row: Row, base: RunState | null): WorkflowFailed[] {
+	const run = row.run;
+	if (!run || base?.status !== 'failed') return [];
+	return failedIn(base).map(({ testId, title }) => {
+		const test: WorkflowFailed = { testId, title, at: { run, testId }, settled: false };
+		for (const repair of row.repairs ?? []) {
+			if (repair.testId !== testId) continue;
+			const state = readRunState(repair.run);
+			// A run the app no longer keeps says nothing: the test stands as before it.
+			if (!state) continue;
+			test.repair = { run: repair.run, status: state.status };
+			test.settled = state.status === 'passed';
+			// Where the repaired test failed again, the healer looks at that run.
+			const again = failedIn(state)[0];
+			if (again) test.at = { run: repair.run, testId: again.testId };
+		}
+		return test;
+	});
+}
+
 const finished = (at: Date, by: string | null) => ({
 	at: at.toISOString(),
 	...(by ? { by } : {})
@@ -96,7 +128,9 @@ function testsOf(
 	const done = row.finishedAt !== null;
 	const count =
 		!done && session && state ? generatedTests(session).filter((t) => t.code !== null).length : 0;
-	const run = row.run ? { id: row.run, status: readRunState(row.run)?.status } : undefined;
+	const ran = row.run ? readRunState(row.run) : null;
+	const run = row.run ? { id: row.run, status: ran?.status } : undefined;
+	const failed = failedOf(row, ran);
 	const ended =
 		!done && state && state.status !== 'running'
 			? state.review === 'discarded'
@@ -109,7 +143,8 @@ function testsOf(
 		way: row.way,
 		...(session ? { session } : {}),
 		...(ended ? { ended } : {}),
-		...(run ? { run: { id: run.id, ...(run.status ? { status: run.status } : {}) } } : {})
+		...(run ? { run: { id: run.id, ...(run.status ? { status: run.status } : {}) } } : {}),
+		...(failed.length > 0 ? { failed } : {})
 	};
 	const facts: WorkflowFacts['tests'] = {
 		way: row.way,
@@ -153,6 +188,8 @@ function view(row: Row): Workflow {
 			plan: now !== null,
 			unstarted: row.rounds.length === 0,
 			finished: tests.finished !== undefined,
+			// Tests that still fail keep the workflow open until a person finishes it as it is.
+			failing: row.closedAt === null && (tests.tests?.failed ?? []).some((test) => !test.settled),
 			queued: row.queued !== null,
 			...(tests.facts ? { tests: tests.facts } : {})
 		}),
@@ -172,6 +209,7 @@ function view(row: Row): Workflow {
 		};
 	if (tests.tests) shown.tests = tests.tests;
 	if (tests.finished) shown.finished = tests.finished;
+	if (row.closedAt) shown.closed = finished(row.closedAt, row.closedBy);
 	if (row.queued && shown.step === 'queued') {
 		const { at, kind, by } = row.queued;
 		const ahead = queue().filter((other) => other.queued.at < at).length;
@@ -357,6 +395,7 @@ function open(id: string, turn?: WorkflowQueued): { row: Row; now: Workflow } | 
 	if (now.step === 'planning') return say().planning;
 	if (now.step === 'writing') return say().writing;
 	if (now.step === 'done') return say().done;
+	if (now.step === 'repair') return say().repairFirst;
 	return { row, now };
 }
 
@@ -451,7 +490,9 @@ export function cancelWorkflow(id: string): Result {
 	const row = find(id);
 	if (!row) return { ok: false, error: say().gone };
 	if (row.cancelledAt !== null) return { ok: false, error: say().cancelled };
-	if (view(row).step === 'done') return { ok: false, error: say().done };
+	const { step } = view(row);
+	if (step === 'done') return { ok: false, error: say().done };
+	if (step === 'repair') return { ok: false, error: say().repairFirst };
 	for (const session of [latest(row), writing(row)])
 		if (session && planningState(session)?.status === 'running') stopPlanning(session);
 	database()
@@ -618,4 +659,37 @@ export function testsToRead(
 /** The run of the tests a person read: the workflow shows how it ended. */
 export function noteRun(id: string, run: string) {
 	change(id, { run });
+}
+
+/**
+ * A test that failed in the run of a workflow's tests and still fails: where the healer looks at
+ * it, which is the run it last failed in. The caller runs the repair through the healer's own
+ * review (healer.ts) and notes the run here.
+ */
+export function repairOf(
+	id: string,
+	testId: string
+): ({ ok: true } & WorkflowFailed['at']) | { ok: false; error: string } {
+	const row = find(id);
+	if (!row) return { ok: false, error: say().gone };
+	const now = view(row);
+	const failed = now.tests?.failed?.find((test) => test.testId === testId);
+	if (now.step !== 'repair' || !failed || failed.settled)
+		return { ok: false, error: say().noRepair };
+	return { ok: true, ...failed.at };
+}
+
+/** The run of a repair a person read, for a test that failed in the run of the workflow's tests. */
+export function noteRepair(id: string, testId: string, run: string) {
+	const row = find(id);
+	if (row) change(id, { repairs: [...(row.repairs ?? []), { testId, run }] });
+}
+
+/** A person finishes a workflow whose tests still fail, as it is. */
+export function closeWorkflow(id: string, by?: string): Result {
+	const row = find(id);
+	if (!row) return { ok: false, error: say().gone };
+	if (view(row).step !== 'repair') return { ok: false, error: say().noRepair };
+	change(id, { closedAt: new Date(), closedBy: by ?? null });
+	return { ok: true, id };
 }
