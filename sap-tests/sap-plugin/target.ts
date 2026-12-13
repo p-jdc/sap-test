@@ -9,6 +9,7 @@ import type { SignInSystem } from './systems-schema';
 type Targeted = Pick<SignInSystem, 'id' | 'env' | 'target'>;
 
 const CLIENT_PARAM = 'sap-client';
+const LANGUAGE_PARAM = 'sap-language';
 
 /**
  * Why no password may be typed at `address`, the value of the system's URL setting, or undefined
@@ -49,6 +50,26 @@ export function withClient(address: string, system: Targeted, base?: string): st
 	const url = absolute ? new URL(address) : new URL(address, base);
 	if (!target.hosts.includes(url.hostname.toLowerCase())) return address;
 	url.searchParams.set(CLIENT_PARAM, target.client);
+	return url.href;
+}
+
+/**
+ * `address` with `language` as sap-language, SAP's logon language, when it is on the host of `base`,
+ * the system's own address: a login page then signs in in that language, and a page of the
+ * signed-in session opens in it. An address without a host is read against `base` and comes back
+ * whole, as in `withClient`. Without a language, or on another host (an identity service), the
+ * address stays as it is.
+ */
+export function withLanguage(
+	address: string,
+	language: string | undefined,
+	base: string | undefined
+) {
+	if (!language || !base || !URL.canParse(base)) return address;
+	if (!URL.canParse(address, base)) return address;
+	const url = new URL(address, base);
+	if (url.host !== new URL(base).host) return address;
+	url.searchParams.set(LANGUAGE_PARAM, language);
 	return url.href;
 }
 

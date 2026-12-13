@@ -4,7 +4,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { sapLogin, sapLoginPage } from './login';
 import { fillSecret, typeQuietly } from './secret';
 import type { SignInSystem } from './systems';
-import { targetProblem, withClient } from './target';
+import { targetProblem, withClient, withLanguage } from './target';
 
 type Form = { user: Locator; password: Locator; submit: Locator };
 
@@ -101,7 +101,9 @@ export async function signIn(
 	page: Page,
 	system: SignInSystem,
 	given?: string,
-	account: Account = system.env
+	account: Account = system.env,
+	/** The logon language of a test user that has one (systems.json, a user's "language"). */
+	language?: string
 ) {
 	const { env, signIn: how } = system;
 	// The account's own variable, never another's: a test user's name with the system's password
@@ -114,7 +116,7 @@ export async function signIn(
 	if (problem) throw new Error(problem);
 	// oxlint-disable-next-line secure-coding/no-sensitive-data-exposure -- the name of the setting, not its value
 	if (!password) throw new Error(`${account.password} is not set.`);
-	const url = withClient(address, system);
+	const url = withLanguage(withClient(address, system), language, address);
 	if (how.method === 'sapLogin') {
 		await sapLogin(page, user, password, url, { loginHosts: how.loginHosts });
 		await expect(

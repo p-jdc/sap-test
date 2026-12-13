@@ -35,6 +35,38 @@ test.describe('as a test user', () => {
 	});
 });
 
+/** The logon language a page asks SAP for when it opens an address of the system. */
+async function languageAsked(on: Page) {
+	await on.route('https://sap.example/**', (route) =>
+		route.fulfill({ contentType: 'text/html', body: '<h1>SAP</h1>' })
+	);
+	await on.goto('https://sap.example/sap/bc/gui/sap/its/webgui');
+	return new URL(on.url()).searchParams.get('sap-language');
+}
+
+test.describe('as a test user with a language', () => {
+	test.use({ system: 'sap', user: { role: 'sales', language: 'DE' } });
+
+	test('the page opens addresses of the system in its language, userPage in its own', async ({
+		page,
+		sapUser,
+		userPage
+	}) => {
+		expect(sapUser?.language).toBe('DE');
+		expect(await who(page)).toBe(sapUser?.id);
+		expect(await languageAsked(page)).toBe('DE');
+
+		const english = await userPage({ role: 'sales', language: 'EN' });
+		expect(english.user.language).toBe('EN');
+		expect(await who(english.page)).toBe(english.user.id);
+		expect(await languageAsked(english.page)).toBe('EN');
+		// One without a language opens addresses as they are, not in the test's language.
+		const plain = await userPage({ role: 'sales' });
+		expect(plain.user.language).toBeUndefined();
+		expect(await languageAsked(plain.page)).toBeNull();
+	});
+});
+
 test.describe('as the system', () => {
 	test.use({ system: 'sap' });
 

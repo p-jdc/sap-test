@@ -1389,10 +1389,11 @@ export const de: Translation<Catalogue> = {
 			userHint: 'Ein Testbenutzer, der sich nur mit einem Passwort anmeldet',
 			testUser: (id: string) => `Testbenutzer ${id}`,
 			testUserPassword: (id: string) => `Passwort von ${id}`,
-			testUserHint: (roles: string[]) =>
-				roles.length > 0
+			testUserHint: (roles: string[], language?: string) =>
+				(roles.length > 0
 					? `Optional: ein Benutzer mit der Rolle ${roles.join(', ')}`
-					: 'Optional: ein Benutzer ohne Testrolle'
+					: 'Optional: ein Benutzer ohne Testrolle') +
+				(language ? `, angemeldet in der Sprache ${language}` : '')
 		},
 		api: {
 			title: 'SAP-Services (API)',

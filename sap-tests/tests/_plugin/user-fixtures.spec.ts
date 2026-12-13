@@ -90,7 +90,7 @@ test('a test starts as the test user it names, and userPage opens others', async
 		child.stderr.on('data', (chunk: Buffer) => (output += chunk));
 		const exited = await new Promise((done) => child.on('close', done));
 		expect(exited, output).toBe(0);
-		expect(output).toContain('2 passed');
+		expect(output).toContain('3 passed');
 		// Each context userPage opened is closed when its test ends, before the next one starts.
 		const lines = readFileSync(logFile, 'utf8').trim().split('\n');
 		expect(lines.at(-1), lines.join(', ')).toBe('next test');

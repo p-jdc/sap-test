@@ -60,7 +60,7 @@ for (const system of signInSystems()) {
 				if (problem) throw new Error(problem);
 				try {
 					const password = await signInPassword(user);
-					await signingIn(page, () => signIn(page, system, password, user.env));
+					await signingIn(page, () => signIn(page, system, password, user.env, user.language));
 					await saveSession(page, key);
 				} catch (error) {
 					const reason = (error instanceof Error ? error.message : String(error)).split('\n')[0];

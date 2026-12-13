@@ -1323,10 +1323,11 @@ export const en = {
 			userHint: 'A test user that logs in with just a password',
 			testUser: (id: string) => `Test user ${id}`,
 			testUserPassword: (id: string) => `Password of ${id}`,
-			testUserHint: (roles: string[]) =>
-				roles.length > 0
+			testUserHint: (roles: string[], language?: string) =>
+				(roles.length > 0
 					? `Optional: a user with the role ${roles.join(', ')}`
-					: 'Optional: a user with no test role'
+					: 'Optional: a user with no test role') +
+				(language ? `, signed in in language ${language}` : '')
 		},
 		api: {
 			title: 'SAP services (API)',

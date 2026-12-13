@@ -80,7 +80,15 @@ export type SystemUser = {
 	roles: string[];
 	/** The settings with its user name and password. */
 	env: { user: string; password: string };
+	/**
+	 * The language it signs in with, as SAP's two-letter ISO key ("DE", "EN"). Without it the user
+	 * signs in in its default language. A test gets such a user only when it asks for the language.
+	 */
+	language?: string;
 };
+
+/** A logon language: SAP's two-letter ISO key (T002C), upper case. */
+const LANGUAGE = /^[A-Z]{2}$/;
 
 const ID = /^[a-z][a-z0-9-]*$/;
 // A system's settings are named by what they hold: <NAME>_URL, <NAME>_USER or _USERNAME,
@@ -173,7 +181,7 @@ function users(value: unknown, where: string, fail: Fail): SystemUser[] {
 	if (!Array.isArray(value)) return fail(`${where} must be a list of users`);
 	const list = value.map((raw, i): SystemUser => {
 		const at = `${where}[${i}]`;
-		knownKeys(raw, ['id', 'roles', 'env'], at, fail);
+		knownKeys(raw, ['id', 'roles', 'env', 'language'], at, fail);
 		const u = record(raw);
 		if (!isText(u.id) || !ID.test(u.id))
 			fail(`${at}.id must be lower case letters, digits and dashes, like "sales-1"`);
@@ -184,13 +192,17 @@ function users(value: unknown, where: string, fail: Fail): SystemUser[] {
 			);
 		knownKeys(u.env, ['user', 'password'], `${at}.env`, fail);
 		const env = record(u.env);
+		const { language } = u;
+		if (language !== undefined && !(isText(language) && LANGUAGE.test(language)))
+			fail(`${at}.language must be a two-letter language key in upper case, like "DE"`);
 		return {
 			id: u.id,
 			roles: roles.map(String),
 			env: {
 				user: settingName(env.user, 'user', `${at}.env`, fail),
 				password: settingName(env.password, 'password', `${at}.env`, fail)
-			}
+			},
+			...(isText(language) ? { language } : {})
 		};
 	});
 	list.forEach((a, i) => {

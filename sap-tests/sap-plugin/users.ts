@@ -6,8 +6,12 @@ import { hasSession, signInFailure } from './session';
 import { isHeld } from './sign-in-broker';
 import type { SignInSystem, SystemUser } from './systems-schema';
 
-/** Which test user to run as: one with the role, or with `without` one that lacks it. */
-export type UserChoice = { role: string; without?: boolean };
+/**
+ * Which test user to run as: one with the role, or with `without` one that lacks it. With
+ * `language`, one that signs in with that language (systems.json, a user's "language"); without
+ * it, one that has none, so a test that does not ask for a language never gets one.
+ */
+export type UserChoice = { role: string; without?: boolean; language?: string };
 
 /** The test user a page runs as. */
 export type TestUser = {
@@ -15,6 +19,8 @@ export type TestUser = {
 	roles: string[];
 	/** The user name from its setting, for checks like "locked by user …". */
 	name: string;
+	/** The language it signed in with, when systems.json gives it one. */
+	language?: string;
 };
 
 /** The saved session of a test user: beside the system's own, named by both (session.ts). */
@@ -49,8 +55,8 @@ const savedStatus = (system: Pick<SignInSystem, 'id' | 'env'>, user: SystemUser)
 	return { signedIn: hasSession(key), ...(failure ? { failure } : {}) };
 };
 
-const described = ({ role, without }: UserChoice) =>
-	without ? `without the role "${role}"` : `with the role "${role}"`;
+const described = ({ role, without, language }: UserChoice) =>
+	`${without ? `without the role "${role}"` : `with the role "${role}"`}${language ? ` and the language ${language}` : ''}`;
 
 export type Chosen = { user: SystemUser } | { skip: string } | { fail: string };
 
@@ -70,7 +76,9 @@ export function chooseUser(
 ): Chosen {
 	const declared = (system.users ?? []).filter(
 		(user) =>
-			user.roles.includes(choice.role) !== (choice.without ?? false) && !exclude.includes(user.id)
+			user.roles.includes(choice.role) !== (choice.without ?? false) &&
+			user.language === choice.language &&
+			!exclude.includes(user.id)
 	);
 	if (declared.length === 0)
 		return {
@@ -94,5 +102,6 @@ export function chooseUser(
 export const testUser = (user: SystemUser): TestUser => ({
 	id: user.id,
 	roles: [...user.roles],
-	name: process.env[user.env.user] ?? ''
+	name: process.env[user.env.user] ?? '',
+	...(user.language ? { language: user.language } : {})
 });
