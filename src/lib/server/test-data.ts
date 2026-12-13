@@ -3,7 +3,11 @@
 // file SAP_TEST_DATA names, as a run does, and answers per key with yes or no. No value of the
 // file is returned, logged or put into a message: they are company master data.
 import { readFileSync } from 'node:fs';
-import { testDataFile, TEST_DATA_SETTING } from '../../../sap-tests/sap-plugin/test-data.ts';
+import {
+	parseTestData,
+	testDataFile,
+	TEST_DATA_SETTING
+} from '../../../sap-tests/sap-plugin/test-data.ts';
 import { catalog } from '../../../sap-tests/test-data/catalog.ts';
 import {
 	testDataNamed,
@@ -30,12 +34,26 @@ function fileOf(setting: string | undefined): { file: TestDataFile; data?: Map<s
 	}
 	if (!path) return { file: 'none' };
 	try {
-		const json: unknown = JSON.parse(readFileSync(path, 'utf8'));
+		const text = readFileSync(path, 'utf8');
+		const json: unknown = JSON.parse(text);
 		if (typeof json !== 'object' || json === null || Array.isArray(json))
 			return { file: 'unreadable' };
-		return { file: 'ok', data: new Map(Object.entries(json)) };
+		return { file: asARunReads(text), data: new Map(Object.entries(json)) };
 	} catch {
 		return { file: 'unreadable' };
+	}
+}
+
+/**
+ * A run checks the whole file against the catalog and fails on any mismatch, also in an entry
+ * the plan does not name. Only that it does not match is kept: the message may quote the file.
+ */
+function asARunReads(text: string): TestDataFile {
+	try {
+		parseTestData(text, 'the values file');
+		return 'ok';
+	} catch {
+		return 'invalid';
 	}
 }
 
@@ -70,5 +88,9 @@ export async function planTestData(
 		}
 		return { key, known: true, description: entry.description, values: valuesOf(entry, data, key) };
 	});
-	return { file, needs, ready: needs.every((need) => need.known && need.values === 'there') };
+	return {
+		file,
+		needs,
+		ready: file === 'ok' && needs.every((need) => need.known && need.values === 'there')
+	};
 }

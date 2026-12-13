@@ -944,6 +944,8 @@ export const de: Translation<Catalogue> = {
 				'Für das SAP-System ist keine Wertedatei gewählt: Setze SAP_TEST_DATA auf ihren Namen (README, „Test data“).',
 			unreadable:
 				'Die Wertedatei, die SAP_TEST_DATA nennt, lässt sich nicht lesen: Sie fehlt oder ist kein JSON.',
+			invalid:
+				'Die Wertedatei passt nicht zum Katalog: Sie hat einen Schlüssel, den der Katalog nicht kennt, oder einen Eintrag in falscher Form. Ein Lauf scheitert damit.',
 			there: 'Werte sind da',
 			missing: 'Keine Werte',
 			wrong: 'Werte haben nicht die Form, die der Katalog verlangt',
@@ -952,7 +954,7 @@ export const de: Translation<Catalogue> = {
 			howValues:
 				'Fehlende Werte: Richte die Daten in SAP wie beschrieben ein und trage sie in die Wertedatei ein. Die App zeigt die Werte nicht und nimmt sie nicht entgegen.',
 			howKey:
-				'Ein Schlüssel, den der Plan vorschlägt: Nimm ihn in sap-tests/test-data/catalog.ts und example.json auf, oder ändere den Plan so, dass er mit einem Schlüssel des Katalogs auskommt.',
+				'Ein Schlüssel, den der Plan vorschlägt: Nimm ihn in sap-tests/test-data/catalog.ts und example.json auf, oder ändere den Plan so, dass er mit einem Schlüssel des Katalogs auskommt. Die App kennt den Katalog, mit dem sie gebaut wurde: Baue und starte sie nach einer Änderung am Katalog neu.',
 			again: 'Noch einmal prüfen'
 		},
 		record: 'Ich zeichne sie selbst auf',

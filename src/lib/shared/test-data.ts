@@ -2,8 +2,12 @@
 // catalog has it and whether the values file of the SAP system under test has it. The values
 // themselves are company master data: they never leave the file, in no direction.
 
-/** `none`: no file chosen (SAP_TEST_DATA not set). `unreadable`: chosen, but not there or not JSON. */
-export type TestDataFile = 'ok' | 'none' | 'unreadable';
+/**
+ * `none`: no file chosen (SAP_TEST_DATA not set). `unreadable`: chosen, but not there or not JSON.
+ * `invalid`: read, but a run refuses it as a whole: a key the catalog does not know, or an entry
+ * of the wrong shape, also one the plan does not name.
+ */
+export type TestDataFile = 'ok' | 'none' | 'unreadable' | 'invalid';
 
 export type TestDataNeed = {
 	key: string;
@@ -22,9 +26,15 @@ export type PlanTestData = {
 	ready: boolean;
 };
 
-const KEY = '[a-z0-9]+(?:-[a-z0-9]+)+';
-/** A key the plan proposes: in backticks, followed by "(new)" and what the data must be. */
-const PROPOSED = new RegExp(`\`(${KEY})\`[ \\t]*\\(new\\)(?:[ \\t]*[:–—-][ \\t]*([^\\n]*))?`, 'g');
+const KEY = '[a-z0-9]+(?:-[a-z0-9]+)*';
+/**
+ * A key the plan proposes: in backticks, followed by "(new)" and what the data must be. A planner
+ * does not always write it to the letter: emphasis around the key and another case are taken too.
+ */
+const PROPOSED = new RegExp(
+	`\`(${KEY})\`[*_ \\t]*\\(new\\)[*_ \\t]*(?:[:–—-][ \\t]*([^\\n]*))?`,
+	'gi'
+);
 
 /**
  * The catalog keys a plan names, in the order of the catalog, then the keys it proposes. A key

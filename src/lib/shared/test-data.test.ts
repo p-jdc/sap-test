@@ -21,12 +21,16 @@ describe('the test data a plan names', () => {
 			'- `material-batch` (new)',
 			'- `customer-delivery-blocked` (new): said again',
 			'- `customer-blocked` (new): the catalog has it',
-			'- `some-code` is no proposal'
+			'- `some-code` is no proposal',
+			'- **`customer-credit-hold`** (New): not written to the letter',
+			'- `vendor` (new): one word'
 		].join('\n');
 		expect(testDataNamed(plan, KNOWN)).toEqual([
 			{ key: 'customer-blocked' },
 			{ key: 'customer-delivery-blocked', proposal: 'a customer with a delivery block' },
-			{ key: 'material-batch' }
+			{ key: 'material-batch' },
+			{ key: 'customer-credit-hold', proposal: 'not written to the letter' },
+			{ key: 'vendor', proposal: 'one word' }
 		]);
 	});
 });

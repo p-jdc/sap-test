@@ -35,7 +35,8 @@ describe('the test data of a plan', () => {
 		);
 		const data = await planTestData(PLAN, () => path);
 		expect(data).toMatchObject({
-			file: 'ok',
+			// A run refuses the file as a whole for the entry of the wrong shape.
+			file: 'invalid',
 			ready: false,
 			needs: [
 				{ key: 'customer-blocked', known: true, values: 'there' },
@@ -58,6 +59,15 @@ describe('the test data of a plan', () => {
 		expect(await planTestData('`customer-blocked`', () => empty)).toMatchObject({
 			ready: false,
 			needs: [{ values: 'missing' }]
+		});
+	});
+
+	test('is not ready with a file that a run refuses for an entry the plan does not name', async () => {
+		const unknown = file(JSON.stringify({ 'customer-blocked': customer, 'no-such-key': {} }));
+		expect(await planTestData('`customer-blocked`', () => unknown)).toMatchObject({
+			file: 'invalid',
+			ready: false,
+			needs: [{ key: 'customer-blocked', values: 'there' }]
 		});
 	});
 

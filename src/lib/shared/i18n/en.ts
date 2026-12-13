@@ -868,6 +868,8 @@ export const en = {
 				'No values file is chosen for the SAP system: set SAP_TEST_DATA to its name (README, "Test data").',
 			unreadable:
 				'The values file SAP_TEST_DATA names cannot be read: it is not there, or it is not JSON.',
+			invalid:
+				'The values file does not match the catalog: it has a key the catalog does not know, or an entry of the wrong shape. A run fails with it.',
 			there: 'Values are there',
 			missing: 'No values',
 			wrong: 'Values do not have the shape the catalog asks for',
@@ -876,7 +878,7 @@ export const en = {
 			howValues:
 				'Missing values: set the data up in SAP as described and put it into the values file. The app does not show or take the values.',
 			howKey:
-				'A key the plan proposes: add it to sap-tests/test-data/catalog.ts and example.json, or change the plan so that it gets by with a key the catalog has.',
+				'A key the plan proposes: add it to sap-tests/test-data/catalog.ts and example.json, or change the plan so that it gets by with a key the catalog has. The app knows the catalog it was built with: build and start it again after a change to the catalog.',
 			again: 'Check again'
 		},
 		record: 'I record them myself',

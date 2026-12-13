@@ -520,6 +520,15 @@ describe('the test data of an approved plan', () => {
 		expect(now(id).step).toBe('approved');
 	});
 
+	test('does not hold up recording, but the generator asked for while recording', async () => {
+		const id = await needing();
+		values({});
+		expect(workflows.recordTests(id)).toEqual({ ok: true, id });
+		expect(now(id).step).toBe('recording');
+		expect(errorOf(await workflows.writeTests(id))).toMatch(/^The plan needs test data/);
+		expect(now(id).step).toBe('recording');
+	});
+
 	test('does not hold up a plan that names no test data', async () => {
 		const id = await approved();
 		expect(await workflows.workflowTestData(id)).toEqual({ file: 'none', needs: [], ready: true });
