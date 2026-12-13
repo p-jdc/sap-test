@@ -104,9 +104,12 @@ test('the planner can start from a plan, which is read first', async ({ page }) 
 		'value',
 		'The plan shopping-cart-checkout.plan.md'
 	);
-	await expect(page.locator('[data-plan-to-read="shopping-cart-checkout.plan.md"]')).toContainText(
-		'# Shopping Cart: checkout'
-	);
+	// The plan is shown rendered from its markdown: its first line is a heading.
+	await expect(
+		page
+			.locator('[data-plan-to-read="shopping-cart-checkout.plan.md"]')
+			.getByRole('heading', { level: 1, name: 'Shopping Cart: checkout' })
+	).toBeVisible();
 	await expect(page.getByText('Notes for the planner')).toBeVisible();
 	await expect(
 		page.getByRole('checkbox', { name: /The planner replaces it with the plan it completes/ })
@@ -140,9 +143,12 @@ test('a workflow starts from a source, which is chosen first', async ({ page }) 
 		page.locator('#workflow-plan'),
 		page.locator('#workflow-plan ui5-option[data-value="shopping-cart-checkout.plan.md"]')
 	);
-	await expect(page.locator('[data-plan-to-read="shopping-cart-checkout.plan.md"]')).toContainText(
-		'# Shopping Cart: checkout'
-	);
+	// The plan is shown rendered from its markdown: its first line is a heading.
+	await expect(
+		page
+			.locator('[data-plan-to-read="shopping-cart-checkout.plan.md"]')
+			.getByRole('heading', { level: 1, name: 'Shopping Cart: checkout' })
+	).toBeVisible();
 	await expect(page.getByRole('checkbox', { name: /I have read this plan/ })).toBeVisible();
 	await choose(source, source.locator('ui5-option[data-value="octane"]'));
 	await expect(page.locator('[data-no-plans]')).toContainText(
@@ -165,14 +171,14 @@ test('a plan is corrected on its page, and a plan changed meanwhile is not overw
 	try {
 		await page.goto(`/recorder?way=write&plan=${name}`);
 		const plan = page.locator(`[data-plan-to-read="${name}"]`);
-		await expect(plan).toContainText('1. Open the cart');
+		await expect(plan.getByRole('listitem')).toHaveText(['Open the cart']);
 		await plan.locator('ui5-button', { hasText: 'Correct the plan' }).click();
 		await plan
 			.locator('ui5-textarea')
 			.locator('textarea')
 			.fill('# E2E plan\n\n1. Open the cart\n2. Pay\n');
 		await plan.locator('ui5-button', { hasText: 'Save the plan' }).click();
-		await expect(plan.locator('pre')).toContainText('2. Pay');
+		await expect(plan.getByRole('listitem')).toHaveText(['Open the cart', 'Pay']);
 		expect(readFileSync(file, 'utf8')).toBe('# E2E plan\n\n1. Open the cart\n2. Pay\n');
 		// Someone else changes it while this page corrects it: the save is refused.
 		await plan.locator('ui5-button', { hasText: 'Correct the plan' }).click();
