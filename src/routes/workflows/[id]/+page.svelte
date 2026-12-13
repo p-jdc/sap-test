@@ -15,6 +15,7 @@
 		cancelWorkflowNow,
 		finishWorkflowRecording,
 		getWorkflow,
+		leaveWorkflowQueue,
 		recordWorkflowTests,
 		runWorkflowTests,
 		sendWorkflowBack,
@@ -44,6 +45,8 @@
 	);
 	const written = $derived(generating?.current?.state);
 	const writing = $derived(workflow?.step === 'writing');
+	/** The planner or the generator starts for it when its turn has come. */
+	const queued = $derived(workflow?.step === 'queued');
 	const planner = getPlanner();
 	const generator = $derived(planner.current?.generator);
 	/** The run of the tests, while it is going: its result is read again until it has ended. */
@@ -74,7 +77,9 @@
 			step === 'writing' ||
 			step === 'reading' ||
 			step === 'recording' ||
-			step === 'done';
+			step === 'done' ||
+			// The generator waits for its turn: the plan is approved.
+			(step === 'queued' && workflow?.queued?.kind === 'write');
 		const tests =
 			step === 'done' ? 'done' : approved && workflow?.approved?.current ? 'now' : 'later';
 		return [
@@ -88,10 +93,11 @@
 		];
 	});
 
-	// While the planner or the generator works, or the tests run: what it does, and the step once
-	// it has ended. The plan is read again then, because the planner has replaced it.
+	// While the planner or the generator works or waits for its turn, or the tests run: what it
+	// does, and the step once it has ended. The plan is read again then, because the planner has
+	// replaced it.
 	$effect(() => {
-		if (!working && !writing && !running) return;
+		if (!working && !writing && !running && !queued) return;
 		const watched = { found, planning, generating, toRead };
 		const timer = setInterval(() => {
 			void watched.found.refresh();
@@ -131,6 +137,7 @@
 			note = '';
 		});
 	const cancel = () => act(() => cancelWorkflowNow(id));
+	const leave = () => act(() => leaveWorkflowQueue(id));
 	const stop = (which: string) => act(() => stopPlanner(which));
 	const write = () => act(() => writeWorkflowTests(id));
 	const record = () => act(() => recordWorkflowTests(id));
@@ -141,6 +148,7 @@
 	 */
 	const deciding = $derived(
 		workflow?.step !== 'cancelled' &&
+			workflow?.step !== 'queued' &&
 			workflow?.step !== 'writing' &&
 			workflow?.step !== 'reading' &&
 			workflow?.step !== 'done'
@@ -213,6 +221,20 @@
 	{#if error}
 		<ui5-message-strip design="Negative" onclose={() => (error = null)}>{error}</ui5-message-strip>
 	{/if}
+	{#if queued && workflow.queued}
+		<ui5-message-strip design="Information" hide-close-button data-queued={workflow.queued.ahead}>
+			{t().workflows.queuedNow(workflow.queued.kind === 'write', workflow.queued.ahead)}
+		</ui5-message-strip>
+		<div class="row">
+			<ui5-button disabled={acting || undefined} onclick={leave}>
+				{t().workflows.leaveQueue}
+			</ui5-button>
+		</div>
+	{:else if workflow.problem}
+		<ui5-message-strip design="Negative" hide-close-button data-queue-problem>
+			{t().workflows.notStarted(workflow.problem)}
+		</ui5-message-strip>
+	{/if}
 
 	<ui5-card class="part">
 		<ui5-card-header
@@ -248,9 +270,9 @@
 					</ul>
 				</div>
 			{/if}
-			{#if workflow.step === 'stopped' && noPlan}
+			{#if (workflow.step === 'stopped' || workflow.step === 'unstarted') && noPlan}
 				<ui5-message-strip design="Critical" hide-close-button>
-					{t().workflows.stoppedNoPlan}
+					{workflow.step === 'unstarted' ? t().workflows.unstarted : t().workflows.stoppedNoPlan}
 				</ui5-message-strip>
 				<ui5-textarea
 					value={note}
@@ -268,7 +290,7 @@
 						disabled={acting || undefined}
 						onclick={sendBack}
 					>
-						{t().workflows.startAgain}
+						{workflow.step === 'unstarted' ? t().workflows.startFirst : t().workflows.startAgain}
 					</ui5-button>
 				</div>
 			{/if}
@@ -339,7 +361,7 @@
 		</ui5-card>
 	{/if}
 
-	{#if workflow.plan && (workflow.step === 'cancelled' ? workflow.tests?.session : workflow.tests || (workflow.step === 'approved' && workflow.approved?.current))}
+	{#if workflow.plan && !queued && (workflow.step === 'cancelled' ? workflow.tests?.session : workflow.tests || (workflow.step === 'approved' && workflow.approved?.current))}
 		<ui5-card class="part" data-tests={workflow.step}>
 			<ui5-card-header slot="header" title-text={t().workflows.steps.tests}></ui5-card-header>
 			<div class="card-body">
@@ -366,7 +388,7 @@
 							<ui5-button
 								design="Emphasized"
 								icon="ai"
-								disabled={acting || !!generator?.problem || !!planner.current?.active || undefined}
+								disabled={acting || !!generator?.problem || undefined}
 								onclick={write}
 							>
 								{t().workflows.write}
@@ -404,7 +426,7 @@
 						</ui5-button>
 						<ui5-button
 							icon="ai"
-							disabled={acting || !!generator?.problem || !!planner.current?.active || undefined}
+							disabled={acting || !!generator?.problem || undefined}
 							onclick={write}
 						>
 							{t().workflows.writeInstead}

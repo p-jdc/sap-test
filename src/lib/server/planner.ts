@@ -133,6 +133,13 @@ export function generatorProblem(): string | undefined {
 	return reviewBlock() ?? agentProblem('generator', GENERATOR_AGENT);
 }
 
+/**
+ * Whether something is going that no AI session starts beside: another session, the healer or a
+ * run. A start that waits for it (workflow.ts) is tried again when it has ended.
+ */
+export const sessionsWait = () =>
+	activePlanning() !== null || activeHealing() !== null || activeRunId() !== null;
+
 type Planning = { state: PlannerState; abort: AbortController };
 let active: Planning | null = null;
 

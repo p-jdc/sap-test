@@ -30,6 +30,8 @@ export function sourceOfPlan(name: string): PlanSource {
  * Where a workflow stands:
  * - `planning`: the planner is at work.
  * - `review`: the planner has finished and its plan waits for a person.
+ * - `unstarted`: the planner has not started: the workflow was taken out of the queue, or its
+ *   turn came and the start was refused.
  * - `stopped`: the planner ended without a plan to read (it failed, was stopped, or did not save).
  * - `approved`: a person approved the plan; they choose how its tests are written.
  * - `writing`: the generator is writing the tests.
@@ -37,10 +39,14 @@ export function sourceOfPlan(name: string): PlanSource {
  * - `recording`: the person records the tests themselves.
  * - `done`: the tests are read and run or kept, or recorded.
  * - `cancelled`: a person ended the workflow.
+ * - `queued`: the planner or the generator is to start for it, and waits until the AI session,
+ *   the healer or the run that is going has ended.
  */
 export type WorkflowStep =
+	| 'queued'
 	| 'planning'
 	| 'review'
+	| 'unstarted'
 	| 'stopped'
 	| 'approved'
 	| 'writing'
@@ -63,8 +69,12 @@ export type WorkflowFacts = {
 	session: { status: 'running' | 'finished' | 'failed' | 'stopped'; completed: boolean } | null;
 	/** Whether the plan's file is there. */
 	plan: boolean;
+	/** Whether the planner never started for this workflow. */
+	unstarted?: boolean;
 	/** Whether the tests are done: read and run or kept, or recorded. */
 	finished?: boolean;
+	/** Whether a start of the planner or the generator waits in the queue. */
+	queued?: boolean;
 	/** The way chosen for the tests, with the latest generator session if the app still keeps it. */
 	tests?: {
 		way: TestsWay;
@@ -92,9 +102,10 @@ function testsStep(tests: NonNullable<WorkflowFacts['tests']>): WorkflowStep {
 export function workflowStep(facts: WorkflowFacts): WorkflowStep {
 	if (facts.cancelled) return 'cancelled';
 	if (facts.finished) return 'done';
+	if (facts.queued) return 'queued';
 	if (facts.approved) return facts.tests ? testsStep(facts.tests) : 'approved';
 	if (facts.session?.status === 'running') return 'planning';
-	if (!facts.plan) return 'stopped';
+	if (!facts.plan) return facts.unstarted ? 'unstarted' : 'stopped';
 	// A session the app no longer keeps ended long ago: what counts is the plan that is there.
 	if (!facts.session) return 'review';
 	return facts.session.status === 'finished' && facts.session.completed ? 'review' : 'stopped';
@@ -109,6 +120,20 @@ export interface WorkflowRound {
 	by?: string;
 	/** What the person told the planner when they sent the plan back. */
 	note?: string;
+}
+
+/**
+ * A start of the planner or the generator that waits in the queue: the first plan, a plan sent
+ * back (`again`, with what the person told the planner and the plan they read), or the tests.
+ */
+export interface WorkflowQueued {
+	at: string;
+	kind: 'plan' | 'again' | 'write';
+	by?: string;
+	/** What the person told the planner, with passwords masked. */
+	note?: string;
+	/** The SHA-256 of the plan the person read. */
+	hash?: string;
 }
 
 export interface Workflow {
@@ -141,15 +166,28 @@ export interface Workflow {
 	};
 	/** When the tests were done, and who read or recorded them. */
 	finished?: { at: string; by?: string };
+	/** The start that waits in the queue, and how many workflows start before it. */
+	queued?: { at: string; kind: WorkflowQueued['kind']; by?: string; ahead: number };
+	/** Why the start that waited in the queue did not happen when its turn came. */
+	problem?: string;
 }
 
 /** What a workflow waits for from a person; nothing while an AI works, and once it is done. */
-export type WorkflowWait = 'plan' | 'stopped' | 'approveAgain' | 'choose' | 'read' | 'record';
+export type WorkflowWait =
+	| 'plan'
+	| 'unstarted'
+	| 'stopped'
+	| 'approveAgain'
+	| 'choose'
+	| 'read'
+	| 'record';
 
 /** What each step waits for from a person; an approved plan that was changed since is told apart. */
 const WAITS: Record<WorkflowStep, WorkflowWait | null> = {
+	queued: null,
 	planning: null,
 	review: 'plan',
+	unstarted: 'unstarted',
 	stopped: 'stopped',
 	approved: 'choose',
 	writing: null,

@@ -10,6 +10,7 @@ import {
 	approvePlan,
 	cancelWorkflow,
 	finishRecording,
+	leaveQueue,
 	listWorkflows,
 	noteRun,
 	planAgain,
@@ -68,15 +69,28 @@ export const startWorkflowFrom = command(
 		const result = await startWorkflow(input, currentUser()?.name);
 		if (!result.ok) error(409, result.error);
 		const started = workflow(result.id);
-		await recordActivity({
-			key: 'workflowStarted',
-			source: started?.source ?? input.source,
-			what: (started ? workflowTitle(started) : '').slice(0, 300)
-		});
+		await recordActivity(
+			result.queued
+				? { key: 'workflowQueued', id: result.id }
+				: {
+						key: 'workflowStarted',
+						source: started?.source ?? input.source,
+						what: (started ? workflowTitle(started) : '').slice(0, 300)
+					}
+		);
 		await Promise.all([getWorkflows().refresh(), getPlanner().refresh()]);
 		return { id: result.id };
 	}
 );
+
+/** A person takes a workflow out of the queue before its planner or generator has started. */
+export const leaveWorkflowQueue = command(workflowId, async (id) => {
+	requireAdmin();
+	const result = leaveQueue(id);
+	if (!result.ok) error(409, result.error);
+	await recordActivity({ key: 'workflowUnqueued', id });
+	await changed(id);
+});
 
 /** A person has read the plan the page showed them (`hash`) and approves it. */
 export const approveWorkflowPlan = command(
@@ -105,7 +119,11 @@ export const sendWorkflowBack = command(
 		);
 		if (!result.ok) error(409, result.error);
 		const now = workflow(id);
-		await recordActivity({ key: 'workflowSentBack', plan: now?.plan ?? id });
+		await recordActivity(
+			result.queued
+				? { key: 'workflowQueued', id }
+				: { key: 'workflowSentBack', plan: now?.plan ?? id }
+		);
 		await Promise.all([changed(id), ...(now?.plan ? [getPlan(now.plan).refresh()] : [])]);
 	}
 );
@@ -126,7 +144,11 @@ export const writeWorkflowTests = command(workflowId, async (id) => {
 	requireAdmin();
 	const result = await writeTests(id, currentUser()?.name);
 	if (!result.ok) error(409, result.error);
-	await recordActivity({ key: 'workflowWrites', plan: workflow(id)?.plan ?? id });
+	await recordActivity(
+		result.queued
+			? { key: 'workflowQueued', id }
+			: { key: 'workflowWrites', plan: workflow(id)?.plan ?? id }
+	);
 	await changed(id);
 });
 

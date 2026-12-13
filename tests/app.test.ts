@@ -264,6 +264,7 @@ test('a workflow goes on from its approved plan to tests the generator wrote, wh
 	const sessionDir = `.data-e2e/planner/${session}`;
 	const written = { id: 'e2e000000001', plan, hash: sha(planText), address: 'https://example.org' };
 	const recorded = { ...written, id: 'e2e000000002' };
+	const waiting = { ...written, id: 'e2e000000003', queued: true };
 	writeFileSync(`sap-tests/specs/${plan}`, planText);
 	writeFileSync(file, code);
 	// The generator has finished: its session, and its test on the record of unread code.
@@ -298,7 +299,7 @@ test('a workflow goes on from its approved plan to tests the generator wrote, wh
 			]
 		})
 	);
-	seedWorkflows({ put: [{ ...written, write: session }, recorded] });
+	seedWorkflows({ put: [{ ...written, write: session }, recorded, waiting] });
 	try {
 		// Both wait for a person: Home lists them with what they wait for, and leads to them.
 		await page.goto('/');
@@ -344,6 +345,14 @@ test('a workflow goes on from its approved plan to tests the generator wrote, wh
 		await page.locator('ui5-button', { hasText: 'The tests are recorded: finish' }).click();
 		await expect(steps).toHaveAttribute('data-step', 'done');
 		await expect(page.getByText('The tests were recorded.')).toBeVisible();
+		// A generator that waited in the queue: its turn comes by itself, and what stood in its
+		// way then (here the generator is off) is said on the workflow, which is open again.
+		await page.goto(`/workflows/${waiting.id}`);
+		await expect(page.locator('[data-queue-problem]')).toContainText(
+			/^\s*Its turn in the queue came, but it did not start: The generator is off\./,
+			{ timeout: 30_000 }
+		);
+		await expect(steps).toHaveAttribute('data-step', 'approved');
 		// Both are listed as done, and nothing waits on Home any more.
 		await page.goto('/');
 		await expect(page.locator('ui5-title', { hasText: 'Home' })).toBeVisible();
@@ -357,7 +366,7 @@ test('a workflow goes on from its approved plan to tests the generator wrote, wh
 		await expect(page.locator(`[data-workflow="${written.id}"]`)).toContainText('Done');
 		await expect(page.locator(`[data-workflow="${recorded.id}"]`)).toContainText('Done');
 	} finally {
-		seedWorkflows({ remove: [written.id, recorded.id] });
+		seedWorkflows({ remove: [written.id, recorded.id, waiting.id] });
 		rmSync(file, { force: true });
 		rmSync(`sap-tests/specs/${plan}`, { force: true });
 		rmSync(record, { force: true });

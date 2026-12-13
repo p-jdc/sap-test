@@ -71,6 +71,13 @@
 			"when": 1797107366805,
 			"tag": "0009_workflow_tests",
 			"breakpoints": true
+		},
+		{
+			"idx": 10,
+			"version": "6",
+			"when": 1797115711439,
+			"tag": "0010_workflow_queue",
+			"breakpoints": true
 		}
 	]
 }

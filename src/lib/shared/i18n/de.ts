@@ -890,8 +890,10 @@ export const de: Translation<Catalogue> = {
 		stands: 'Stand',
 		started: 'Gestartet',
 		step: {
+			queued: 'Wartet in der Warteschlange',
 			planning: 'Der Planner arbeitet',
 			review: 'Wartet auf eine Freigabe',
+			unstarted: 'Der Planner ist nicht gestartet',
 			stopped: 'Der Planner hat aufgehört',
 			approved: 'Plan freigegeben: wähle, wie die Tests geschrieben werden',
 			writing: 'Der Generator schreibt die Tests',
@@ -907,6 +909,9 @@ export const de: Translation<Catalogue> = {
 		startedBy: (when, by) => (by ? `Gestartet ${when} von ${by}` : `Gestartet ${when}`),
 		planningNow:
 			'Der Planner erkundet die Anwendung und schreibt den Plan. Diese Seite zeigt, was er tut; du kannst sie verlassen und zurückkommen.',
+		unstarted:
+			'Der Planner ist für diesen Workflow noch nicht gestartet. Starte ihn, mit einem Hinweis, wenn du einen hast, oder brich den Workflow ab.',
+		startFirst: 'Planner starten',
 		stoppedNoPlan:
 			'Der Planner hat ohne Plan aufgehört. Starte ihn noch einmal, mit einem Hinweis, wenn du einen hast, oder brich den Workflow ab.',
 		stoppedPlan:
@@ -951,10 +956,24 @@ export const de: Translation<Catalogue> = {
 		cancel: 'Workflow abbrechen',
 		wasCancelled:
 			'Dieser Workflow wurde abgebrochen. Sein Plan, wenn es einen gibt, bleibt, wo er ist.',
+		queuedNow: (generator, ahead) =>
+			`${generator ? 'Der Generator' : 'Der Planner'} startet für diesen Workflow von selbst, wenn er an der Reihe ist: ${
+				ahead === 0
+					? 'Er ist der nächste'
+					: ahead === 1
+						? 'Ein Workflow startet vor ihm'
+						: `${ahead} Workflows starten vor ihm`
+			}. Eine KI-Sitzung, der Healer oder ein Testlauf läuft gerade, und nur einer davon arbeitet zur selben Zeit.`,
+		leaveQueue: 'Aus der Warteschlange nehmen',
+		willQueue:
+			'Eine KI-Sitzung, der Healer oder ein Testlauf läuft gerade. Ein Workflow, den du jetzt startest, wartet in der Warteschlange und startet von selbst.',
+		notStarted: (why) =>
+			`Er war in der Warteschlange an der Reihe, ist aber nicht gestartet: ${why}`,
 		inbox: 'Workflows, die auf dich warten',
 		inboxSubtitle: 'Jeder davon geht erst weiter, wenn jemand etwas gelesen oder entschieden hat.',
 		waits: {
 			plan: 'Der Plan wartet darauf, gelesen und freigegeben zu werden.',
+			unstarted: 'Der Planner ist nicht gestartet. Starte ihn oder brich den Workflow ab.',
 			stopped:
 				'Der Planner hat ohne fertigen Plan aufgehört. Starte ihn noch einmal oder brich den Workflow ab.',
 			approveAgain:
@@ -1772,7 +1791,12 @@ export const de: Translation<Catalogue> = {
 			notRecording: 'Die Tests dieses Workflows werden nicht aufgezeichnet.',
 			noTestsToRead: 'In diesem Workflow warten keine Tests darauf, gelesen zu werden.',
 			readFirst:
-				'Tests dieses Workflows warten darauf, gelesen zu werden. Lies oder verwirf sie zuerst.'
+				'Tests dieses Workflows warten darauf, gelesen zu werden. Lies oder verwirf sie zuerst.',
+			queued:
+				'Dieser Workflow wartet in der Warteschlange. Warte, bis er an der Reihe ist, oder nimm ihn aus der Warteschlange.',
+			notQueued: 'Dieser Workflow wartet nicht in der Warteschlange.',
+			queuedUnsigned:
+				'Er kam in die Warteschlange, als die Anmeldung aus war. Mit Anmeldung startet ihn ein Admin noch einmal.'
 		},
 		assistant: {
 			describeProcess: 'Beschreibe den Geschäftsprozess, der geplant werden soll.',
@@ -1950,6 +1974,9 @@ export const de: Translation<Catalogue> = {
 			workflowApproved: (e) => `Den Plan eines Workflows freigegeben: ${e.plan}`,
 			workflowSentBack: (e) => `Den Plan eines Workflows an den Planner zurückgeschickt: ${e.plan}`,
 			workflowCancelled: (e) => `Einen Workflow abgebrochen: ${e.id}`,
+			workflowQueued: (e) =>
+				`Einen Workflow in die Warteschlange gestellt; er startet, wenn er an der Reihe ist: ${e.id}`,
+			workflowUnqueued: (e) => `Einen Workflow aus der Warteschlange genommen: ${e.id}`,
 			workflowWrites: (e) =>
 				`Den Generator mit dem freigegebenen Plan eines Workflows gestartet: ${e.plan}`,
 			workflowRecords: (e) => `Entschieden, die Tests eines Workflows aufzuzeichnen: ${e.plan}`,
