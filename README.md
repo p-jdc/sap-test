@@ -570,7 +570,8 @@ The key is checked by TypeScript. The test is skipped when `SAP_TEST_DATA` is no
 has no such entry, so the catalog can grow before every system has the data. It fails when the file
 named cannot be read, or when the file has a key the catalog does not know or a value of the wrong
 shape. A new entry goes into `catalog.ts`, with a description someone can set the data up from, and
-into `example.json`; a plugin test checks that the two match.
+into `example.json`; a plugin test checks that the two match. A [workflow](#workflows) checks
+before its tests are written that the keys its plan names are in the catalog and have values.
 
 `bun run test:api:mock` chooses `sap-tests/odata/mock/test-data.json`: values the OData mock acts on,
 such as a customer whose orders it refuses. An entry the mock should know goes there and into the
@@ -1466,6 +1467,19 @@ and who approved which text. Nothing in it goes on without a person.
    A planner that ended without a plan (it failed, was stopped, or did not save) can be started
    again, with a hint. "Cancel the workflow" ends it and stops a planner at work for it; the plan
    stays in `sap-tests/specs`.
+
+   **Test data.** Before tests are written, the workflow lists the test data the approved plan
+   needs: every key of the [test data catalog](#test-data) the plan names, with the catalog's
+   words on what the data must be in SAP, and every key the plan proposes (the planner writes a
+   new one as `` `key` (new): what the data must be ``). For each key it says whether the catalog
+   has it and whether the values file `SAP_TEST_DATA` names has values for it in the catalog's
+   shape. It says only that: the app never shows the values and takes none, they are company
+   master data. While something is missing the generator does not start, because a test without
+   its test data is skipped in the run and nothing would show that it works. You close the gaps
+   outside the app, then "Check again": set the data up in SAP and put it into the values file;
+   for a proposed key, add it to `catalog.ts` and `example.json`, or change the plan so that it
+   gets by with a key the catalog has. A plan that names no test data shows no list. Recording
+   the tests yourself is not held up.
 
 4. **Tests.** On an approved plan you choose how its tests are written:
    - **Let the AI write the tests** starts the generator on the plan as it was approved (the

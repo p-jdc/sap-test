@@ -484,6 +484,56 @@ test('a workflow whose tests fail in their run waits for a repair, or is finishe
 	}
 });
 
+test('a workflow with an approved plan says which test data the plan needs and what is missing', async ({
+	page
+}) => {
+	const plan = 'e2e-workflow-data.plan.md';
+	const planText = [
+		'# E2E workflow data',
+		'',
+		'**Test data**',
+		'',
+		'- `customer-blocked`: a blocked customer',
+		'- `e2e-made-up-key` (new): data the catalog does not have',
+		'',
+		'1. Open the app',
+		'   - expect: it opens',
+		''
+	].join('\n');
+	const needing = {
+		id: 'e2e000000005',
+		plan,
+		hash: sha(planText),
+		address: 'https://example.org'
+	};
+	writeFileSync(`sap-tests/specs/${plan}`, planText);
+	seedWorkflows({ put: [needing] });
+	try {
+		await page.goto(`/workflows/${needing.id}`);
+		await expect(page.locator('ol.steps')).toHaveAttribute('data-step', 'approved');
+		// A key the plan proposes is not in the catalog: tests are not written before it is.
+		const data = page.locator('.test-data');
+		await expect(data).toHaveAttribute('data-ready', 'false');
+		await expect(data.locator('li', { hasText: 'e2e-made-up-key' })).toContainText(
+			'Not in the catalog'
+		);
+		await expect(data.locator('li', { hasText: 'e2e-made-up-key' })).toContainText(
+			'data the catalog does not have'
+		);
+		// A key of the catalog comes with the catalog's words on what the data must be in SAP.
+		await expect(data.locator('li', { hasText: 'customer-blocked' })).toContainText(
+			'A customer with an order block'
+		);
+		await expect(data.locator('ui5-button', { hasText: 'Check again' })).toBeVisible();
+		await expect(
+			page.locator('ui5-button', { hasText: 'Let the AI write the tests' })
+		).toHaveAttribute('disabled');
+	} finally {
+		seedWorkflows({ remove: [needing.id] });
+		rmSync(`sap-tests/specs/${plan}`, { force: true });
+	}
+});
+
 test('tests page lists the demo spec and opens its flow', async ({ page }) => {
 	// With this many files the list starts closed; the search opens what it finds.
 	await page.goto('/tests?q=create+sales');

@@ -23,6 +23,7 @@ import {
 	startWorkflow,
 	testsToRead,
 	workflow,
+	workflowTestData,
 	writeTests
 } from '#lib/server/workflow.js';
 import { workflowTitle } from '#lib/shared/workflow.js';
@@ -50,10 +51,19 @@ export const getOpenWorkflows = query(() => (isAdmin() ? openWorkflows() : []));
 /** One workflow, as it stands now. Admins only. */
 export const getWorkflow = query(workflowId, (id) => (isAdmin() ? (workflow(id) ?? null) : null));
 
+/**
+ * The test data the workflow's plan needs: per key whether the catalog has it and whether the
+ * values file has it. Never a value.
+ */
+export const getWorkflowTestData = query(workflowId, (id) =>
+	isAdmin() ? workflowTestData(id) : null
+);
+
 /** After a workflow changed: what the pages show of it and of the planner. */
 const changed = (id: string) =>
 	Promise.all([
 		getWorkflow(id).refresh(),
+		getWorkflowTestData(id).refresh(),
 		getWorkflows().refresh(),
 		getOpenWorkflows().refresh(),
 		getPlanner().refresh()
