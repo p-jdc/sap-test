@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import GeneratedReview from '#lib/components/GeneratedReview.svelte';
+	import HealerPanel from '#lib/components/HealerPanel.svelte';
 	import PlanEditor from '#lib/components/PlanEditor.svelte';
 	import SettingsLink from '#lib/components/SettingsLink.svelte';
 	import StatusTag from '#lib/components/StatusTag.svelte';
@@ -9,14 +10,18 @@
 	import { lang, t } from '#lib/client/view.svelte.js';
 	import { duration, when } from '#lib/shared/format.js';
 	import { getPlan, getPlanner, getPlanning, stopPlanner } from '#lib/remote/planner.remote.js';
+	import { getRuns } from '#lib/remote/runs.remote.js';
 	import { getEnvStatus } from '#lib/remote/specs.remote.js';
 	import {
 		approveWorkflowPlan,
 		cancelWorkflowNow,
+		finishWorkflowAsItIs,
 		finishWorkflowRecording,
 		getWorkflow,
 		leaveWorkflowQueue,
 		recordWorkflowTests,
+		runWorkflowRepair,
+		runWorkflowTestAgain,
 		runWorkflowTests,
 		sendWorkflowBack,
 		writeWorkflowTests
@@ -28,7 +33,8 @@
 	 * One workflow: its steps, what the planner does or did, the approval of its plan, and its
 	 * tests. The person reads the plan here, corrects it, approves it, or sends it back with a
 	 * comment; then they let the generator write the tests, which they read here too, or record
-	 * them.
+	 * them. Where the run of the tests failed, the healer looks at a failed test here, and its
+	 * repair is read and run here.
 	 */
 	const id = $derived(page.params.id ?? '');
 	const found = $derived(getWorkflow(id));
@@ -50,7 +56,13 @@
 	const planner = getPlanner();
 	const generator = $derived(planner.current?.generator);
 	/** The run of the tests, while it is going: its result is read again until it has ended. */
-	const running = $derived(workflow?.tests?.run?.status === 'running');
+	const running = $derived(
+		workflow?.tests?.run?.status === 'running' ||
+			(workflow?.tests?.failed ?? []).some((test) => test.repair?.status === 'running')
+	);
+	/** The tests that failed in the run, while the workflow waits for their repair. */
+	const failed = $derived(workflow?.step === 'repair' ? (workflow.tests?.failed ?? []) : []);
+	const runs = getRuns();
 
 	// The plan as it is now: what a person approves or sends back is this text, by its hash.
 	const toRead = $derived(workflow?.plan ? getPlan(workflow.plan) : null);
@@ -77,11 +89,12 @@
 			step === 'writing' ||
 			step === 'reading' ||
 			step === 'recording' ||
+			step === 'repair' ||
 			step === 'done' ||
 			// The generator waits for its turn: the plan is approved.
 			(step === 'queued' && workflow?.queued?.kind === 'write');
-		const tests =
-			step === 'done' ? 'done' : approved && workflow?.approved?.current ? 'now' : 'later';
+		const waits = step === 'repair' || (approved && workflow?.approved?.current);
+		const tests = step === 'done' ? 'done' : waits ? 'now' : 'later';
 		return [
 			{ name: t().workflows.steps.source, state: 'done' },
 			{ name: t().workflows.steps.plan, state: approved || step === 'review' ? 'done' : 'now' },
@@ -110,6 +123,8 @@
 			void watched.generating?.refresh();
 			void watched.toRead?.refresh();
 			void planner.refresh();
+			// A run that has ended no longer keeps the healer's buttons busy.
+			void runs.refresh();
 		};
 	});
 
@@ -142,6 +157,8 @@
 	const write = () => act(() => writeWorkflowTests(id));
 	const record = () => act(() => recordWorkflowTests(id));
 	const finish = () => act(() => finishWorkflowRecording(id));
+	const close = () => act(() => finishWorkflowAsItIs(id));
+	const again = (testId: string) => act(() => runWorkflowTestAgain({ id, testId }));
 	/**
 	 * Whether the plan can still be approved or sent back: not while its tests are written or wait
 	 * to be read, or done.
@@ -151,6 +168,7 @@
 			workflow?.step !== 'queued' &&
 			workflow?.step !== 'writing' &&
 			workflow?.step !== 'reading' &&
+			workflow?.step !== 'repair' &&
 			workflow?.step !== 'done'
 	);
 
@@ -432,6 +450,57 @@
 							{t().workflows.writeInstead}
 						</ui5-button>
 					</div>
+				{:else if workflow.step === 'repair' && workflow.tests?.run}
+					<ui5-message-strip design="Critical" hide-close-button>
+						{t().workflows.repairNow}
+					</ui5-message-strip>
+					<div class="row" data-run={workflow.tests.run.status}>
+						<a href={runHref(workflow.tests.run.id)}>{t().workflows.theRun}</a>
+						<StatusTag status={workflow.tests.run.status} />
+					</div>
+					<strong>{t().workflows.failedTests}</strong>
+					<ul class="rounds">
+						{#each failed as test (test.testId)}
+							<li data-failed={test.testId} data-settled={test.settled}>
+								<div class="row">
+									<span>{test.title}</span>
+									{#if test.repair}
+										<a href={runHref(test.repair.run)}>{t().workflows.repairRun}</a>
+										<StatusTag status={test.repair.status} />
+									{/if}
+								</div>
+								{#if test.settled}
+									<span class="muted">{t().workflows.repairPassed}</span>
+								{:else if test.repair?.status === 'running'}
+									<span class="muted">{t().workflows.repairRunning}</span>
+								{:else}
+									<HealerPanel
+										runId={test.at.run}
+										testId={test.at.testId}
+										runActive={!!runs.current?.active}
+										run={async () => {
+											await runWorkflowRepair({ id, testId: test.testId });
+										}}
+									/>
+									<div class="row">
+										<ui5-button
+											design="Transparent"
+											icon="refresh"
+											disabled={acting || !!runs.current?.active || undefined}
+											onclick={() => again(test.testId)}
+										>
+											{t().workflows.runAgain}
+										</ui5-button>
+									</div>
+								{/if}
+							</li>
+						{/each}
+					</ul>
+					<div class="row">
+						<ui5-button disabled={acting || undefined} onclick={close}>
+							{t().workflows.finishAsItIs}
+						</ui5-button>
+					</div>
 				{:else if workflow.step === 'done' && workflow.finished}
 					<ui5-message-strip design="Positive" hide-close-button>
 						{t().workflows.finishedBy(when(workflow.finished.at, lang()), workflow.finished.by)}
@@ -448,7 +517,14 @@
 							<a href={runHref(workflow.tests.run.id)}>{t().workflows.theRun}</a>
 							<StatusTag status={workflow.tests.run.status} />
 						</div>
-						{#if workflow.tests.run.status === 'failed'}
+						{#if workflow.closed}
+							<span class="muted" data-closed>
+								{t().workflows.closedBy(when(workflow.closed.at, lang()), workflow.closed.by)}
+							</span>
+						{/if}
+						{#if workflow.tests.failed?.every((test) => test.settled)}
+							<span class="muted" data-repaired>{t().workflows.allRepaired}</span>
+						{:else if workflow.tests.run.status === 'failed'}
 							<span class="muted">{t().workflows.runFailed}</span>
 						{/if}
 					{/if}
@@ -465,7 +541,7 @@
 		<ui5-message-strip design="Information" hide-close-button>
 			{t().workflows.wasCancelled}
 		</ui5-message-strip>
-	{:else if workflow.step !== 'done'}
+	{:else if workflow.step !== 'done' && workflow.step !== 'repair'}
 		<div class="row">
 			<ui5-button design="Negative" disabled={acting || undefined} onclick={cancel}>
 				{t().workflows.cancel}

@@ -120,6 +120,7 @@
 		writing: 'Information',
 		reading: 'Critical',
 		recording: 'Critical',
+		repair: 'Negative',
 		done: 'Positive',
 		cancelled: 'Neutral'
 	};

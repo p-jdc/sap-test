@@ -2,32 +2,37 @@ import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
 import { currentUser, isAdmin, recordActivity, requireAdmin } from '#lib/server/auth/access.js';
-import { runGate } from '#lib/server/healer.js';
-import { GENERATED } from '#lib/server/healer-review.js';
+import { repairReviewed, repairToRun, runGate } from '#lib/server/healer.js';
+import { GENERATED, settleRepair } from '#lib/server/healer-review.js';
 import { generatedToRun, settleGenerated } from '#lib/server/planner.js';
 import { startRun } from '#lib/server/runner.js';
 import {
 	approvePlan,
 	cancelWorkflow,
+	closeWorkflow,
 	finishRecording,
 	leaveQueue,
 	listWorkflows,
+	noteRepair,
 	noteRun,
 	planAgain,
 	recordTests,
+	repairOf,
+	retryOf,
 	startWorkflow,
 	testsToRead,
 	workflow,
 	writeTests
 } from '#lib/server/workflow.js';
 import { workflowTitle } from '#lib/shared/workflow.js';
-import { getHealer } from './healer.remote.js';
+import { getHealer, getHealing } from './healer.remote.js';
 import { getPlan, getPlanner, getPlanning } from './planner.remote.js';
 import { getOpenReviews } from './review.remote.js';
 import { getRuns } from './runs.remote.js';
 
 const workflowId = z.string().regex(/^[0-9a-f]{12}$/);
 const hash = z.string().regex(/^[0-9a-f]{64}$/);
+const failedTest = z.string().regex(/^[\w-]{1,200}$/);
 
 /**
  * The workflows. Like the planner's sessions they quote the application's screens: with sign-in
@@ -202,3 +207,70 @@ export const runWorkflowTests = command(
 		return { id: result.id };
 	}
 );
+
+/**
+ * A person has read the healer's repair of a test that failed in the run of a workflow's tests,
+ * and runs it. It is the review of the repair (healer.remote.ts, runRepairedTest): its files run
+ * nowhere before it. The workflow notes the run: a test that passes there no longer fails.
+ */
+export const runWorkflowRepair = command(
+	z.object({ id: workflowId, testId: failedTest }),
+	async ({ id, testId }) => {
+		requireAdmin();
+		const target = repairOf(id, testId);
+		if (!target.ok) error(409, target.error);
+		const at = { runId: target.run, testId: target.testId };
+		const repair = repairToRun(at.runId, at.testId);
+		if (!repair.ok) error(409, repair.error);
+		const result = await startRun({ files: [repair.file], grep: only(repair.title) }, () =>
+			runGate(at)
+		);
+		// Only a run that starts settles the review: a refused one leaves the repair unread.
+		if (!result.ok) error(409, result.error);
+		settleRepair(at.runId, at.testId);
+		repairReviewed(at.runId, at.testId, repair.files, currentUser()?.name);
+		noteRepair(id, testId, result.id);
+		await recordActivity({ key: 'repairRan', ...at });
+		await Promise.all([
+			changed(id),
+			getHealing({ id: at.runId, testId: at.testId }).refresh(),
+			getHealer().refresh(),
+			getOpenReviews().refresh(),
+			getRuns().refresh()
+		]);
+		return { id: result.id };
+	}
+);
+
+/** The title of a test as the filter of a run that runs only it. */
+const only = (title: string) => title.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * A test of a workflow that still fails runs again as it is now, like any run: code nobody has
+ * read holds it up as it holds up every run. The workflow notes the run.
+ */
+export const runWorkflowTestAgain = command(
+	z.object({ id: workflowId, testId: failedTest }),
+	async ({ id, testId: test }) => {
+		requireAdmin();
+		const retry = retryOf(id, test);
+		if (!retry.ok) error(409, retry.error);
+		const result = await startRun({ files: [retry.file], grep: only(retry.title) }, () =>
+			runGate()
+		);
+		if (!result.ok) error(409, result.error);
+		noteRepair(id, test, result.id);
+		await recordActivity({ key: 'runStarted', files: retry.file });
+		await Promise.all([changed(id), getHealer().refresh(), getRuns().refresh()]);
+		return { id: result.id };
+	}
+);
+
+/** A person finishes a workflow whose tests still fail, as it is. */
+export const finishWorkflowAsItIs = command(workflowId, async (id) => {
+	requireAdmin();
+	const result = closeWorkflow(id, currentUser()?.name);
+	if (!result.ok) error(409, result.error);
+	await recordActivity({ key: 'workflowClosed', plan: workflow(id)?.plan ?? id });
+	await changed(id);
+});

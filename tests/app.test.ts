@@ -380,6 +380,106 @@ test('a workflow goes on from its approved plan to tests the generator wrote, wh
 	}
 });
 
+test('a workflow whose tests fail in their run waits for a repair, or is finished as it is', async ({
+	page
+}) => {
+	await technical(page);
+	const plan = 'e2e-workflow-repair.plan.md';
+	const planText = '# E2E workflow repair\n\n1. Open the app\n   - expect: it opens\n';
+	const file = 'sap-tests/tests/fiori/demokit/workflow-repair-e2e.spec.ts';
+	const title = 'e2e: written for a workflow, and failing';
+	const code = `import { test, expect } from '../../../sap-plugin';\n\ntest('${title}', () => {\n\texpect(1).toBe(2);\n});\n`;
+	const session = '20260101-000000-e2er';
+	const record = '.data-e2e/healer-unreviewed.json';
+	const sessionDir = `.data-e2e/planner/${session}`;
+	const failing = {
+		id: 'e2e000000004',
+		plan,
+		hash: sha(planText),
+		address: 'https://example.org',
+		write: session
+	};
+	writeFileSync(`sap-tests/specs/${plan}`, planText);
+	writeFileSync(file, code);
+	mkdirSync(sessionDir, { recursive: true });
+	writeFileSync(
+		`${sessionDir}/state.json`,
+		JSON.stringify({
+			id: session,
+			flow: `sap-tests/specs/${plan}`,
+			target: failing.address,
+			status: 'finished',
+			startedAt: '2026-01-01T00:00:00.000Z',
+			finishedAt: '2026-01-01T00:03:00.000Z',
+			activity: ['Writes the test'],
+			report: 'Wrote one test.',
+			plan: `sap-tests/specs/${plan}`,
+			kind: 'write',
+			tests: [file]
+		})
+	);
+	writeFileSync(
+		record,
+		JSON.stringify({
+			open: [
+				{
+					runId: session,
+					testId: 'generated',
+					title: `sap-tests/specs/${plan}`,
+					by: 'generator',
+					files: { [resolve(file)]: { before: null, healer: sha(code) } }
+				}
+			]
+		})
+	);
+	seedWorkflows({ put: [failing] });
+	try {
+		await page.goto(`/workflows/${failing.id}`);
+		const steps = page.locator('ol.steps');
+		await expect(steps).toHaveAttribute('data-step', 'reading');
+		await page.locator('ui5-button', { hasText: 'I have read it: run' }).click();
+		await expect(page).toHaveURL(/\/runs\/\d{8}-/);
+		await expect(page.getByText('1 of 1 tests')).toBeVisible({ timeout: 60_000 });
+		// The run failed: the workflow is not done. It names the test and waits for its repair.
+		await page.goto(`/workflows/${failing.id}`);
+		await expect(steps).toHaveAttribute('data-step', 'repair');
+		await expect(page.locator('[data-run]')).toHaveAttribute('data-run', 'failed');
+		await expect(page.locator('[data-failed]')).toContainText(title);
+		await expect(page.locator('[data-failed]')).toHaveAttribute('data-settled', 'false');
+		await expect(page.locator('ui5-button', { hasText: 'Cancel the workflow' })).toHaveCount(0);
+		// Home lists it among the workflows that wait for a person.
+		await page.goto('/');
+		await expect(
+			page.locator(`[data-open-workflows] [data-workflow="${failing.id}"]`)
+		).toContainText('Tests failed. Let the healer look at them, or finish the workflow as it is.');
+		// The test runs again from the workflow, which stays open and follows that run: it fails
+		// again, and can be run once more without a reload.
+		await page.goto(`/workflows/${failing.id}`);
+		const failed = page.locator('[data-failed]');
+		const again = failed.locator('ui5-button', { hasText: 'Run it again' });
+		await again.click();
+		await expect(failed.getByRole('link', { name: 'Its latest run' })).toBeVisible();
+		await expect(failed.locator('ui5-tag', { hasText: 'Failed' })).toBeVisible({ timeout: 60_000 });
+		await expect(steps).toHaveAttribute('data-step', 'repair');
+		await expect(again).not.toHaveAttribute('disabled');
+		// The person leaves the test failing: the workflow is done, and says so.
+		await page.locator('ui5-button', { hasText: 'Finish as it is' }).click();
+		await expect(steps).toHaveAttribute('data-step', 'done');
+		await expect(page.locator('[data-closed]')).toContainText('with tests that still fail');
+		await page.goto('/');
+		await expect(page.locator('ui5-title', { hasText: 'Home' })).toBeVisible();
+		await expect(page.locator(`[data-open-workflows] [data-workflow="${failing.id}"]`)).toHaveCount(
+			0
+		);
+	} finally {
+		seedWorkflows({ remove: [failing.id] });
+		rmSync(file, { force: true });
+		rmSync(`sap-tests/specs/${plan}`, { force: true });
+		rmSync(record, { force: true });
+		rmSync(sessionDir, { recursive: true, force: true });
+	}
+});
+
 test('tests page lists the demo spec and opens its flow', async ({ page }) => {
 	// With this many files the list starts closed; the search opens what it finds.
 	await page.goto('/tests?q=create+sales');

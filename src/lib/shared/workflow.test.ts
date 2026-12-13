@@ -111,6 +111,7 @@ test('a workflow waits for a person where nothing goes on without one, and nowhe
 		'approveAgain'
 	);
 	expect(workflowWait({ step: 'reading' })).toBe('read');
+	expect(workflowWait({ step: 'repair' })).toBe('repair');
 	expect(workflowWait({ step: 'recording' })).toBe('record');
 	expect(workflowWait({ step: 'recording', approved: { ...approved, current: false } })).toBe(
 		'approveAgain'
@@ -131,4 +132,10 @@ test('a workflow whose planner never started says so, and not that the planner s
 	expect(workflowStep(facts({ session: null, plan: false }))).toBe('stopped');
 	// A plan that is there is read, whoever wrote it.
 	expect(workflowStep(facts({ session: null, plan: true, unstarted: true }))).toBe('review');
+});
+
+test('tests that still fail keep a finished workflow open for their repair', () => {
+	expect(workflowStep(facts({ approved: true, finished: true }))).toBe('done');
+	expect(workflowStep(facts({ approved: true, finished: true, failing: true }))).toBe('repair');
+	expect(workflowStep(facts({ cancelled: true, finished: true, failing: true }))).toBe('cancelled');
 });

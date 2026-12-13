@@ -899,6 +899,7 @@ export const de: Translation<Catalogue> = {
 			writing: 'Der Generator schreibt die Tests',
 			reading: 'Tests warten darauf, gelesen zu werden',
 			recording: 'Du zeichnest die Tests auf',
+			repair: 'Tests fehlgeschlagen: repariere sie',
 			done: 'Abgeschlossen',
 			cancelled: 'Abgebrochen'
 		},
@@ -951,6 +952,20 @@ export const de: Translation<Catalogue> = {
 		doneKept: 'Die Tests wurden gelesen und ohne Lauf behalten.',
 		doneRecorded: 'Die Tests wurden aufgezeichnet.',
 		theRun: 'Der Lauf der Tests',
+		repairNow:
+			'Die Tests wurden gelesen und ausgeführt, und der Lauf ist fehlgeschlagen. Lass den Healer einen fehlgeschlagenen Test ansehen: er sagt, was nicht stimmt, und schlägt vielleicht eine Reparatur vor, die du hier liest und ausführst. Ein Test, der fehlschlägt, weil die Anwendung falsch ist, braucht keine Reparatur: schließe den Workflow ab, wie er ist, oder führe den Test noch einmal aus, wenn die Anwendung korrigiert ist.',
+		failedTests: 'Die fehlgeschlagenen Tests',
+		repairRun: 'Sein letzter Lauf',
+		runAgain: 'Noch einmal ausführen',
+		repairPassed: 'Der Test war erfolgreich, als er noch einmal lief.',
+		repairRunning: 'Der Test läuft.',
+		finishAsItIs: 'Abschließen, wie er ist',
+		allRepaired:
+			'Die Tests, die darin fehlgeschlagen sind, waren erfolgreich, als sie noch einmal liefen.',
+		closedBy: (when, by) =>
+			by
+				? `Abgeschlossen ${when} von ${by} mit Tests, die noch fehlschlagen.`
+				: `Abgeschlossen ${when} mit Tests, die noch fehlschlagen.`,
 		runFailed:
 			'Ein Test ist fehlgeschlagen. Auf der Seite des Laufs siehst du, was erwartet wurde, und kannst den Healer eine Reparatur vorschlagen lassen.',
 		cancel: 'Workflow abbrechen',
@@ -980,7 +995,9 @@ export const de: Translation<Catalogue> = {
 				'Der Plan wurde nach der Freigabe geändert. Lies ihn und gib ihn noch einmal frei.',
 			choose: 'Der Plan ist freigegeben. Wähle, wie seine Tests geschrieben werden.',
 			read: 'Die KI hat Tests geschrieben. Sie warten darauf, gelesen zu werden.',
-			record: 'Die Tests werden aufgezeichnet. Schließe den Workflow ab, wenn sie da sind.'
+			record: 'Die Tests werden aufgezeichnet. Schließe den Workflow ab, wenn sie da sind.',
+			repair:
+				'Tests sind fehlgeschlagen. Lass den Healer sie ansehen oder schließe den Workflow ab, wie er ist.'
 		},
 		sentBack: 'An den Planner zurückgeschickt',
 		round: (when, by) => (by ? `${when}, ${by}` : when)
@@ -1784,6 +1801,9 @@ export const de: Translation<Catalogue> = {
 			writing:
 				'Der Generator schreibt die Tests dieses Workflows. Warte, bis er fertig ist, oder stoppe ihn.',
 			done: 'Dieser Workflow ist abgeschlossen.',
+			repairFirst:
+				'Die Tests dieses Workflows liefen und sind fehlgeschlagen. Repariere sie auf seiner Seite oder schließe ihn ab, wie er ist.',
+			noRepair: 'Dieser Test des Workflows wartet nicht auf eine Reparatur.',
 			notApproved:
 				'Der Plan dieses Workflows ist nicht freigegeben, oder seine Tests sind schon in Arbeit.',
 			approveAgain:
@@ -1976,6 +1996,8 @@ export const de: Translation<Catalogue> = {
 			workflowCancelled: (e) => `Einen Workflow abgebrochen: ${e.id}`,
 			workflowQueued: (e) =>
 				`Einen Workflow in die Warteschlange gestellt; er startet, wenn er an der Reihe ist: ${e.id}`,
+			workflowClosed: (e) =>
+				`Einen Workflow mit Tests abgeschlossen, die noch fehlschlagen: ${e.plan}`,
 			workflowUnqueued: (e) => `Einen Workflow aus der Warteschlange genommen: ${e.id}`,
 			workflowWrites: (e) =>
 				`Den Generator mit dem freigegebenen Plan eines Workflows gestartet: ${e.plan}`,
