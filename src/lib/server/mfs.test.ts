@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { MfsEventSchema, MfsTelegramSchema, type MfsSnapshot } from '#lib/shared/mfs.js';
 import {
 	addFaultRule,
@@ -26,6 +26,7 @@ import {
 	watchMfs
 } from './mfs.js';
 import { PACKAGES_DIR, TESTS_ROOT } from './paths.js';
+import { stopAfterTest } from '../../test/stop-after-test.js';
 
 /** Reads the live view until a snapshot passes `check`. Leaving the loop closes the live view. */
 async function waitFor(
@@ -366,6 +367,28 @@ describe('Mock PLC', { timeout: TEST_TIMEOUT_MS }, () => {
 		// The one that runs is the one the app knows, so stopping it leaves none behind.
 		expect(stopEmulator()).toBe(true);
 		await waitFor(stopped);
+	});
+
+	test('a module evaluated again knows the emulator that runs: no second one starts, and its stop ends it', async () => {
+		// A copy of its own, imported after the setup forgot what the process kept: the app's first evaluation.
+		vi.resetModules();
+		const first = await import('./mfs.js');
+		stopAfterTest(first.stopEmulator, () => first.mfsStatus().running, HOOK_TIMEOUT_MS);
+		const input = { setup: 'sap-example', mode: 'demo', speed: 20 } as const;
+		await first.startEmulator(input);
+		const before = first.mfsStatus();
+		// What the dev server does when a file this module imports changes.
+		vi.resetModules();
+		const again = await import('./mfs.js');
+		expect(again.mfsStatus()).toEqual(before);
+		await expect(again.startEmulator(input)).rejects.toThrow(/already running/);
+		expect(again.stopEmulator()).toBe(true);
+		await vi.waitFor(
+			() => {
+				expect(first.mfsStatus().running).toBe(false);
+			},
+			{ timeout: HOOK_TIMEOUT_MS }
+		);
 	});
 
 	test('refuses a setup that does not exist', async () => {

@@ -25,6 +25,7 @@ import { requestLang } from './request-lang.js';
 import { API_SYSTEM, readSystems, signInPasswords, userSettings } from './systems.js';
 import { texts } from '#lib/shared/i18n/catalogue.js';
 import type { RecordTarget, SignInSystemInfo } from '#lib/shared/types.js';
+import { processState } from './process-state.js';
 
 /** Why a recording cannot start, in the language of the person asking (request-lang.ts). */
 const say = () => texts(requestLang()).server.recorder;
@@ -45,18 +46,28 @@ export type RecorderState = {
 /** Who asks: the signed-in user, or nobody with sign-in off. */
 type Person = { id: string; name: string; role: 'admin' | 'member' };
 
-let state: RecorderState = { status: 'idle', log: [] };
-let proc: ChildProcess | null = null;
-/** The id of who started the running recording, with sign-in on. */
-let owner: string | undefined;
+/** What this module started, kept for the process (process-state.ts). */
+const held = processState(
+	'recorder',
+	(): {
+		state: RecorderState;
+		proc: ChildProcess | null;
+		/** The id of who started the running recording, with sign-in on. */
+		owner: string | undefined;
+	} => ({
+		state: { status: 'idle', log: [] },
+		proc: null,
+		owner: undefined
+	})
+);
 
 /**
  * Whether `user` may stop the running recording: whoever started it, or an admin. A recording
  * started with sign-in off has no owner, and anyone who reaches the app may stop it.
  */
 export function mayStopRecording(user?: Pick<Person, 'id' | 'role'>): boolean {
-	if (!proc || owner === undefined) return true;
-	return user?.role === 'admin' || user?.id === owner;
+	if (!held.proc || held.owner === undefined) return true;
+	return user?.role === 'admin' || user?.id === held.owner;
 }
 
 /**
@@ -71,7 +82,7 @@ export function countChecks(source: string): number {
 }
 
 export function recorderState(): RecorderState {
-	return state;
+	return held.state;
 }
 
 export type RecordInput = {
@@ -726,7 +737,7 @@ export async function startRecording(
 		};
 	const env = await readTestEnv();
 	// Checked after the await: nothing below yields, so two requests cannot both start a recording.
-	if (state.status === 'recording') return { ok: false, error: say().running };
+	if (held.state.status === 'recording') return { ok: false, error: say().running };
 	const slug = input.name
 		.trim()
 		.toLowerCase()
@@ -814,7 +825,7 @@ export async function startRecording(
 	// The Node warning is about the fork, which only records WebGUI.
 	const nodeWarning = target.recorder === 'webgui' ? playwrightNode().warning : null;
 	const sessionNote = target.recorder === 'web' ? [webSessionNote(system, invocation)] : [];
-	state = {
+	held.state = {
 		status: 'recording',
 		file,
 		recorder: target.recorder,
@@ -826,8 +837,8 @@ export async function startRecording(
 		startedAt: new Date().toISOString(),
 		...(input.by ? { startedBy: input.by.name } : {})
 	};
-	owner = input.by?.id;
-	proc = spawn(invocation.cmd, invocation.args, {
+	held.owner = input.by?.id;
+	held.proc = spawn(invocation.cmd, invocation.args, {
 		cwd: TESTS_ROOT,
 		// The recorders load their packages from the install checked above (needs.path), not from
 		// one they would find on their own.
@@ -836,18 +847,18 @@ export async function startRecording(
 	});
 	// A recording must not outlive the app: its browser would stay open with nobody to save it, and
 	// the recorder process holds the SAP password in its environment.
-	const recorder = proc;
+	const recorder = held.proc;
 	const stopWithApp = () => {
 		recorder.kill('SIGTERM');
 	};
 	process.once('exit', stopWithApp);
 	const limit = setTimeout(() => {
-		if (proc !== recorder) return;
+		if (held.proc !== recorder) return;
 		const minutes = Math.round(limitMs / 60_000);
-		state = {
-			...state,
+		held.state = {
+			...held.state,
 			log: [
-				...state.log,
+				...held.state.log,
 				`The recording reached its limit of ${minutes} minutes and was stopped.`
 			].slice(-200)
 		};
@@ -860,10 +871,10 @@ export async function startRecording(
 		if (!line) return;
 		// Never echo the password back: the recorder process holds it in its environment. Masked per
 		// whole line, so a password split between two output chunks is still caught.
-		state.log.push(secret ? line.replaceAll(secret, '***') : line);
-		state.log = state.log.slice(-200);
+		held.state.log.push(secret ? line.replaceAll(secret, '***') : line);
+		held.state.log = held.state.log.slice(-200);
 	};
-	const outputs = [proc.stdout, proc.stderr].flatMap((stream) => {
+	const outputs = [held.proc.stdout, held.proc.stderr].flatMap((stream) => {
 		if (!stream) return [];
 		const lines = lineSplitter(onLine);
 		stream.setEncoding('utf8');
@@ -872,20 +883,20 @@ export async function startRecording(
 		});
 		return [lines];
 	});
-	proc.on('error', (e) => {
-		state = { ...state, status: 'error', log: [...state.log, e.message] };
+	held.proc.on('error', (e) => {
+		held.state = { ...held.state, status: 'error', log: [...held.state.log, e.message] };
 	});
-	proc.on('close', (code) => {
+	held.proc.on('close', (code) => {
 		process.off('exit', stopWithApp);
 		clearTimeout(limit);
-		proc = null;
-		owner = undefined;
+		held.proc = null;
+		held.owner = undefined;
 		for (const lines of outputs) lines.flush();
 		if (!existsSync(recordingFull)) {
-			state = {
-				...state,
+			held.state = {
+				...held.state,
 				status: 'error',
-				log: [...state.log, `The recorder exited with code ${code} and wrote no file.`]
+				log: [...held.state.log, `The recorder exited with code ${code} and wrote no file.`]
 			};
 			return;
 		}
@@ -911,12 +922,12 @@ export async function startRecording(
 					: []),
 				`Saved ${savedAs}`
 			];
-			state = {
-				...state,
+			held.state = {
+				...held.state,
 				status: 'saved',
 				file: savedAs,
 				checks: countChecks(spec),
-				log: [...state.log, ...notes]
+				log: [...held.state.log, ...notes]
 			};
 		} catch (failure) {
 			const reason = failure instanceof Error ? failure.message : String(failure);
@@ -931,11 +942,11 @@ export async function startRecording(
 			} catch {
 				rmSync(recordingFull, { force: true });
 			}
-			state = {
-				...state,
+			held.state = {
+				...held.state,
 				status: 'error',
 				log: [
-					...state.log,
+					...held.state.log,
 					kept
 						? `The recording could not be saved (${reason}). It is in ${recording}, without typed passwords.`
 						: `The recording could not be saved (${reason}) and was removed.`
@@ -954,14 +965,14 @@ const STOP_GRACE_MS = 10_000;
  * stays on "recording" with a browser nobody can close.
  */
 export function stopRecording(graceMs = STOP_GRACE_MS) {
-	const stopping = proc;
+	const stopping = held.proc;
 	if (!stopping) return;
 	stopping.kill('SIGTERM');
 	const timer = setTimeout(() => {
-		if (proc !== stopping) return;
-		state = {
-			...state,
-			log: [...state.log, 'The recorder did not stop when asked and was ended.'].slice(-200)
+		if (held.proc !== stopping) return;
+		held.state = {
+			...held.state,
+			log: [...held.state.log, 'The recorder did not stop when asked and was ended.'].slice(-200)
 		};
 		stopping.kill('SIGKILL');
 	}, graceMs);

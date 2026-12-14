@@ -23,6 +23,7 @@ import {
 } from './idoc.js';
 import { importedPackages, missingPackages } from './mfs.js';
 import { PACKAGES_DIR, TESTS_ROOT } from './paths.js';
+import { stopAfterTest } from '../../test/stop-after-test.js';
 
 // What the app reads from sap-tests/.env: a stand-in, so no test depends on (or reads) the real file. Vitest
 // hoists both above the imports.
@@ -206,6 +207,29 @@ describe('IDoc receiver', { timeout: TEST_TIMEOUT_MS }, () => {
 		expect(end.status.error).toBeUndefined();
 		expect(idocTestEnv()).toEqual({});
 		await expect(sendSample('orders05.xml', 'PWMOCK')).rejects.toThrow(/only be sent/);
+	});
+
+	test('a module evaluated again knows the receiver that runs: no second one starts, and its stop ends it', async () => {
+		// A copy of its own, imported after the setup forgot what the process kept: the app's first evaluation.
+		vi.resetModules();
+		const first = await import('./idoc.js');
+		stopAfterTest(first.stopReceiver, () => first.idocStatus().running, HOOK_TIMEOUT_MS);
+		await first.startReceiver();
+		const env = first.idocTestEnv();
+		// What the dev server does when a file this module imports changes.
+		vi.resetModules();
+		const again = await import('./idoc.js');
+		expect(again.idocStatus()).toMatchObject({ running: true, external: false });
+		// Tests started after the reload still reach this receiver, with its token.
+		expect(again.idocTestEnv()).toEqual(env);
+		await expect(again.startReceiver()).rejects.toThrow('already running');
+		expect(again.stopReceiver()).toBe(true);
+		await vi.waitFor(
+			() => {
+				expect(first.idocStatus().running).toBe(false);
+			},
+			{ timeout: HOOK_TIMEOUT_MS }
+		);
 	});
 
 	test('only a whole ready line counts as one; anything else that starts like it is ignored', () => {

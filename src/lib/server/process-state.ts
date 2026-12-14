@@ -50,6 +50,21 @@ export function processState<T extends object>(key: string, initial: () => T): T
 }
 
 /**
+ * Runs `stop` when the process exits. A module evaluated again replaces its earlier `stop` instead
+ * of adding a listener: the listener belongs to the process as well, each evaluation would add one,
+ * and Node warns once more than ten wait for the same event.
+ */
+export function atProcessExit(key: string, stop: () => void) {
+	const hook = processState(`exit:${key}`, () => ({ stop, listening: false }));
+	hook.stop = stop;
+	if (hook.listening) return;
+	hook.listening = true;
+	process.once('exit', () => {
+		hook.stop();
+	});
+}
+
+/**
  * Forgets everything kept here. For the unit tests, which evaluate modules anew to start empty
  * (src/test/server-setup.ts does this before each test); the app never calls it.
  */

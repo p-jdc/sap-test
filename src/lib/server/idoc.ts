@@ -34,6 +34,7 @@ import { childEnv } from './node-cli.js';
 import { allowsCredentials } from './origin.js';
 import { PACKAGES_DIR, TESTS_ROOT } from './paths.js';
 import { settingNames } from './systems.js';
+import { atProcessExit, processState } from './process-state.js';
 
 const IDOC_DIR = resolve(TESTS_ROOT, 'idoc');
 const SAMPLES_DIR = resolve(IDOC_DIR, 'samples');
@@ -122,13 +123,19 @@ export function readyLine(line: string): z.infer<typeof ReadySchema> | undefined
 	return ready.success ? ready.data : undefined;
 }
 
-let running: Running | null = null;
-let starting = false;
-let lastError: string | undefined;
+/** What this module started, kept for the process (process-state.ts). */
+const held = processState(
+	'idoc',
+	(): { running: Running | null; starting: boolean; lastError: string | undefined } => ({
+		running: null,
+		starting: false,
+		lastError: undefined
+	})
+);
 
 // The receiver belongs to the app that started it: it must not keep its port open after the app is gone.
-process.once('exit', () => {
-	running?.proc.kill('SIGTERM');
+atProcessExit('idoc', () => {
+	held.running?.proc.kill('SIGTERM');
 });
 
 /** A receiver run elsewhere (on the cluster): the app watches and controls it, but doesn't start it. */
@@ -138,8 +145,8 @@ function externalUrl(): string | undefined {
 
 export function idocStatus(): IdocStatus {
 	if (externalUrl()) return { running: true, external: true };
-	if (!running) return { running: false, external: false, error: lastError };
-	return { running: true, external: false, startedAt: running.startedAt };
+	if (!held.running) return { running: false, external: false, error: held.lastError };
+	return { running: true, external: false, startedAt: held.running.startedAt };
 }
 
 /**
@@ -147,8 +154,8 @@ export function idocStatus(): IdocStatus {
  * Empty when it runs elsewhere (then IDOC_HUB_URL is set for the app and the tests alike) or not at all.
  */
 export function idocTestEnv(): Record<string, string> {
-	if (externalUrl() || !running) return {};
-	return { IDOC_HUB_URL: running.controlUrl, IDOC_HUB_TOKEN: running.token };
+	if (externalUrl() || !held.running) return {};
+	return { IDOC_HUB_URL: held.running.controlUrl, IDOC_HUB_TOKEN: held.running.token };
 }
 
 /** Bun runs the receiver's TypeScript directly; the app itself runs on Bun, so it is always there. */
@@ -165,24 +172,24 @@ function bunBinary(): string {
 export async function startReceiver(): Promise<void> {
 	// Starting takes a moment, and `running` is only set once the receiver answers. Without this, two requests in
 	// that moment would each start one, and the first could never be stopped.
-	if (starting) throw new Error('The receiver is already starting.');
-	starting = true;
+	if (held.starting) throw new Error('The receiver is already starting.');
+	held.starting = true;
 	try {
 		await launch();
 	} finally {
-		starting = false;
+		held.starting = false;
 	}
 }
 
 async function launch(): Promise<void> {
 	if (externalUrl()) throw new Error('The receiver is managed elsewhere (IDOC_HUB_URL).');
-	if (running) throw new Error('The receiver is already running.');
+	if (held.running) throw new Error('The receiver is already running.');
 	const missing = missingPackages(PACKAGES_DIR, importedPackages(IDOC_DIR));
 	if (missing.length > 0)
 		throw new Error(
 			`The receiver needs ${missing.join(', ')} in ${PACKAGES_DIR}, which ${missing.length === 1 ? 'is' : 'are'} not installed. ${SETUP_HINT}`
 		);
-	lastError = undefined;
+	held.lastError = undefined;
 	const token = randomBytes(24).toString('hex');
 	const settings = await receiverSettings();
 	// --no-env-file: Bun would otherwise read sap-tests/.env itself, and could add settings the app doesn't know of.
@@ -236,7 +243,7 @@ async function launch(): Promise<void> {
 			failed(new Error(`The receiver stopped while starting (exit code ${code}):\n${text}${hint}`));
 		});
 	}).catch((error: unknown) => {
-		lastError = error instanceof Error ? error.message : String(error);
+		held.lastError = error instanceof Error ? error.message : String(error);
 		throw error;
 	});
 	const current: Running = {
@@ -247,23 +254,24 @@ async function launch(): Promise<void> {
 		startedAt: new Date().toISOString(),
 		stopping: false
 	};
-	running = current;
+	held.running = current;
 	proc.once('exit', (code) => {
-		if (running !== current) return;
-		running = null;
-		if (!current.stopping) lastError = `The receiver stopped unexpectedly (exit code ${code}).`;
+		if (held.running !== current) return;
+		held.running = null;
+		if (!current.stopping)
+			held.lastError = `The receiver stopped unexpectedly (exit code ${code}).`;
 	});
 }
 
 export function stopReceiver(): boolean {
-	if (!running) return false;
-	running.stopping = true;
-	running.proc.kill('SIGTERM');
+	if (!held.running) return false;
+	held.running.stopping = true;
+	held.running.proc.kill('SIGTERM');
 	return true;
 }
 
 function baseUrl(): string {
-	const url = externalUrl() ?? running?.controlUrl;
+	const url = externalUrl() ?? held.running?.controlUrl;
 	if (!url) throw new Error('The receiver is not running.');
 	return url;
 }
@@ -271,7 +279,7 @@ function baseUrl(): string {
 async function request(path: string, init?: RequestInit): Promise<Response> {
 	// The token of the receiver this app started, or the one set for a receiver run elsewhere.
 	const external = externalUrl();
-	const token = external ? process.env.IDOC_HUB_TOKEN : running?.token;
+	const token = external ? process.env.IDOC_HUB_TOKEN : held.running?.token;
 	// The same rule as the tests' fixture (sap-plugin/idoc.ts) and the Settings page: the token allows sending
 	// into SAP, so it travels over https, or over http only to this computer.
 	if (external && token && !allowsCredentials(external))
@@ -348,10 +356,10 @@ export function listSamples(): IdocSample[] {
 
 /** Only to a receiver this app started on this computer without TLS: anything else needs SAP or a real login. */
 function sampleTarget(): string | undefined {
-	if (externalUrl() || !running) return undefined;
-	const { protocol, hostname } = new URL(running.idocUrl);
+	if (externalUrl() || !held.running) return undefined;
+	const { protocol, hostname } = new URL(held.running.idocUrl);
 	const local = hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]';
-	return protocol === 'http:' && local ? running.idocUrl : undefined;
+	return protocol === 'http:' && local ? held.running.idocUrl : undefined;
 }
 
 /** Posts a sample IDoc to the receiver as SAP's XML HTTP port would. Returns the receiver's answer. */
@@ -365,7 +373,7 @@ export async function sendSample(name: string, partner: string): Promise<IdocSam
 		throw new Error(`There is no sample "${name}".`);
 	if (!PARTNER.test(partner)) throw new Error(`"${partner}" is not a partner name.`);
 	const headers = new Headers({ 'content-type': 'text/xml' });
-	const { IDOC_USER: user, IDOC_PASSWORD: password } = running?.settings ?? {};
+	const { IDOC_USER: user, IDOC_PASSWORD: password } = held.running?.settings ?? {};
 	if (user && password)
 		headers.set('authorization', `Basic ${Buffer.from(`${user}:${password}`).toString('base64')}`);
 	const response = await fetch(`${target}/idoc/${encodeURIComponent(partner)}`, {
@@ -423,7 +431,7 @@ export async function clearSent(): Promise<void> {
 /** How SAP reaches the receiver. The login is known only for one this app started. */
 function endpointOf(idocUrl: string): IdocEndpoint {
 	const https = idocUrl.startsWith('https:');
-	const settings = running?.settings;
+	const settings = held.running?.settings;
 	if (externalUrl() || !settings) return { url: idocUrl, https, login: 'none' };
 	const user = Boolean(settings.IDOC_USER && settings.IDOC_PASSWORD);
 	const certificate = https && Boolean(settings.IDOC_TLS_CA);
@@ -483,8 +491,8 @@ export async function* watchIdoc(): AsyncGenerator<IdocSnapshot, void, void> {
 				// Only the sends newer than the ones held are asked for: a send can be megabytes. What the receiver
 				// let go of meanwhile (cleared, or pushed out) is dropped here. A receiver that doesn't say which
 				// ones it holds is asked for all of them, as before.
-				const held = info.sent;
-				if (held) sent = sent.filter((entry) => held.oldest !== null && entry.seq >= held.oldest);
+				const kept = info.sent;
+				if (kept) sent = sent.filter((entry) => kept.oldest !== null && entry.seq >= kept.oldest);
 				else sent = [];
 				const sentAfter = sent.at(-1)?.seq ?? 0;
 				// oxlint-disable-next-line no-await-in-loop
@@ -492,7 +500,7 @@ export async function* watchIdoc(): AsyncGenerator<IdocSnapshot, void, void> {
 					call(`/idocs?after=${cursor}&limit=${KEEP}`, IdocListSchema),
 					call('/replies', z.record(z.string(), IdocReplyInEffectSchema)),
 					call('/failures', z.array(IdocFailureSchema)),
-					sap.length > 0 && (!held || held.newest > sentAfter)
+					sap.length > 0 && (!kept || kept.newest > sentAfter)
 						? call(`/sent?after=${sentAfter}`, z.array(SentIdocsSchema))
 						: Promise.resolve([])
 				]);
