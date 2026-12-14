@@ -607,6 +607,14 @@ refused too. The report notes SAP's message code (`sap-message`); once a person 
 the order block's, it goes into the entry as `message`, and from then on the test checks it.
 `odataError(error)` from `sap-plugin/odata` reads what SAP Gateway answered.
 
+Dates that matter to a test come from the test or the catalog, never from the day it runs.
+`tests/webgui/closed-posting-period.spec.ts` fills F-02's first screen for a G/L posting dated in
+a posting period that OB52 has closed (test data `posting-period-closed`: company code, a day in a
+closed and one in an open period, the closed day's fiscal year, document type, currency and a G/L
+account). SAP must refuse it with an error that names the fiscal year and stay on that screen. The
+same header dated in the open period must go on to the line item, so the refusal comes from the
+date. The test never posts, so it leaves nothing behind. It has not run on an SAP system yet.
+
 #### Cleaning up
 
 Every `test` from `sap-plugin` has the `cleanup` fixture, not only those of `sap-plugin/odata`.

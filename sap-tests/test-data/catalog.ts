@@ -88,6 +88,25 @@ const orderInSalesUnit = customerInSalesArea
 		path: ['salesUnit']
 	});
 
+/**
+ * A company code with one posting period closed and one open (OB52), as a posting date in each,
+ * and what a G/L posting there needs: document type, currency and a G/L account.
+ */
+const postingPeriods = z
+	.strictObject({
+		companyCode: required,
+		documentType: required,
+		currency: required.regex(/^[A-Z]{3}$/, 'a currency code of ISO 4217, such as EUR'),
+		glAccount: required,
+		closedDate: isoDate,
+		closedFiscalYear: required.regex(/^\d{4}$/, 'a fiscal year, such as 2020'),
+		openDate: isoDate
+	})
+	.refine((value) => value.closedDate !== value.openDate, {
+		message: 'a day other than closedDate',
+		path: ['openDate']
+	});
+
 const entry = <S extends z.ZodType>(schema: S, description: string) => ({ schema, description });
 
 export const catalog = {
@@ -122,6 +141,10 @@ export const catalog = {
 	'order-alternative-unit': entry(
 		orderInSalesUnit,
 		"A sales order in a unit other than the material's base unit: a customer in this sales area, a material it may order with salesUnit as an alternative unit of measure, its baseUnit, and the factor between them as the material master holds it (MM03, Additional Data, Units of Measure): numerator base units make denominator sales units (12 PC = 1 CS: numerator 12, denominator 1). Units as SAP shows them in the logon language of the API user (PC, not the internal ST). The test orders and delivers three sales units, so the material needs that much unrestricted-use stock in its delivering plant."
+	),
+	'posting-period-closed': entry(
+		postingPeriods,
+		"A company code whose posting period (OB52, for account type S and the test user's authorization group) is closed on closedDate and open on openDate, so a G/L posting dated closedDate is refused and one dated openDate is not. closedFiscalYear: the fiscal year closedDate falls in, as SAP names it in the refusal. documentType: a document type for G/L postings (such as SA), currency: the company code's currency, glAccount: a G/L account of the company code that may be posted to directly with posting key 40. The test never posts: it stops on the first screen of F-02, or on the line item that follows it."
 	),
 	'fiori-draft-app-sales-order': entry(
 		fioriApp,

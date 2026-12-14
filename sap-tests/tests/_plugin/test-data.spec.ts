@@ -117,6 +117,39 @@ test('an order in an alternative unit needs another unit than the base unit and 
 	);
 });
 
+/** Reads a file with only this 'posting-period-closed' entry. */
+const readPostingPeriods = (value: object) =>
+	parseTestData(JSON.stringify({ 'posting-period-closed': value }), 'f.json');
+
+test('closed and open posting periods need two different days and a fiscal year', () => {
+	const periods = {
+		companyCode: '1010',
+		documentType: 'SA',
+		currency: 'EUR',
+		glAccount: 'G',
+		closedDate: '2020-01-15',
+		closedFiscalYear: '2020',
+		openDate: '2031-01-15'
+	};
+	expect(readPostingPeriods(periods)['posting-period-closed']?.openDate).toBe('2031-01-15');
+	// One day for both would refuse and accept the same posting.
+	expect(() => readPostingPeriods({ ...periods, openDate: periods.closedDate })).toThrow(
+		/posting-period-closed\.openDate: a day other than closedDate/
+	);
+	for (const closedDate of ['2020-02-30', '15.01.2020'])
+		expect(() => readPostingPeriods({ ...periods, closedDate }), closedDate).toThrow(
+			/posting-period-closed\.closedDate/
+		);
+	for (const closedFiscalYear of ['20', '2020/21', 2020])
+		expect(
+			() => readPostingPeriods({ ...periods, closedFiscalYear }),
+			String(closedFiscalYear)
+		).toThrow(/posting-period-closed\.closedFiscalYear/);
+	expect(() => readPostingPeriods({ ...periods, currency: 'eur' })).toThrow(
+		/posting-period-closed\.currency/
+	);
+});
+
 test('a test is skipped when no file is chosen or the file lacks the entry', () => {
 	expect(lookup(undefined, undefined, 'customer-blocked')).toEqual({
 		skip: expect.stringContaining('set SAP_TEST_DATA')
