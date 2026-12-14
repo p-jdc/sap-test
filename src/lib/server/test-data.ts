@@ -5,6 +5,7 @@
 // counts without a new build of the app. It answers per key with yes or no. No value of the file
 // is returned, logged or put into a message: they are company master data.
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 import { TEST_DATA_SETTING } from '../../../sap-tests/sap-plugin/test-data.ts';
@@ -24,31 +25,61 @@ const reportSchema = z.object({
 });
 type Report = z.infer<typeof reportSchema>;
 
+/** Why there is no report: see PlanTestData['catalog']. */
+type NoReport = { failed: 'broken' | 'unavailable' };
+
 /**
- * The catalog as it is on disk now and what the values file `setting` names has of it; null when
- * the catalog cannot be loaded (a mistake in catalog.ts, which fails every run that asks for test
- * data too). The program gets none of the app's settings: it needs none, and what it prints
- * besides its answer (an error that might quote the file) is not read.
+ * The catalog as it is on disk now and what the values file `setting` names has of it. `broken`:
+ * the program ran and failed, which is what a catalog.ts that cannot be loaded does (and fails
+ * every run that asks for test data too). `unavailable`: the program could not run or answer (it
+ * is missing, Bun did not start, it took too long); the catalog may be fine. The cause is logged,
+ * but never what the program wrote besides its answer: an error there might quote the file.
+ *
+ * The program gets none of the app's settings: only the paths it runs with, and none of the
+ * settings files Bun would load by itself (--no-env-file).
  */
-async function report(program: string, setting?: string): Promise<Report | null> {
+async function report(program: string, setting?: string): Promise<Report | NoReport> {
+	if (!existsSync(program)) {
+		console.error(`The test data check cannot run: ${program} is not there.`);
+		return { failed: 'unavailable' };
+	}
 	const { PATH, HOME, TMPDIR } = process.env;
-	const printed = await new Promise<string | null>((done) => {
+	const done = await new Promise<{ stdout: string } | NoReport>((settle) => {
 		execFile(
 			process.versions.bun ? process.execPath : 'bun',
-			[program, ...(setting ? [setting] : [])],
-			{ timeout: REPORT_MS, env: { PATH, HOME, TMPDIR }, maxBuffer: 4 * 1024 * 1024 },
+			['--no-env-file', program, ...(setting ? [setting] : [])],
+			{
+				cwd: TESTS_ROOT,
+				timeout: REPORT_MS,
+				env: { PATH, HOME, TMPDIR },
+				maxBuffer: 4 * 1024 * 1024
+			},
 			(error, stdout) => {
-				done(error ? null : stdout);
+				if (!error) {
+					settle({ stdout });
+					return;
+				}
+				// A number is the program's exit code: it ran and failed. Anything else (a name such
+				// as ENOENT, or a signal after the time limit) means it did not get to answer.
+				const ran = typeof error.code === 'number';
+				console.error(
+					ran
+						? `The test data check failed with exit code ${error.code}: the test data catalog cannot be loaded.`
+						: `The test data check could not run: ${error.killed ? `no answer within ${REPORT_MS / 1000} s` : String(error.code ?? error.signal ?? 'unknown cause')}.`
+				);
+				settle({ failed: ran ? 'broken' : 'unavailable' });
 			}
 		);
 	});
-	if (printed === null) return null;
+	if ('failed' in done) return done;
 	try {
-		const read = reportSchema.safeParse(JSON.parse(printed));
-		return read.success ? read.data : null;
+		const read = reportSchema.safeParse(JSON.parse(done.stdout));
+		if (read.success) return read.data;
 	} catch {
-		return null;
+		// Not JSON: said below.
 	}
+	console.error('The test data check answered in a form this version of the app does not read.');
+	return { failed: 'unavailable' };
 }
 
 /** Which values file is meant, and whether a system names it as its own. */
@@ -77,13 +108,14 @@ export async function planTestData(
 	program = REPORT
 ): Promise<PlanTestData> {
 	const catalog = await report(program);
-	// Without the catalog nothing can be said of a key, and no run that asks for test data works.
-	if (!catalog) return { file: 'none', catalog: 'broken', needs: [], ready: false };
+	// Without the catalog nothing can be said of a key.
+	if ('failed' in catalog)
+		return { file: 'none', catalog: catalog.failed, needs: [], ready: false };
 	const named = testDataNamed(plan, Object.keys(catalog.keys));
 	if (named.length === 0) return { file: 'none', needs: [], ready: true };
 	const { setting, own } = await chosen();
 	const read = setting?.trim() ? await report(program, setting) : catalog;
-	if (!read) return { file: 'none', catalog: 'broken', needs: [], ready: false };
+	if ('failed' in read) return { file: 'none', catalog: read.failed, needs: [], ready: false };
 	const needs = named.map(({ key, proposal }): TestDataNeed => {
 		const description = Object.hasOwn(read.keys, key) ? read.keys[key] : undefined;
 		if (description === undefined) {

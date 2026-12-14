@@ -634,7 +634,8 @@ export async function writeTests(
 	// Tests written without their test data are skipped in the run: nothing would show they work.
 	const text = planToRead(now.plan)?.text;
 	const data = text && (await planTestData(text, () => testDataChosen(row.system ?? undefined)));
-	if (data && data.catalog) return { ok: false, error: say().testDataCatalog };
+	if (data && data.catalog === 'broken') return { ok: false, error: say().testDataCatalog };
+	if (data && data.catalog) return { ok: false, error: say().testDataUnchecked };
 	if (data && !data.ready) return { ok: false, error: say().testDataMissing };
 	if (!turn && sessionsWait()) {
 		const problem = generatorProblem();

@@ -24,10 +24,12 @@ export type PlanTestData = {
 	/** The file is the one the workflow's system names as its own, not the one of SAP_TEST_DATA. */
 	own?: boolean;
 	/**
-	 * The catalog (sap-tests/test-data/catalog.ts) cannot be loaded as it is on disk: nothing can
-	 * be said of any key, and a run that asks for test data fails.
+	 * Nothing can be said of any key. `broken`: the catalog (sap-tests/test-data/catalog.ts) cannot
+	 * be loaded as it is on disk, and a run that asks for test data fails too. `unavailable`: the
+	 * app could not run its check (sap-tests/sap-plugin/test-data-report.ts); the catalog may be
+	 * fine, and the app's log says why.
 	 */
-	catalog?: 'broken';
+	catalog?: 'broken' | 'unavailable';
 	needs: TestDataNeed[];
 	/** Every key is in the catalog and has its values: tests can be written and run. */
 	ready: boolean;

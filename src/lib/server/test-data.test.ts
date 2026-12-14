@@ -186,6 +186,43 @@ describe('the catalog', () => {
 		const broken = { file: 'none', catalog: 'broken', needs: [], ready: false };
 		expect(await planTestData(NEW, () => ({ setting: '', own: false }), program)).toEqual(broken);
 		expect(await planTestData('a plan', undefined, program)).toEqual(broken);
-		expect(await planTestData(NEW, undefined, join(dir, 'no-such-program.ts'))).toEqual(broken);
+	});
+
+	test('whose check cannot run is not said to be broken, and the cause is logged', async () => {
+		const { dir } = project();
+		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			const unavailable = { file: 'none', catalog: 'unavailable', needs: [], ready: false };
+			expect(await planTestData(NEW, undefined, join(dir, 'no-such-program.ts'))).toEqual(
+				unavailable
+			);
+			expect(log).toHaveBeenLastCalledWith(
+				expect.stringMatching(/no-such-program\.ts is not there/)
+			);
+			// A program that answers with something else, as an older test project's might.
+			const other = join(dir, 'sap-plugin', 'other.ts');
+			writeFileSync(other, "process.stdout.write('{}');");
+			expect(await planTestData(NEW, undefined, other)).toEqual(unavailable);
+			expect(log).toHaveBeenLastCalledWith(expect.stringMatching(/does not read/));
+		} finally {
+			log.mockRestore();
+		}
+	});
+
+	test("is read without the app's settings", async () => {
+		const { dir } = project();
+		const other = join(dir, 'sap-plugin', 'other.ts');
+		writeFileSync(
+			other,
+			"process.stdout.write(JSON.stringify({ keys: { [`seen-${process.env.APP_ONLY ?? 'nothing'}`]: 'x' }, file: 'none' }));"
+		);
+		vi.stubEnv('APP_ONLY', 'secret');
+		try {
+			expect(
+				await planTestData('`seen-nothing`', () => ({ setting: '', own: false }), other)
+			).toMatchObject({ needs: [{ key: 'seen-nothing', known: true }] });
+		} finally {
+			vi.unstubAllEnvs();
+		}
 	});
 });

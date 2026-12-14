@@ -960,6 +960,8 @@ export const de: Translation<Catalogue> = {
 				'Ein Schlüssel, den der Plan vorschlägt: Nimm ihn in sap-tests/test-data/catalog.ts und example.json auf, oder ändere den Plan so, dass er mit einem Schlüssel des Katalogs auskommt. Die App liest den Katalog so, wie er in der Datei steht: Prüfe nach der Änderung noch einmal.',
 			catalogBroken:
 				'Der Testdatenkatalog (sap-tests/test-data/catalog.ts) lässt sich so, wie er jetzt ist, nicht laden. Die App kann deshalb nicht sagen, welche Testdaten dieser Plan braucht. Auch ein Lauf, der Testdaten verlangt, schlägt damit fehl. Korrigiere den Katalog und prüfe dann noch einmal.',
+			catalogUnavailable:
+				'Die App konnte ihre Prüfung der Testdaten (sap-tests/sap-plugin/test-data-report.ts) nicht ausführen und kann deshalb nicht sagen, welche Testdaten dieser Plan braucht. Der Katalog kann in Ordnung sein: Das Log der App nennt den Grund. Prüfe später noch einmal, oder frag, wer die App betreibt.',
 			again: 'Noch einmal prüfen'
 		},
 		record: 'Ich zeichne sie selbst auf',
@@ -1853,6 +1855,8 @@ export const de: Translation<Catalogue> = {
 				'Der Plan braucht Testdaten, die noch fehlen. Der Workflow zeigt, was fehlt.',
 			testDataCatalog:
 				'Der Testdatenkatalog (sap-tests/test-data/catalog.ts) lässt sich so, wie er jetzt ist, nicht laden. Deshalb sagt nichts, welche Testdaten der Plan braucht. Korrigiere zuerst den Katalog.',
+			testDataUnchecked:
+				'Die App konnte ihre Prüfung der Testdaten nicht ausführen. Deshalb sagt nichts, welche Testdaten der Plan braucht. Das Log der App nennt den Grund.',
 			queuedBefore:
 				'Er kam mit einer früheren Version der App in die Warteschlange, die nicht festhielt, wer gefragt hat. Ein Admin startet ihn noch einmal.'
 		},

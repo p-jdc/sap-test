@@ -224,7 +224,9 @@
 			</ul>
 			{#if testData.catalog}
 				<ui5-message-strip design="Negative" hide-close-button data-catalog={testData.catalog}>
-					{t().workflows.testData.catalogBroken}
+					{testData.catalog === 'broken'
+						? t().workflows.testData.catalogBroken
+						: t().workflows.testData.catalogUnavailable}
 				</ui5-message-strip>
 			{:else if testData.ready}
 				<ui5-message-strip design="Positive" hide-close-button>
