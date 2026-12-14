@@ -242,13 +242,18 @@ test('systems.json: refuses rows that would not sign in or would run a test twic
 			[row({ env: { url: 'SAP_URL', user: 'NODE_OPTIONS', password: 'X_PASS' } })],
 			/"NODE_OPTIONS" is a variable other programs read/
 		],
-		[[row(), row({ id: 'other', tests: ['fiori/x'] })], /both claim tests\/fiori\/x/]
+		[[row(), row({ id: 'other', tests: ['fiori/x'] })], /both claim tests\/fiori\/x/],
+		[[row({ testData: 'example' })], /testData must be the name/],
+		[[row({ testData: 'QAS 100' })], /testData must be the name/],
+		[[row({ testData: '../qas.json' })], /testData must be the name/],
+		[[row({ testData: 7 })], /testData must be the name/]
 	];
 	for (const [systems, message] of bad) expect(() => parseSystems(table(systems))).toThrow(message);
 	expect(parseSystems(table([row()]))).toEqual([row()]);
 	const full = row({
 		signIn: { method: 'ias', loginHosts: ['Accounts.Example.com'] },
-		target: { hosts: ['S4-Test.example.com', '203.0.113.10'], client: '100', role: 'test' }
+		target: { hosts: ['S4-Test.example.com', '203.0.113.10'], client: '100', role: 'test' },
+		testData: 'C:\\data\\qas-100.json'
 	});
 	expect(parseSystems(table([full]))).toEqual([
 		{

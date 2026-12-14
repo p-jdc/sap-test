@@ -29,7 +29,13 @@ import type { UI5ControlSelector } from './ui5control';
 import { ui5BoundData, ui5HasPendingChanges, ui5ModelProperty, waitForUI5 } from './ui5';
 import type { WaitForUI5Options } from './ui5';
 import { sidPrefixMapping } from './vendor/playwright-sap/isomorphic/sidPrefixMapping';
-import { currentTestData, lookup, type TestDataKey, type TestDataValue } from './test-data';
+import {
+	currentTestData,
+	lookup,
+	testDataSetting,
+	type TestDataKey,
+	type TestDataValue
+} from './test-data';
 import { chooseUser, testUser, userSessionKey, type TestUser, type UserChoice } from './users';
 import { attachWebGUIState } from './webgui';
 import { readUserFormats, startUpAddress, type UserFormats } from './user-formats';
@@ -399,11 +405,13 @@ export const test = base.extend<
 		{ scope: 'worker', auto: true }
 	],
 	// Read on first use, so a test that asks for no test data does not depend on the file.
-	// oxlint-disable-next-line no-empty-pattern -- Playwright requires the destructuring form
-	testData: async ({}, use, testInfo) => {
+	// The file is the one of the system the test starts signed in to, when that names one.
+	testData: async ({ system }, use, testInfo) => {
 		const testData = <K extends TestDataKey>(key: K): TestDataValue<K> => {
-			const { data, source } = currentTestData();
-			const found = lookup(data, source, key);
+			const { data, source } = currentTestData(
+				testDataSetting(signInSystems().find((s) => s.id === system))
+			);
+			const found = lookup(data, source, key, system);
 			if ('value' in found) return found.value;
 			testInfo.skip(true, found.skip);
 			// testInfo.skip throws; this line only tells TypeScript so.

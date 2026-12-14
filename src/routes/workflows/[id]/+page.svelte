@@ -229,7 +229,13 @@
 			{:else}
 				<ui5-message-strip design="Critical" hide-close-button>
 					{t().workflows.testData.gaps}
-					{#if testData.file === 'none'}{t().workflows.testData.noFile}{/if}
+					{#if testData.file === 'none'}
+						{workflow?.system
+							? t().workflows.testData.noFile
+							: t().workflows.testData.noFileNoSystem}
+					{:else}
+						{testData.own ? t().workflows.testData.ownFile : t().workflows.testData.sharedFile}
+					{/if}
 					{#if testData.file === 'unreadable'}{t().workflows.testData.unreadable}{/if}
 					{#if testData.file === 'invalid'}{t().workflows.testData.invalid}{/if}
 					{#if testData.needs.some((need) => need.known && need.values !== 'there')}

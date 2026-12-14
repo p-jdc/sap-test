@@ -21,6 +21,8 @@ const planner = vi.hoisted(() => ({
 	failing: new Map<string, string[]>(),
 	/** The ids of the admins, with sign-in on. */
 	admins: new Set<string>(),
+	/** The values files the systems name as their own. */
+	ownData: new Map<string, string>(),
 	/** What the queue noted in the activity log. */
 	noted: [] as { who: string | null; what: unknown }[],
 	/** The runs that passed with their test skipped. */
@@ -81,6 +83,9 @@ vi.mock('./auth/later.js', () => ({
 		return Promise.resolve();
 	}
 }));
+vi.mock('./systems.js', () => ({
+	testDataOfSystem: (id: string | undefined) => planner.ownData.get(id ?? '')
+}));
 vi.mock('./runs-store.js', () => ({
 	readRunState: (id: string) => {
 		const status = planner.runs.get(id);
@@ -116,6 +121,7 @@ beforeEach(async () => {
 	planner.runs.clear();
 	planner.failing.clear();
 	planner.admins.clear();
+	planner.ownData.clear();
 	planner.noted.length = 0;
 	planner.skipped.clear();
 	planner.stopped.length = 0;
@@ -462,11 +468,15 @@ async function ran(failing: string[]) {
 	return id;
 }
 
-/** The values file of the SAP system under test holds this. */
-function values(content: unknown) {
+/** A values file that holds this. */
+function valuesFile(content: unknown) {
 	const file = join(mkdtempSync(join(tmpdir(), 'workflow-data-')), 'values.json');
 	writeFileSync(file, JSON.stringify(content));
-	vi.stubEnv('SAP_TEST_DATA', file);
+	return file;
+}
+/** The values file SAP_TEST_DATA names holds this. */
+function values(content: unknown) {
+	vi.stubEnv('SAP_TEST_DATA', valuesFile(content));
 }
 
 describe('the test data of an approved plan', () => {
@@ -527,6 +537,41 @@ describe('the test data of an approved plan', () => {
 		expect(now(id).step).toBe('recording');
 		expect(errorOf(await workflows.writeTests(id))).toMatch(/^The plan needs test data/);
 		expect(now(id).step).toBe('recording');
+	});
+
+	test("is that of the workflow's system, where the system names a file of its own", async () => {
+		const customer = {
+			customer: 'C1',
+			salesOrganization: '1010',
+			distributionChannel: '10',
+			division: '00'
+		};
+		// The file SAP_TEST_DATA names has the values; the system's own has none.
+		values({ 'customer-blocked': customer });
+		planner.ownData.set('sap', valuesFile({}));
+		const plan = 'needs-data.plan.md';
+		planner.plans.set(plan, NEEDS);
+		const id = idOf(
+			await workflows.startWorkflow({
+				source: 'plan',
+				system: 'sap',
+				goal: '',
+				plan,
+				hash: `hash of ${NEEDS}`
+			})
+		);
+		planned(NEEDS, plan);
+		workflows.approvePlan(id, `hash of ${NEEDS}`, 'Ada');
+		expect(now(id).step).toBe('approved');
+		expect(await workflows.workflowTestData(id)).toMatchObject({
+			file: 'ok',
+			own: true,
+			ready: false,
+			needs: [{ key: 'customer-blocked', values: 'missing' }]
+		});
+		expect(errorOf(await workflows.writeTests(id))).toMatch(/^The plan needs test data/);
+		planner.ownData.set('sap', valuesFile({ 'customer-blocked': customer }));
+		expect(await workflows.writeTests(id)).toEqual({ ok: true, id });
 	});
 
 	test('does not hold up a plan that names no test data', async () => {

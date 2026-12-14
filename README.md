@@ -573,6 +573,10 @@ without stock, comes from the **test data catalog**:
 - `SAP_TEST_DATA` chooses the file: a name (`qas-100`) for a file in `sap-tests/test-data`, or an
   absolute path to a `.json` file, for example one mounted from a ConfigMap. Set it in
   `sap-tests/.env` or in the app's environment; runs started from the app pass it on.
+- A system of `sap-tests/systems.json` may name its own file with `"testData": "qas-100"` (a name
+  or an absolute path, as above). The tests that start signed in to that system read it; tests of
+  a system without one, and tests that start without a system (the API tests), read the file
+  `SAP_TEST_DATA` names. So two systems with different master data each get their values.
 
 A test asks for an entry with the `testData` fixture, which every `test` from `sap-plugin` has:
 
@@ -1489,8 +1493,8 @@ and who approved which text. Nothing in it goes on without a person.
    needs: every key of the [test data catalog](#test-data) the plan names, with the catalog's
    words on what the data must be in SAP, and every key the plan proposes (the planner writes a
    new one as `` `key` (new): what the data must be ``). For each key it says whether the catalog
-   has it and whether the values file `SAP_TEST_DATA` names has values for it in the catalog's
-   shape. It says only that: the app never shows the values and takes none, they are company
+   has it and whether the values file has values for it in the catalog's shape: the file the
+   workflow's system names as its own in `systems.json`, else the one `SAP_TEST_DATA` names. It says only that: the app never shows the values and takes none, they are company
    master data. While something is missing the generator does not start, because a test without
    its test data is skipped in the run and nothing would show that it works. You close the gaps
    outside the app, then "Check again": set the data up in SAP and put it into the values file;

@@ -16,12 +16,23 @@ import {
 	type TestDataNeed
 } from '#lib/shared/test-data.js';
 import { readTestEnv } from './env-file.js';
+import { testDataOfSystem } from './systems.js';
 
 const entries: Record<string, (typeof catalog)[keyof typeof catalog] | undefined> = catalog;
 
-/** SAP_TEST_DATA as a run started from the app gets it: the app's environment, then sap-tests/.env. */
-async function chosen(): Promise<string | undefined> {
-	return process.env[TEST_DATA_SETTING] || (await readTestEnv())[TEST_DATA_SETTING];
+/** Which values file is meant, and whether a system names it as its own. */
+export type ChosenTestData = { setting: string | undefined; own: boolean };
+
+/**
+ * The values file as a test of the system reads it: the system's own (`testData` in
+ * systems.json), else SAP_TEST_DATA as a run started from the app gets it (the app's
+ * environment, then sap-tests/.env).
+ */
+export async function testDataChosen(system?: string): Promise<ChosenTestData> {
+	const own = testDataOfSystem(system);
+	if (own) return { setting: own, own: true };
+	const setting = process.env[TEST_DATA_SETTING] || (await readTestEnv())[TEST_DATA_SETTING];
+	return { setting, own: false };
 }
 
 /** The values file as its entries, or why there is none. */
@@ -70,15 +81,16 @@ function valuesOf(
 
 /**
  * The test data a plan needs and what of it is there. The values file is only read when the plan
- * names a key; `setting` is for the tests.
+ * names a key. `chosen` says which file: that of the workflow's system.
  */
 export async function planTestData(
 	plan: string,
-	setting: () => Promise<string | undefined> | string | undefined = chosen
+	chosen: () => Promise<ChosenTestData> | ChosenTestData = () => testDataChosen()
 ): Promise<PlanTestData> {
 	const named = testDataNamed(plan, Object.keys(catalog));
 	if (named.length === 0) return { file: 'none', needs: [], ready: true };
-	const { file, data } = fileOf(await setting());
+	const { setting, own } = await chosen();
+	const { file, data } = fileOf(setting);
 	const needs = named.map(({ key, proposal }): TestDataNeed => {
 		const entry = Object.hasOwn(entries, key) ? entries[key] : undefined;
 		if (!entry) {
@@ -90,6 +102,7 @@ export async function planTestData(
 	});
 	return {
 		file,
+		...(own ? { own } : {}),
 		needs,
 		ready: file === 'ok' && needs.every((need) => need.known && need.values === 'there')
 	};

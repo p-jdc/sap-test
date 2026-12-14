@@ -10,7 +10,8 @@ import {
 	lookup,
 	parseTestData,
 	TEST_DATA_DIR,
-	testDataFile
+	testDataFile,
+	testDataSetting
 } from '../../sap-plugin/test-data';
 
 const blocked = {
@@ -37,7 +38,7 @@ test('SAP_TEST_DATA is a name in test-data or an absolute path to a .json file',
 	expect(testDataFile('qas-100', '/data')).toBe(join('/data', 'qas-100.json'));
 	expect(testDataFile('/etc/sap-test/qas-100.json')).toBe('/etc/sap-test/qas-100.json');
 	for (const wrong of ['../secrets', 'QAS', 'qas-100.json', 'dir/qas', '/etc/passwd'])
-		expect(() => testDataFile(wrong), wrong).toThrow(/SAP_TEST_DATA must be/);
+		expect(() => testDataFile(wrong), wrong).toThrow(/or SAP_TEST_DATA\) must be/);
 	for (const example of ['example', join(TEST_DATA_DIR, 'example.json')])
 		expect(() => testDataFile(example), example).toThrow(/made-up values/);
 });
@@ -120,6 +121,10 @@ test('a test is skipped when no file is chosen or the file lacks the entry', () 
 	expect(lookup(undefined, undefined, 'customer-blocked')).toEqual({
 		skip: expect.stringContaining('set SAP_TEST_DATA')
 	});
+	// Only a test of a system is told of the system's own file: no other test reads one.
+	expect(lookup(undefined, undefined, 'customer-blocked', 'sap')).toEqual({
+		skip: expect.stringContaining('as testData of the system "sap" in systems.json, or set')
+	});
 	expect(lookup({}, 'qas.json', 'customer-blocked')).toEqual({
 		skip: 'no test data "customer-blocked" in qas.json'
 	});
@@ -128,10 +133,19 @@ test('a test is skipped when no file is chosen or the file lacks the entry', () 
 	});
 });
 
+test("a test reads its system's own file, and the file SAP_TEST_DATA names without one", () => {
+	expect(testDataSetting({ testData: 'qas-100' }, 'other')).toBe('qas-100');
+	expect(testDataSetting({}, 'other')).toBe('other');
+	expect(testDataSetting(undefined, 'other')).toBe('other');
+	expect(testDataSetting(undefined, '')).toBe('');
+});
+
 // oxlint-disable-next-line no-empty-pattern -- Playwright requires the destructuring form
 test('a chosen file that is missing fails instead of skipping', ({}, testInfo) => {
 	const missing = testInfo.outputPath('missing.json');
-	expect(() => currentTestData(missing)).toThrow(/SAP_TEST_DATA=.*missing\.json.*cannot be read/);
+	expect(() => currentTestData(missing)).toThrow(
+		/missing\.json.*missing\.json, which cannot be read/
+	);
 	// '' and not undefined: undefined would read the SAP_TEST_DATA of this machine.
 	expect(currentTestData('')).toEqual({});
 });

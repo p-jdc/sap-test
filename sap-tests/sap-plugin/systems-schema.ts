@@ -60,6 +60,12 @@ export type SignInSystem = {
 	/** The hosts and client the tests may run on. Without it nothing checks where they run. */
 	target?: Target;
 	/**
+	 * The file with this system's values of the test data catalog, as SAP_TEST_DATA names one: a
+	 * name ("qas-100" for test-data/qas-100.json) or an absolute path to a .json file. Tests that
+	 * start signed in to the system read it; without it they read the file SAP_TEST_DATA names.
+	 */
+	testData?: string;
+	/**
 	 * Further test users of the system, besides the one in `env`, each with the test roles it has.
 	 * A test picks one by role (sap-plugin/users.ts); the sign-in signs in each that is set up.
 	 */
@@ -105,6 +111,8 @@ const VAR_HINT = {
 	password: 'a name that ends with _PASS or _PASSWORD, like SAP_PASSWORD'
 } as const;
 const CLIENT = /^\d{3}$/;
+/** A values file of the test data catalog: a name, or an absolute path to a .json file. */
+const TEST_DATA = /^(?:[a-z0-9][a-z0-9-]*|(?:\/|[A-Za-z]:[\\/]).*\.json)$/;
 const FOLDER = /^[\w-]+(\/[\w-]+)*$/;
 
 type Fail = (message: string) => never;
@@ -344,6 +352,7 @@ export function parseSystems(text: string, file: string): SignInSystem[] {
 				'tests',
 				'exclude',
 				'target',
+				'testData',
 				'users'
 			],
 			where,
@@ -368,6 +377,14 @@ export function parseSystems(text: string, file: string): SignInSystem[] {
 		// leave their sessions in sap-tests/.auth after every run.
 		if (systemUsers.length > 0 && signIn.method !== 'sapLogin')
 			fail(`${where}.users: test users need signIn method "sapLogin"`);
+		// "example" holds made-up values (test-data/example.json): never those of a system.
+		if (
+			s.testData !== undefined &&
+			!(isText(s.testData) && TEST_DATA.test(s.testData) && s.testData !== 'example')
+		)
+			fail(
+				`${where}.testData must be the name of the system's values file (lower case letters, digits and dashes, like "qas-100" for test-data/qas-100.json; not "example") or an absolute path to a .json file`
+			);
 		const tests = folders(s.tests, `${where}.tests`, fail);
 		if (tests.length === 0) fail(`${where}.tests needs at least one folder`);
 		const exclude = folders(s.exclude, `${where}.exclude`, fail);
@@ -384,6 +401,7 @@ export function parseSystems(text: string, file: string): SignInSystem[] {
 			tests,
 			...(exclude.length > 0 ? { exclude } : {}),
 			...(s.target === undefined ? {} : { target: target(s.target, `${where}.target`, fail) }),
+			...(isText(s.testData) ? { testData: s.testData } : {}),
 			...(systemUsers.length > 0 ? { users: systemUsers } : {})
 		};
 	});

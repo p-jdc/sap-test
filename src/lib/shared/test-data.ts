@@ -21,6 +21,8 @@ export type TestDataNeed = {
 
 export type PlanTestData = {
 	file: TestDataFile;
+	/** The file is the one the workflow's system names as its own, not the one of SAP_TEST_DATA. */
+	own?: boolean;
 	needs: TestDataNeed[];
 	/** Every key is in the catalog and has its values: tests can be written and run. */
 	ready: boolean;
