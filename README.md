@@ -625,8 +625,12 @@ the fiscal year and period SAP must put them in, the company code, two G/L accou
 reason). FB03 must find each in its own fiscal year, with its posting day and period. Unlike the
 tests above it really posts: the cleanup reverses each document with FB08 on its own posting day,
 so it runs only in a test client with number ranges of its own, and both periods must be open.
-Each document's header text is a reference from `newReference()`, so a document that a broken run
-left behind can be found. It has not run on an SAP system yet.
+Each document's header text is a reference from `newReference()`. Document numbers start again in
+each fiscal year, so the test finds its document by number and header text, in the expected year
+or the other one, and reverses it in the year it was found in, never a document of the same number
+that is not its own. One it could not find again stays, and a person finds it by the header text.
+The number ranges of the document type and of its reversal need intervals for both fiscal years.
+It has not run on an SAP system yet.
 
 `tests/api/sales-order-factory-calendar.spec.ts` tests the factory calendar in delivery
 scheduling over the API (test data `customer-closed-day`). A sales order requested for a day on

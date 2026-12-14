@@ -2,7 +2,14 @@
 // lsdata follows WebGUI screens captured on real systems (Hochfrequenz/sapwebgui.mcp, MIT): the
 // status bar wnd[0]/sbar_msg, and a popup wnd[1] that is a dialog named by its header.
 import { test, expect, type Page } from '../../sap-plugin';
-import { expectStatusBar, popup, pressKey, readStatusBar, roundTrip } from '../../helpers/webgui';
+import {
+	documentNumber,
+	expectStatusBar,
+	popup,
+	pressKey,
+	readStatusBar,
+	roundTrip
+} from '../../helpers/webgui';
 import {
 	attachWebGUIState,
 	describeWebGUIState,
@@ -50,6 +57,27 @@ test('parseStatusBar: the type comes from the bar type, which is the same in eve
 	});
 	expect(() => parseStatusBar(JSON.stringify({ 0: 'x', 1: 'BLINKING' }))).toThrow(
 		/Unknown WebGUI message bar type "BLINKING"/
+	);
+});
+
+test('documentNumber: the one number besides the company code, also one with letters', () => {
+	expect(documentNumber('Document 100000123 was posted in company code 1010', '1010')).toBe(
+		'100000123'
+	);
+	expect(documentNumber('Beleg 100000123 wurde im Buchungskreis 1010 gebucht', '1010')).toBe(
+		'100000123'
+	);
+	// "01" of DE01 is part of the company code, not a number of its own.
+	expect(documentNumber('Document 100000123 was posted in company code DE01', 'DE01')).toBe(
+		'100000123'
+	);
+	// A document number that holds the company code's digits stays whole.
+	expect(documentNumber('Document 1010101010 was posted in company code 1010', '1010')).toBe(
+		'1010101010'
+	);
+	expect(() => documentNumber('Document posted in company code 1010', '1010')).toThrow(/found 0/);
+	expect(() => documentNumber('Documents 100000123 and 100000124 posted in 1010', '1010')).toThrow(
+		/found 2/
 	);
 });
 

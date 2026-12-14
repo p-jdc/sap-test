@@ -35,6 +35,26 @@ export async function pressKey(page: Page, key: string, options?: RoundTripOptio
 	await roundTrip(page, () => page.keyboard.press(key), options);
 }
 
+/** A run of these characters stands alone: neither a letter nor a digit right before or after it. */
+const alone = (pattern: string) =>
+	new RegExp(`(?<![\\p{L}\\p{N}])(?:${pattern})(?![\\p{L}\\p{N}])`, 'gu');
+
+/**
+ * The document number in a success message such as "Document 100000123 was posted in company code
+ * 1010", in any logon language: the one number standing alone once the company code is taken out,
+ * also one with letters (DE01, whose "01" is no number of its own). Fails when there is none or
+ * more than one.
+ */
+export function documentNumber(text: string, companyCode: string) {
+	const code = companyCode.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	const numbers = text.replace(alone(code), ' ').match(alone('\\d+')) ?? [];
+	if (numbers.length !== 1)
+		throw new Error(
+			`expected one document number in "${text}" besides company code ${companyCode}, found ${numbers.length}`
+		);
+	return numbers[0];
+}
+
 export function field(page: Page, name: string) {
 	return page.getByRoleSID('textField', { name });
 }

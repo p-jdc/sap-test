@@ -6,14 +6,18 @@
 // runs; without SAP_TEST_DATA, or without the entry, the test is skipped. These are real postings,
 // which SAP cannot delete: the cleanup reverses each one with FB08 on its own posting day, so the
 // test runs only in a test client with number ranges of its own. Each document carries a reference
-// from `newReference()` as its header text, so a person can find one a broken run left behind. The
-// user of SAP_USERNAME needs authorization to post and reverse G/L documents in the company code.
+// from `newReference()` as its header text. Document numbers start again in each fiscal year, so
+// the test finds its document by number and header text, in the year it expects or the other one,
+// and reverses it in the year it was found in; a number alone may be another document's. A
+// document it could not find again stays, and a person finds it by the header text. The user of
+// SAP_USERNAME needs authorization to post and reverse G/L documents in the company code.
 // Written after the standard screens of F-02, FB03 and FB08 and not yet run on SAP: record the
 // steps again if a field does not fit.
 import type { Page } from '@playwright/test';
-import { test, expect, type Cleanup } from '../../sap-plugin';
+import { test, expect } from '../../sap-plugin';
 import type { TestDataValue } from '../../test-data/catalog';
 import {
+	documentNumber,
 	expectStatusBar,
 	field,
 	pressKey,
@@ -33,16 +37,6 @@ const CREDIT = '50';
 /** The amount of each line: any amount does, the test checks where the document lands. */
 const AMOUNT = '100';
 
-/**
- * The document number from F-02's or FB08's success message ("Document 100000123 was posted in
- * company code 1010"): the one number in it that is not the company code, in any logon language.
- */
-function documentNumber(text: string, companyCode: string) {
-	const numbers = (text.match(/\d+/g) ?? []).filter((number) => number !== companyCode);
-	expect(numbers, `one document number in "${text}"`).toHaveLength(1);
-	return numbers[0];
-}
-
 /** Reverses a document with FB08 on its own posting day (the reason's), and waits for SAP's success. */
 async function reverse(page: Page, data: FiscalYearChange, number: string, fiscalYear: string) {
 	await runTransaction(page, 'FB08');
@@ -55,11 +49,10 @@ async function reverse(page: Page, data: FiscalYearChange, number: string, fisca
 }
 
 /**
- * Posts a G/L document on `posting.day` with F-02, one debit and one credit line, and returns its
- * number. Its reversal is registered before the save, so a run that fails after it still reverses
- * the document once its number is known.
+ * Posts a G/L document on `posting.day` with F-02, one debit and one credit line with `reference`
+ * as header text, and returns its number from SAP's success message.
  */
-async function post(page: Page, data: FiscalYearChange, posting: PostingDay, cleanup: Cleanup) {
+async function post(page: Page, data: FiscalYearChange, posting: PostingDay, reference: string) {
 	const formats = await page.userFormats();
 	const date = formats.date(posting.day);
 	const amount = formats.amount(AMOUNT, data.currency);
@@ -69,7 +62,7 @@ async function post(page: Page, data: FiscalYearChange, posting: PostingDay, cle
 	await field(page, 'BKPF-BLART').fill(data.documentType);
 	await field(page, 'BKPF-BUKRS').fill(data.companyCode);
 	await field(page, 'BKPF-WAERS').fill(data.currency);
-	await field(page, 'BKPF-BKTXT').fill(newReference());
+	await field(page, 'BKPF-BKTXT').fill(reference);
 	await field(page, 'RF05A-NEWBS').fill(DEBIT);
 	await field(page, 'RF05A-NEWKO').fill(data.debitAccount);
 	await pressKey(page, 'Enter');
@@ -79,37 +72,33 @@ async function post(page: Page, data: FiscalYearChange, posting: PostingDay, cle
 	await field(page, 'RF05A-NEWKO').fill(data.creditAccount);
 	await pressKey(page, 'Enter');
 	await field(page, 'BSEG-WRBTR').fill(amount);
-
-	const posted: { number?: string } = {};
-	cleanup(`reverse the G/L document of ${posting.day}`, async () => {
-		// Nothing to reverse when the save failed; a number SAP gave but the test could not read is
-		// found by the header text.
-		if (posted.number) await reverse(page, data, posted.number, posting.fiscalYear);
-	});
 	await pressKey(page, 'Control+S');
 	await expectStatusBar(page, 'S');
-	posted.number = documentNumber((await readStatusBar(page)).text, data.companyCode);
-	return posted.number;
+	return documentNumber((await readStatusBar(page)).text, data.companyCode);
 }
 
-/** Opens the document in FB03 in `posting.fiscalYear` and checks where SAP put it. */
-async function expectPostedIn(
+/**
+ * The fiscal year of `years` in which FB03 shows document `number` with `reference` as header
+ * text, or undefined when in none. FB03 stays on the document found.
+ */
+async function fiscalYearOf(
 	page: Page,
 	data: FiscalYearChange,
 	number: string,
-	posting: PostingDay
+	reference: string,
+	years: string[]
 ) {
-	const formats = await page.userFormats();
-	await runTransaction(page, 'FB03');
-	await field(page, 'RF05L-BELNR').fill(number);
-	await field(page, 'RF05L-BUKRS').fill(data.companyCode);
-	await field(page, 'RF05L-GJAHR').fill(posting.fiscalYear);
-	await pressKey(page, 'Enter');
-	// Found in that fiscal year at all is the first half; the header says the rest.
-	await expect(field(page, 'BKPF-GJAHR')).toHaveValue(posting.fiscalYear);
-	await expect(field(page, 'BKPF-BUDAT')).toHaveValue(formats.date(posting.day));
-	const period = await field(page, 'BKPF-MONAT').inputValue();
-	expect(Number(period), `document ${number}: the period`).toBe(posting.period);
+	for (const year of years) {
+		await runTransaction(page, 'FB03');
+		await field(page, 'RF05L-BELNR').fill(number);
+		await field(page, 'RF05L-BUKRS').fill(data.companyCode);
+		await field(page, 'RF05L-GJAHR').fill(year);
+		await pressKey(page, 'Enter');
+		// No such document in that year: SAP answers with an error and stays on the first screen.
+		if ((await readStatusBar(page)).type === 'E') continue;
+		if ((await field(page, 'BKPF-BKTXT').inputValue()) === reference) return year;
+	}
+	return undefined;
 }
 
 test('a G/L document on the last day of a fiscal year and one on the first day of the next land in their own fiscal year and period', async ({
@@ -120,13 +109,34 @@ test('a G/L document on the last day of a fiscal year and one on the first day o
 	requireEnv('SAP_URL', 'SAP_USERNAME', 'SAP_PASSWORD');
 	const data = testData('fiscal-year-change');
 	await page.SAPLogin(process.env.SAP_USERNAME!, process.env.SAP_PASSWORD!, process.env.SAP_URL);
+	const formats = await page.userFormats();
 
-	for (const [name, posting] of [
-		['last day', data.lastDay],
-		['first day', data.firstDay]
+	for (const [name, posting, otherYear] of [
+		['last day', data.lastDay, data.firstDay.fiscalYear],
+		['first day', data.firstDay, data.lastDay.fiscalYear]
 	] as const)
 		await test.step(`posted on the ${name}, ${posting.day}: fiscal year ${posting.fiscalYear}, period ${posting.period}`, async () => {
-			const number = await post(page, data, posting, cleanup);
-			await expectPostedIn(page, data, number, posting);
+			const reference = newReference();
+			const posted: { number?: string; fiscalYear?: string } = {};
+			// Registered before the save, so a run that fails after it still reverses the document,
+			// in the year it was found in: only this run's document, never another of that number.
+			cleanup(`reverse the G/L document ${reference} of ${posting.day}`, async () => {
+				if (posted.number && posted.fiscalYear)
+					await reverse(page, data, posted.number, posted.fiscalYear);
+			});
+			posted.number = await post(page, data, posting, reference);
+			posted.fiscalYear = await fiscalYearOf(page, data, posted.number, reference, [
+				posting.fiscalYear,
+				otherYear
+			]);
+			expect(
+				posted.fiscalYear,
+				`document ${posted.number} (header text ${reference}): the fiscal year SAP put it in`
+			).toBe(posting.fiscalYear);
+			// FB03 shows the document found: its posting day and period.
+			await expect(field(page, 'BKPF-GJAHR')).toHaveValue(posting.fiscalYear);
+			await expect(field(page, 'BKPF-BUDAT')).toHaveValue(formats.date(posting.day));
+			const period = await field(page, 'BKPF-MONAT').inputValue();
+			expect(Number(period), `document ${posted.number}: the period`).toBe(posting.period);
 		});
 });
