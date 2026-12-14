@@ -271,6 +271,16 @@ function queue(): (Row & { queued: WorkflowQueued })[] {
 		.toSorted((a, b) => a.queued.at.localeCompare(b.queued.at) || a.id.localeCompare(b.id));
 }
 
+/**
+ * Since when the workflow start that waits longest has waited, if one waits. The run queue
+ * (run-queue.ts) lets it go first: a run that began to wait later holds back until it has started,
+ * else runs that follow each other would leave it no moment without a run.
+ */
+export function workflowWaitingSince(): string | undefined {
+	watchQueue();
+	return queue()[0]?.queued.at;
+}
+
 const find = (id: string) =>
 	database().select().from(appWorkflow).where(eq(appWorkflow.id, id)).get();
 

@@ -55,6 +55,8 @@
 				return say.healer(wait.title);
 			case 'assistant':
 				return say.assistant;
+			case 'workflow':
+				return say.workflow;
 			case 'system':
 				return say.system;
 		}

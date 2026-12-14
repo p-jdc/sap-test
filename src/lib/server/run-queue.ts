@@ -31,6 +31,7 @@ import {
 	type StartRunInput
 } from './runner.js';
 import { systemTitle } from './systems.js';
+import { workflowWaitingSince } from './workflow.js';
 import type { ReviewGate } from './healer-review.js';
 import { texts } from '#lib/shared/i18n/catalogue.js';
 import type { QueuedRun, QueueWait } from '#lib/shared/types.js';
@@ -44,6 +45,9 @@ const REFUSALS = ['run', 'runQueue', 'review', 'assistant'] as const;
 
 /** The most runs that wait at once: past it, a start is refused. */
 export const QUEUE_MAX = 50;
+
+/** The most runs one person has waiting at once, with sign-in on: the queue is everyone's. */
+export const PERSON_MAX = 5;
 
 /** Who asks for a run: their name to show, and their id to check again at its turn. */
 export type Asker = { by?: string; userId?: string };
@@ -82,6 +86,16 @@ function assistantWait(): QueueWait | undefined {
 }
 
 /**
+ * Whether a workflow start (workflow.ts) has waited longer than a run that began to wait at
+ * `since`, or than a start made now. The planner and the generator start only while no run goes,
+ * so the two queues keep one order: such a run holds back until the workflow's session started.
+ */
+function workflowFirst(since?: Date): boolean {
+	const waitingSince = workflowWaitingSince();
+	return waitingSince !== undefined && (since === undefined || waitingSince < since.toISOString());
+}
+
+/**
  * What each start that waits waits for now, in the queue's order: the first that waits for
  * nothing is `next`, a later one that clashes with one before it waits for its `turn`.
  */
@@ -92,6 +106,7 @@ function waits(rows: readonly Row[]): QueueWait[] {
 		const systems = runSystems(row.files);
 		const wait = ((): QueueWait => {
 			if (assistant) return assistant;
+			if (workflowFirst(row.queuedAt)) return { kind: 'workflow' };
 			if (before.some((earlier) => clash(earlier, systems))) return { kind: 'turn' };
 			const going = runWait(systems);
 			if (going?.kind === 'full') return { kind: 'full', runs: going.runs.length };
@@ -141,12 +156,18 @@ export async function requestRun(input: StartRunInput, who: Asker): Promise<Requ
 	const systems = runSystems(input.files);
 	const ahead = waiting();
 	const clashing = ahead.some((row) => clash(runSystems(row.files), systems));
-	if (!assistantWait() && !clashing) {
+	if (!assistantWait() && !workflowFirst() && !clashing) {
 		const started = await startRun(input, () => runGate());
 		if (started.ok) return { ok: true, id: started.id };
-		if (!started.wait) return { ok: false, error: started.error };
+		// The healer or the planner may have started while the settings were read: then it waits.
+		if (!started.wait && !assistantWait()) return { ok: false, error: started.error };
 	}
 	if (ahead.length >= QUEUE_MAX) return { ok: false, error: say().full(QUEUE_MAX) };
+	if (
+		who.userId !== undefined &&
+		ahead.filter((row) => row.userId === who.userId).length >= PERSON_MAX
+	)
+		return { ok: false, error: say().yoursFull(PERSON_MAX) };
 	const id = randomBytes(6).toString('hex');
 	database()
 		.insert(runQueue)
@@ -259,7 +280,11 @@ async function advance(): Promise<void> {
 	const before: string[][] = [];
 	for (const row of rows) {
 		const systems = runSystems(row.files);
-		if (before.some((earlier) => clash(earlier, systems)) || runWait(systems)) {
+		if (
+			workflowFirst(row.queuedAt) ||
+			before.some((earlier) => clash(earlier, systems)) ||
+			runWait(systems)
+		) {
 			before.push(systems);
 			continue;
 		}
@@ -284,6 +309,9 @@ async function advance(): Promise<void> {
 			before.push(systems);
 			continue;
 		}
+		// The healer or the planner started while this turn read the settings, and the gate
+		// refused for it: the run waits for it, as every run behind it does.
+		if (assistantWait()) return;
 		database().update(runQueue).set({ error: result.error }).where(eq(runQueue.id, row.id)).run();
 		// oxlint-disable-next-line no-await-in-loop
 		await note(row, { key: 'runQueueRefused', id: row.id });

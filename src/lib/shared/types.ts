@@ -209,8 +209,9 @@ export interface RunMeta {
 
 /**
  * What a run in the queue waits for: runs that waited longer and come first (`turn`), a free
- * place (`full`, with the number of runs going), a run on the same system, the healer, or the
- * planner or generator (`assistant`). `next`: nothing; it starts in a moment.
+ * place (`full`, with the number of runs going), a run on the same system, the healer, the
+ * planner or generator (`assistant`), or a workflow whose planner or generator waited longer for
+ * no run to go (`workflow`). `next`: nothing; it starts in a moment.
  */
 export type QueueWait =
 	| { kind: 'next' }
@@ -218,7 +219,8 @@ export type QueueWait =
 	| { kind: 'full'; runs: number }
 	| { kind: 'system'; system: string; run: string }
 	| { kind: 'healer'; title: string }
-	| { kind: 'assistant' };
+	| { kind: 'assistant' }
+	| { kind: 'workflow' };
 
 /** A run that waits in the queue (server/run-queue.ts), or that did not start when its turn came. */
 export interface QueuedRun {

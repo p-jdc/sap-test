@@ -673,7 +673,9 @@ same system never go at once, whatever the number: a run signs in to each system
 and each of that system's test users, and saves those sessions in one place, so a second run there
 would replace them. Runs on different systems, or on none (the demo, the mock suites), go side by
 side, each with its own results, traces and report. The healer, the planner and the generator still
-work alone: runs wait while they work, and they start only when no run is going. Runs the AI
+work alone: runs wait while they work, and they start only when no run is going. A workflow
+whose planner or generator waits keeps its place: runs started after it wait until its session has
+begun. With sign-in on, one person has at most 5 runs waiting. Runs the AI
 assistants start after a person has read their tests start at once or not at all, and never before
 runs that wait on the same system.
 

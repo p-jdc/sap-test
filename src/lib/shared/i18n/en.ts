@@ -273,7 +273,8 @@ export const en = {
 			system: 'A run on the same system: {system}, {run}',
 			theRun: 'the run going',
 			healer: (title: string) => `The healer, which is working on "${title}"`,
-			assistant: 'The planner or the generator, which is working'
+			assistant: 'The planner or the generator, which is working',
+			workflow: 'A workflow that waited longer: its AI session starts when no run is going'
 		},
 		queuedNow: (place: number) =>
 			place === 1
@@ -1584,6 +1585,8 @@ export const en = {
 			othersWait:
 				'Runs on the same system wait in the queue. Start this one when they have run, or take them out of the queue on the Results page.',
 			gone: 'This run is no longer in the queue.',
+			yoursFull: (max: number) =>
+				`You have ${max} runs waiting in the queue already. Start this one when one of them has run, or take one out.`,
 			notYours: 'Only the person who started this run, or an admin, can take it out of the queue.',
 			queuedUnsigned:
 				'This run was queued while sign-in was off, and now sign-in is on. Start it again.',

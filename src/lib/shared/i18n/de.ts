@@ -339,7 +339,8 @@ export const de: Translation<Catalogue> = {
 			system: 'Einen Lauf auf demselben System: {system}, {run}',
 			theRun: 'der laufende Lauf',
 			healer: (title) => `Den Healer, der an „${title}“ arbeitet`,
-			assistant: 'Den Planner oder den Generator, der gerade arbeitet'
+			assistant: 'Den Planner oder den Generator, der gerade arbeitet',
+			workflow: 'Einen Workflow, der länger wartet: seine KI-Sitzung startet, wenn kein Lauf läuft'
 		},
 		queuedNow: (place) =>
 			place === 1
@@ -1645,6 +1646,8 @@ export const de: Translation<Catalogue> = {
 			othersWait:
 				'Läufe auf demselben System warten in der Warteschlange. Starte diesen, wenn sie gelaufen sind, oder nimm sie auf der Seite „Ergebnisse“ aus der Warteschlange.',
 			gone: 'Dieser Lauf ist nicht mehr in der Warteschlange.',
+			yoursFull: (max) =>
+				`Du hast schon ${max} Läufe in der Warteschlange. Starte diesen, wenn einer davon gelaufen ist, oder nimm einen heraus.`,
 			notYours:
 				'Nur die Person, die diesen Lauf gestartet hat, oder ein Admin kann ihn aus der Warteschlange nehmen.',
 			queuedUnsigned:

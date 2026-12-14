@@ -27,7 +27,9 @@ const fake = vi.hoisted(() => ({
 	/** Runs while a start reads the settings, before it is checked. */
 	onStart: undefined as (() => void) | undefined,
 	/** What working out a run's systems throws, as a broken systems.json might. */
-	systemsThrow: undefined as string | undefined
+	systemsThrow: undefined as string | undefined,
+	/** Since when a workflow start has waited in the workflows' queue. */
+	workflowSince: undefined as string | undefined
 }));
 
 const SYSTEMS: Record<string, string> = { fiori: 'sap', webgui: 'sap', ariba: 'ariba' };
@@ -83,7 +85,16 @@ vi.mock('./runner.js', () => ({
 vi.mock('./healer.js', () => ({
 	activeHealing: () =>
 		fake.healing === undefined ? null : { runId: 'r', testId: 't', title: fake.healing },
-	runGate: (): ReviewGate => (fake.block ? { block: fake.block } : { skip: [], skipped: [] })
+	// As healer.ts does: nothing runs while the healer works.
+	runGate: (): ReviewGate =>
+		fake.healing === undefined
+			? fake.block
+				? { block: fake.block }
+				: { skip: [], skipped: [] }
+			: { block: `The healer is working on "${fake.healing}". Wait or stop it first.` }
+}));
+vi.mock('./workflow.js', () => ({
+	workflowWaitingSince: () => fake.workflowSince
 }));
 vi.mock('./healing-run.js', () => ({
 	planningBlock: () => (fake.planning ? 'The planner is working.' : undefined)
@@ -132,6 +143,7 @@ beforeEach(async () => {
 	fake.noted.length = 0;
 	fake.onStart = undefined;
 	fake.systemsThrow = undefined;
+	fake.workflowSince = undefined;
 	queue = await import('./run-queue.js');
 });
 
@@ -234,7 +246,71 @@ describe('a start', () => {
 	});
 });
 
+describe('the healer or the planner starts while a start reads the settings', () => {
+	test('a queued run waits for it instead of being refused', async () => {
+		await queue.requestRun({ files: ['fiori/a.spec.ts'] }, {});
+		await queue.requestRun({ files: ['fiori/b.spec.ts'] }, {});
+		fake.onStart = () => {
+			fake.healing = 'creates an order';
+		};
+		await end('run-1');
+		fake.onStart = undefined;
+		expect(places()).toEqual([
+			{
+				place: 1,
+				files: ['fiori/b.spec.ts'],
+				waits: { kind: 'healer', title: 'creates an order' }
+			}
+		]);
+		fake.healing = undefined;
+		await queue.advanceQueue();
+		expect(fake.started.map((input) => input.files)).toEqual([
+			['fiori/a.spec.ts'],
+			['fiori/b.spec.ts']
+		]);
+	});
+
+	test('a start a person makes waits in the queue', async () => {
+		fake.onStart = () => {
+			fake.healing = 'creates an order';
+		};
+		expect(await queue.requestRun({ files: ['_demo'] }, {})).toMatchObject({
+			ok: true,
+			place: 1
+		});
+		expect(fake.started).toEqual([]);
+	});
+});
+
 describe('the order', () => {
+	test('a workflow start that waited longer goes first; runs queued before it do not wait', async () => {
+		await queue.requestRun({ files: ['fiori/a.spec.ts'] }, {});
+		await queue.requestRun({ files: ['fiori/b.spec.ts'] }, {});
+		fake.workflowSince = new Date(Date.now() + 1).toISOString();
+		await new Promise((done) => {
+			setTimeout(done, 5);
+		});
+		// A start made now waits for the workflow, though no system of its is in use.
+		fake.max = 3;
+		expect(await queue.requestRun({ files: ['ariba/c.spec.ts'] }, {})).toMatchObject({
+			place: 2
+		});
+		expect(places().map((q) => q.waits)).toEqual([
+			{ kind: 'system', system: 'SAP test system', run: 'run-1' },
+			{ kind: 'workflow' }
+		]);
+		await end('run-1');
+		// The SAP run waited longer than the workflow, so it starts; the Ariba run holds back.
+		expect(fake.started.map((input) => input.files)).toEqual([
+			['fiori/a.spec.ts'],
+			['fiori/b.spec.ts']
+		]);
+		// The workflow's session has started: the run goes on.
+		fake.workflowSince = undefined;
+		await queue.advanceQueue();
+		expect(fake.started.map((input) => input.files).at(-1)).toEqual(['ariba/c.spec.ts']);
+	});
+
 	test('first come, first started; a run on another system does not wait for one on SAP', async () => {
 		fake.max = 2;
 		await queue.requestRun({ files: ['fiori/a.spec.ts'] }, {});
@@ -349,6 +425,28 @@ describe('taking a run out', () => {
 		expect(queue.queuedRuns()[0]?.mayCancel).toBe(true);
 		fake.me = { id: 'ada', name: 'Ada' };
 		expect(queue.cancelQueued(queuedId(waiting))).toEqual({ ok: true });
+	});
+});
+
+describe('with sign-in on, one person', () => {
+	test('has at most PERSON_MAX runs waiting; others still have room', async () => {
+		vi.stubEnv('TEST_APP_AUTH', 'passkey');
+		fake.healing = 'a test';
+		const ada = { by: 'Ada', userId: 'ada' };
+		for (let i = 0; i < queue.PERSON_MAX; i += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another, as a person presses "Run"
+			const result = await queue.requestRun({ files: [`_demo/${i}`] }, ada);
+			expect(result).toMatchObject({ ok: true });
+		}
+		expect(await queue.requestRun({ files: ['_demo/more'] }, { by: 'Ada', userId: 'ada' })).toEqual(
+			{
+				ok: false,
+				error: `You have ${queue.PERSON_MAX} runs waiting in the queue already. Start this one when one of them has run, or take one out.`
+			}
+		);
+		expect(
+			await queue.requestRun({ files: ['_demo/grace'] }, { by: 'Grace', userId: 'grace' })
+		).toMatchObject({ ok: true, place: queue.PERSON_MAX + 1 });
 	});
 });
 
