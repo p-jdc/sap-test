@@ -13,6 +13,7 @@
 		reportHref,
 		runFileHref,
 		runHref,
+		runsHref,
 		testsHref,
 		traceHref
 	} from '#lib/client/links.js';
@@ -37,11 +38,11 @@
 	const specs = getSpecs();
 	const runs = getRuns();
 
-	const active = $derived(runs.current?.active ?? null);
+	const active = $derived(runs.current?.active ?? []);
 	const runId = $derived(
-		page.url.searchParams.get('run') ?? active ?? runs.current?.runs[0]?.id ?? null
+		page.url.searchParams.get('run') ?? active[0] ?? runs.current?.runs[0]?.id ?? null
 	);
-	const live = $derived(runId && runId === active);
+	const live = $derived(runId !== null && active.includes(runId));
 	// A key is `<spec file>::<title>`. The live view carries the steps of that file's tests only.
 	const file = $derived(key.split('::')[0] ?? '');
 	const runQuery = $derived(
@@ -155,11 +156,14 @@
 	async function runThis() {
 		if (!test) return;
 		try {
-			const { id } = await startTestRun({
+			const started = await startTestRun({
 				files: [`${test.file}:${test.line}`],
 				headed: view.showBrowser
 			});
-			await goto(flowHref(key, id), { replace: true });
+			// A run that waits in the queue has no page yet: the Results page lists the queue.
+			await goto(started.id === undefined ? runsHref() : flowHref(key, started.id), {
+				replace: started.id !== undefined
+			});
 		} catch (e) {
 			error = errorMessage(e);
 		}
@@ -196,7 +200,7 @@
 		<ui5-select id="run-picker" onchange={pickRun} style="min-width: 260px">
 			{#each runs.current?.runs ?? [] as r (r.id)}
 				<ui5-option data-id={r.id} selected={r.id === runId || undefined}>
-					{r.id === active ? `${t().flow.live} · ` : ''}{r.name ? `${r.name} · ` : ''}{when(
+					{active.includes(r.id) ? `${t().flow.live} · ` : ''}{r.name ? `${r.name} · ` : ''}{when(
 						r.startedAt,
 						lang()
 					)} · {statusLabel(r.status, lang())}
@@ -212,7 +216,7 @@
 				</ui5-option>
 			{/if}
 		</ui5-select>
-		<ui5-button icon="play" design="Emphasized" onclick={runThis} disabled={!!active || undefined}>
+		<ui5-button icon="play" design="Emphasized" onclick={runThis}>
 			{t().flow.runThis}
 		</ui5-button>
 	</div>

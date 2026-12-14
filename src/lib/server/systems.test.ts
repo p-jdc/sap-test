@@ -8,6 +8,8 @@ import {
 	settingNames,
 	signInPasswords,
 	systemsOfFiles,
+	systemsOfRun,
+	systemTitle,
 	testDataOfSystem,
 	userSettings
 } from './systems.js';
@@ -97,6 +99,42 @@ const env = (name: string) => ({
 	url: `${name}_URL`,
 	user: `${name}_USER`,
 	password: `${name}_PASSWORD`
+});
+
+describe('systemsOfRun', () => {
+	test('every system for a run of every test', () => {
+		expect(systemsOfRun([], repoSystems())).toEqual(['sap', 'ariba']);
+	});
+
+	test("a file, a test at a line and a folder count for their system, not for another's", () => {
+		const file = repoSystems();
+		expect(systemsOfRun(['fiori/a.spec.ts:12'], file)).toEqual(['sap']);
+		expect(systemsOfRun(['webgui'], file)).toEqual(['sap']);
+		expect(systemsOfRun(['ariba/order.spec.ts'], file)).toEqual(['ariba']);
+		expect(systemsOfRun(['fiori/a.spec.ts', 'ariba/b.spec.ts'], file)).toEqual(['sap', 'ariba']);
+	});
+
+	test('a folder a system leaves out, and tests of no system, sign in to none', () => {
+		const file = repoSystems();
+		expect(systemsOfRun(['fiori/demokit/cart.spec.ts'], file)).toEqual([]);
+		expect(systemsOfRun(['fiori/demokit'], file)).toEqual([]);
+		expect(systemsOfRun(['_demo', 'api/order.spec.ts'], file)).toEqual([]);
+	});
+
+	test('counted wide: Playwright takes an entry as the start of a path', () => {
+		const file = repoSystems();
+		// "fi" matches fiori/…, and a folder above a system's holds its tests.
+		expect(systemsOfRun(['fi'], file)).toEqual(['sap']);
+		expect(systemsOfRun(['./'], file)).toEqual(['sap', 'ariba']);
+		// The agents' seed test runs signed in to every system.
+		expect(systemsOfRun(['_agents/seed-signed-in.spec.ts'], file)).toEqual(['sap', 'ariba']);
+	});
+
+	test("a system's title, or its id when systems.json no longer has it", () => {
+		const file = repoSystems();
+		expect(systemTitle('sap', file)).toBe('SAP test system');
+		expect(systemTitle('gone', file)).toBe('gone');
+	});
 });
 
 describe('test users per role', () => {

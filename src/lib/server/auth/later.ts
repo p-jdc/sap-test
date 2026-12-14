@@ -14,6 +14,17 @@ export async function adminStill(userId?: string): Promise<boolean> {
 		.some((person) => person.id === userId && person.role === 'admin' && !person.blocked);
 }
 
+/**
+ * Whether the person who asked for something that happens later can still sign in, admin or not;
+ * always with sign-in off. A run that waited in the queue starts for them only then.
+ */
+export async function personStill(userId?: string): Promise<boolean> {
+	if (authMode() === 'off') return true;
+	if (!userId) return false;
+	const { signIn } = await import('./auth.js');
+	return (await signIn()).store.people().some((person) => person.id === userId && !person.blocked);
+}
+
 /** Notes in the activity log what the app did for a person, with sign-in on. */
 export async function recordFor(who: { id: string; name: string } | null, what: ActivityEvent) {
 	if (authMode() === 'off') return;

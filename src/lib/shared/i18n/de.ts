@@ -201,8 +201,12 @@ export const de: Translation<Catalogue> = {
 		runEverythingHint:
 			'Führt auch die Demo und die Tests des Plugins, der Mocks und des Recorders aus',
 		demo: 'Demo ausprobieren',
-		running: 'Gerade laufen Tests.',
+		running: (n) => (n === 1 ? 'Gerade laufen Tests.' : `Gerade laufen ${n} Läufe.`),
 		watch: 'Fortschritt ansehen',
+		watchRun: (n) => `Lauf ${n} ansehen`,
+		waiting: (n) =>
+			n === 1 ? 'Ein Lauf wartet in der Warteschlange.' : `${n} Läufe warten in der Warteschlange.`,
+		openQueue: 'Warteschlange ansehen',
 		systemsError:
 			'Die Liste der Systeme, bei denen sich die Tests anmelden, kann nicht gelesen werden. Bis sie korrigiert ist, kann kein Test laufen.',
 		startTitle: 'Erste Schritte',
@@ -316,7 +320,32 @@ export const de: Translation<Catalogue> = {
 		tests: 'Tests',
 		whatRan: 'Was lief',
 		showing: (shown, total) => `${shown} von ${total} Ergebnissen angezeigt`,
-		older: 'Ältere Ergebnisse anzeigen'
+		older: 'Ältere Ergebnisse anzeigen',
+		queue: {
+			title: 'Wartet auf den Start',
+			place: 'Platz',
+			queued: 'Eingereiht',
+			by: 'Gestartet von',
+			waitsFor: 'Wartet auf',
+			cancel: 'Aus der Warteschlange nehmen',
+			clear: 'Entfernen',
+			notStarted: 'Nicht gestartet',
+			next: 'Startet gleich',
+			turn: 'Läufe auf demselben System, die länger warten',
+			full: (runs) =>
+				runs === 1
+					? 'Den Lauf, der gerade läuft'
+					: `Einen freien Platz: ${runs} Läufe laufen gerade`,
+			system: 'Einen Lauf auf demselben System: {system}, {run}',
+			theRun: 'der laufende Lauf',
+			healer: (title) => `Den Healer, der an „${title}“ arbeitet`,
+			assistant: 'Den Planner oder den Generator, der gerade arbeitet',
+			workflow: 'Einen Workflow, der länger wartet: seine KI-Sitzung startet, wenn kein Lauf läuft'
+		},
+		queuedNow: (place) =>
+			place === 1
+				? 'Der Lauf wartet in der Warteschlange und startet, sobald er kann.'
+				: `Der Lauf wartet in der Warteschlange, auf Platz ${place}.`
 	},
 
 	run: {
@@ -1598,13 +1627,33 @@ export const de: Translation<Catalogue> = {
 
 	server: {
 		run: {
-			stillRunning: (id) => `Lauf ${id} läuft noch.`,
+			noPlace: (runs) =>
+				runs === 1
+					? 'Ein Lauf läuft gerade, und es läuft nur einer zugleich.'
+					: `${runs} Läufe laufen gerade, so viele wie zugleich laufen (TEST_APP_MAX_RUNS).`,
+			sameSystem: (system, run) =>
+				`Lauf ${run} läuft auf ${system}; ein zweiter Lauf dort würde seine Anmeldung ersetzen.`,
 			playwrightMissing: (dir) =>
 				`Playwright ist in ${dir} nicht installiert. Führe im Hauptordner des Repositorys „bun run setup“ aus.`,
 			notImported: 'Dieser Prozess ist nicht importiert.',
 			noTestLinked: (about) => `Mit ${linkedToDe(about)} ist kein Test verknüpft.`,
 			tooManyLinked: (max, about) =>
 				`Mehr als ${max} Tests in Dateien, die nur zum Teil mit ${linkedToDe(about)} verknüpft sind: Führe einen seiner Schritte aus oder die Dateien auf der Seite Tests.`
+		},
+		runQueue: {
+			full: (max) =>
+				`Schon ${max} Läufe warten in der Warteschlange. Starte diesen, wenn weniger warten.`,
+			othersWait:
+				'Läufe auf demselben System warten in der Warteschlange. Starte diesen, wenn sie gelaufen sind, oder nimm sie auf der Seite „Ergebnisse“ aus der Warteschlange.',
+			gone: 'Dieser Lauf ist nicht mehr in der Warteschlange.',
+			yoursFull: (max) =>
+				`Du hast schon ${max} Läufe in der Warteschlange. Starte diesen, wenn einer davon gelaufen ist, oder nimm einen heraus.`,
+			notYours:
+				'Nur die Person, die diesen Lauf gestartet hat, oder ein Admin kann ihn aus der Warteschlange nehmen.',
+			queuedUnsigned:
+				'Dieser Lauf wurde eingereiht, als die Anmeldung aus war, und jetzt ist sie an. Starte ihn neu.',
+			queuedGone:
+				'Die Person, die diesen Lauf gestartet hat, kann sich nicht mehr anmelden, daher ist er nicht gestartet.'
 		},
 		review: {
 			generatorWaits: (title, files) =>
@@ -2008,6 +2057,13 @@ export const de: Translation<Catalogue> = {
 			runStarted: (e) =>
 				`Einen Lauf gestartet: ${e.about === undefined ? (e.files ?? 'alle Tests') : `${e.about}: ${e.tests ?? 0} Tests`}`,
 			runStopped: (e) => `Einen Lauf gestoppt: ${e.id}`,
+			runQueued: (e) =>
+				`Einen Lauf in die Warteschlange gestellt; er startet, wenn er an der Reihe ist: ${e.about === undefined ? (e.files ?? 'alle Tests') : `${e.about}: ${e.tests ?? 0} Tests`}`,
+			runQueueStarted: (e) =>
+				`Ein Lauf in der Warteschlange war an der Reihe und ist gestartet: ${e.id}`,
+			runQueueRefused: (e) =>
+				`Ein Lauf in der Warteschlange war an der Reihe, ist aber nicht gestartet; die Seite „Ergebnisse“ nennt den Grund: ${e.id}`,
+			runUnqueued: (e) => `Einen Lauf aus der Warteschlange genommen: ${e.id}`,
 			octaneImported: (e) => `Tests aus Octane importiert: ${e.ids}`,
 			octanePlansReplaced: (e) => `Pläne durch einen Import aus Octane ersetzt: ${e.files}`,
 			uftRead: (e) => `UFT-Tests aus Git gelesen: ${e.repository} ${e.commit}`,

@@ -138,6 +138,36 @@ export function systemsOfFiles(
 	);
 }
 
+/** The test every system's project runs signed in (playwright.config.ts, SIGNED_IN_SEED). */
+const SIGNED_IN_SEED = '_agents/seed-signed-in.spec.ts';
+
+/**
+ * The systems a run of these entries may sign in to, by id: a run signs in each of them, and each
+ * of their test users, once (setup/sign-in.setup.ts), so two runs that share one would replace each
+ * other's saved sessions. An entry is a file, `file:line` or a folder, relative to tests/. Playwright
+ * takes it as a pattern of the path, so it stands for every file whose path begins with it: counted
+ * wide, never short. Without entries the run runs every test, and with it every system.
+ */
+export function systemsOfRun(entries: readonly string[], file: string = SYSTEMS_FILE): string[] {
+	const { systems } = parsed(file);
+	const paths = entries.map((entry) => entry.split(':')[0]?.replace(/^\.\//, '') ?? '');
+	return systems
+		.filter((system) => paths.length === 0 || paths.some((path) => touches(system, path)))
+		.map((system) => system.id);
+}
+
+/** Whether a run of the entry `path` (systemsOfRun) may sign in to the system. */
+function touches(system: SignInSystem, path: string): boolean {
+	if (SIGNED_IN_SEED.startsWith(path) || path.startsWith(SIGNED_IN_SEED)) return true;
+	if ((system.exclude ?? []).some((folder) => path === folder || path.startsWith(`${folder}/`)))
+		return false;
+	return system.tests.some((folder) => path.startsWith(folder) || folder.startsWith(path));
+}
+
+/** A system's title for a person, by its id; the id itself when systems.json no longer has it. */
+export const systemTitle = (id: string, file: string = SYSTEMS_FILE): string =>
+	parsed(file).systems.find((s) => s.id === id)?.title ?? id;
+
 /**
  * The system a new test file would start signed in to (its id), for a file relative to tests/;
  * undefined when it would start without a sign-in.

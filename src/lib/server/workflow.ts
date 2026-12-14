@@ -17,6 +17,7 @@ import {
 	stopPlanning
 } from './planner.js';
 import { redactor } from './redact.js';
+import { reworded } from './reworded.js';
 import { requestLang, withRequestLang } from './request-lang.js';
 import { planTestData, testDataChosen } from './test-data.js';
 import { readRunState } from './runs-store.js';
@@ -248,30 +249,12 @@ function view(row: Row): Workflow {
 		const ahead = queue().filter((other) => other.queued.at < at).length;
 		shown.queued = { at, kind, ...(by ? { by } : {}), ahead };
 	}
-	if (row.queueError) shown.problem = reworded(row.queueError);
+	if (row.queueError) shown.problem = reworded(row.queueError, REFUSALS);
 	return shown;
 }
 
 /** The parts of the catalogue whose fixed sentences say why a start was refused. */
 const REFUSALS = ['workflow', 'assistant', 'ai'] as const;
-
-/**
- * Why a queued start did not happen, in the language of the person reading it. The reason was
- * worded at the queue's turn, when nobody was asking, so it is kept in English: a fixed sentence
- * of the catalogue is found again and said in the reader's language. Anything else, such as a
- * sentence that names a file or an error from elsewhere, stays as it was kept.
- */
-function reworded(english: string): string {
-	const lang = requestLang();
-	if (lang === 'en') return english;
-	for (const part of REFUSALS) {
-		const kept = Object.entries(texts('en').server[part]).find(([, said]) => said === english);
-		if (!kept) continue;
-		const now = Object.entries(texts(lang).server[part]).find(([name]) => name === kept[0]);
-		if (typeof now?.[1] === 'string') return now[1];
-	}
-	return english;
-}
 
 /** The workflows whose start waits, the one that waits longest first. */
 function queue(): (Row & { queued: WorkflowQueued })[] {
@@ -286,6 +269,16 @@ function queue(): (Row & { queued: WorkflowQueued })[] {
 				: []
 		)
 		.toSorted((a, b) => a.queued.at.localeCompare(b.queued.at) || a.id.localeCompare(b.id));
+}
+
+/**
+ * Since when the workflow start that waits longest has waited, if one waits. The run queue
+ * (run-queue.ts) lets it go first: a run that began to wait later holds back until it has started,
+ * else runs that follow each other would leave it no moment without a run.
+ */
+export function workflowWaitingSince(): string | undefined {
+	watchQueue();
+	return queue()[0]?.queued.at;
 }
 
 const find = (id: string) =>

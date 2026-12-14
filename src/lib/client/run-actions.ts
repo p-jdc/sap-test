@@ -1,6 +1,6 @@
 import { goto } from '$app/navigation';
 import { startTestRun } from '#lib/remote/runs.remote.js';
-import { runHref } from './links.js';
+import { runHref, runsHref } from './links.js';
 import { view } from './view.svelte.js';
 
 export function errorMessage(e: unknown): string {
@@ -24,15 +24,16 @@ export function errorMessage(e: unknown): string {
 
 /**
  * Starts a run and opens its live page; with "Show browser" on, the tests run in a visible window.
- * Returns an error message instead of throwing.
+ * A run that waits in the queue opens the Results page, which lists the queue. Returns an error
+ * message instead of throwing.
  */
 export async function runAndOpen(
 	input: { files?: string[]; grep?: string; process?: { model: string; step?: string } },
 	open = true
 ): Promise<string | null> {
 	try {
-		const { id } = await startTestRun({ ...input, headed: view.showBrowser });
-		if (open) await goto(runHref(id));
+		const started = await startTestRun({ ...input, headed: view.showBrowser });
+		if (open) await goto(started.id === undefined ? runsHref() : runHref(started.id));
 		return null;
 	} catch (e) {
 		return errorMessage(e);

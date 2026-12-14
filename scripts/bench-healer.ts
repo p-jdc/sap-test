@@ -89,8 +89,7 @@ function stopped() {
 	if (stop.asked) return;
 	stop.asked = true;
 	if (healing) healer.stopHealing(healing.runId, healing.testId);
-	const going = runner.activeRunId();
-	if (going) runner.stopRun(going);
+	for (const going of runner.activeRunIds()) runner.stopRun(going);
 	setTimeout(() => {
 		void putBack().finally(() => process.exit(130));
 	}, STOP_LIMIT_MS + 5000).unref();
@@ -101,7 +100,7 @@ process.on('SIGTERM', stopped);
 /** Waits until the run has ended; one that takes too long is stopped. */
 async function runEnded(id: string) {
 	const limit = Date.now() + RUN_LIMIT_MS;
-	while (runner.activeRunId() === id) {
+	while (runner.activeRunIds().includes(id)) {
 		if (Date.now() > limit) runner.stopRun(id);
 		// oxlint-disable-next-line no-await-in-loop -- waiting is the point
 		await sleep(1000);

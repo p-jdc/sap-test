@@ -71,7 +71,7 @@ import {
 } from '#lib/shared/session-line.js';
 import { findTest, stepChangeText, stepChanges } from '#lib/shared/step-changes.js';
 import type { Boundary } from './run-boundary.js';
-import { activeRunId, getLiveState } from './runner.js';
+import { getLiveState, runsGoing } from './runner.js';
 import { readRunState } from './runs-store.js';
 import {
 	LOCATOR_KINDS,
@@ -736,7 +736,7 @@ export async function startHealing(
 		return refuse(say().hostUnknown(systemUnknown.join(', '), 'healer'));
 	// Checked after the last await: nothing below yields, so two requests cannot both start.
 	if (activeHealing()) return refuse(say().healerWorking(activeHealing()?.title));
-	if (activeRunId()) return refuse(say().runGoing('healer'));
+	if (runsGoing()) return refuse(say().runGoing('healer'));
 	const planning = planningBlock();
 	if (planning) return refuse(planning);
 	// Its test tools would run code nobody has read: code other tests load holds up everything, and

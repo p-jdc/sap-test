@@ -19,7 +19,7 @@ import {
 	stopHealing
 } from '#lib/server/healer.js';
 import { reviewBlock, settleRepair } from '#lib/server/healer-review.js';
-import { startRun } from '#lib/server/runner.js';
+import { startNow } from '#lib/server/run-queue.js';
 import { getOpenReviews } from './review.remote.js';
 import { getRuns } from './runs.remote.js';
 
@@ -84,7 +84,7 @@ export const runRepairedTest = command(target, async ({ id, testId }) => {
 	requireAdmin();
 	const repair = repairToRun(id, testId);
 	if (!repair.ok) error(409, repair.error);
-	const result = await startRun(
+	const result = await startNow(
 		{ files: [repair.file], grep: repair.title.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&') },
 		() => runGate({ runId: id, testId })
 	);

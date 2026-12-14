@@ -73,7 +73,7 @@ import { redactor } from './redact.js';
 import { signReviewed } from './review-sign.js';
 import { testSteps } from './specs.js';
 import { startHostProxy, type HostProxy } from './agent-proxy.js';
-import { activeRunId } from './runner.js';
+import { runsGoing } from './runner.js';
 import { signInSystems, systemOfTest, testFolders } from './systems.js';
 import {
 	sessionLinesSchema,
@@ -138,7 +138,7 @@ export function generatorProblem(): string | undefined {
  * run. A start that waits for it (workflow.ts) is tried again when it has ended.
  */
 export const sessionsWait = () =>
-	activePlanning() !== null || activeHealing() !== null || activeRunId() !== null;
+	activePlanning() !== null || activeHealing() !== null || runsGoing();
 
 type Planning = { state: PlannerState; abort: AbortController };
 let active: Planning | null = null;
@@ -645,7 +645,7 @@ async function startSession(
 	if (working) return refuse(say().working(working.kind === 'write' ? 'generator' : 'planner'));
 	const healing = activeHealing();
 	if (healing) return refuse(say().healerWorking(healing.title));
-	if (activeRunId()) return refuse(say().runGoing(who));
+	if (runsGoing()) return refuse(say().runGoing(who));
 	// Its seed test and the tests it runs are test code: code other tests load holds up everything;
 	// the test files of open reviews its server leaves out.
 	const unread = reviewGate();
