@@ -1,0 +1,34 @@
+[
+	{
+		"Product": "TG11",
+		"ProductSalesOrg": "1010",
+		"ProductDistributionChnl": "10",
+		"ProductSalesStatus": "",
+		"SalesMeasureUnit": "PC",
+		"IsMarkedForDeletion": false
+	},
+	{
+		"Product": "TG12",
+		"ProductSalesOrg": "1010",
+		"ProductDistributionChnl": "10",
+		"ProductSalesStatus": "",
+		"SalesMeasureUnit": "PC",
+		"IsMarkedForDeletion": false
+	},
+	{
+		"Product": "TG21",
+		"ProductSalesOrg": "1010",
+		"ProductDistributionChnl": "10",
+		"ProductSalesStatus": "",
+		"SalesMeasureUnit": "PC",
+		"IsMarkedForDeletion": false
+	},
+	{
+		"Product": "TG22",
+		"ProductSalesOrg": "1010",
+		"ProductDistributionChnl": "10",
+		"ProductSalesStatus": "",
+		"SalesMeasureUnit": "PC",
+		"IsMarkedForDeletion": false
+	}
+]

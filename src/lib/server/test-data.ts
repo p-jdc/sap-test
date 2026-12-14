@@ -20,6 +20,8 @@ const REPORT_MS = 10_000;
 
 const reportSchema = z.object({
 	keys: z.record(z.string(), z.string()),
+	// A test project from before lookups has none.
+	lookups: z.array(z.string()).default([]),
 	file: z.enum(['ok', 'none', 'unreadable', 'invalid']),
 	values: z.record(z.string(), z.enum(['there', 'missing', 'wrong'])).optional()
 });
@@ -123,12 +125,23 @@ export async function planTestData(
 			if (proposal) need.description = proposal;
 			return need;
 		}
-		return { key, known: true, description, values: read.values?.[key] ?? 'unknown' };
+		const values = read.values?.[key];
+		// A wrong entry fails the run before any lookup.
+		if (values !== 'there' && values !== 'wrong' && read.lookups.includes(key))
+			return { key, known: true, description, values: 'lookup' };
+		return { key, known: true, description, values: values ?? 'unknown' };
 	});
+	const usable = needs.every(
+		(need) => need.known && (need.values === 'there' || need.values === 'lookup')
+	);
 	return {
 		file: read.file,
 		...(own ? { own } : {}),
 		needs,
-		ready: read.file === 'ok' && needs.every((need) => need.known && need.values === 'there')
+		// Without a file a run still finds what it looks up; a broken file fails it.
+		ready:
+			usable &&
+			(read.file === 'ok' ||
+				(read.file === 'none' && needs.every((need) => need.values === 'lookup')))
 	};
 }

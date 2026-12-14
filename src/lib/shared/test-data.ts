@@ -15,8 +15,12 @@ export type TestDataNeed = {
 	known: boolean;
 	/** What the data must be in SAP: the catalog's words, or the plan's for a proposed key. */
 	description?: string;
-	/** Whether the values file has the entry, in the shape the catalog asks for. */
-	values: 'there' | 'missing' | 'wrong' | 'unknown';
+	/**
+	 * Whether the values file has the entry, in the shape the catalog asks for. `lookup`: it has
+	 * not, and a run looks the data up in SAP instead (test-data/lookups.ts); the app cannot say
+	 * whether SAP has such data.
+	 */
+	values: 'there' | 'missing' | 'wrong' | 'unknown' | 'lookup';
 };
 
 export type PlanTestData = {
@@ -31,7 +35,10 @@ export type PlanTestData = {
 	 */
 	catalog?: 'broken' | 'unavailable';
 	needs: TestDataNeed[];
-	/** Every key is in the catalog and has its values: tests can be written and run. */
+	/**
+	 * Every key is in the catalog and has its values, or is looked up in SAP: tests can be written
+	 * and run.
+	 */
 	ready: boolean;
 };
 

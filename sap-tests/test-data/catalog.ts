@@ -1,10 +1,11 @@
 // The test data catalog: master data the tests need but cannot create themselves, named by what it
 // is for. Each entry says what the data must be in SAP; the values for one SAP system and client are
 // in a JSON file next to this one, which is not committed (README, "Test data"). A test asks for an
-// entry with the `testData` fixture: `const { customer } = testData('customer-blocked')`.
+// entry with the `testData` fixture: `const { customer } = await testData('customer-blocked')`.
 //
 // Adding an entry: a key that says what the data is for, a description a person can set the data
-// up from, and the same key with made-up values in example.json.
+// up from, and the same key with made-up values in example.json. Data the system can be searched
+// for also gets `lookup` and a function in lookups.ts: it is then found when the file has none.
 import { z } from 'zod';
 
 const required = z.string().trim().min(1);
@@ -162,12 +163,21 @@ const fiscalYearChange = z
 		path: ['firstDay', 'fiscalYear']
 	});
 
-const entry = <S extends z.ZodType>(schema: S, description: string) => ({ schema, description });
+/**
+ * `lookup`: how the data is found in the system when the values file has none for the key, for an
+ * entry with a function in test-data/lookups.ts. Without it, only the file has the data.
+ */
+const entry = <S extends z.ZodType>(schema: S, description: string, lookup?: string) => ({
+	schema,
+	description,
+	lookup
+});
 
 export const catalog = {
 	'customer-blocked': entry(
 		customerRefused,
-		'A customer with an order block in this sales area (business partner, sales area data: Order Block), so SAP refuses a new sales order for it. Optional message: the code SAP refuses the order with (message class/number, such as V1/045), from the sap-message note of a first run.'
+		'A customer with an order block in this sales area (business partner, sales area data: Order Block), so SAP refuses a new sales order for it. Optional message: the code SAP refuses the order with (message class/number, such as V1/045), from the sap-message note of a first run.',
+		"The first customer, by number, with an order block in the sales area of the newest sales order the tests copy their codes from (API_BUSINESS_PARTNER, customer sales area data), other than that order's customer. Found this way, the refusal is not checked for a message."
 	),
 	'customer-credit-limit-exceeded': entry(
 		customerInSalesArea,
@@ -175,7 +185,8 @@ export const catalog = {
 	),
 	'material-not-in-plant': entry(
 		materialRefused,
-		'A material that exists but has no plant data for this plant (no plant view in MM01), so SAP refuses an item for it in that plant. The plant must deliver other materials: the test copies its codes from an existing order with an item from that plant. Optional unit: a sales unit of the material. Optional message: the code SAP refuses the item with (message class/number), from the sap-message note of a first run.'
+		'A material that exists but has no plant data for this plant (no plant view in MM01), so SAP refuses an item for it in that plant. The plant must deliver other materials: the test copies its codes from an existing order with an item from that plant. Optional unit: a sales unit of the material. Optional message: the code SAP refuses the item with (message class/number), from the sap-message note of a first run.',
+		"The first material, by number, that is sold in the sales area of the newest sales order the tests copy their codes from, is not blocked there or as a whole, and has no plant data in that order's plant (API_PRODUCT_SRV); with its sales unit, or its base unit without one. Found this way, the refusal is not checked for a message."
 	),
 	'material-no-stock': entry(
 		materialInPlant,

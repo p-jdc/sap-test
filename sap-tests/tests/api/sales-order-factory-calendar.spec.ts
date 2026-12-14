@@ -30,7 +30,7 @@ test('a sales order requested for a day the customer receives no goods is confir
 	cleanup,
 	testData
 }) => {
-	const data = testData('customer-closed-day');
+	const data = await testData('customer-closed-day');
 	const {
 		salesOrderApi: orders,
 		salesOrderItemApi: items,

@@ -86,7 +86,8 @@
 		there: 'Positive',
 		missing: 'Negative',
 		wrong: 'Negative',
-		unknown: 'Critical'
+		unknown: 'Critical',
+		lookup: 'Information'
 	} as const;
 
 	let note = $state('');

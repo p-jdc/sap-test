@@ -1,0 +1,17 @@
+[
+	{
+		"Customer": "10100001",
+		"OrderIsBlockedForCustomer": "",
+		"DeletionIndicator": false
+	},
+	{
+		"Customer": "10100009",
+		"OrderIsBlockedForCustomer": "",
+		"DeletionIndicator": false
+	},
+	{
+		"Customer": "10100010",
+		"OrderIsBlockedForCustomer": "",
+		"DeletionIndicator": false
+	}
+]

@@ -84,7 +84,7 @@ test('a price counts on the last day it is valid, and not on the day after', asy
 	cleanup,
 	testData
 }) => {
-	const price = testData('material-price-valid-until');
+	const price = await testData('material-price-valid-until');
 	const { salesOrderItemApi: items, salesOrderItemPrElementApi: elements } = salesOrder;
 	// Order type from an order of the customer's sales area; customer and material from the catalog.
 	const template: OrderTemplate = {

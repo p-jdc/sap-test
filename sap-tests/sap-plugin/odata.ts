@@ -6,7 +6,9 @@ import type { HttpDestination } from '@sap-cloud-sdk/connectivity';
 import { z } from 'zod';
 import { test as base, expect } from './index';
 import { sapApiDestination } from './sap-api';
+import { apiBusinessPartner } from '../odata/clients/API_BUSINESS_PARTNER';
 import { apiOutboundDeliverySrv } from '../odata/clients/API_OUTBOUND_DELIVERY_SRV';
+import { apiProductSrv } from '../odata/clients/API_PRODUCT_SRV';
 import { apiSalesOrderSrv } from '../odata/clients/API_SALES_ORDER_SRV';
 import { gwsampleBasic } from '../odata/clients/GWSAMPLE_BASIC';
 
@@ -14,6 +16,8 @@ import { gwsampleBasic } from '../odata/clients/GWSAMPLE_BASIC';
 const createGwsample = () => gwsampleBasic();
 const createSalesOrder = () => apiSalesOrderSrv();
 const createOutboundDelivery = () => apiOutboundDeliverySrv();
+const createBusinessPartner = () => apiBusinessPartner();
+const createProduct = () => apiProductSrv();
 
 export interface SapApiFixtures {
 	/**
@@ -31,6 +35,10 @@ export interface SapApiFixtures {
 	salesOrder: ReturnType<typeof createSalesOrder>;
 	/** Typed client for the S/4HANA outbound delivery API API_OUTBOUND_DELIVERY_SRV (version 2). */
 	outboundDelivery: ReturnType<typeof createOutboundDelivery>;
+	/** Typed client for the S/4HANA business partner API API_BUSINESS_PARTNER (customers). */
+	businessPartner: ReturnType<typeof createBusinessPartner>;
+	/** Typed client for the S/4HANA product master API API_PRODUCT_SRV. */
+	product: ReturnType<typeof createProduct>;
 }
 
 export const test = base.extend<SapApiFixtures>({
@@ -51,6 +59,14 @@ export const test = base.extend<SapApiFixtures>({
 	// oxlint-disable-next-line no-empty-pattern -- Playwright requires the destructuring form
 	outboundDelivery: async ({}, use) => {
 		await use(createOutboundDelivery());
+	},
+	// oxlint-disable-next-line no-empty-pattern -- Playwright requires the destructuring form
+	businessPartner: async ({}, use) => {
+		await use(createBusinessPartner());
+	},
+	// oxlint-disable-next-line no-empty-pattern -- Playwright requires the destructuring form
+	product: async ({}, use) => {
+		await use(createProduct());
 	}
 });
 

@@ -490,10 +490,14 @@ do and refuse:
   customer (the values of `customer-closed-day` in `odata/mock/test-data.json`), a line for the
   requested day with nothing confirmed and one confirmed on the next open day. It confirms
   everything, except a material its `NO_STOCK` lists for the item's plant: nothing confirmed.
-  An item for a material its `MATERIALS_NOT_IN_PLANT` lists for the plant is refused, and a new
-  order for a customer in `CREDIT_LIMIT_EXCEEDED` gets a credit block (`TotalCreditCheckStatus`
-  B). These are the values of `material-no-stock`, `material-not-in-plant` and
-  `customer-credit-limit-exceeded` in `odata/mock/test-data.json`.
+  A new order for a customer in `CREDIT_LIMIT_EXCEEDED` gets a credit block
+  (`TotalCreditCheckStatus` B). These are the values of `material-no-stock` and
+  `customer-credit-limit-exceeded` in `odata/mock/test-data.json`. An order for a customer with an
+  order block in its sales area (`A_CustomerSalesArea` of the mock's `API_BUSINESS_PARTNER`) is
+  refused, and so is an item for a material the mock's `API_PRODUCT_SRV` has without plant data in
+  the item's plant (`A_Product`, `A_ProductPlant`): the same master data the test data lookups
+  search, so `customer-blocked` and `material-not-in-plant` are found there and not in
+  `test-data.json`.
 - `A_OutbDeliveryHeader.js` creates a delivery from the sales order items it refers to (material,
   plant, unit, quantity) and marks them delivered. It gives the quantity in the base unit too,
   converted by the factor in its `MATERIAL_UNITS` (1 CS = 12 PC for TG11, the values of
@@ -502,6 +506,10 @@ do and refuse:
   `ReverseGoodsIssue` set the statuses. Goods issue needs complete picking, a delivery with goods
   issue cannot be deleted, and the other actions of the service answer 501. There is no stock,
   warehouse or availability check.
+- `API_BUSINESS_PARTNER` and `API_PRODUCT_SRV` have only master data: customers and their sales
+  areas, products with their sales and plant data. Their metadata is SAP's published one (the
+  on-premise business partner service from SAP-samples/cloud-sdk-js, the product service from
+  SAP-samples/teched2026-DA164); `bun run odata:fetch` replaces it with the system's own.
 - Both entities carry an ETag on S/4HANA, which refuses a delete or a delivery action without
   `If-Match` (428). The mock hands out no ETag, but refuses the same requests without the header,
   so a test that forgets it fails on the mock too.
@@ -590,7 +598,7 @@ A test asks for an entry with the `testData` fixture, which every `test` from `s
 
 ```ts
 test('order for a blocked customer is refused', async ({ page, testData }) => {
-  const { customer, salesOrganization } = testData('customer-blocked');
+  const { customer, salesOrganization } = await testData('customer-blocked');
   // …
 });
 ```
@@ -602,9 +610,32 @@ shape. A new entry goes into `catalog.ts`, with a description someone can set th
 into `example.json`; a plugin test checks that the two match. A [workflow](#workflows) checks
 before its tests are written that the keys its plan names are in the catalog and have values.
 
+Some data can be found in the system instead of written down. An entry with `lookup` in
+`catalog.ts` has a function of the same key in `sap-tests/test-data/lookups.ts`: when the file has
+no value for the key, the test looks the data up over the API in the system `SAP_API_URL` names,
+once per worker. A value in the file always comes first, so a person can still fix the data a test
+uses. A lookup only reads; it searches for what the entry's description asks for and picks the
+same data on every run while the system's data stays the same (the first match by number). When
+nothing matches, or `SAP_API_*` is not set, the test is skipped with both reasons; when the lookup
+itself fails (no answer, a refused request), the test fails. The report notes which data was looked
+up (`test-data`); the values show in the test's steps. The workflow's check counts a key that can be
+looked up as there, also without a values file, since only a run can tell whether SAP has the data.
+
+| Key                     | Looked up                                                                                                                 |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `customer-blocked`      | The first customer with an order block in the sales area of the newest order the tests copy from (`API_BUSINESS_PARTNER`) |
+| `material-not-in-plant` | The first material sold in that sales area, not blocked, without plant data in that order's plant (`API_PRODUCT_SRV`)     |
+
+Found by a lookup, an entry has no `message`, so the negative tests check the severity of the
+refusal but not its code. Customizing (posting periods, fiscal year variant, factory calendar) and
+data no standard API reads stay in the file. `material-no-stock` needs `API_MATERIAL_STOCK_SRV`,
+whose metadata is not in the repository yet.
+
 `bun run test:api:mock` chooses `sap-tests/odata/mock/test-data.json`: values the OData mock acts on,
-such as a customer whose orders it refuses. An entry the mock should know goes there and into the
-mock's data (`odata/mock/data/API_SALES_ORDER_SRV/A_SalesOrder.js` for the order block).
+such as a customer whose orders get a credit block. An entry the mock should know goes there and
+into the mock's data (`odata/mock/data/API_SALES_ORDER_SRV/A_SalesOrder.js` for the credit block).
+An entry that can be looked up stays out of it: the mock's master data has it, and the tests find it
+there as on SAP.
 
 `tests/api/sales-order-negative.spec.ts` is the first negative test with the catalog: it sends an
 order for the `customer-blocked` customer and expects SAP to refuse it with status 400 and a message

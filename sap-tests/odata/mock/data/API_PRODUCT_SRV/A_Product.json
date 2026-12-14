@@ -1,0 +1,30 @@
+[
+	{
+		"Product": "TG11",
+		"ProductType": "HAWA",
+		"CrossPlantStatus": "",
+		"IsMarkedForDeletion": false,
+		"BaseUnit": "PC"
+	},
+	{
+		"Product": "TG12",
+		"ProductType": "HAWA",
+		"CrossPlantStatus": "",
+		"IsMarkedForDeletion": false,
+		"BaseUnit": "PC"
+	},
+	{
+		"Product": "TG21",
+		"ProductType": "HAWA",
+		"CrossPlantStatus": "",
+		"IsMarkedForDeletion": false,
+		"BaseUnit": "PC"
+	},
+	{
+		"Product": "TG22",
+		"ProductType": "HAWA",
+		"CrossPlantStatus": "",
+		"IsMarkedForDeletion": false,
+		"BaseUnit": "PC"
+	}
+]

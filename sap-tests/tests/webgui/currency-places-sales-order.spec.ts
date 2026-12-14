@@ -41,7 +41,7 @@ for (const { key, places, rate } of CASES) {
 		testData
 	}) => {
 		requireEnv('SAP_URL', 'SAP_USERNAME', 'SAP_PASSWORD');
-		const data = testData(key);
+		const data = await testData(key);
 		const { currency } = data;
 		expect(currencyDecimals(currency), `${key}: ${currency} has ${places} places`).toBe(places);
 		const {

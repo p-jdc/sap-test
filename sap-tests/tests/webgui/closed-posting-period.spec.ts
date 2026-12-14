@@ -49,7 +49,7 @@ test('F-02 refuses a G/L posting dated in a closed posting period, and takes one
 	testData
 }) => {
 	requireEnv('SAP_URL', 'SAP_USERNAME', 'SAP_PASSWORD');
-	const data = testData('posting-period-closed');
+	const data = await testData('posting-period-closed');
 	await page.SAPLogin(process.env.SAP_USERNAME!, process.env.SAP_PASSWORD!, process.env.SAP_URL);
 
 	await test.step(`dated ${data.closedDate}: an error naming fiscal year ${data.closedFiscalYear}`, async () => {

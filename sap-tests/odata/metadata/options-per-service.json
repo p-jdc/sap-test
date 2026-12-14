@@ -13,5 +13,15 @@
     "packageName": "api_outbound_delivery_srv",
     "directoryName": "API_OUTBOUND_DELIVERY_SRV",
     "basePath": "/sap/opu/odata/sap/API_OUTBOUND_DELIVERY_SRV;v=0002"
+  },
+  "odata/metadata/API_BUSINESS_PARTNER.edmx": {
+    "packageName": "api_business_partner",
+    "directoryName": "API_BUSINESS_PARTNER",
+    "basePath": "/sap/opu/odata/sap/API_BUSINESS_PARTNER"
+  },
+  "odata/metadata/API_PRODUCT_SRV.edmx": {
+    "packageName": "api_product_srv",
+    "directoryName": "API_PRODUCT_SRV",
+    "basePath": "/sap/opu/odata/sap/API_PRODUCT_SRV"
   }
 }

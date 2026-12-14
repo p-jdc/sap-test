@@ -1,11 +1,14 @@
 // Checks the test data catalog (test-data/catalog.ts, sap-plugin/test-data.ts): which file
-// SAP_TEST_DATA names, how a file is checked against the catalog, and when a test is skipped.
+// SAP_TEST_DATA names, how a file is checked against the catalog, when a test is skipped, and when
+// its data is looked up in SAP instead (sap-plugin/test-data-lookup.ts, test-data/lookups.ts).
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, expect } from '../../sap-plugin';
 import { catalog } from '../../test-data/catalog';
+import { lookups } from '../../test-data/lookups';
 import { signInSystems } from '../../sap-plugin/systems';
+import { checked, chooseTestData, lookUpTestData } from '../../sap-plugin/test-data-lookup';
 import {
 	currentTestData,
 	lookup,
@@ -220,6 +223,72 @@ test('a test is skipped when no file is chosen or the file lacks the entry', () 
 	});
 });
 
+test('every entry with lookup has a lookup function, and every lookup function an entry with lookup', () => {
+	const marked = Object.entries(catalog).filter(([, entry]) => entry.lookup !== undefined);
+	expect(new Set(Object.keys(lookups))).toEqual(new Set(marked.map(([key]) => key)));
+	// Says what is looked up, as the description says what the data must be.
+	for (const [key, entry] of marked) expect(entry.lookup?.length, key).toBeGreaterThan(30);
+});
+
+/** A lookup that must not run, or that fails. */
+const failing = () => Promise.reject(new Error('looked up'));
+
+test("a value in the file wins over the lookup, which runs only for an entry with lookup and the file's skip", async () => {
+	const asked: string[] = [];
+	const found = (key: 'customer-blocked') => {
+		asked.push(key);
+		return Promise.resolve({ value: { ...blocked, customer: 'FOUND' } });
+	};
+	expect(await chooseTestData('customer-blocked', { value: blocked }, found)).toEqual({
+		value: blocked,
+		from: 'file'
+	});
+	expect(asked).toEqual([]);
+	expect(await chooseTestData('customer-blocked', { skip: 'no test data' }, found)).toEqual({
+		value: { ...blocked, customer: 'FOUND' },
+		from: 'lookup'
+	});
+	expect(asked).toEqual(['customer-blocked']);
+	// Both reasons: the person reading the skip can fill in the file or fix the system's data.
+	expect(
+		await chooseTestData('customer-blocked', { skip: 'no test data' }, () =>
+			Promise.resolve({ skip: 'no blocked customer' })
+		)
+	).toEqual({ skip: 'no test data; no blocked customer' });
+	// An entry without lookup is never looked up.
+	expect(await chooseTestData('posting-period-closed', { skip: 'no test data' }, failing)).toEqual({
+		skip: 'no test data'
+	});
+	// A failed lookup fails the test: a skip would hide a broken system or setup.
+	await expect(
+		chooseTestData('customer-blocked', { skip: 'no test data' }, failing)
+	).rejects.toThrow('looked up');
+});
+
+test('what a lookup finds is checked against the catalog like a value of the file', () => {
+	expect(checked('customer-blocked', { value: blocked })).toEqual({ value: blocked });
+	expect(checked('customer-blocked', { skip: 'none' })).toEqual({ skip: 'none' });
+	expect(() => checked('customer-blocked', { value: { ...blocked, customer: '' } })).toThrow(
+		/what test-data\/lookups\.ts found for "customer-blocked" does not match[\s\S]*customer-blocked\.customer/
+	);
+});
+
+test('without the API settings a lookup skips and names them', async () => {
+	const names = ['SAP_API_URL', 'SAP_API_USERNAME', 'SAP_API_PASSWORD'] as const;
+	const saved = names.map((name) => process.env[name]);
+	try {
+		for (const name of names) delete process.env[name];
+		expect(await lookUpTestData('customer-blocked')).toEqual({
+			skip: 'it can be looked up in SAP, but SAP_API_URL, SAP_API_USERNAME, SAP_API_PASSWORD are not set'
+		});
+	} finally {
+		names.forEach((name, index) => {
+			if (saved[index] === undefined) delete process.env[name];
+			else process.env[name] = saved[index];
+		});
+	}
+});
+
 test("a test reads its system's own file, and the file SAP_TEST_DATA names without one", () => {
 	expect(testDataSetting({ testData: 'qas-100' }, 'other')).toBe('qas-100');
 	expect(testDataSetting({}, 'other')).toBe('other');
@@ -258,12 +327,13 @@ test.describe('the testData fixture', () => {
 		if (testInfo.title.startsWith('skips')) expect(testInfo.status).toBe('skipped');
 	});
 
-	test('returns the entry from the chosen file', ({ testData }) => {
-		expect(testData('customer-blocked')).toEqual(blocked);
+	test('returns the entry from the chosen file', async ({ testData }) => {
+		expect(await testData('customer-blocked')).toEqual(blocked);
 	});
 
-	test('skips the test when the file lacks the entry', ({ testData }) => {
-		testData('material-no-stock');
+	// An entry without `lookup`: one with it would be looked up in the SAP system of SAP_API_URL.
+	test('skips the test when the file lacks the entry', async ({ testData }) => {
+		await testData('material-no-stock');
 		throw new Error('testData should have skipped the test');
 	});
 });
@@ -287,8 +357,9 @@ test.describe('the testData fixture of a test that starts signed in to a system'
 		dir = mkdtempSync(join(tmpdir(), 'sap-test-data-'));
 		const shared = join(dir, 'shared.json');
 		const system = join(dir, 'system.json');
-		writeFileSync(shared, JSON.stringify({ 'customer-blocked': blocked }));
-		writeFileSync(system, JSON.stringify({ 'material-no-stock': noStock }));
+		// The entry only the shared file has is one without `lookup`, which no system is searched for.
+		writeFileSync(shared, JSON.stringify({ 'material-no-stock': noStock }));
+		writeFileSync(system, JSON.stringify({ 'customer-blocked': blocked }));
 		process.env.SAP_TEST_DATA = shared;
 		row.testData = system;
 	});
@@ -306,12 +377,12 @@ test.describe('the testData fixture of a test that starts signed in to a system'
 		if (testInfo.title.startsWith('skips') && sap()) expect(testInfo.status).toBe('skipped');
 	});
 
-	test("returns the entry from the system's own file", ({ testData }) => {
-		expect(testData('material-no-stock')).toEqual(noStock);
+	test("returns the entry from the system's own file", async ({ testData }) => {
+		expect(await testData('customer-blocked')).toEqual(blocked);
 	});
 
-	test('skips an entry only the file of SAP_TEST_DATA has', ({ testData }) => {
-		testData('customer-blocked');
+	test('skips an entry only the file of SAP_TEST_DATA has', async ({ testData }) => {
+		await testData('material-no-stock');
 		throw new Error('testData should have skipped the test');
 	});
 });

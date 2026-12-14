@@ -3,9 +3,11 @@
 // refuses a sales order for a blocked customer or with a material its plant does not have, blocks
 // one over the customer's credit limit, and confirms nothing for a material without stock. Each
 // checks the same order with valid data first, so the outcome comes from the value under test.
-// The master data comes from the test data catalog (test-data/catalog.ts); without
-// SAP_TEST_DATA, or without the entry in its file, the test is skipped. Against the mock
-// (`bun run test:api:mock`) the values are those of odata/mock/test-data.json.
+// The master data comes from the test data catalog (test-data/catalog.ts): from the file
+// SAP_TEST_DATA names, or, for the blocked customer and the material its plant does not have,
+// looked up in SAP when the file has none (test-data/lookups.ts). Without either, the test is
+// skipped. Against the mock (`bun run test:api:mock`) the values are those of
+// odata/mock/test-data.json and the lookups find the mock's master data.
 import moment from 'moment';
 import type { HttpDestination } from '@sap-cloud-sdk/connectivity';
 import { test, expect, odataError } from '../../sap-plugin/odata';
@@ -59,7 +61,7 @@ test('refuses a sales order for a customer with an order block', async ({
 	cleanup,
 	testData
 }) => {
-	const blocked = testData('customer-blocked');
+	const blocked = await testData('customer-blocked');
 	const area = `${blocked.salesOrganization}/${blocked.distributionChannel}/${blocked.division}`;
 	// Order type, material and unit from an order of the customer's sales area, so the only thing
 	// wrong with the order is its customer.
@@ -118,7 +120,7 @@ test('saves a sales order for a customer over its credit limit, with a credit bl
 	testData
 }) => {
 	const { salesOrderApi: orders } = salesOrder;
-	const over = testData('customer-credit-limit-exceeded');
+	const over = await testData('customer-credit-limit-exceeded');
 	// Order type, material and unit from an order of the customer's sales area, so the only thing
 	// that differs is the customer.
 	const template = await findOrderTemplate(salesOrder, sapApi, {
@@ -170,7 +172,7 @@ test('refuses a sales order item for a material its plant does not have', async 
 	cleanup,
 	testData
 }) => {
-	const missing = testData('material-not-in-plant');
+	const missing = await testData('material-not-in-plant');
 	// Codes from an order with an item from that plant, so the plant itself delivers.
 	const template = await findOrderTemplate(salesOrder, sapApi, { plant: missing.plant });
 
@@ -233,7 +235,7 @@ test('saves a sales order for a material without stock, with nothing confirmed w
 		salesOrderItemApi: items,
 		salesOrderScheduleLineApi: lines
 	} = salesOrder;
-	const empty = testData('material-no-stock');
+	const empty = await testData('material-no-stock');
 	// Codes from an order with an item from that plant: its material serves as the one with stock.
 	const template = await findOrderTemplate(salesOrder, sapApi, { plant: empty.plant });
 	// Stock is a matter of now, so both orders ask for today. The check compares the two orders,

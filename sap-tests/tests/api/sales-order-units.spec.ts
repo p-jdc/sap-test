@@ -24,7 +24,7 @@ test('a sales order in an alternative unit keeps it, and the delivery converts i
 	cleanup,
 	testData
 }) => {
-	const data = testData('order-alternative-unit');
+	const data = await testData('order-alternative-unit');
 	const { material, baseUnit, salesUnit, numerator, denominator } = data;
 	const factor = `${numerator} ${baseUnit} = ${denominator} ${salesUnit}`;
 	const inBaseUnit = new BigNumber(QUANTITY).times(numerator).div(denominator);

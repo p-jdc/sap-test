@@ -36,6 +36,7 @@ import {
 	type TestDataKey,
 	type TestDataValue
 } from './test-data';
+import { chooseTestData } from './test-data-lookup';
 import { chooseUser, testUser, userSessionKey, type TestUser, type UserChoice } from './users';
 import { attachWebGUIState } from './webgui';
 import { readUserFormats, startUpAddress, type UserFormats } from './user-formats';
@@ -279,11 +280,12 @@ export type Cleanup = (label: string, undo: () => Promise<unknown>) => void;
 export type SapFixtures = {
 	/**
 	 * A value of the test data catalog (test-data/catalog.ts) for the SAP system under test, from
-	 * the file SAP_TEST_DATA names: `const { customer } = testData('customer-blocked')`. Skips the
-	 * test when no file is chosen or the file has no such entry; fails it when the chosen file is
-	 * missing or does not match the catalog.
+	 * the file SAP_TEST_DATA names: `const { customer } = await testData('customer-blocked')`.
+	 * Without a value there, an entry with `lookup` is found in the system the OData clients call
+	 * (test-data/lookups.ts). Skips the test when neither has the data; fails it when the chosen
+	 * file is missing or does not match the catalog, or when a lookup fails.
 	 */
-	testData: <K extends TestDataKey>(key: K) => TestDataValue<K>;
+	testData: <K extends TestDataKey>(key: K) => Promise<TestDataValue<K>>;
 	/**
 	 * Undo steps for data the test created, in every test: they run after it, newest first, also
 	 * when the test failed, timed out or the run was stopped. A failing undo step fails the test:
@@ -407,15 +409,24 @@ export const test = base.extend<
 	// Read on first use, so a test that asks for no test data does not depend on the file.
 	// The file is the one of the system the test starts signed in to, when that names one.
 	testData: async ({ system }, use, testInfo) => {
-		const testData = <K extends TestDataKey>(key: K): TestDataValue<K> => {
+		const testData = async <K extends TestDataKey>(key: K): Promise<TestDataValue<K>> => {
 			const { data, source } = currentTestData(
 				testDataSetting(signInSystems().find((s) => s.id === system))
 			);
-			const found = lookup(data, source, key, system);
-			if ('value' in found) return found.value;
-			testInfo.skip(true, found.skip);
+			const chosen = await chooseTestData(key, lookup(data, source, key, system));
+			if ('value' in chosen) {
+				// Which data it is shows in the test's steps; the note only says where it came from.
+				if (chosen.from === 'lookup')
+					testInfo.annotations.push({
+						type: 'test-data',
+						description: `${key}: looked up in SAP (test-data/lookups.ts)`
+					});
+				return chosen.value;
+			}
+			const { skip } = chosen;
+			testInfo.skip(true, skip);
 			// testInfo.skip throws; this line only tells TypeScript so.
-			throw new Error(found.skip);
+			throw new Error(skip);
 		};
 		await use(testData);
 	},

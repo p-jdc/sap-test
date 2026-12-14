@@ -905,6 +905,7 @@ export const en = {
 			missing: 'No values',
 			wrong: 'Values do not have the shape the catalog asks for',
 			unknown: 'Values not checked',
+			lookup: 'Looked up in SAP when the tests run',
 			proposed: 'Not in the catalog',
 			howValues:
 				'Missing values: set the data up in SAP as described and put it into the values file. The app does not show or take the values.',

@@ -139,7 +139,7 @@ this file disagree, `sap-tests/CLAUDE.md` wins.
       use a helper of `sap-tests/helpers/` that finds it and registers its deletion or cancellation with
       `cleanup`. If there is none, do not write the test: say in your report which helper is missing.
     - Master data the test cannot create, such as a blocked customer or a material without stock, comes from
-      `testData('<key>')`, with a key of `sap-tests/test-data/catalog.ts`. Never call `testData` with a key the
+      `await testData('<key>')`, with a key of `sap-tests/test-data/catalog.ts`. Never call `testData` with a key the
       catalog does not have. You cannot edit the catalog, so where `sap-tests/CLAUDE.md` says to add the missing
       entry, do this instead: do not write the test, and say in your report which entry is missing, with a
       description someone can set the data up from.
