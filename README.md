@@ -488,8 +488,12 @@ do and refuse:
   only against SAP. An item without schedule lines in an order with a requested delivery date
   gets them: confirmed in full on that day or, when its `CLOSED_DAYS` close that day for the
   customer (the values of `customer-closed-day` in `odata/mock/test-data.json`), a line for the
-  requested day with nothing confirmed and one confirmed on the next open day. The mock has no
-  availability check.
+  requested day with nothing confirmed and one confirmed on the next open day. It confirms
+  everything, except a material its `NO_STOCK` lists for the item's plant: nothing confirmed.
+  An item for a material its `MATERIALS_NOT_IN_PLANT` lists for the plant is refused, and a new
+  order for a customer in `CREDIT_LIMIT_EXCEEDED` gets a credit block (`TotalCreditCheckStatus`
+  B). These are the values of `material-no-stock`, `material-not-in-plant` and
+  `customer-credit-limit-exceeded` in `odata/mock/test-data.json`.
 - `A_OutbDeliveryHeader.js` creates a delivery from the sales order items it refers to (material,
   plant, unit, quantity) and marks them delivered. It gives the quantity in the base unit too,
   converted by the factor in its `MATERIAL_UNITS` (1 CS = 12 PC for TG11, the values of
@@ -610,6 +614,20 @@ That alone does not show it is the order block: a customer that does not exist i
 refused too. The report notes SAP's message code (`sap-message`); once a person has checked it is
 the order block's, it goes into the entry as `message`, and from then on the test checks it.
 `odataError(error)` from `sap-plugin/odata` reads what SAP Gateway answered.
+
+The same file has three more negative tests, each with valid data first where that can be known:
+
+- `customer-credit-limit-exceeded`: SAP saves the order with a credit block
+  (`TotalCreditCheckStatus` B). The same order for another customer of the sales area has none.
+- `material-not-in-plant`: SAP refuses an item for the material from that plant, like the order
+  block, with `message` once a person has checked it. The same order with the material of an
+  existing order from that plant is accepted (`findOrderTemplate` with `plant`).
+- `material-no-stock`: SAP saves the order, but no schedule line confirms the material for today,
+  the day asked. Stock is a matter of now, so this test uses the day it runs. No other material
+  checks it: whether one has stock today is not known.
+
+The material entries take an optional `unit`, a sales unit of the material; without it the order
+uses the unit of the order it copies from, which may not fit the material.
 
 Dates that matter to a test come from the test or the catalog, never from the day it runs.
 `tests/webgui/closed-posting-period.spec.ts` fills F-02's first screen for a G/L posting dated in

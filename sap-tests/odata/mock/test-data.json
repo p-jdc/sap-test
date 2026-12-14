@@ -1,5 +1,5 @@
 {
-	"$comment": "Test data catalog values for the OData mock (test-data/catalog.ts), which `bun run test:api:mock` chooses. Only entries the mock acts on, each kept in step with a script: data/API_SALES_ORDER_SRV/A_SalesOrder.js has the blocked customer in ORDER_BLOCKS and its message in BLOCKED_CODE, data/API_OUTBOUND_DELIVERY_SRV/A_OutbDeliveryHeader.js the units of 'order-alternative-unit' in MATERIAL_UNITS; A_SalesOrder.js has the closed day of 'customer-closed-day' in CLOSED_DAYS; change both together.",
+	"$comment": "Test data catalog values for the OData mock (test-data/catalog.ts), which `bun run test:api:mock` chooses. Only entries the mock acts on, each kept in step with a script: data/API_SALES_ORDER_SRV/A_SalesOrder.js has the blocked customer in ORDER_BLOCKS and its message in BLOCKED_CODE, data/API_OUTBOUND_DELIVERY_SRV/A_OutbDeliveryHeader.js the units of 'order-alternative-unit' in MATERIAL_UNITS; A_SalesOrder.js has the closed day of 'customer-closed-day' in CLOSED_DAYS; A_SalesOrder.js has the customer of 'customer-credit-limit-exceeded' in CREDIT_LIMIT_EXCEEDED, 'material-not-in-plant' in MATERIALS_NOT_IN_PLANT with its message in NOT_IN_PLANT_CODE, and 'material-no-stock' in NO_STOCK; change both together.",
 	"customer-blocked": {
 		"customer": "10100009",
 		"salesOrganization": "1010",
@@ -27,5 +27,22 @@
 		"unit": "PC",
 		"closedDay": "2031-05-01",
 		"nextWorkingDay": "2031-05-02"
+	},
+	"customer-credit-limit-exceeded": {
+		"customer": "10100010",
+		"salesOrganization": "1010",
+		"distributionChannel": "10",
+		"division": "00"
+	},
+	"material-not-in-plant": {
+		"material": "TG21",
+		"plant": "1010",
+		"unit": "PC",
+		"message": "MOCK/011"
+	},
+	"material-no-stock": {
+		"material": "TG22",
+		"plant": "1010",
+		"unit": "PC"
 	}
 }

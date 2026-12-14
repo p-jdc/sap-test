@@ -7,14 +7,18 @@
 //   The create answer therefore holds the header only; read the parts with $expand.
 // - Deleting an order deletes its parts. An order with a delivery cannot be deleted, and a delete
 //   without If-Match is refused (428), as S/4HANA refuses it.
-// - An order for a sold-to party with an order block in its sales area is refused (400).
+// - An order for a sold-to party with an order block in its sales area is refused (400), and so is
+//   one with an item from a plant that does not have its material (MATERIALS_NOT_IN_PLANT).
+// - An order for a sold-to party whose credit limit is used up (CREDIT_LIMIT_EXCEEDED) is saved
+//   with a credit block, TotalCreditCheckStatus B ("not OK"); any other new order gets A ("OK").
 // - An item without a pricing date gets the order's (PricingDate), as S/4HANA copies it. The mock
 //   prices nothing: an item has no pricing elements.
 // - An item without schedule lines in an order with a requested delivery date gets them, confirmed
 //   in full on that day, or on the next day the customer receives goods when that day is closed
 //   (CLOSED_DAYS): then, as delivery scheduling does it, a first line for the requested day with
-//   nothing confirmed and a second line with the quantity on the confirmed day. No availability
-//   check: the mock has no stock.
+//   nothing confirmed and a second line with the quantity on the confirmed day. The availability
+//   check confirms everything, except for a material without stock in the item's plant
+//   (NO_STOCK): one line with nothing confirmed.
 // The mock loads this file with `require` when it starts or is reset.
 
 /**
@@ -29,7 +33,32 @@ const ORDER_BLOCKS = [
 /** The message code of the mock's refusal; S/4HANA sends its own message class and number. */
 const BLOCKED_CODE = 'MOCK/010';
 
+/**
+ * Customers whose credit limit is used up, and materials that a plant does not have or has no
+ * stock of, as credit management and the material master would hold them. The same values are the
+ * entries 'customer-credit-limit-exceeded', 'material-not-in-plant' and 'material-no-stock' of
+ * odata/mock/test-data.json: change both together.
+ */
+const CREDIT_LIMIT_EXCEEDED = ['10100010'];
+const MATERIALS_NOT_IN_PLANT = [{ material: 'TG21', plant: '1010' }];
+const NO_STOCK = [{ material: 'TG22', plant: '1010' }];
+
+/** The message code of the refusal of a material its plant does not have. */
+const NOT_IN_PLANT_CODE = 'MOCK/011';
+
 /** Refuses the order as SAP Gateway does: status 400, the message also in errordetails. */
+function refuse(contributor, code, message) {
+	contributor.throwError(message, 400, {
+		error: {
+			code,
+			message: { lang: 'en', value: message },
+			innererror: {
+				errordetails: [{ code, message, propertyref: '', severity: 'error', target: '' }]
+			}
+		}
+	});
+}
+
 function refuseIfBlocked(contributor, data) {
 	const block = ORDER_BLOCKS.find(
 		(entry) =>
@@ -39,18 +68,24 @@ function refuseIfBlocked(contributor, data) {
 			entry.division === data.OrganizationDivision
 	);
 	if (!block) return;
-	const message = `Sold-to party ${block.customer} is blocked for orders in sales area ${block.salesOrganization}/${block.distributionChannel}/${block.division}`;
-	contributor.throwError(message, 400, {
-		error: {
-			code: BLOCKED_CODE,
-			message: { lang: 'en', value: message },
-			innererror: {
-				errordetails: [
-					{ code: BLOCKED_CODE, message, propertyref: '', severity: 'error', target: '' }
-				]
-			}
-		}
-	});
+	refuse(
+		contributor,
+		BLOCKED_CODE,
+		`Sold-to party ${block.customer} is blocked for orders in sales area ${block.salesOrganization}/${block.distributionChannel}/${block.division}`
+	);
+}
+
+const listed = (list, item) =>
+	list.some((entry) => entry.material === item.Material && entry.plant === item.ProductionPlant);
+
+function refuseIfNotInPlant(contributor, data) {
+	const item = rowsOf(data.to_Item).find((row) => listed(MATERIALS_NOT_IN_PLANT, row));
+	if (item)
+		refuse(
+			contributor,
+			NOT_IN_PLANT_CODE,
+			`Material ${item.Material} is not defined for plant ${item.ProductionPlant}`
+		);
 }
 
 /**
@@ -93,6 +128,7 @@ function scheduleLines(order, item) {
 	const confirmed = receivingDay(order.SoldToParty, requested);
 	const quantity = String(item.RequestedQuantity ?? '0');
 	const unit = item.RequestedQuantityUnit ?? '';
+	const available = !listed(NO_STOCK, item);
 	const line = (number, day, ordered, confirmedQuantity) => ({
 		ScheduleLine: String(number),
 		RequestedDeliveryDate: asDateTime(day),
@@ -104,6 +140,7 @@ function scheduleLines(order, item) {
 		OpenConfdDelivQtyInOrdQtyUnit: confirmedQuantity,
 		DelivBlockReasonForSchedLine: ''
 	});
+	if (!available) return [line(1, requested, quantity, '0')];
 	return confirmed === requested
 		? [line(1, requested, quantity, quantity)]
 		: [line(1, requested, quantity, '0'), line(2, confirmed, '0', quantity)];
@@ -207,6 +244,8 @@ export default {
 
 	async onBeforeAddEntry(_keys, data, odataRequest) {
 		refuseIfBlocked(this, data);
+		refuseIfNotInPlant(this, data);
+		data.TotalCreditCheckStatus = CREDIT_LIMIT_EXCEEDED.includes(data.SoldToParty) ? 'B' : 'A';
 		if (data.SalesOrder === NEW) data.SalesOrder = await nextNumber(this.base, odataRequest);
 	},
 
