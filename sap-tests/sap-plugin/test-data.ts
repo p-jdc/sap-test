@@ -36,11 +36,11 @@ export function testDataFile(setting: string | undefined, dir = TEST_DATA_DIR): 
 	// not exist, not because it is blocked.
 	if (file && resolve(file) === resolve(dir, EXAMPLE))
 		throw new Error(
-			`${TEST_DATA_SETTING} names ${EXAMPLE}, which holds made-up values. Copy it to <name>.json, put in the values of your SAP system and choose that name.`
+			`The test data setting (testData in systems.json, or ${TEST_DATA_SETTING}) names ${EXAMPLE}, which holds made-up values. Copy it to <name>.json, put in the values of your SAP system and choose that name.`
 		);
 	if (file) return file;
 	throw new Error(
-		`${TEST_DATA_SETTING} must be a name of lower case letters, digits and dashes (qas-100 for test-data/qas-100.json) or an absolute path to a .json file, not "${value}".`
+		`The test data setting (testData in systems.json, or ${TEST_DATA_SETTING}) must be a name of lower case letters, digits and dashes (qas-100 for test-data/qas-100.json) or an absolute path to a .json file, not "${value}".`
 	);
 }
 
@@ -77,11 +77,15 @@ export type Lookup<K extends TestDataKey> = { value: TestDataValue<K> } | { skip
 export function lookup<K extends TestDataKey>(
 	data: TestDataSet | undefined,
 	source: string | undefined,
-	key: K
+	key: K,
+	/** The system the test starts signed in to: only such a test can get a file from systems.json. */
+	system?: string
 ): Lookup<K> {
 	if (!data || !source)
 		return {
-			skip: `test data "${key}" needed: name the file with the values for this SAP system as its testData in systems.json, or set ${TEST_DATA_SETTING} (README, "Test data")`
+			skip: system
+				? `test data "${key}" needed: name the file with the values as testData of the system "${system}" in systems.json, or set ${TEST_DATA_SETTING} (README, "Test data")`
+				: `test data "${key}" needed: set ${TEST_DATA_SETTING} to the file with the values for this SAP system (README, "Test data")`
 		};
 	const value = data[key];
 	if (value === undefined) return { skip: `no test data "${key}" in ${source}` };

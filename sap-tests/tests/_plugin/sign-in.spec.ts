@@ -253,7 +253,7 @@ test('systems.json: refuses rows that would not sign in or would run a test twic
 	const full = row({
 		signIn: { method: 'ias', loginHosts: ['Accounts.Example.com'] },
 		target: { hosts: ['S4-Test.example.com', '203.0.113.10'], client: '100', role: 'test' },
-		testData: 'qas-100'
+		testData: 'C:\\data\\qas-100.json'
 	});
 	expect(parseSystems(table([full]))).toEqual([
 		{

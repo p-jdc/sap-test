@@ -112,7 +112,7 @@ const VAR_HINT = {
 } as const;
 const CLIENT = /^\d{3}$/;
 /** A values file of the test data catalog: a name, or an absolute path to a .json file. */
-const TEST_DATA = /^(?:[a-z0-9][a-z0-9-]*|\/.*\.json)$/;
+const TEST_DATA = /^(?:[a-z0-9][a-z0-9-]*|(?:\/|[A-Za-z]:[\\/]).*\.json)$/;
 const FOLDER = /^[\w-]+(\/[\w-]+)*$/;
 
 type Fail = (message: string) => never;

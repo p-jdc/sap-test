@@ -866,6 +866,8 @@ export const en = {
 			gaps: 'Tests are written once everything here is there. A test without its test data is skipped in the run, so nothing would show that it works.',
 			noFile:
 				'No values file is chosen: name it as testData of the system in sap-tests/systems.json, or set SAP_TEST_DATA for all systems (README, "Test data").',
+			noFileNoSystem:
+				'No values file is chosen: set SAP_TEST_DATA to its name (README, "Test data"). This workflow has no system that could name one of its own.',
 			ownFile: 'The values file is the one the system of this workflow names in systems.json.',
 			sharedFile: 'The values file is the one SAP_TEST_DATA names.',
 			unreadable: 'The values file cannot be read: it is not there, or it is not JSON.',

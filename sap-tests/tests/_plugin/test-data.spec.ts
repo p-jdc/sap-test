@@ -38,7 +38,7 @@ test('SAP_TEST_DATA is a name in test-data or an absolute path to a .json file',
 	expect(testDataFile('qas-100', '/data')).toBe(join('/data', 'qas-100.json'));
 	expect(testDataFile('/etc/sap-test/qas-100.json')).toBe('/etc/sap-test/qas-100.json');
 	for (const wrong of ['../secrets', 'QAS', 'qas-100.json', 'dir/qas', '/etc/passwd'])
-		expect(() => testDataFile(wrong), wrong).toThrow(/SAP_TEST_DATA must be/);
+		expect(() => testDataFile(wrong), wrong).toThrow(/or SAP_TEST_DATA\) must be/);
 	for (const example of ['example', join(TEST_DATA_DIR, 'example.json')])
 		expect(() => testDataFile(example), example).toThrow(/made-up values/);
 });
@@ -120,6 +120,10 @@ test('an order in an alternative unit needs another unit than the base unit and 
 test('a test is skipped when no file is chosen or the file lacks the entry', () => {
 	expect(lookup(undefined, undefined, 'customer-blocked')).toEqual({
 		skip: expect.stringContaining('set SAP_TEST_DATA')
+	});
+	// Only a test of a system is told of the system's own file: no other test reads one.
+	expect(lookup(undefined, undefined, 'customer-blocked', 'sap')).toEqual({
+		skip: expect.stringContaining('as testData of the system "sap" in systems.json, or set')
 	});
 	expect(lookup({}, 'qas.json', 'customer-blocked')).toEqual({
 		skip: 'no test data "customer-blocked" in qas.json'

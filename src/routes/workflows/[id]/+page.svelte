@@ -230,7 +230,9 @@
 				<ui5-message-strip design="Critical" hide-close-button>
 					{t().workflows.testData.gaps}
 					{#if testData.file === 'none'}
-						{t().workflows.testData.noFile}
+						{workflow?.system
+							? t().workflows.testData.noFile
+							: t().workflows.testData.noFileNoSystem}
 					{:else}
 						{testData.own ? t().workflows.testData.ownFile : t().workflows.testData.sharedFile}
 					{/if}

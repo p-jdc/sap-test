@@ -411,7 +411,7 @@ export const test = base.extend<
 			const { data, source } = currentTestData(
 				testDataSetting(signInSystems().find((s) => s.id === system))
 			);
-			const found = lookup(data, source, key);
+			const found = lookup(data, source, key, system);
 			if ('value' in found) return found.value;
 			testInfo.skip(true, found.skip);
 			// testInfo.skip throws; this line only tells TypeScript so.

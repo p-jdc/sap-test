@@ -942,6 +942,8 @@ export const de: Translation<Catalogue> = {
 			gaps: 'Tests werden geschrieben, sobald hier alles da ist. Ein Test ohne seine Testdaten wird im Lauf übersprungen, sodass nichts zeigt, ob er funktioniert.',
 			noFile:
 				'Es ist keine Wertedatei gewählt: Nenne sie als testData des Systems in sap-tests/systems.json, oder setze SAP_TEST_DATA für alle Systeme (README, „Test data“).',
+			noFileNoSystem:
+				'Es ist keine Wertedatei gewählt: Setze SAP_TEST_DATA auf ihren Namen (README, „Test data“). Dieser Workflow hat kein System, das eine eigene nennen könnte.',
 			ownFile: 'Die Wertedatei ist die, die das System dieses Workflows in systems.json nennt.',
 			sharedFile: 'Die Wertedatei ist die, die SAP_TEST_DATA nennt.',
 			unreadable: 'Die Wertedatei lässt sich nicht lesen: Sie fehlt oder ist kein JSON.',
