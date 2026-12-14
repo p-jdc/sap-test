@@ -408,9 +408,8 @@ export const test = base.extend<
 	// The file is the one of the system the test starts signed in to, when that names one.
 	testData: async ({ system }, use, testInfo) => {
 		const testData = <K extends TestDataKey>(key: K): TestDataValue<K> => {
-			const { data, source } = currentTestData(
-				testDataSetting(signInSystems().find((s) => s.id === system))
-			);
+			const setting = testDataSetting(signInSystems().find((s) => s.id === system));
+			const { data, source } = setting === null ? {} : currentTestData(setting);
 			const found = lookup(data, source, key, system);
 			if ('value' in found) return found.value;
 			testInfo.skip(true, found.skip);

@@ -90,7 +90,9 @@ test('systems.json: refuses targets without a guard, twice the same, or next to 
 		],
 		[sap([{ id: 'dev', title: 'A', target: DEV, url: 'X_URL' }]), /unknown key "url"/],
 		[sap(twoTargets, { target: DEV }), /has "target" and "testData" in each target/],
-		[sap(twoTargets, { testData: 'dev-100' }), /has "target" and "testData" in each target/]
+		[sap(twoTargets, { testData: 'dev-100' }), /has "target" and "testData" in each target/],
+		// Runs without a choice, recordings and the AI assistants go to the first target.
+		[sap([twoTargets[1], twoTargets[0]]), /targets\[0\]: the first target cannot be protected/]
 	];
 	for (const [system, message] of bad)
 		expect(() => parseSystems(file(system)), JSON.stringify(system)).toThrow(message);

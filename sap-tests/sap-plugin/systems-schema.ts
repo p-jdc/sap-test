@@ -287,6 +287,12 @@ function targets(value: unknown, where: string, fail: Fail): SystemTarget[] {
 		if (list.slice(i + 1).some((b) => b.id === a.id))
 			fail(`${where}: the id "${a.id}" is used twice`);
 	});
+	// A run without a chosen target, the recorder and the AI assistants go to the first one,
+	// without the confirmation and the admin a protected target needs.
+	if (list[0]?.protected)
+		fail(
+			`${where}[0]: the first target cannot be protected: runs that choose no target, recordings and the AI assistants go there. Put a target that is not protected first.`
+		);
 	return list;
 }
 

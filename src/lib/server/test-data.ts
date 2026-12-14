@@ -93,6 +93,7 @@ export type ChosenTestData = { setting: string | undefined; own: boolean };
 export async function testDataChosen(system?: string): Promise<ChosenTestData> {
 	const own = testDataOfSystem(system);
 	if (own) return { setting: own, own: true };
+	if (own === null) return { setting: undefined, own: true };
 	const setting = process.env[TEST_DATA_SETTING] || (await readTestEnv())[TEST_DATA_SETTING];
 	return { setting, own: false };
 }

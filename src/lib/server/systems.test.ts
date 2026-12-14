@@ -293,6 +293,13 @@ describe('targets of a landscape', () => {
 		]);
 	});
 
+	test("the values file of a system with targets is its first target's, never SAP_TEST_DATA", () => {
+		const file = landscapeFile();
+		// Development names no file: no other one stands in.
+		expect(testDataOfSystem('sap', file)).toBeNull();
+		expect(testDataOfSystem('ariba', file)).toBeUndefined();
+	});
+
 	test('a run goes to a landscape only when each system it signs in to with targets has it', () => {
 		const file = landscapeFile();
 		expect(targetProblem(['fiori/a.spec.ts'], 'qa', file)).toBeUndefined();

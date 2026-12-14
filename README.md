@@ -160,8 +160,11 @@ the first target uses the names as they are, so the settings you already have be
 target. The test project puts the chosen target's values under the plain names before anything
 reads them (`sap-plugin/landscape.ts`): tests keep reading `process.env.SAP_URL`. A setting the
 chosen target does not have stays unset, and its test user is not set up: another target's value
-never stands in for it. A row with `targets` has no `target` or `testData` of its own, and the
-run stops when no system has the chosen id. A system that has targets, but not the chosen one, is
+never stands in for it. The same holds for test data: a target without `testData` has no values
+file, and its tests that need values are skipped rather than reading `SAP_TEST_DATA`. A row with
+`targets` has no `target` or `testData` of its own, its first target cannot be `protected` (runs
+that choose none, recordings and the AI assistants go there), and the run stops when no system has
+the chosen id. A system that has targets, but not the chosen one, is
 signed in nowhere: its sign-in fails and names the targets it has. The API settings
 (`SAP_API_URL`, `SAP_CLIENT`) have no targets: the API tests check them against the chosen
 target's hosts and refuse to call another system.

@@ -29,7 +29,10 @@
 	// that leaves the queue shows up among the results.
 	$effect(() => {
 		if ((runs.current?.active.length ?? 0) === 0 && queue.length === 0) return;
-		const timer = setInterval(() => void runs.refresh(), REFRESH_MS);
+		const timer = setInterval(() => {
+			void runs.refresh();
+			void filtered?.refresh();
+		}, REFRESH_MS);
 		return () => {
 			clearInterval(timer);
 		};

@@ -38,9 +38,12 @@ export const chosenLandscape = (all: readonly LandscapeInfo[]): LandscapeInfo | 
 export async function runTarget(
 	target?: string | null
 ): Promise<{ target?: string; confirmed?: boolean } | null> {
+	if (target === null) return {};
 	const all = await getLandscapes();
 	const landscape = target === undefined ? chosenLandscape(all) : all.find((l) => l.id === target);
-	if (!landscape) return {};
+	// A run's own target that systems.json no longer has: sent as it is, so the server says so
+	// instead of the run going elsewhere.
+	if (!landscape) return target === undefined ? {} : { target };
 	if (!landscape.protected) return { target: landscape.id };
 	return (await confirmRun(landscape.title)) ? { target: landscape.id, confirmed: true } : null;
 }
