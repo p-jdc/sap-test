@@ -881,7 +881,9 @@ export const en = {
 			howValues:
 				'Missing values: set the data up in SAP as described and put it into the values file. The app does not show or take the values.',
 			howKey:
-				'A key the plan proposes: add it to sap-tests/test-data/catalog.ts and example.json, or change the plan so that it gets by with a key the catalog has. The app knows the catalog it was built with: build and start it again after a change to the catalog.',
+				'A key the plan proposes: add it to sap-tests/test-data/catalog.ts and example.json, or change the plan so that it gets by with a key the catalog has. The app reads the catalog as it is in the file: check again after the change.',
+			catalogBroken:
+				'The test data catalog (sap-tests/test-data/catalog.ts) cannot be loaded as it is now, so the app cannot say which test data this plan needs. A run that asks for test data fails with it too. Correct the catalog, then check again.',
 			again: 'Check again'
 		},
 		record: 'I record them myself',
@@ -1785,6 +1787,8 @@ export const en = {
 				'It was put in the queue while sign-in was off. With sign-in on, an admin starts it again.',
 			testDataMissing:
 				'The plan needs test data that is not there yet. The workflow lists what is missing.',
+			testDataCatalog:
+				'The test data catalog (sap-tests/test-data/catalog.ts) cannot be loaded as it is now, so nothing says which test data the plan needs. Correct the catalog first.',
 			queuedBefore:
 				'It was put in the queue by an earlier version of the app, which did not keep who asked. An admin starts it again.'
 		},

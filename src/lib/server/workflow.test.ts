@@ -522,6 +522,26 @@ describe('the test data of an approved plan', () => {
 		expect(await workflows.writeTests(id)).toEqual({ ok: true, id });
 	});
 
+	test('keeps the generator from starting while the catalog cannot be loaded, and says that', async () => {
+		vi.doMock('./test-data.js', () => ({
+			testDataChosen: () => ({ setting: undefined, own: false }),
+			planTestData: () =>
+				Promise.resolve({ file: 'none', catalog: 'broken', needs: [], ready: false })
+		}));
+		try {
+			vi.resetModules();
+			workflows = await import('./workflow.js');
+			const id = await needing();
+			expect(errorOf(await workflows.writeTests(id))).toMatch(
+				/^The test data catalog .* cannot be loaded/
+			);
+			expect(planner.generating).toEqual([]);
+			expect(now(id).step).toBe('approved');
+		} finally {
+			vi.doUnmock('./test-data.js');
+		}
+	});
+
 	test('is checked before the start would wait in the queue', async () => {
 		const id = await needing();
 		values({});

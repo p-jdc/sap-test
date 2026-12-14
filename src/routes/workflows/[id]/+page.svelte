@@ -204,7 +204,7 @@
 </div>
 
 {#snippet testDataBlock()}
-	{#if testData && testData.needs.length > 0}
+	{#if testData && (testData.needs.length > 0 || testData.catalog)}
 		<div class="test-data" data-ready={testData.ready}>
 			<ui5-title level="H5" size="H5">{t().workflows.testData.title}</ui5-title>
 			<ul>
@@ -222,7 +222,11 @@
 					</li>
 				{/each}
 			</ul>
-			{#if testData.ready}
+			{#if testData.catalog}
+				<ui5-message-strip design="Negative" hide-close-button data-catalog={testData.catalog}>
+					{t().workflows.testData.catalogBroken}
+				</ui5-message-strip>
+			{:else if testData.ready}
 				<ui5-message-strip design="Positive" hide-close-button>
 					{t().workflows.testData.ready}
 				</ui5-message-strip>

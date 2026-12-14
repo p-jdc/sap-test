@@ -7,7 +7,7 @@
  * `invalid`: read, but a run refuses it as a whole: a key the catalog does not know, or an entry
  * of the wrong shape, also one the plan does not name.
  */
-export type TestDataFile = 'ok' | 'none' | 'unreadable' | 'invalid';
+type TestDataFile = 'ok' | 'none' | 'unreadable' | 'invalid';
 
 export type TestDataNeed = {
 	key: string;
@@ -23,6 +23,11 @@ export type PlanTestData = {
 	file: TestDataFile;
 	/** The file is the one the workflow's system names as its own, not the one of SAP_TEST_DATA. */
 	own?: boolean;
+	/**
+	 * The catalog (sap-tests/test-data/catalog.ts) cannot be loaded as it is on disk: nothing can
+	 * be said of any key, and a run that asks for test data fails.
+	 */
+	catalog?: 'broken';
 	needs: TestDataNeed[];
 	/** Every key is in the catalog and has its values: tests can be written and run. */
 	ready: boolean;

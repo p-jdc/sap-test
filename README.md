@@ -1519,8 +1519,9 @@ and who approved which text. Nothing in it goes on without a person.
    its test data is skipped in the run and nothing would show that it works. You close the gaps
    outside the app, then "Check again": set the data up in SAP and put it into the values file;
    for a proposed key, add it to `catalog.ts` and `example.json`, or change the plan so that it
-   gets by with a key the catalog has. The app knows the catalog it was built with, so a built
-   app is built and started again after a change to the catalog. A values file that a run would
+   gets by with a key the catalog has. The app reads the catalog as it is in the file each time it
+   checks, so a key you add counts at once, also in a built app. A catalog that cannot be loaded
+   (a mistake in `catalog.ts`) is said, and holds the generator up. A values file that a run would
    refuse as a whole (a key the catalog does not know, an entry of the wrong shape) is said too,
    and holds the generator up. A plan that names no test data shows no list. Recording
    the tests yourself is not held up.
