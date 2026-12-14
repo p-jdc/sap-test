@@ -25,11 +25,18 @@ const customerInSalesArea = z.strictObject({
  */
 const customerRefused = customerInSalesArea.extend({ message: required.optional() });
 
-/** A material in one plant. */
+/**
+ * A material in one plant. Optional unit: a sales unit of the material, for an order of it; without
+ * it the order takes the unit of the order it copies its codes from.
+ */
 const materialInPlant = z.strictObject({
 	material: required,
-	plant: required
+	plant: required,
+	unit: required.optional()
 });
+
+/** A material in one plant that SAP refuses, with the message it refuses it with once known. */
+const materialRefused = materialInPlant.extend({ message: required.optional() });
 
 /**
  * A Fiori app, opened at one object by a launchpad intent with the object's key as a parameter, on
@@ -167,12 +174,12 @@ export const catalog = {
 		'A customer whose credit limit in credit management (UKM_BP) is used up, so a new sales order for it is saved with a credit block.'
 	),
 	'material-not-in-plant': entry(
-		materialInPlant,
-		'A material that exists but has no plant data for this plant (no plant view in MM01), so SAP refuses an item for it in that plant.'
+		materialRefused,
+		'A material that exists but has no plant data for this plant (no plant view in MM01), so SAP refuses an item for it in that plant. The plant must deliver other materials: the test copies its codes from an existing order with an item from that plant. Optional unit: a sales unit of the material. Optional message: the code SAP refuses the item with (message class/number), from the sap-message note of a first run.'
 	),
 	'material-no-stock': entry(
 		materialInPlant,
-		'A material with plant data in this plant but no unrestricted-use stock, so the availability check confirms nothing and goods issue fails.'
+		'A material with plant data in this plant but no unrestricted-use stock, so the availability check confirms nothing for today and goods issue fails. The plant must deliver other materials: the test copies its codes from an existing order with an item from that plant. Optional unit: a sales unit of the material.'
 	),
 	'material-price-valid-until': entry(
 		priceValidUntil,

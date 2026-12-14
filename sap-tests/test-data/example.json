@@ -15,11 +15,14 @@
 	},
 	"material-not-in-plant": {
 		"material": "EXAMPLE-MAT-1",
-		"plant": "1010"
+		"plant": "1010",
+		"unit": "PC",
+		"message": "XX/998"
 	},
 	"material-no-stock": {
 		"material": "EXAMPLE-MAT-2",
-		"plant": "1010"
+		"plant": "1010",
+		"unit": "PC"
 	},
 	"material-price-valid-until": {
 		"customer": "EXAMPLE-CUST-3",

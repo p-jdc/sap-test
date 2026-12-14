@@ -64,6 +64,8 @@ export interface OrderTemplate {
 	soldToParty: string;
 	material: string;
 	unit: string;
+	/** The plant of the template's item: with `plant` given, that plant. */
+	plant: string;
 }
 
 /** How many of the newest candidates `findOrderTemplate` reads to find one no test made. */
@@ -85,12 +87,13 @@ const madeByTest = (purchaseOrderByCustomer: string | null | undefined) =>
  * With `salesArea`, only orders of that sales area count, so its material can be sold there: a
  * test for a customer from the test data catalog takes the codes from the customer's sales area.
  * Orders for `notFor` are skipped too, such as the catalog's blocked customer, whose orders from
- * before the block may still be the newest.
+ * before the block may still be the newest. With `plant`, only an order with a main item from that
+ * plant counts, and its material is one that plant has.
  */
 export async function findOrderTemplate(
 	client: SalesOrderClient,
 	sapApi: HttpDestination,
-	{ salesArea, notFor }: { salesArea?: SalesArea; notFor?: string } = {}
+	{ salesArea, notFor, plant }: { salesArea?: SalesArea; notFor?: string; plant?: string } = {}
 ): Promise<OrderTemplate> {
 	const { salesOrderApi: orders, salesOrderItemApi: items } = client;
 	const candidates = await orders
@@ -106,7 +109,8 @@ export async function findOrderTemplate(
 			orders.schema.TO_ITEM.select(
 				items.schema.MATERIAL,
 				items.schema.REQUESTED_QUANTITY_UNIT,
-				items.schema.HIGHER_LEVEL_ITEM
+				items.schema.HIGHER_LEVEL_ITEM,
+				items.schema.PRODUCTION_PLANT
 			)
 		)
 		.filter(
@@ -126,27 +130,34 @@ export async function findOrderTemplate(
 		.orderBy(desc(orders.schema.SALES_ORDER))
 		.top(TEMPLATE_CANDIDATES)
 		.execute(sapApi);
+	// A main item with a material, from `plant` when given.
+	const usable = (item: (typeof candidates)[number]['toItem'][number]) =>
+		isMainItem(item.higherLevelItem) &&
+		Boolean(item.material) &&
+		(plant === undefined || item.productionPlant === plant);
 	const template = candidates.find(
 		(order) =>
 			!madeByTest(order.purchaseOrderByCustomer) &&
-			(notFor === undefined || order.soldToParty !== notFor)
+			(notFor === undefined || order.soldToParty !== notFor) &&
+			order.toItem.some(usable)
 	);
 	const where = salesArea
 		? ` in sales area ${salesArea.salesOrganization}/${salesArea.distributionChannel}/${salesArea.division}`
 		: '';
-	const skipped =
-		notFor === undefined
-			? 'made by tests (reference PW-…)'
-			: `made by tests (reference PW-…) or for customer ${notFor}`;
+	const skipped = [
+		'made by tests (reference PW-…)',
+		...(notFor === undefined ? [] : [`for customer ${notFor}`]),
+		plant === undefined
+			? 'without a main item with a material'
+			: `without a main item from plant ${plant}`
+	].join(' or ');
 	if (!template)
 		throw new Error(
 			candidates.length > 0
 				? `the ${candidates.length} newest unblocked sales orders${where} were all ${skipped}: no order to copy codes from`
 				: `the service returned no unblocked sales order${where} to copy codes from`
 		);
-	const templateItem = template.toItem.find(
-		(item) => isMainItem(item.higherLevelItem) && item.material
-	);
+	const templateItem = template.toItem.find(usable);
 	expect(templateItem, 'the template order has no main item with a material').toBeDefined();
 	return {
 		salesOrderType: template.salesOrderType ?? '',
@@ -155,6 +166,7 @@ export async function findOrderTemplate(
 		organizationDivision: template.organizationDivision ?? '',
 		soldToParty: template.soldToParty ?? '',
 		material: templateItem?.material ?? '',
+		plant: templateItem?.productionPlant ?? '',
 		unit: templateItem?.requestedQuantityUnit ?? ''
 	};
 }
