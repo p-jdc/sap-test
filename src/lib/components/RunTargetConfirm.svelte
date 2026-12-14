@@ -7,24 +7,25 @@
 	const asked = $derived(confirming.asked);
 </script>
 
-<ui5-dialog
-	open={asked !== null || undefined}
-	header-text={t().runTarget.confirmTitle}
-	state="Critical"
-	onclose={() => confirming.asked?.answer(false)}
->
-	{#if asked}
+<!-- Only while it asks: a closed dialog would still leave its buttons in the page. -->
+{#if asked}
+	<ui5-dialog
+		open
+		header-text={t().runTarget.confirmTitle}
+		state="Critical"
+		onclose={() => confirming.asked?.answer(false)}
+	>
 		<p>{t().runTarget.confirmText(asked.title)}</p>
-	{/if}
-	<div slot="footer" class="footer">
-		<ui5-button design="Emphasized" onclick={() => confirming.asked?.answer(true)}>
-			{t().runTarget.confirm}
-		</ui5-button>
-		<ui5-button design="Transparent" onclick={() => confirming.asked?.answer(false)}>
-			{t().runTarget.cancel}
-		</ui5-button>
-	</div>
-</ui5-dialog>
+		<div slot="footer" class="footer">
+			<ui5-button design="Emphasized" onclick={() => confirming.asked?.answer(true)}>
+				{t().runTarget.confirm}
+			</ui5-button>
+			<ui5-button design="Transparent" onclick={() => confirming.asked?.answer(false)}>
+				{t().runTarget.cancel}
+			</ui5-button>
+		</div>
+	</ui5-dialog>
+{/if}
 
 <style>
 	p {
