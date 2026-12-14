@@ -1,5 +1,5 @@
 {
-	"$comment": "Test data catalog values for the OData mock (test-data/catalog.ts), which `bun run test:api:mock` chooses. Only entries the mock acts on, each kept in step with a script: data/API_SALES_ORDER_SRV/A_SalesOrder.js has the blocked customer in ORDER_BLOCKS and its message in BLOCKED_CODE, data/API_OUTBOUND_DELIVERY_SRV/A_OutbDeliveryHeader.js the units of 'order-alternative-unit' in MATERIAL_UNITS; change both together.",
+	"$comment": "Test data catalog values for the OData mock (test-data/catalog.ts), which `bun run test:api:mock` chooses. Only entries the mock acts on, each kept in step with a script: data/API_SALES_ORDER_SRV/A_SalesOrder.js has the blocked customer in ORDER_BLOCKS and its message in BLOCKED_CODE, data/API_OUTBOUND_DELIVERY_SRV/A_OutbDeliveryHeader.js the units of 'order-alternative-unit' in MATERIAL_UNITS; A_SalesOrder.js has the closed day of 'customer-closed-day' in CLOSED_DAYS; change both together.",
 	"customer-blocked": {
 		"customer": "10100009",
 		"salesOrganization": "1010",
@@ -17,5 +17,15 @@
 		"salesUnit": "CS",
 		"numerator": 12,
 		"denominator": 1
+	},
+	"customer-closed-day": {
+		"customer": "10100001",
+		"salesOrganization": "1010",
+		"distributionChannel": "10",
+		"division": "00",
+		"material": "TG11",
+		"unit": "PC",
+		"closedDay": "2031-05-01",
+		"nextWorkingDay": "2031-05-02"
 	}
 }

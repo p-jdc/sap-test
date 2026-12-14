@@ -117,6 +117,29 @@ test('an order in an alternative unit needs another unit than the base unit and 
 	);
 });
 
+/** Reads a file with only this 'customer-closed-day' entry. */
+const readClosedDay = (value: object) =>
+	parseTestData(JSON.stringify({ 'customer-closed-day': value }), 'f.json');
+
+test('a closed day of a customer needs a working day after it', () => {
+	const closedDay = {
+		...blocked,
+		material: 'M',
+		unit: 'PC',
+		closedDay: '2031-05-01',
+		nextWorkingDay: '2031-05-02'
+	};
+	expect(readClosedDay(closedDay)['customer-closed-day']?.nextWorkingDay).toBe('2031-05-02');
+	// The same day, or one before it, would be confirmed without the calendar moving anything.
+	for (const nextWorkingDay of ['2031-05-01', '2031-04-30'])
+		expect(() => readClosedDay({ ...closedDay, nextWorkingDay }), nextWorkingDay).toThrow(
+			/customer-closed-day\.nextWorkingDay: a day after closedDay/
+		);
+	expect(() => readClosedDay({ ...closedDay, closedDay: '2031-02-30' })).toThrow(
+		/customer-closed-day\.closedDay/
+	);
+});
+
 /** Reads a file with only this 'posting-period-closed' entry. */
 const readPostingPeriods = (value: object) =>
 	parseTestData(JSON.stringify({ 'posting-period-closed': value }), 'f.json');

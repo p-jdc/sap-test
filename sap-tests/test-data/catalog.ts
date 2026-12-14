@@ -107,6 +107,23 @@ const postingPeriods = z
 		path: ['openDate']
 	});
 
+/**
+ * A customer in one sales area whose unloading point receives no goods on `closedDay`, by its
+ * factory calendar, and does on `nextWorkingDay`, the first working day after it; with a material
+ * it may order.
+ */
+const customerClosedDay = customerInSalesArea
+	.extend({
+		material: required,
+		unit: required,
+		closedDay: isoDate,
+		nextWorkingDay: isoDate
+	})
+	.refine((value) => value.nextWorkingDay > value.closedDay, {
+		message: 'a day after closedDay',
+		path: ['nextWorkingDay']
+	});
+
 const entry = <S extends z.ZodType>(schema: S, description: string) => ({ schema, description });
 
 export const catalog = {
@@ -141,6 +158,10 @@ export const catalog = {
 	'order-alternative-unit': entry(
 		orderInSalesUnit,
 		"A sales order in a unit other than the material's base unit: a customer in this sales area, a material it may order with salesUnit as an alternative unit of measure, its baseUnit, and the factor between them as the material master holds it (MM03, Additional Data, Units of Measure): numerator base units make denominator sales units (12 PC = 1 CS: numerator 12, denominator 1). Units as SAP shows them in the logon language of the API user (PC, not the internal ST). The test orders and delivers three sales units, so the material needs that much unrestricted-use stock in its delivering plant."
+	),
+	'customer-closed-day': entry(
+		customerClosedDay,
+		"A customer in this sales area whose unloading point (customer master, Shipping: Unloading Points) has a factory calendar (SCAL) in which closedDay is not a working day and nextWorkingDay is the first working day after it, so delivery scheduling confirms an order requested for closedDay on nextWorkingDay. Both days lie years ahead and within the calendar's years. material: a material the customer may order (unit: a sales unit of it) that the availability check confirms in full on either day, such as one without an availability check, or with stock and replenishment lead time far shorter than the time to those days."
 	),
 	'posting-period-closed': entry(
 		postingPeriods,
