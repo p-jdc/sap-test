@@ -1,6 +1,7 @@
 import { goto } from '$app/navigation';
 import { startTestRun } from '#lib/remote/runs.remote.js';
 import { runHref, runsHref } from './links.js';
+import { runTarget } from './run-target.svelte.js';
 import { view } from './view.svelte.js';
 
 export function errorMessage(e: unknown): string {
@@ -24,15 +25,25 @@ export function errorMessage(e: unknown): string {
 
 /**
  * Starts a run and opens its live page; with "Show browser" on, the tests run in a visible window.
- * A run that waits in the queue opens the Results page, which lists the queue. Returns an error
- * message instead of throwing.
+ * It goes to the target chosen in the top bar, or to `target` (a run started again on its own; null
+ * for none); a protected one is confirmed first. A run that waits in the queue opens the Results
+ * page, which lists the queue. Returns an error message instead of throwing; null also when the
+ * person declined.
  */
 export async function runAndOpen(
-	input: { files?: string[]; grep?: string; process?: { model: string; step?: string } },
+	input: {
+		files?: string[];
+		grep?: string;
+		process?: { model: string; step?: string };
+		target?: string | null;
+	},
 	open = true
 ): Promise<string | null> {
 	try {
-		const started = await startTestRun({ ...input, headed: view.showBrowser });
+		const { target, ...rest } = input;
+		const where = await runTarget(target);
+		if (!where) return null;
+		const started = await startTestRun({ ...rest, ...where, headed: view.showBrowser });
 		if (open) await goto(started.id === undefined ? runsHref() : runHref(started.id));
 		return null;
 	} catch (e) {

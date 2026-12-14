@@ -13,7 +13,7 @@
 import { randomBytes } from 'node:crypto';
 import { asc, eq, sql } from 'drizzle-orm';
 import { isAdmin, currentUser } from './auth/access.js';
-import { personStill, recordFor } from './auth/later.js';
+import { adminStill, personStill, recordFor } from './auth/later.js';
 import { authMode } from './auth/policy.js';
 import { database } from './db/database.js';
 import { runQueue } from './db/schema.js';
@@ -30,7 +30,7 @@ import {
 	type StartResult,
 	type StartRunInput
 } from './runner.js';
-import { systemTitle } from './systems.js';
+import { landscapes, systemTitle } from './systems.js';
 import { workflowWaitingSince } from './workflow.js';
 import type { ReviewGate } from './healer-review.js';
 import { texts } from '#lib/shared/i18n/catalogue.js';
@@ -129,6 +129,7 @@ export function queuedRuns(): QueuedRun[] {
 		queuedAt: row.queuedAt.toISOString(),
 		files: row.files,
 		...(row.grep === null ? {} : { grep: row.grep }),
+		...(row.target === null ? {} : { target: row.target }),
 		...(row.by === null ? {} : { by: row.by }),
 		...state,
 		mayCancel: mayCancel(row)
@@ -176,6 +177,7 @@ export async function requestRun(input: StartRunInput, who: Asker): Promise<Requ
 			queuedAt: new Date(),
 			files: input.files ?? [],
 			grep: input.grep ?? null,
+			target: input.target ?? null,
 			headed: input.headed === true,
 			by: who.by ?? null,
 			userId: who.userId ?? null
@@ -223,9 +225,17 @@ const person = (row: Row) => (row.userId && row.by ? { id: row.userId, name: row
 async function takeTurn(row: Row): Promise<StartResult> {
 	if (authMode() !== 'off' && !row.userId) return { ok: false, error: say().queuedUnsigned };
 	if (!(await personStill(row.userId ?? undefined))) return { ok: false, error: say().queuedGone };
+	// Only an admin may run on a protected landscape: still one when the turn comes.
+	if (
+		row.target !== null &&
+		landscapes().some((l) => l.id === row.target && l.protected) &&
+		!(await adminStill(row.userId ?? undefined))
+	)
+		return { ok: false, error: texts(requestLang()).server.run.protectedAdmin };
 	const input: StartRunInput = {
 		files: row.files,
 		...(row.grep === null ? {} : { grep: row.grep }),
+		...(row.target === null ? {} : { target: row.target }),
 		headed: showsBrowser(row.headed, authMode() !== 'off')
 	};
 	return startRun(input, () => (find(row.id) ? runGate() : { block: say().gone }));

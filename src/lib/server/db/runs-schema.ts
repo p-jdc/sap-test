@@ -14,6 +14,8 @@ export const run = sqliteTable(
 		status: text('status').$type<RunStatus>().notNull(),
 		files: text('files', { mode: 'json' }).$type<string[]>().notNull(),
 		grep: text('grep'),
+		/** The landscape it ran on (systems.json, `targets`); none for each system's first target. */
+		target: text('target'),
 		total: integer('total').notNull(),
 		passed: integer('passed').notNull(),
 		failed: integer('failed').notNull(),
@@ -70,6 +72,7 @@ export const runQueue = sqliteTable(
 		/** As startTestRun was given them: relative to tests/, none for every test. */
 		files: text('files', { mode: 'json' }).$type<string[]>().notNull(),
 		grep: text('grep'),
+		target: text('target'),
 		headed: integer('headed', { mode: 'boolean' }).notNull(),
 		/** Who started it, with sign-in on: their name to show, and their id to check at its turn. */
 		by: text('by'),

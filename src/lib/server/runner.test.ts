@@ -232,6 +232,9 @@ async function freshRunner(
 
 type Runner = Awaited<ReturnType<typeof freshRunner>>;
 
+/** A target of systems.json on one host. */
+const onHost = (name: string) => ({ hosts: [`${name}.example.com`], role: 'test' });
+
 /** Nothing unread: every test may run. */
 const FREE = () => ({ skip: [], skipped: [] });
 
@@ -451,6 +454,50 @@ describe('startRun', () => {
 		expect(log).not.toContain('after the limit');
 		// The stored run shows the end of the log without reading all of it.
 		expect(must(runner.readRunState(id)).log.join('\n')).toContain('The output is cut here');
+	});
+
+	test('a run on a landscape: its target in the environment, the state and the log', async () => {
+		vi.stubEnv('SAP_TEST_TARGET', 'dev');
+		vi.stubEnv('SAP_TEST_TARGET_APPLIED', 'dev:');
+		const runner = await freshRunner('env');
+		const file = join(testsRoot, 'systems.json');
+		const { systems } = z
+			.object({ systems: z.array(z.record(z.string(), z.unknown())) })
+			.parse(JSON.parse(readFileSync(file, 'utf8')));
+		Object.assign(must(systems.find((s) => s.id === 'sap')), {
+			targets: [
+				{ id: 'dev', title: 'Development', target: onHost('dev') },
+				{ id: 'qa', title: 'Quality', target: onHost('qa') }
+			]
+		});
+		writeFileSync(file, JSON.stringify({ systems }));
+		const readEnv = () =>
+			z
+				.record(z.string(), z.string())
+				.parse(JSON.parse(readFileSync(join(testsRoot, 'env.json'), 'utf8')));
+
+		const id = await started(runner, { target: 'qa' });
+		const state = await finished(runner, id);
+		expect(state.target).toBe('qa');
+		expect(state.log).toContain('On the landscape Quality (SAP_TEST_TARGET=qa).');
+		expect(runner.runsPage(undefined, 10, 'qa').runs.map((r) => r.id)).toEqual([id]);
+		expect(runner.runsPage(undefined, 10, 'dev').total).toBe(0);
+		// The app's own environment decides nothing: the test project starts with its target unapplied.
+		expect(readEnv()).toMatchObject({ SAP_TEST_TARGET: 'qa' });
+		expect(readEnv()).not.toHaveProperty('SAP_TEST_TARGET_APPLIED');
+
+		const first = await finished(runner, await started(runner));
+		expect(first.target).toBeUndefined();
+		expect(readEnv().SAP_TEST_TARGET).toBe('');
+
+		expect(await runner.startRun({ target: 'prod' }, FREE)).toMatchObject({
+			ok: false,
+			error:
+				'No system in systems.json has the target "prod". Choose another target in the top bar.'
+		});
+		// The Ariba tests sign in to Ariba, which has no targets: one address on every landscape.
+		const ariba = await finished(runner, await started(runner, { files: ['ariba'], target: 'qa' }));
+		expect(ariba.target).toBe('qa');
 	});
 
 	test("the run gets the settings and the system, not the rest of the app's environment", async () => {

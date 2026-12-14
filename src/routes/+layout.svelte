@@ -5,15 +5,19 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { authClient } from '#lib/client/auth.js';
+	import { chosenLandscape } from '#lib/client/run-target.svelte.js';
 	import {
 		loadPersonView,
 		setLanguage,
 		setShowBrowser,
+		setTarget,
 		setTechnical,
 		t,
 		view
 	} from '#lib/client/view.svelte.js';
+	import RunTargetConfirm from '#lib/components/RunTargetConfirm.svelte';
 	import { getMe } from '#lib/remote/people.remote.js';
+	import { getLandscapes } from '#lib/remote/runs.remote.js';
 	import { isLang, LANGUAGE_NAMES, LANGUAGES } from '#lib/shared/i18n/lang.js';
 	import type { LayoutProps } from './$types';
 
@@ -97,6 +101,10 @@
 	// Created once, like every page's queries. On the sign-in page it answers 401, which is ignored.
 	const meQuery = getMe();
 	const me = $derived(signInPage ? null : meQuery.current);
+	// The landscapes a run can go to: a choice in the top bar once there are two.
+	const landscapesQuery = getLandscapes();
+	const landscapes = $derived(signInPage ? [] : (landscapesQuery.current ?? []));
+	const landscape = $derived(chosenLandscape(landscapes));
 
 	// A session that ended (expired, or removed by an admin) answers 401: sign in again and return.
 	window.fetch = new Proxy(window.fetch, {
@@ -159,6 +167,31 @@
 						checked={view.showBrowser || undefined}
 						onchange={(e: Event) => setShowBrowser((e.target as HTMLInputElement).checked)}
 					></ui5-switch>
+				</div>
+			{/if}
+			{#if landscapes.length > 1}
+				<div slot="content" class="bar-switch" title={t().shell.targetHint}>
+					<ui5-label for="run-target">{t().shell.target}</ui5-label>
+					<ui5-select
+						id="run-target"
+						class="target"
+						accessible-name={t().shell.target}
+						data-target
+						onchange={(e: CustomEvent<{ selectedOption: HTMLElement }>) => {
+							const chosen = e.detail.selectedOption.dataset.id;
+							if (chosen) setTarget(chosen);
+						}}
+					>
+						{#each landscapes as l (l.id)}
+							<ui5-option
+								data-id={l.id}
+								icon={l.protected ? 'locked' : undefined}
+								selected={landscape?.id === l.id || undefined}
+							>
+								{l.protected ? `${l.title} (${t().runTarget.protectedTag})` : l.title}
+							</ui5-option>
+						{/each}
+					</ui5-select>
 				</div>
 			{/if}
 			<div slot="content" class="bar-switch" title={t().shell.technicalHint}>
@@ -238,6 +271,7 @@
 			</main>
 		</div>
 	</div>
+	<RunTargetConfirm />
 {/if}
 
 <style>
@@ -253,5 +287,8 @@
 	}
 	.language {
 		width: 7.5rem;
+	}
+	.target {
+		width: 12rem;
 	}
 </style>

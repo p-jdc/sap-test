@@ -12,6 +12,9 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** A name after a verb, in quotes; nothing without one. */
 const quoted = (name?: string) => (name ? ` “${name}”` : '');
+/** The landscape a run went to (systems.json, `targets`), and that a protected one was confirmed. */
+const onTarget = (e: { target?: string; confirmed?: boolean }) =>
+	e.target === undefined ? '' : ` on ${e.target}${e.confirmed ? ' (protected, confirmed)' : ''}`;
 
 /** What an admin changed about a person (Settings → People). */
 const PERSON_CHANGE = {
@@ -113,8 +116,19 @@ export const en = {
 		technical: 'Technical details',
 		technicalHint: 'Also show file names, code and logs',
 		language: 'Language',
+		target: 'Run on',
+		targetHint: 'The system of each landscape the tests run on (systems.json, "targets")',
 		signOut: (name: string, admin: boolean) => `Sign out: ${name}${admin ? ' (admin)' : ''}`,
 		pageTitle: (page: string) => `${page} · SAP Test Lab`
+	},
+
+	runTarget: {
+		confirmTitle: 'Run on a protected system?',
+		confirmText: (target: string) =>
+			`${target} is protected. The tests create and change data there. Run them on ${target}?`,
+		confirm: 'Run there',
+		cancel: 'Cancel',
+		protectedTag: 'protected'
 	},
 
 	nav: {
@@ -255,6 +269,9 @@ export const en = {
 		run: 'Run',
 		tests: 'Tests',
 		whatRan: 'What ran',
+		target: 'Ran on',
+		allTargets: 'All systems',
+		noneOnTarget: (target: string) => `No run on ${target} yet`,
 		showing: (shown: number, total: number) => `Showing ${shown} of ${total} results`,
 		older: 'Show older results',
 		queue: {
@@ -343,6 +360,7 @@ export const en = {
 		started: 'Started',
 		whatRan: 'What ran',
 		testedOn: 'Tested on',
+		target: 'Landscape',
 		notFinal: 'This run has not finished yet; the results below are not final.',
 		signingIn: 'Signing in',
 		expectedFailure: ' (failed as expected)',
@@ -1381,6 +1399,8 @@ export const en = {
 			userHint: 'A test user that logs in with just a password',
 			testUser: (id: string) => `Test user ${id}`,
 			testUserPassword: (id: string) => `Password of ${id}`,
+			onTarget: (system: string, target: string, isProtected: boolean) =>
+				`${system}: ${target}${isProtected ? ' (protected)' : ''}`,
 			testUserHint: (roles: string[], language?: string) =>
 				(roles.length > 0
 					? `Optional: a user with the role ${roles.join(', ')}`
@@ -1578,6 +1598,13 @@ export const en = {
 				`Run ${run} is going on ${system}; a second run there would replace its sign-in.`,
 			playwrightMissing: (dir: string) =>
 				`Playwright is not installed in ${dir}. Run "bun run setup" in the repo root.`,
+			targetUnknown: (target: string) =>
+				`No system in systems.json has the target "${target}". Choose another target in the top bar.`,
+			targetMissing: (target: string, systems: string) =>
+				`${systems} has no target "${target}" in systems.json, and this run would sign in there. Choose another target, or run only tests of other systems.`,
+			protectedConfirm: (target: string) =>
+				`${target} is protected: the run there needs to be confirmed.`,
+			protectedAdmin: 'Only an admin can start a run on a protected target.',
 			notImported: 'This process is not imported.',
 			noTestLinked: (about: LinkAbout) => `No test is linked to ${linkedTo(about)}.`,
 			tooManyLinked: (max: number, about: LinkAbout) =>
@@ -2010,11 +2037,23 @@ export const en = {
 			}) =>
 				`${PERSON_CHANGE[e.change]}: ${e.name}${e.revoked ? `; ${plural(e.revoked, 'unused invite')} of theirs revoked` : ''}`,
 			runNamed: (e: { id: string }) => `Named a run: ${e.id}`,
-			runStarted: (e: { about?: string; tests?: number; files?: string }) =>
-				`Started a run: ${e.about === undefined ? (e.files ?? 'all tests') : `${e.about}: ${e.tests ?? 0} tests`}`,
+			runStarted: (e: {
+				about?: string;
+				tests?: number;
+				files?: string;
+				target?: string;
+				confirmed?: boolean;
+			}) =>
+				`Started a run: ${e.about === undefined ? (e.files ?? 'all tests') : `${e.about}: ${e.tests ?? 0} tests`}${onTarget(e)}`,
 			runStopped: (e: { id: string }) => `Stopped a run: ${e.id}`,
-			runQueued: (e: { about?: string; tests?: number; files?: string }) =>
-				`Put a run in the queue, to start when its turn comes: ${e.about === undefined ? (e.files ?? 'all tests') : `${e.about}: ${e.tests ?? 0} tests`}`,
+			runQueued: (e: {
+				about?: string;
+				tests?: number;
+				files?: string;
+				target?: string;
+				confirmed?: boolean;
+			}) =>
+				`Put a run in the queue, to start when its turn comes: ${e.about === undefined ? (e.files ?? 'all tests') : `${e.about}: ${e.tests ?? 0} tests`}${onTarget(e)}`,
 			runQueueStarted: (e: { id: string }) =>
 				`The turn of a run in the queue came, and it started: ${e.id}`,
 			runQueueRefused: (e: { id: string }) =>
@@ -2107,6 +2146,13 @@ export const en = {
 			ui5Missing: (dir: string) => `The UI5 recorder is missing in ${dir}/sap-plugin.`,
 			playwrightMissing: (dir: string) =>
 				`Playwright is not installed in ${dir}. Run "bun run setup" in the repo root.`,
+			targetUnknown: (target: string) =>
+				`No system in systems.json has the target "${target}". Choose another target in the top bar.`,
+			targetMissing: (target: string, systems: string) =>
+				`${systems} has no target "${target}" in systems.json, and this run would sign in there. Choose another target, or run only tests of other systems.`,
+			protectedConfirm: (target: string) =>
+				`${target} is protected: the run there needs to be confirmed.`,
+			protectedAdmin: 'Only an admin can start a run on a protected target.',
 			webguiMissing: (dir: string) =>
 				`The WebGUI recorder (Playwright-SAP) is not installed in ${dir}. Run "bun run setup" in the repo root.`
 		}

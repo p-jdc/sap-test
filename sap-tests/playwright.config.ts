@@ -5,6 +5,7 @@ import 'dotenv/config';
 import { join } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 import type { SapOptions } from './sap-plugin';
+import { applyTarget } from './sap-plugin/landscape';
 import { acceptsSelfSigned, SELF_SIGNED_SETTING } from './sap-plugin/self-signed';
 import { withoutPasswords } from './sap-plugin/sign-in-broker';
 import { signInAccounts } from './sap-plugin/systems-schema';
@@ -14,10 +15,15 @@ import {
 	signInTag,
 	signOutProject,
 	signOutTag,
+	systemsInFile,
 	testFiles
 } from './sap-plugin/systems';
 import { unreadIgnore, UNREAD_SETTING } from './sap-plugin/unread';
 import { testWorkers, WORKERS_SETTING } from './sap-plugin/workers';
+
+// The run's target (SAP_TEST_TARGET; systems.json, `targets`): its settings' values under the
+// system's plain names, before anything reads them, and no other target's in the run.
+applyTarget(systemsInFile());
 
 // Optional escape hatch for machines where `npx playwright install` cannot download
 // the browser build (CI sandboxes, locked-down laptops).

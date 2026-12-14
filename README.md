@@ -138,6 +138,42 @@ on this computer (a mock) is always allowed. Without `target` nothing is checked
 prints a warning. This checks the address, not what the system says about itself: nothing reads
 the client's role from SAP.
 
+**One system of a landscape per run.** The same tests often run on several systems of one
+landscape: development, quality assurance, pre-production. A row then lists them as `targets`
+instead of one `target`, each with its own hosts and client and, if it has one, its own values file
+of the test data catalog:
+
+```json
+"targets": [
+  { "id": "dev", "title": "Development", "target": { "hosts": ["s4-dev.example.com"], "client": "100", "role": "development" }, "testData": "dev-100" },
+  { "id": "qa", "title": "Quality assurance", "target": { "hosts": ["s4-qa.example.com"], "client": "200", "role": "test" }, "testData": "qas-200" },
+  { "id": "preprod", "title": "Pre-production", "target": { "hosts": ["s4-pre.example.com"], "client": "300", "role": "test" }, "protected": true }
+]
+```
+
+`SAP_TEST_TARGET` chooses one by its id for the whole run (`SAP_TEST_TARGET=qa bun run test:sap`):
+every system that has a target of that id runs on it, so a chain across S/4HANA and EWM stays on
+one landscape; a system without `targets` keeps its one address. Without `SAP_TEST_TARGET` each
+system runs on its first target. A target's settings are the row's own names with `_<ID>` added
+(`SAP_URL_QA`, `SAP_PASSWORD_QA`, `SAP_SALES_1_USERNAME_QA`; for `pre-prod`, `_PRE_PROD`), and
+the first target uses the names as they are, so the settings you already have become the first
+target. The test project puts the chosen target's values under the plain names before anything
+reads them (`sap-plugin/landscape.ts`): tests keep reading `process.env.SAP_URL`. A setting the
+chosen target does not have stays unset, and its test user is not set up: another target's value
+never stands in for it. A row with `targets` has no `target` or `testData` of its own, and the
+run stops when no system has the chosen id. A system that has targets, but not the chosen one, is
+signed in nowhere: its sign-in fails and names the targets it has. The API settings
+(`SAP_API_URL`, `SAP_CLIENT`) have no targets: the API tests check them against the chosen
+target's hosts and refuse to call another system.
+
+In the app, the top bar offers "Run on" once there are two landscapes, and every run goes to the
+one chosen there; with sign-in on the choice follows the person to another browser. Results shows
+where each run went and filters by it, "Run again" uses the run's own, and the summary to print
+names it. The app refuses a run when a system it signs in to has targets but not the chosen one.
+A `protected` target (pre-production) needs a confirmation in a dialog that names it, and with
+sign-in on only an admin may start a run there; the activity log notes it. The Settings page shows
+one group per system and target. Recording and the AI assistants use each system's first target.
+
 **Where the password is typed.** With `sapLogin`, only on the host of the system's address: if that
 address sends the browser to a login page elsewhere, nothing is typed. `"loginHosts": ["…"]` in
 `signIn` names further hosts (an identity service); with `ias` and `form` the login page is checked

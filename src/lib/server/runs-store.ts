@@ -63,6 +63,7 @@ function toMeta(row: RunRow): RunMeta {
 		status: row.status,
 		files: row.files,
 		...(row.grep === null ? {} : { grep: row.grep }),
+		...(row.target === null ? {} : { target: row.target }),
 		stats: { total: row.total, passed: row.passed, failed: row.failed, skipped: row.skipped },
 		...(row.name ? { name: row.name } : {}),
 		...(row.note ? { note: row.note } : {})
@@ -82,6 +83,7 @@ function writeRun(db: AppDatabase, state: RunState, removed: { artifacts?: Date;
 		status: state.status,
 		files: state.files,
 		grep: state.grep ?? null,
+		target: state.target ?? null,
 		...state.stats,
 		exitCode: state.exitCode ?? null
 	};
@@ -241,10 +243,12 @@ export function listRuns(): RunMeta[] {
  */
 export function runsPage(
 	before?: string,
-	size = RUNS_PER_PAGE
+	size = RUNS_PER_PAGE,
+	target?: string
 ): { runs: RunMeta[]; total: number } {
 	const d = history();
-	const total = d.select({ n: count() }).from(run).get()?.n ?? 0;
+	const on = target === undefined ? undefined : eq(run.target, target);
+	const total = d.select({ n: count() }).from(run).where(on).get()?.n ?? 0;
 	let after;
 	if (before !== undefined) {
 		const anchor = d.select({ startedAt: run.startedAt }).from(run).where(eq(run.id, before)).get();
@@ -258,7 +262,7 @@ export function runsPage(
 	const runs = d
 		.select()
 		.from(run)
-		.where(after)
+		.where(and(on, after))
 		.orderBy(...newestFirst)
 		.limit(size)
 		.all()

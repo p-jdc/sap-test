@@ -163,6 +163,11 @@ export function childEnv(
 			(name) => [name, '']
 		)
 	);
+	// The landscape a run goes to, and the test project's note that its processes have that
+	// target's settings (sap-tests/sap-plugin/landscape.ts): a test run gets them from the runner,
+	// every other child (recorder, AI assistants) runs on each system's first target.
+	delete kept.SAP_TEST_TARGET;
+	delete kept.SAP_TEST_TARGET_APPLIED;
 	return { ...kept, ...noSapSystems, PATH, ...extra };
 }
 

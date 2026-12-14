@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import {
+	landscapes,
+	protectedRefusal,
 	readSystems,
 	secretSettings,
 	settingNames,
@@ -10,6 +12,7 @@ import {
 	systemsOfFiles,
 	systemsOfRun,
 	systemTitle,
+	targetProblem,
 	testDataOfSystem,
 	userSettings
 } from './systems.js';
@@ -217,5 +220,104 @@ describe('test users per role', () => {
 		expect(testDataOfSystem('dev', file)).toBeUndefined();
 		expect(testDataOfSystem('none', file)).toBeUndefined();
 		expect(testDataOfSystem(undefined, file)).toBeUndefined();
+	});
+});
+
+describe('targets of a landscape', () => {
+	const DEV = { hosts: ['s4-dev.example.com'], client: '100', role: 'development' };
+	const QA = { hosts: ['s4-qa.example.com'], client: '200', role: 'test' };
+	function landscapeFile() {
+		const file = join(mkdtempSync(join(tmpdir(), 'systems-')), 'systems.json');
+		writeFileSync(
+			file,
+			JSON.stringify({
+				systems: [
+					{
+						id: 'sap',
+						title: 'SAP',
+						signIn: { method: 'sapLogin' },
+						env: { url: 'SAP_URL', user: 'SAP_USERNAME', password: 'SAP_PASSWORD' },
+						tests: ['fiori'],
+						users: [
+							{
+								id: 'sales-1',
+								roles: ['sales'],
+								env: { user: 'SAP_SALES_1_USERNAME', password: 'SAP_SALES_1_PASSWORD' }
+							}
+						],
+						targets: [
+							{ id: 'dev', title: 'Development', target: DEV },
+							{ id: 'qa', title: 'Quality', target: QA, protected: true }
+						]
+					},
+					{
+						id: 'ewm',
+						title: 'EWM',
+						signIn: { method: 'sapLogin' },
+						env: { url: 'EWM_URL', user: 'EWM_USER', password: 'EWM_PASSWORD' },
+						tests: ['ewm'],
+						targets: [{ id: 'dev', title: 'Development', target: DEV }]
+					},
+					{
+						id: 'ariba',
+						title: 'Ariba',
+						signIn: { method: 'form', user: 'User', password: 'Password', submit: 'Login' },
+						env: { url: 'ARIBA_URL', user: 'ARIBA_USER', password: 'ARIBA_PASS' },
+						tests: ['ariba']
+					}
+				]
+			})
+		);
+		return file;
+	}
+
+	test('each target has its settings: the first the plain names, the others with its id', () => {
+		const file = landscapeFile();
+		const { systems } = readSystems(file);
+		expect(systems[0]?.targets?.map((t) => [t.id, t.env.url, t.users[0]?.env.password])).toEqual([
+			['dev', 'SAP_URL', 'SAP_SALES_1_PASSWORD'],
+			['qa', 'SAP_URL_QA', 'SAP_SALES_1_PASSWORD_QA']
+		]);
+		expect(systems[0]?.targets?.[1]?.protected).toBe(true);
+		const names = settingNames(systems);
+		for (const name of ['SAP_URL', 'SAP_URL_QA', 'SAP_USERNAME_QA', 'SAP_SALES_1_USERNAME_QA'])
+			expect(names).toContain(name);
+		// Every target's passwords are masked in what a run records.
+		const secrets = secretSettings(systems);
+		for (const name of ['SAP_PASSWORD', 'SAP_PASSWORD_QA', 'SAP_SALES_1_PASSWORD_QA'])
+			expect(secrets).toContain(name);
+		expect(secrets).not.toContain('SAP_URL_QA');
+		expect(landscapes(file)).toEqual([
+			{ id: 'dev', title: 'Development', protected: false, systems: ['sap', 'ewm'] },
+			{ id: 'qa', title: 'Quality', protected: true, systems: ['sap'] }
+		]);
+	});
+
+	test('a run goes to a landscape only when each system it signs in to with targets has it', () => {
+		const file = landscapeFile();
+		expect(targetProblem(['fiori/a.spec.ts'], 'qa', file)).toBeUndefined();
+		expect(targetProblem(['ariba/a.spec.ts'], 'qa', file)).toBeUndefined();
+		expect(targetProblem(['ewm/a.spec.ts'], 'qa', file)).toEqual({
+			kind: 'missing',
+			systems: ['EWM']
+		});
+		// Without files a run runs every test, and signs in to every system.
+		expect(targetProblem([], 'qa', file)).toEqual({ kind: 'missing', systems: ['EWM'] });
+		expect(targetProblem([], 'dev', file)).toBeUndefined();
+		expect(targetProblem([], 'prod', file)).toEqual({ kind: 'unknown' });
+		expect(targetProblem([], undefined, file)).toBeUndefined();
+	});
+
+	test('a protected landscape: an admin who confirmed it, nobody else', () => {
+		const file = landscapeFile();
+		const admin = { admin: true, confirmed: true };
+		expect(protectedRefusal('qa', admin, file)).toBeUndefined();
+		expect(protectedRefusal('qa', { ...admin, confirmed: false }, file)).toEqual({
+			kind: 'confirm',
+			title: 'Quality'
+		});
+		expect(protectedRefusal('qa', { ...admin, admin: false }, file)).toEqual({ kind: 'admin' });
+		expect(protectedRefusal('dev', { admin: false, confirmed: false }, file)).toBeUndefined();
+		expect(protectedRefusal(undefined, { admin: false, confirmed: false }, file)).toBeUndefined();
 	});
 });

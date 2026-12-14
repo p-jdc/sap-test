@@ -12,6 +12,7 @@ import {
 	signInSystems,
 	signInTag
 } from '../sap-plugin';
+import { targetMissing } from '../sap-plugin/landscape';
 import { signInPassword } from '../sap-plugin/sign-in-broker';
 import { noteSignInFailure } from '../sap-plugin/session';
 import { userSessionKey, userSetUp } from '../sap-plugin/users';
@@ -26,6 +27,9 @@ for (const system of signInSystems()) {
 	setup(`sign in to ${system.title}`, { tag: signInTag(system) }, async ({ page }) => {
 		// Before anything can fail or skip, so no older session is left for the tests.
 		clearSession(system.id);
+		// A run on a landscape this system has no target in: its settings are left unset on purpose.
+		const missing = targetMissing(system);
+		if (missing) throw new Error(missing);
 		requireEnv(system.env.url, system.env.user, system.env.password);
 		// Before the password is even asked for: the address must be one the tests may run on.
 		const address = process.env[system.env.url];

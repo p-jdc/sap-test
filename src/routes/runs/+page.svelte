@@ -7,7 +7,13 @@
 	import { scopeLabel, when } from '#lib/shared/format.js';
 	import { plainDuration } from '#lib/shared/handover.js';
 	import { errorMessage } from '#lib/client/run-actions.js';
-	import { cancelQueuedRun, getOlderRuns, getRuns } from '#lib/remote/runs.remote.js';
+	import {
+		cancelQueuedRun,
+		getLandscapes,
+		getOlderRuns,
+		getRuns,
+		getRunsOn
+	} from '#lib/remote/runs.remote.js';
 	import type { QueuedRun, QueueWait, RunMeta } from '#lib/shared/types.js';
 
 	/** How often the list is asked again while runs go or wait. */
@@ -62,14 +68,27 @@
 		}
 	}
 
+	// The landscapes runs went to (systems.json, `targets`): a column and a filter once there are any.
+	const landscapes = getLandscapes();
+	const targets = $derived(landscapes.current ?? []);
+	/** The landscape the list is limited to; undefined for all runs. */
+	let target = $state<string>();
+	const filtered = $derived(target === undefined ? undefined : getRunsOn(target));
+	const list = $derived(target === undefined ? runs.current : filtered?.current);
+	const showTarget = $derived(
+		targets.length > 0 || (list?.runs ?? []).some((r) => r.target !== undefined)
+	);
+	const targetTitle = (id: string | undefined) =>
+		id === undefined ? '–' : (targets.find((l) => l.id === id)?.title ?? id);
+
 	// The list starts with the newest runs. Each "show older" adds the page after the last run
 	// shown; `after` holds the run each added page starts behind.
 	let after = $state<string[]>([]);
-	const older = $derived(after.map((id) => getOlderRuns(id)));
+	const older = $derived(after.map((id) => getOlderRuns({ before: id, target })));
 	const shown = $derived(
-		(runs.current?.runs.length ?? 0) + older.reduce((n, page) => n + (page.current?.length ?? 0), 0)
+		(list?.runs.length ?? 0) + older.reduce((n, page) => n + (page.current?.length ?? 0), 0)
 	);
-	const last = $derived(older.at(-1)?.current?.at(-1) ?? runs.current?.runs.at(-1));
+	const last = $derived(older.at(-1)?.current?.at(-1) ?? list?.runs.at(-1));
 	const loading = $derived(older.some((page) => !page.current));
 
 	function showOlder() {
@@ -78,6 +97,11 @@
 	function refresh() {
 		after = [];
 		void runs.refresh();
+		void filtered?.refresh();
+	}
+	function filterBy(e: CustomEvent<{ selectedOption: HTMLElement }>) {
+		after = [];
+		target = e.detail.selectedOption.dataset.id || undefined;
 	}
 </script>
 
@@ -90,6 +114,9 @@
 			</div>
 		</ui5-table-cell>
 		<ui5-table-cell><StatusTag status={r.status} /></ui5-table-cell>
+		{#if showTarget}
+			<ui5-table-cell>{targetTitle(r.target)}</ui5-table-cell>
+		{/if}
 		<ui5-table-cell>{t().common.counts(r.stats)}</ui5-table-cell>
 		<ui5-table-cell>
 			{r.finishedAt
@@ -133,6 +160,16 @@
 <div class="page-head">
 	<ui5-title level="H2">{t().runs.title}</ui5-title>
 	<span class="spacer"></span>
+	{#if targets.length > 0}
+		<ui5-select class="target-filter" accessible-name={t().runs.target} onchange={filterBy}>
+			<ui5-option data-id="" selected={target === undefined || undefined}>
+				{t().runs.allTargets}
+			</ui5-option>
+			{#each targets as l (l.id)}
+				<ui5-option data-id={l.id} selected={target === l.id || undefined}>{l.title}</ui5-option>
+			{/each}
+		</ui5-select>
+	{/if}
 	<ui5-button icon="refresh" design="Transparent" onclick={refresh} tooltip={t().common.refresh}
 	></ui5-button>
 </div>
@@ -192,22 +229,30 @@
 	</section>
 {/if}
 
-{#if !runs.current}
+{#if !runs.current || !list}
 	<ui5-busy-indicator active size="L" class="page-busy"></ui5-busy-indicator>
+{:else if target !== undefined && list.runs.length === 0}
+	<ui5-illustrated-message
+		name="NoSearchResults"
+		title-text={t().runs.noneOnTarget(targetTitle(target))}
+	></ui5-illustrated-message>
 {:else if runs.current.runs.length === 0 && queue.length === 0}
 	<ui5-illustrated-message name="NoData" title-text={t().runs.nothingYet}>
 		<span slot="subtitle"><Sentence text={t().runs.empty} parts={{ home, tests }} /></span>
 	</ui5-illustrated-message>
-{:else if runs.current.runs.length > 0}
+{:else if list.runs.length > 0}
 	<ui5-table>
 		<ui5-table-header-row slot="headerRow">
 			<ui5-table-header-cell width="16rem">{t().runs.run}</ui5-table-header-cell>
 			<ui5-table-header-cell width="8rem">{t().common.result}</ui5-table-header-cell>
+			{#if showTarget}
+				<ui5-table-header-cell width="10rem">{t().runs.target}</ui5-table-header-cell>
+			{/if}
 			<ui5-table-header-cell width="16rem">{t().runs.tests}</ui5-table-header-cell>
 			<ui5-table-header-cell width="7rem">{t().common.duration}</ui5-table-header-cell>
 			<ui5-table-header-cell min-width="200px">{t().runs.whatRan}</ui5-table-header-cell>
 		</ui5-table-header-row>
-		{#each runs.current.runs as r (r.id)}
+		{#each list.runs as r (r.id)}
 			{@render row(r)}
 		{/each}
 		{#each older as page, i (after[i])}
@@ -216,9 +261,9 @@
 			{/each}
 		{/each}
 	</ui5-table>
-	{#if shown < runs.current.total}
+	{#if shown < list.total}
 		<div class="more">
-			<span class="muted">{t().runs.showing(shown, runs.current.total)}</span>
+			<span class="muted">{t().runs.showing(shown, list.total)}</span>
 			<ui5-button onclick={showOlder} disabled={loading || undefined}>
 				{t().runs.older}
 			</ui5-button>
@@ -227,6 +272,9 @@
 {/if}
 
 <style>
+	.target-filter {
+		width: 12rem;
+	}
 	.queue {
 		display: flex;
 		flex-direction: column;
