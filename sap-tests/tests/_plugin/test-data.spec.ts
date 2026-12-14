@@ -141,6 +141,36 @@ test('a closed day of a customer needs a working day after it', () => {
 	);
 });
 
+/** Reads a file with only this 'fiscal-year-change' entry. */
+const readFiscalYearChange = (value: object) =>
+	parseTestData(JSON.stringify({ 'fiscal-year-change': value }), 'f.json');
+
+test('a fiscal year change needs two days in order, in two fiscal years, with real periods', () => {
+	const change = {
+		companyCode: '1010',
+		documentType: 'SA',
+		currency: 'EUR',
+		debitAccount: 'G1',
+		creditAccount: 'G2',
+		reversalReason: '01',
+		lastDay: { day: '2030-12-31', fiscalYear: '2030', period: 12 },
+		firstDay: { day: '2031-01-01', fiscalYear: '2031', period: 1 }
+	};
+	expect(readFiscalYearChange(change)['fiscal-year-change']?.firstDay.period).toBe(1);
+	// The first day before the last, or both in one fiscal year, would test no change.
+	expect(() =>
+		readFiscalYearChange({ ...change, firstDay: { ...change.firstDay, day: '2030-12-30' } })
+	).toThrow(/fiscal-year-change\.firstDay\.day: a day after lastDay\.day/);
+	expect(() =>
+		readFiscalYearChange({ ...change, firstDay: { ...change.firstDay, fiscalYear: '2030' } })
+	).toThrow(/fiscal-year-change\.firstDay\.fiscalYear: a fiscal year other than that of lastDay/);
+	for (const period of [0, 17, 1.5, '12'])
+		expect(
+			() => readFiscalYearChange({ ...change, lastDay: { ...change.lastDay, period } }),
+			String(period)
+		).toThrow(/fiscal-year-change\.lastDay\.period/);
+});
+
 /** Reads a file with only this 'posting-period-closed' entry. */
 const readPostingPeriods = (value: object) =>
 	parseTestData(JSON.stringify({ 'posting-period-closed': value }), 'f.json');

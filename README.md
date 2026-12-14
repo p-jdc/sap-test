@@ -619,6 +619,15 @@ account). SAP must refuse it with an error that names the fiscal year and stay o
 same header dated in the open period must go on to the line item, so the refusal comes from the
 date. The test never posts, so it leaves nothing behind. It has not run on an SAP system yet.
 
+`tests/webgui/fiscal-year-change.spec.ts` posts a G/L document with F-02 on the last day of one
+fiscal year and one on the first day of the next (test data `fiscal-year-change`: both days with
+the fiscal year and period SAP must put them in, the company code, two G/L accounts and a reversal
+reason). FB03 must find each in its own fiscal year, with its posting day and period. Unlike the
+tests above it really posts: the cleanup reverses each document with FB08 on its own posting day,
+so it runs only in a test client with number ranges of its own, and both periods must be open.
+Each document's header text is a reference from `newReference()`, so a document that a broken run
+left behind can be found. It has not run on an SAP system yet.
+
 `tests/api/sales-order-factory-calendar.spec.ts` tests the factory calendar in delivery
 scheduling over the API (test data `customer-closed-day`). A sales order requested for a day on
 which the customer's unloading point receives no goods must be confirmed in full for the next

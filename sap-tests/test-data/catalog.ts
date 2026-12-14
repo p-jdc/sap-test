@@ -124,6 +124,37 @@ const customerClosedDay = customerInSalesArea
 		path: ['nextWorkingDay']
 	});
 
+/** A posting day with the fiscal year and period SAP puts it in. */
+const postingDay = z.strictObject({
+	day: isoDate,
+	fiscalYear: required.regex(/^\d{4}$/, 'a fiscal year, such as 2030'),
+	period: z.number().int().min(1).max(16)
+});
+
+/**
+ * The last day of one fiscal year and the first of the next in a company code, with the G/L
+ * accounts and codes a posting and its reversal there need.
+ */
+const fiscalYearChange = z
+	.strictObject({
+		companyCode: required,
+		documentType: required,
+		currency: required.regex(/^[A-Z]{3}$/, 'a currency code of ISO 4217, such as EUR'),
+		debitAccount: required,
+		creditAccount: required,
+		reversalReason: required,
+		lastDay: postingDay,
+		firstDay: postingDay
+	})
+	.refine((value) => value.firstDay.day > value.lastDay.day, {
+		message: 'a day after lastDay.day',
+		path: ['firstDay', 'day']
+	})
+	.refine((value) => value.firstDay.fiscalYear !== value.lastDay.fiscalYear, {
+		message: 'a fiscal year other than that of lastDay',
+		path: ['firstDay', 'fiscalYear']
+	});
+
 const entry = <S extends z.ZodType>(schema: S, description: string) => ({ schema, description });
 
 export const catalog = {
@@ -162,6 +193,10 @@ export const catalog = {
 	'customer-closed-day': entry(
 		customerClosedDay,
 		"A customer in this sales area whose unloading point (customer master, Shipping: Unloading Points) has a factory calendar (SCAL) in which closedDay is not a working day and nextWorkingDay is the first working day after it, so delivery scheduling confirms an order requested for closedDay on nextWorkingDay. Both days lie years ahead and within the calendar's years. material: a material the customer may order (unit: a sales unit of it) that the availability check confirms in full on either day, such as one without an availability check, or with stock and replenishment lead time far shorter than the time to those days."
+	),
+	'fiscal-year-change': entry(
+		fiscalYearChange,
+		"The change of fiscal year in a company code: lastDay is the last day of one fiscal year and firstDay the first day of the next, each with the fiscal year and period (1 to 16) SAP puts a posting of that day in, by the company code's fiscal year variant (OB37). Both periods must be open for G/L postings (OB52, account type S), because the test posts a G/L document on each day and reverses it on the same day. documentType: a document type for G/L postings (such as SA); currency: the company code's currency; debitAccount and creditAccount: G/L accounts of the company code that take direct postings with posting keys 40 and 50 and need no tax code, cost center or other account assignment (such as two bank clearing accounts); reversalReason: a reversal reason (FB08) that reverses on the document's own posting day (such as 01). Only in a test client with number ranges of its own: the documents and their reversals stay in the books."
 	),
 	'posting-period-closed': entry(
 		postingPeriods,

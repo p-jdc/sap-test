@@ -85,5 +85,23 @@
 		"unit": "PC",
 		"closedDay": "2031-05-01",
 		"nextWorkingDay": "2031-05-02"
+	},
+	"fiscal-year-change": {
+		"companyCode": "1010",
+		"documentType": "SA",
+		"currency": "EUR",
+		"debitAccount": "EXAMPLE-GL-2",
+		"creditAccount": "EXAMPLE-GL-3",
+		"reversalReason": "01",
+		"lastDay": {
+			"day": "2030-12-31",
+			"fiscalYear": "2030",
+			"period": 12
+		},
+		"firstDay": {
+			"day": "2031-01-01",
+			"fiscalYear": "2031",
+			"period": 1
+		}
 	}
 }
