@@ -1,6 +1,6 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { describe, expect, test, vi } from 'vitest';
 import { planTestData, testDataChosen } from './test-data.js';
 
@@ -125,5 +125,104 @@ describe('the test data of a plan', () => {
 		expect(read.map((data) => [data.file, data.ready])).toEqual(
 			settings.map(() => ['unreadable', false])
 		);
+	});
+});
+
+/** A test project of its own: the real loader and report program, and a catalog to change. */
+function project() {
+	const dir = mkdtempSync(join(tmpdir(), 'test-data-project-'));
+	mkdirSync(join(dir, 'sap-plugin'));
+	mkdirSync(join(dir, 'test-data'));
+	for (const name of ['test-data.ts', 'test-data-report.ts'])
+		copyFileSync(resolve('sap-tests/sap-plugin', name), join(dir, 'sap-plugin', name));
+	symlinkSync(resolve('node_modules'), join(dir, 'node_modules'));
+	const catalog = (keys: string[]) => {
+		writeFileSync(
+			join(dir, 'test-data', 'catalog.ts'),
+			[
+				"import { z } from 'zod';",
+				'const schema = z.strictObject({ customer: z.string().min(1) });',
+				`export const catalog = { ${keys.map((key) => `'${key}': { schema, description: 'what ${key} must be' }`).join(', ')} };`
+			].join('\n')
+		);
+	};
+	return { program: join(dir, 'sap-plugin', 'test-data-report.ts'), catalog, dir };
+}
+
+describe('the catalog', () => {
+	const NEW = '`customer-delivery-blocked` (new): a customer with a delivery block';
+
+	test('is read as it is on disk: a proposed key counts once it is added, without a new start', async () => {
+		const { program, catalog } = project();
+		const path = file(JSON.stringify({ 'customer-delivery-blocked': { customer: 'SECRET' } }));
+		const chosen = () => ({ setting: path, own: false });
+		catalog(['customer-blocked']);
+		expect(await planTestData(NEW, chosen, program)).toMatchObject({
+			// The file has a key the catalog does not know: a run refuses it.
+			file: 'invalid',
+			ready: false,
+			needs: [{ key: 'customer-delivery-blocked', known: false, values: 'unknown' }]
+		});
+		catalog(['customer-blocked', 'customer-delivery-blocked']);
+		const now = await planTestData(NEW, chosen, program);
+		expect(now).toEqual({
+			file: 'ok',
+			ready: true,
+			needs: [
+				{
+					key: 'customer-delivery-blocked',
+					known: true,
+					description: 'what customer-delivery-blocked must be',
+					values: 'there'
+				}
+			]
+		});
+		expect(JSON.stringify(now)).not.toContain('SECRET');
+	});
+
+	test('that cannot be loaded is said, and nothing is ready, also for a plan that names no key', async () => {
+		const { program, dir } = project();
+		writeFileSync(join(dir, 'test-data', 'catalog.ts'), 'export const catalog = {');
+		const broken = { file: 'none', catalog: 'broken', needs: [], ready: false };
+		expect(await planTestData(NEW, () => ({ setting: '', own: false }), program)).toEqual(broken);
+		expect(await planTestData('a plan', undefined, program)).toEqual(broken);
+	});
+
+	test('whose check cannot run is not said to be broken, and the cause is logged', async () => {
+		const { dir } = project();
+		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			const unavailable = { file: 'none', catalog: 'unavailable', needs: [], ready: false };
+			expect(await planTestData(NEW, undefined, join(dir, 'no-such-program.ts'))).toEqual(
+				unavailable
+			);
+			expect(log).toHaveBeenLastCalledWith(
+				expect.stringMatching(/no-such-program\.ts is not there/)
+			);
+			// A program that answers with something else, as an older test project's might.
+			const other = join(dir, 'sap-plugin', 'other.ts');
+			writeFileSync(other, "process.stdout.write('{}');");
+			expect(await planTestData(NEW, undefined, other)).toEqual(unavailable);
+			expect(log).toHaveBeenLastCalledWith(expect.stringMatching(/does not read/));
+		} finally {
+			log.mockRestore();
+		}
+	});
+
+	test("is read without the app's settings", async () => {
+		const { dir } = project();
+		const other = join(dir, 'sap-plugin', 'other.ts');
+		writeFileSync(
+			other,
+			"process.stdout.write(JSON.stringify({ keys: { [`seen-${process.env.APP_ONLY ?? 'nothing'}`]: 'x' }, file: 'none' }));"
+		);
+		vi.stubEnv('APP_ONLY', 'secret');
+		try {
+			expect(
+				await planTestData('`seen-nothing`', () => ({ setting: '', own: false }), other)
+			).toMatchObject({ needs: [{ key: 'seen-nothing', known: true }] });
+		} finally {
+			vi.unstubAllEnvs();
+		}
 	});
 });
