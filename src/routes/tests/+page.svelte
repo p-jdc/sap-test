@@ -12,13 +12,12 @@
 	import { isInternal, searchSpecs } from '#lib/shared/internal.js';
 	import { qualityHint } from '#lib/shared/quality.js';
 	import { getSpecs, getSystems } from '#lib/remote/specs.remote.js';
-	import { getRuns, getStability } from '#lib/remote/runs.remote.js';
+	import { getStability } from '#lib/remote/runs.remote.js';
 	import type { SpecFile, Surface } from '#lib/shared/types.js';
 
 	const specs = getSpecs();
 	const systems = getSystems();
 	const stab = getStability();
-	const runs = getRuns();
 
 	// Neither a system id (lower case letters, digits, dashes) nor a surface group.
 	const ALL = '*';
@@ -87,7 +86,6 @@
 	const lastStatus = $derived(
 		new Map((stab.current?.rows ?? []).map((r) => [r.key, r.lastStatus]))
 	);
-	const busy = $derived(!!runs.current?.active);
 
 	function onFilter(e: CustomEvent<{ selectedItems: HTMLElement[] }>) {
 		const value = e.detail.selectedItems[0]?.dataset.value;
@@ -163,7 +161,6 @@
 			<ui5-button
 				icon="play"
 				design="Transparent"
-				disabled={busy || undefined}
 				onclick={(e: Event) => {
 					e.stopPropagation();
 					void run(shown(file));
@@ -237,11 +234,7 @@
 							<ui5-button icon="process" onclick={() => goto(flowHref(test.key))}>
 								{t().tests.viewSteps}
 							</ui5-button>
-							<ui5-button
-								icon="play"
-								disabled={busy || undefined}
-								onclick={() => run([`${file.file}:${test.line}`])}
-							>
+							<ui5-button icon="play" onclick={() => run([`${file.file}:${test.line}`])}>
 								{t().tests.run}
 							</ui5-button>
 						</div>

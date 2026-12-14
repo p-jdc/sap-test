@@ -5,7 +5,7 @@ import { currentUser, isAdmin, recordActivity, requireAdmin } from '#lib/server/
 import { repairReviewed, repairToRun, runGate } from '#lib/server/healer.js';
 import { GENERATED, settleRepair } from '#lib/server/healer-review.js';
 import { generatedToRun, settleGenerated } from '#lib/server/planner.js';
-import { startRun } from '#lib/server/runner.js';
+import { startNow } from '#lib/server/run-queue.js';
 import {
 	approvePlan,
 	cancelWorkflow,
@@ -217,7 +217,7 @@ export const runWorkflowTests = command(
 		const { session } = reading;
 		const tests = generatedToRun(session, read);
 		if (!tests.ok) error(409, tests.error);
-		const result = await startRun({ files: tests.files }, () =>
+		const result = await startNow({ files: tests.files }, () =>
 			runGate({ runId: session, testId: GENERATED })
 		);
 		// Only a run that starts settles the review: a refused one leaves the tests unread.
@@ -250,7 +250,7 @@ export const runWorkflowRepair = command(
 		const at = { runId: target.run, testId: target.testId };
 		const repair = repairToRun(at.runId, at.testId);
 		if (!repair.ok) error(409, repair.error);
-		const result = await startRun({ files: [repair.file], grep: only(repair.title) }, () =>
+		const result = await startNow({ files: [repair.file], grep: only(repair.title) }, () =>
 			runGate(at)
 		);
 		// Only a run that starts settles the review: a refused one leaves the repair unread.
@@ -283,7 +283,7 @@ export const runWorkflowTestAgain = command(
 		requireAdmin();
 		const retry = retryOf(id, test);
 		if (!retry.ok) error(409, retry.error);
-		const result = await startRun({ files: [retry.file], grep: only(retry.title) }, () =>
+		const result = await startNow({ files: [retry.file], grep: only(retry.title) }, () =>
 			runGate()
 		);
 		if (!result.ok) error(409, result.error);

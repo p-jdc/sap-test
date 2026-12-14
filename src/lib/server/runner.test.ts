@@ -278,7 +278,7 @@ describe('startRun', () => {
 		const result = await runner.startRun({}, FREE);
 		expect(result.ok).toBe(false);
 		expect(JSON.stringify(result)).toContain('bun run setup');
-		expect(runner.activeRunId()).toBeNull();
+		expect(runner.activeRunIds()).toEqual([]);
 	});
 
 	test('refuses to start while systems.json is broken, and says what is wrong with it', async () => {
@@ -287,7 +287,7 @@ describe('startRun', () => {
 		const result = await runner.startRun({}, FREE);
 		expect(result.ok).toBe(false);
 		expect(JSON.stringify(result)).toMatch(/systems\.json: not valid JSON/);
-		expect(runner.activeRunId()).toBeNull();
+		expect(runner.activeRunIds()).toEqual([]);
 	});
 
 	test('does not start while another job (the healer) is busy, and says why', async () => {
@@ -299,7 +299,7 @@ describe('startRun', () => {
 		});
 		expect(result).toEqual({ ok: false, error: 'The healer is working on "a test".' });
 		expect(asked).toBe(1);
-		expect(runner.activeRunId()).toBeNull();
+		expect(runner.activeRunIds()).toEqual([]);
 	});
 
 	test('a run that passes ends as passed, with its output and a stored state', async () => {
@@ -336,7 +336,7 @@ describe('startRun', () => {
 			{ key: 'a.spec.ts::creates an order', streak: 1, lastStatus: 'passed' }
 		]);
 
-		expect(runner.activeRunId()).toBeNull();
+		expect(runner.activeRunIds()).toEqual([]);
 		expect(runner.readRunState(id)).toMatchObject({ id, status: 'passed' });
 		expect(runner.listRuns().map((r) => r.id)).toEqual([id]);
 	});
@@ -346,16 +346,16 @@ describe('startRun', () => {
 		const id = await started(runner);
 		await logged(runner, id, 'reporter ended');
 		// The end event came before that line; the process is still there.
-		expect(runner.activeRunId()).toBe(id);
+		expect(runner.activeRunIds()).toEqual([id]);
 		expect(runner.getLiveState(id)).toMatchObject({ status: 'running' });
-		expect(await runner.startRun({}, FREE)).toEqual({
+		expect(await runner.startRun({}, FREE)).toMatchObject({
 			ok: false,
-			error: `Run ${id} is still running.`
+			wait: { kind: 'system', run: id, system: 'sap' }
 		});
 
 		writeFileSync(join(testsRoot, 'done'), '');
 		expect(await finished(runner, id)).toMatchObject({ status: 'passed', exitCode: 0 });
-		expect(runner.activeRunId()).toBeNull();
+		expect(runner.activeRunIds()).toEqual([]);
 	});
 
 	test('passes spec files inside the test folder and the title filter to Playwright', async () => {
@@ -420,7 +420,7 @@ describe('startRun', () => {
 		const redact = redactor(settings.secrets, settings.logins);
 		const basic = Buffer.from('TESTER:pw-from-env').toString('base64');
 		expect(redact(`Authorization: Basic ${basic}`)).toBe('Authorization: Basic ***');
-		expect(runner.activeRunId()).toBeNull();
+		expect(runner.activeRunIds()).toEqual([]);
 	});
 
 	test('a line a test prints is never a reporter event: results cannot be forged', async () => {
@@ -540,13 +540,20 @@ describe('startRun', () => {
 		expect(state.log).toContain('No tests were run.');
 	});
 
-	test('only one run at a time; stopping it marks the run and its test as interrupted', async () => {
+	test('one run at a time by default; stopping it marks the run and its test as interrupted', async () => {
 		const runner = await freshRunner('hang');
 		const id = await started(runner);
-		expect(runner.activeRunId()).toBe(id);
+		expect(runner.activeRunIds()).toEqual([id]);
+		// The demo kit signs in to no system: only the place is missing.
+		expect(await runner.startRun({ files: ['fiori/demokit'] }, FREE)).toEqual({
+			ok: false,
+			error: 'A run is going, and only one runs at a time.',
+			wait: { kind: 'full', runs: [id] }
+		});
 		expect(await runner.startRun({}, FREE)).toEqual({
 			ok: false,
-			error: `Run ${id} is still running.`
+			error: `Run ${id} is going on SAP test system; a second run there would replace its sign-in.`,
+			wait: { kind: 'system', run: id, system: 'sap' }
 		});
 		expect(runner.stopRun('some-other-run')).toBe(false);
 
@@ -559,6 +566,62 @@ describe('startRun', () => {
 		expect(state.tests[0]).toMatchObject({ status: 'interrupted', running: false });
 		expect(state.stats).toMatchObject({ total: 1, passed: 0, failed: 0 });
 		expect(runner.stopRun(id)).toBe(false);
-		expect(runner.activeRunId()).toBeNull();
+		expect(runner.activeRunIds()).toEqual([]);
+	});
+});
+
+describe('runs side by side', () => {
+	test('with TEST_APP_MAX_RUNS=2, runs on different systems go at once, each in its own folders', async () => {
+		const runner = await freshRunner('hang');
+		vi.stubEnv('TEST_APP_MAX_RUNS', '2');
+		const sap = await started(runner, { files: ['fiori/a.spec.ts'] });
+		const ariba = await started(runner, { files: ['ariba/b.spec.ts'] });
+		expect(runner.activeRunIds()).toEqual([sap, ariba]);
+		expect(runner.runsGoing()).toBe(true);
+		// Results, traces and the report go to each run's own folder.
+		for (const id of [sap, ariba])
+			expect(runner.getLiveState(id)?.log[0]).toContain(join(runner.RUNS_DIR, id, 'results'));
+		// A third run, on SAP again: it waits for the SAP run, not for a place.
+		vi.stubEnv('TEST_APP_MAX_RUNS', '3');
+		expect(await runner.startRun({ files: ['webgui/c.spec.ts'] }, FREE)).toMatchObject({
+			ok: false,
+			wait: { kind: 'system', run: sap, system: 'sap' }
+		});
+		// With two places, two runs going fill them.
+		vi.stubEnv('TEST_APP_MAX_RUNS', '2');
+		expect(await runner.startRun({ files: ['_demo'] }, FREE)).toMatchObject({
+			ok: false,
+			wait: { kind: 'full', runs: [sap, ariba] }
+		});
+
+		const ended: string[] = [];
+		const stopListening = runner.onRunEnded((id) => {
+			ended.push(id);
+		});
+		await Promise.all([testRunning(runner, sap), testRunning(runner, ariba)]);
+		expect(runner.stopRun(ariba)).toBe(true);
+		expect(await finished(runner, ariba)).toMatchObject({ id: ariba, status: 'interrupted' });
+		// The other run goes on, and its live state stays its own.
+		expect(runner.activeRunIds()).toEqual([sap]);
+		expect(runner.getLiveState(sap)).toMatchObject({ id: sap, status: 'running' });
+		expect(runner.stopRun(sap)).toBe(true);
+		await finished(runner, sap);
+		stopListening();
+		expect(ended).toEqual([ariba, sap]);
+		expect(runner.activeRunIds()).toEqual([]);
+		expect(runner.listRuns().map((r) => [r.id, r.status])).toEqual(
+			expect.arrayContaining([
+				[sap, 'interrupted'],
+				[ariba, 'interrupted']
+			])
+		);
+	});
+
+	test('TEST_APP_MAX_RUNS takes a whole number from 1 to 8, else one run at a time', async () => {
+		const { maxRuns } = await freshRunner('none');
+		expect(maxRuns({})).toBe(1);
+		expect(maxRuns({ TEST_APP_MAX_RUNS: '3' })).toBe(3);
+		for (const wrong of ['0', '9', '2.5', 'two', ''])
+			expect(maxRuns({ TEST_APP_MAX_RUNS: wrong })).toBe(1);
 	});
 });

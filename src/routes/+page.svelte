@@ -4,7 +4,7 @@
 	import OpenWorkflows from '#lib/components/OpenWorkflows.svelte';
 	import StatusTag from '#lib/components/StatusTag.svelte';
 	import SettingsLink from '#lib/components/SettingsLink.svelte';
-	import { flowHref, recorderHref, runHref, testsHref } from '#lib/client/links.js';
+	import { flowHref, recorderHref, runHref, runsHref, testsHref } from '#lib/client/links.js';
 	import { runAndOpen } from '#lib/client/run-actions.js';
 	import { lang, t, view } from '#lib/client/view.svelte.js';
 	import { kindLabel, when } from '#lib/shared/format.js';
@@ -14,6 +14,8 @@
 	import { getRuns, getStability } from '#lib/remote/runs.remote.js';
 	import type { SettingName, SignInSystemInfo } from '#lib/shared/types.js';
 
+	/** How often the list of runs is asked again while runs go or wait. */
+	const REFRESH_MS = 5000;
 	/** Optional browser settings (Settings, Technical details), not listed with the systems here. */
 	const BROWSER_SETTINGS = new Set<SettingName>(['CHROMIUM_PATH', 'SAP_SELF_SIGNED_HOST']);
 
@@ -68,7 +70,16 @@
 	const hasRuns = $derived((runs.current?.runs.length ?? 0) > 0);
 	// The first steps stay on the page until both are done; before the data is there, nothing shows.
 	const gettingStarted = $derived(!!env.current && !!runs.current && !(hasRuns && sapReady));
-	const busy = $derived(!!runs.current?.active);
+	const active = $derived(runs.current?.active ?? []);
+	const waiting = $derived((runs.current?.queue ?? []).filter((q) => q.place !== undefined).length);
+	// The list of runs is no live stream: while runs go or wait, it is asked again now and then.
+	$effect(() => {
+		if (active.length === 0 && waiting === 0) return;
+		const timer = setInterval(() => void runs.refresh(), REFRESH_MS);
+		return () => {
+			clearInterval(timer);
+		};
+	});
 
 	async function run(files?: string[]) {
 		error = await runAndOpen({ files });
@@ -82,22 +93,17 @@
 		icon="play"
 		design="Emphasized"
 		onclick={() => run(scope)}
-		disabled={busy || scope.length === 0 || undefined}
+		disabled={scope.length === 0 || undefined}
 		tooltip={t().home.runAllHint}
 	>
 		{t().home.runAll}
 	</ui5-button>
 	{#if view.technical}
-		<ui5-button
-			icon="play"
-			onclick={() => run()}
-			disabled={busy || undefined}
-			tooltip={t().home.runEverythingHint}
-		>
+		<ui5-button icon="play" onclick={() => run()} tooltip={t().home.runEverythingHint}>
 			{t().home.runEverything}
 		</ui5-button>
 	{/if}
-	<ui5-button icon="lab" onclick={() => run(['_demo'])} disabled={busy || undefined}>
+	<ui5-button icon="lab" onclick={() => run(['_demo'])}>
 		{t().home.demo}
 	</ui5-button>
 </div>
@@ -105,9 +111,21 @@
 {#if error}
 	<ui5-message-strip design="Negative" onclose={() => (error = null)}>{error}</ui5-message-strip>
 {/if}
-{#if runs.current?.active}
+{#if active.length > 0 || waiting > 0}
 	<ui5-message-strip design="Information" hide-close-button>
-		{t().home.running} <a href={runHref(runs.current.active)}>{t().home.watch}</a>
+		{#if active.length > 0}
+			{t().home.running(active.length)}
+			{#if active.length === 1}
+				<a href={runHref(active[0] ?? '')}>{t().home.watch}</a>
+			{:else}
+				{#each active as id, i (id)}
+					<a href={runHref(id)} class="run-link">{t().home.watchRun(i + 1)}</a>
+				{/each}
+			{/if}
+		{/if}
+		{#if waiting > 0}
+			{t().home.waiting(waiting)} <a href={runsHref()}>{t().home.openQueue}</a>
+		{/if}
 	</ui5-message-strip>
 {/if}
 
@@ -132,7 +150,7 @@
 					<strong>{t().home.demo}</strong>
 					<span class="muted">{t().home.demoText}</span>
 				</div>
-				<ui5-button onclick={() => run(['_demo'])} disabled={busy || undefined}>
+				<ui5-button onclick={() => run(['_demo'])}>
 					{hasRuns ? t().home.demoAgain : t().home.demo}
 				</ui5-button>
 			</li>
@@ -357,6 +375,9 @@
 </ui5-panel>
 
 <style>
+	.run-link + .run-link {
+		margin-left: 0.5rem;
+	}
 	.start {
 		margin-bottom: 1rem;
 	}

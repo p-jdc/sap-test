@@ -35,7 +35,7 @@
 
 	const id = $derived(page.params.id ?? '');
 	const runs = getRuns();
-	const isLive = $derived(runs.current?.active === id);
+	const isLive = $derived(runs.current?.active.includes(id) ?? false);
 	const query = $derived(isLive ? watchRunLive({ id, log: true }) : getRun(id));
 	const run = $derived(query.current);
 	// The parsed tests name the failed step and its control; without them the error alone speaks.
@@ -220,11 +220,7 @@
 		{#if run.status === 'running'}
 			<ui5-button icon="stop" design="Negative" onclick={stop}>{catalogue().run.stop}</ui5-button>
 		{:else}
-			<ui5-button
-				icon="refresh"
-				onclick={() => rerun(run.files)}
-				disabled={!!runs.current?.active || undefined}
-			>
+			<ui5-button icon="refresh" onclick={() => rerun(run.files)}>
 				{catalogue().run.again}
 			</ui5-button>
 			<ui5-button icon="print" onclick={() => window.open(runSummaryHref(id), '_blank')}>
@@ -444,7 +440,7 @@
 					</details>
 				{/if}
 				{#if !t.setup && (t.status === 'failed' || t.status === 'timedOut') && run.status !== 'running'}
-					<HealerPanel runId={id} testId={t.testId} runActive={!!runs.current?.active} />
+					<HealerPanel runId={id} testId={t.testId} runActive={!!runs.current?.active.length} />
 				{/if}
 				{#if b.length}
 					<div class="timeline" aria-label={texts.run.timeline}>

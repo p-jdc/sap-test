@@ -207,6 +207,36 @@ export interface RunMeta {
 	note?: string;
 }
 
+/**
+ * What a run in the queue waits for: runs that waited longer and come first (`turn`), a free
+ * place (`full`, with the number of runs going), a run on the same system, the healer, or the
+ * planner or generator (`assistant`). `next`: nothing; it starts in a moment.
+ */
+export type QueueWait =
+	| { kind: 'next' }
+	| { kind: 'turn' }
+	| { kind: 'full'; runs: number }
+	| { kind: 'system'; system: string; run: string }
+	| { kind: 'healer'; title: string }
+	| { kind: 'assistant' };
+
+/** A run that waits in the queue (server/run-queue.ts), or that did not start when its turn came. */
+export interface QueuedRun {
+	id: string;
+	queuedAt: string;
+	files: string[];
+	grep?: string;
+	/** Who started it, with sign-in on. */
+	by?: string;
+	/** Its place in the queue, 1 for the next; none once it has a problem. */
+	place?: number;
+	waits?: QueueWait;
+	/** Why it did not start when its turn came, in the reader's language where the app knows it. */
+	problem?: string;
+	/** Whether the person asking may take it out of the queue. */
+	mayCancel: boolean;
+}
+
 /** The longest name and note a run can get. */
 export const RUN_NAME_MAX = 80;
 export const RUN_NOTE_MAX = 500;

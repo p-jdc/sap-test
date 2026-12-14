@@ -579,7 +579,7 @@
 									<HealerPanel
 										runId={test.at.run}
 										testId={test.at.testId}
-										runActive={!!runs.current?.active}
+										runActive={!!runs.current?.active.length}
 										run={async () => {
 											await runWorkflowRepair({ id, testId: test.testId });
 										}}
@@ -588,7 +588,7 @@
 										<ui5-button
 											design="Transparent"
 											icon="refresh"
-											disabled={acting || !!runs.current?.active || undefined}
+											disabled={acting || !!runs.current?.active.length || undefined}
 											onclick={() => again(test.testId)}
 										>
 											{t().workflows.runAgain}

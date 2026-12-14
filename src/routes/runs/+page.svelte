@@ -6,10 +6,59 @@
 	import { lang, t, view } from '#lib/client/view.svelte.js';
 	import { scopeLabel, when } from '#lib/shared/format.js';
 	import { plainDuration } from '#lib/shared/handover.js';
-	import { getOlderRuns, getRuns } from '#lib/remote/runs.remote.js';
-	import type { RunMeta } from '#lib/shared/types.js';
+	import { errorMessage } from '#lib/client/run-actions.js';
+	import { cancelQueuedRun, getOlderRuns, getRuns } from '#lib/remote/runs.remote.js';
+	import type { QueuedRun, QueueWait, RunMeta } from '#lib/shared/types.js';
+
+	/** How often the list is asked again while runs go or wait. */
+	const REFRESH_MS = 5000;
 
 	const runs = getRuns();
+	const queue = $derived(runs.current?.queue ?? []);
+	const anyBy = $derived(queue.some((q) => q.by !== undefined));
+	let queueError = $state<string | null>(null);
+	let cancelling = $state<string | null>(null);
+
+	// The list is no live stream: while runs go or wait, it is asked again now and then, so a run
+	// that leaves the queue shows up among the results.
+	$effect(() => {
+		if ((runs.current?.active.length ?? 0) === 0 && queue.length === 0) return;
+		const timer = setInterval(() => void runs.refresh(), REFRESH_MS);
+		return () => {
+			clearInterval(timer);
+		};
+	});
+
+	async function cancel(q: QueuedRun) {
+		cancelling = q.id;
+		queueError = null;
+		try {
+			await cancelQueuedRun(q.id);
+		} catch (e) {
+			queueError = errorMessage(e);
+		} finally {
+			cancelling = null;
+		}
+	}
+
+	/** What a queued run waits for, in words; a run on the same system is named in waitsOnRun. */
+	function waitsText(wait: QueueWait): string {
+		const say = t().runs.queue;
+		switch (wait.kind) {
+			case 'next':
+				return say.next;
+			case 'turn':
+				return say.turn;
+			case 'full':
+				return say.full(wait.runs);
+			case 'healer':
+				return say.healer(wait.title);
+			case 'assistant':
+				return say.assistant;
+			case 'system':
+				return say.system;
+		}
+	}
 
 	// The list starts with the newest runs. Each "show older" adds the page after the last run
 	// shown; `after` holds the run each added page starts behind.
@@ -62,6 +111,20 @@
 	</ui5-table-row>
 {/snippet}
 
+{#snippet waitsFor(q: QueuedRun)}
+	{#if q.problem}
+		<ui5-tag design="Negative" hide-state-icon>{t().runs.queue.notStarted}</ui5-tag>
+		<div class="problem">{q.problem}</div>
+	{:else if q.waits?.kind === 'system'}
+		{@const wait = q.waits}
+		{#snippet system()}{wait.system}{/snippet}
+		{#snippet run()}<a href={runHref(wait.run)}>{t().runs.queue.theRun}</a>{/snippet}
+		<Sentence text={t().runs.queue.system} parts={{ system, run }} />
+	{:else if q.waits}
+		{waitsText(q.waits)}
+	{/if}
+{/snippet}
+
 {#snippet home()}<a href={homeHref()}>{t().runs.homePage}</a>{/snippet}
 {#snippet tests()}<a href={testsHref()}>{t().runs.testsPage}</a>{/snippet}
 
@@ -72,13 +135,68 @@
 	></ui5-button>
 </div>
 
+<!-- Outside the queue: a run that started meanwhile has left it, and the queue may be empty. -->
+{#if queueError}
+	<ui5-message-strip design="Negative" onclose={() => (queueError = null)}>
+		{queueError}
+	</ui5-message-strip>
+{/if}
+{#if queue.length > 0}
+	<section class="queue">
+		<ui5-title level="H4">{t().runs.queue.title}</ui5-title>
+		<ui5-table>
+			<ui5-table-header-row slot="headerRow">
+				<ui5-table-header-cell width="5rem">{t().runs.queue.place}</ui5-table-header-cell>
+				<ui5-table-header-cell width="12rem">{t().runs.queue.queued}</ui5-table-header-cell>
+				{#if anyBy}
+					<ui5-table-header-cell width="10rem">{t().runs.queue.by}</ui5-table-header-cell>
+				{/if}
+				<ui5-table-header-cell min-width="160px">{t().runs.whatRan}</ui5-table-header-cell>
+				<ui5-table-header-cell min-width="200px">{t().runs.queue.waitsFor}</ui5-table-header-cell>
+				<ui5-table-header-cell width="14rem"></ui5-table-header-cell>
+			</ui5-table-header-row>
+			{#each queue as q (q.id)}
+				<ui5-table-row>
+					<ui5-table-cell>{q.place ?? '–'}</ui5-table-cell>
+					<ui5-table-cell>{when(q.queuedAt, lang())}</ui5-table-cell>
+					{#if anyBy}
+						<ui5-table-cell>{q.by ?? ''}</ui5-table-cell>
+					{/if}
+					<ui5-table-cell class={[view.technical && 'mono']}>
+						{#if view.technical}
+							{q.files.length ? q.files.join(', ') : t().common.allTests}{q.grep
+								? ` · grep ${q.grep}`
+								: ''}
+						{:else}
+							{scopeLabel(q.files, lang())}
+						{/if}
+					</ui5-table-cell>
+					<ui5-table-cell>{@render waitsFor(q)}</ui5-table-cell>
+					<ui5-table-cell>
+						{#if q.mayCancel}
+							<ui5-button
+								design="Transparent"
+								icon={q.problem ? 'delete' : 'decline'}
+								disabled={cancelling === q.id || undefined}
+								onclick={() => cancel(q)}
+							>
+								{q.problem ? t().runs.queue.clear : t().runs.queue.cancel}
+							</ui5-button>
+						{/if}
+					</ui5-table-cell>
+				</ui5-table-row>
+			{/each}
+		</ui5-table>
+	</section>
+{/if}
+
 {#if !runs.current}
 	<ui5-busy-indicator active size="L" class="page-busy"></ui5-busy-indicator>
-{:else if runs.current.runs.length === 0}
+{:else if runs.current.runs.length === 0 && queue.length === 0}
 	<ui5-illustrated-message name="NoData" title-text={t().runs.nothingYet}>
 		<span slot="subtitle"><Sentence text={t().runs.empty} parts={{ home, tests }} /></span>
 	</ui5-illustrated-message>
-{:else}
+{:else if runs.current.runs.length > 0}
 	<ui5-table>
 		<ui5-table-header-row slot="headerRow">
 			<ui5-table-header-cell width="16rem">{t().runs.run}</ui5-table-header-cell>
@@ -107,6 +225,16 @@
 {/if}
 
 <style>
+	.queue {
+		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
+		margin-bottom: 1.5rem;
+	}
+	.problem {
+		margin-top: 0.25rem;
+		white-space: normal;
+	}
 	.more {
 		display: flex;
 		align-items: center;

@@ -32,15 +32,15 @@ export const MAX_LOG_LINE = 4000;
 // carries a short note.
 const LOG_BYTES = LOG_LINES * (MAX_LOG_LINE + 20) * 4;
 
-/** The run this process is executing, if any. Set by runner.ts. */
-let liveId: string | null = null;
+/** The runs this process is executing. Set by runner.ts. */
+const liveIds = new Set<string>();
 
 export function markLive(id: string) {
-	liveId = id;
+	liveIds.add(id);
 }
 
 export function rememberFinished(id: string) {
-	if (liveId === id) liveId = null;
+	liveIds.delete(id);
 }
 
 /**
@@ -48,7 +48,7 @@ export function rememberFinished(id: string) {
  * crashed mid-run) and will never finish, so it is shown as interrupted.
  */
 function settle<T extends RunMeta>(meta: T): T {
-	return meta.status === 'running' && meta.id !== liveId
+	return meta.status === 'running' && !liveIds.has(meta.id)
 		? { ...meta, status: 'interrupted' }
 		: meta;
 }
@@ -402,7 +402,7 @@ function unreadRepairRuns(): ReadonlySet<string> {
 /** Deletes a run's directory and its rows. */
 function deleteRun(id: string, keep = unreadRepairRuns()): boolean {
 	const dir = within(RUNS_DIR, id);
-	if (!dir || dir === RUNS_DIR || id === liveId || keep.has(id)) return false;
+	if (!dir || dir === RUNS_DIR || liveIds.has(id) || keep.has(id)) return false;
 	rmSync(dir, { recursive: true, force: true });
 	history().delete(run).where(eq(run.id, id)).run();
 	return true;

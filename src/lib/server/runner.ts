@@ -10,7 +10,7 @@ import { LIVE_REPORTER, PACKAGES_DIR, RUNS_DIR, TESTS_DIR, TESTS_ROOT, within } 
 import { type ReviewGate, unreadEnv, withoutUnread } from './healer-review.js';
 import { redactor } from './redact.js';
 import { requestLang } from './request-lang.js';
-import { systemsProblem } from './systems.js';
+import { systemsOfRun, systemsProblem, systemTitle } from './systems.js';
 import {
 	ANSI,
 	applyEvent,
@@ -57,13 +57,75 @@ type Live = {
 	proc: ChildProcess;
 	updates: EventTarget;
 	dir: string;
+	/** The systems it signs in to (systemsOfRun): no other run signs in to them while it runs. */
+	systems: string[];
 	/** The result the reporter's end event gave, taken when the process has exited. */
 	reported?: RunStatus;
 };
-let active: Live | null = null;
+/** The runs this process executes, by id; a run leaves when it has finished. */
+const active = new Map<string, Live>();
 
-export function activeRunId(): string | null {
-	return active?.state.status === 'running' ? active.state.id : null;
+/** The ids of the runs going now, the one that started first first. */
+export function activeRunIds(): string[] {
+	return [...active.values()]
+		.filter((live) => live.state.status === 'running')
+		.map((live) => live.state.id);
+}
+
+/** Whether any run is going. */
+export const runsGoing = (): boolean => activeRunIds().length > 0;
+
+/** The most runs at once without TEST_APP_MAX_RUNS, and the most it can allow. */
+const MAX_RUNS_DEFAULT = 1;
+const MAX_RUNS_LIMIT = 8;
+
+/**
+ * How many runs may go at once: TEST_APP_MAX_RUNS, a whole number from 1 to 8. Anything else is
+ * the default of one run at a time.
+ */
+export function maxRuns(env: NodeJS.ProcessEnv = process.env): number {
+	const asked = Number(env.TEST_APP_MAX_RUNS);
+	return Number.isInteger(asked) && asked >= 1 && asked <= MAX_RUNS_LIMIT
+		? asked
+		: MAX_RUNS_DEFAULT;
+}
+
+/**
+ * What a run on these systems waits for now: no free place (`full`, naming the runs going), or a
+ * run going on one of the same systems; undefined when it may start.
+ */
+export type RunWait =
+	| { kind: 'full'; runs: string[] }
+	| { kind: 'system'; run: string; system: string };
+
+export function runWait(systems: readonly string[]): RunWait | undefined {
+	const going = [...active.values()].filter((live) => live.state.status === 'running');
+	for (const live of going) {
+		const shared = live.systems.find((system) => systems.includes(system));
+		if (shared !== undefined) return { kind: 'system', run: live.state.id, system: shared };
+	}
+	if (going.length >= maxRuns()) return { kind: 'full', runs: going.map((live) => live.state.id) };
+	return undefined;
+}
+
+/** A run's wait in words, in the language of the request. */
+export function waitText(wait: RunWait): string {
+	const say = texts(requestLang()).server.run;
+	return wait.kind === 'full'
+		? say.noPlace(wait.runs.length)
+		: say.sameSystem(systemTitle(wait.system), wait.run);
+}
+
+/** Calls `listener` with a run's id whenever a run has ended (run-queue.ts). */
+const ended = new EventTarget();
+export function onRunEnded(listener: (id: string) => void): () => void {
+	const handler = (event: Event) => {
+		if (event instanceof CustomEvent && typeof event.detail === 'string') listener(event.detail);
+	};
+	ended.addEventListener('ended', handler);
+	return () => {
+		ended.removeEventListener('ended', handler);
+	};
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -97,17 +159,27 @@ function runArgs(input: StartRunInput, files: string[], results: string): string
 	];
 }
 
+/** The files of a start that lie in tests/; the others are not run. */
+const namedFiles = (files: readonly string[] = []) =>
+	files.filter((f) => {
+		const [path = ''] = f.split(':');
+		return within(TESTS_DIR, path) !== null;
+	});
+
+/** The systems a run of these files signs in to (systemsOfRun), as startRun counts them. */
+export const runSystems = (files?: readonly string[]): string[] => systemsOfRun(namedFiles(files));
+
+/** A start of a run, or why it did not start: `wait` when only other runs stand in its way. */
+export type StartResult = { ok: true; id: string } | { ok: false; error: string; wait?: RunWait };
+
 /**
- * Starts `playwright test` in sap-tests with the live, list and html reporters. One run at a time.
- * `gate` says what may run (healer.ts, `runGate`): nothing while another job (the healer) works or
- * code nobody has read holds up every run, else every test but the unread files, which Playwright
- * is told to leave out (healer-review.ts). It is asked after the last await, like the check for a
- * run.
+ * Starts `playwright test` in sap-tests with the live, list and html reporters. Up to maxRuns()
+ * runs go at once, and never two that sign in to the same system (runWait). `gate` says what may
+ * run (healer.ts, `runGate`): nothing while another job (the healer) works or code nobody has read
+ * holds up every run, else every test but the unread files, which Playwright is told to leave out
+ * (healer-review.ts). It is asked after the last await, like the check for a run.
  */
-export async function startRun(
-	input: StartRunInput,
-	gate: () => ReviewGate
-): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+export async function startRun(input: StartRunInput, gate: () => ReviewGate): Promise<StartResult> {
 	// Settings saved in the app live in the system credential store; the tests get them as
 	// environment variables. Read before the check below: nothing after it yields, so two requests
 	// cannot both start a run.
@@ -120,12 +192,12 @@ export async function startRun(
 	// reach the run state, the log or the UI that way.
 	const redact = redactor(settings.secrets, settings.logins);
 	const say = texts(requestLang()).server.run;
-	const running = activeRunId();
-	if (running) return { ok: false, error: say.stillRunning(running) };
-	const named = (input.files ?? []).filter((f) => {
-		const [path = ''] = f.split(':');
-		return within(TESTS_DIR, path) !== null;
-	});
+	const named = namedFiles(input.files);
+	// Of the files it was given, before the unread ones are left out: a file left out is still
+	// matched by Playwright's patterns of the others.
+	const systems = systemsOfRun(named);
+	const wait = runWait(systems);
+	if (wait) return { ok: false, error: waitText(wait), wait };
 	const unread = gate();
 	if (unread.block !== undefined) return { ok: false, error: unread.block };
 	const readable = withoutUnread(named, unread);
@@ -167,6 +239,7 @@ export async function startRun(
 
 	const live: Live = {
 		dir,
+		systems,
 		proc,
 		updates: new EventTarget(),
 		state: {
@@ -193,7 +266,7 @@ export async function startRun(
 			hasReport: false
 		}
 	};
-	active = live;
+	active.set(id, live);
 	markLive(id);
 	saveRun(live.state);
 
@@ -293,19 +366,22 @@ function finish(live: Live, code: number | null, forced?: RunStatus) {
 	state.hasReport = existsSync(join(live.dir, 'report/index.html'));
 	saveRun(state);
 	rememberFinished(state.id);
+	active.delete(state.id);
 	pruneRuns();
 	applyRetention();
 	notify(live);
+	ended.dispatchEvent(new CustomEvent('ended', { detail: state.id }));
 }
 
 export function stopRun(id: string): boolean {
-	if (!active || active.state.id !== id || active.state.status !== 'running') return false;
-	active.proc.kill('SIGINT');
+	const live = active.get(id);
+	if (live?.state.status !== 'running') return false;
+	live.proc.kill('SIGINT');
 	return true;
 }
 
 export function getLiveState(id: string): RunState | null {
-	return active && active.state.id === id ? active.state : null;
+	return active.get(id)?.state ?? null;
 }
 
 /** The steps of one test of a run, running or finished. */
@@ -333,8 +409,8 @@ const SNAPSHOT_INTERVAL = 500;
  * whole state. A run that is not running yields its stored state once, in full.
  */
 export async function* watchRun(id: string, view?: LiveView): AsyncGenerator<RunState> {
-	const live = active && active.state.id === id ? active : null;
-	if (!live || live.state.status !== 'running') {
+	const live = active.get(id);
+	if (live?.state.status !== 'running') {
 		const done = readRunState(id);
 		if (done) yield done;
 		return;

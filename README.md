@@ -666,6 +666,17 @@ SAP system, try it on the test client. Tests running side by side still share:
   test runs, including those of other tests. Tests that set replies for the same partner must not
   run side by side.
 
+**Several runs in the app.** The app runs one run at a time unless `TEST_APP_MAX_RUNS` allows more
+(up to 8). A start that cannot run now waits in a queue on the **Results** page, which says what it
+waits for; the person who started it, or an admin, can take it out before it starts. Two runs on the
+same system never go at once, whatever the number: a run signs in to each system its tests need,
+and each of that system's test users, and saves those sessions in one place, so a second run there
+would replace them. Runs on different systems, or on none (the demo, the mock suites), go side by
+side, each with its own results, traces and report. The healer, the planner and the generator still
+work alone: runs wait while they work, and they start only when no run is going. Runs the AI
+assistants start after a person has read their tests start at once or not at all, and never before
+runs that wait on the same system.
+
 ### Moving tests from UFT
 
 The **Move from UFT** page translates UFT One GUI tests into Playwright tests of this project, so that
@@ -723,6 +734,7 @@ history; after 10 (the reliability criterion of the Home page) the UFT test can 
 | `SAP_TESTS_DIR`                                           | `./sap-tests`                  | Test project to drive. Inside this repository it shares the root install; a test project elsewhere needs its own `node_modules`                                                                                                                                                                                                                                                                                                                    |
 | `TEST_APP_PACKAGES_DIR`                                   | the install of `SAP_TESTS_DIR` | Where the app finds Playwright, the recorders and the packages of the Mock PLC and the IDoc receiver, and the recorders load them from. Set by the app's own tests, which run stand-ins; not needed otherwise                                                                                                                                                                                                                                      |
 | `TEST_APP_DATA_DIR`                                       | `./.data`                      | The database (`app.sqlite`: run history and sign-in) and each run's files                                                                                                                                                                                                                                                                                                                                                                          |
+| `TEST_APP_MAX_RUNS`                                       | `1`                            | How many runs go at once, from 1 to 8. A run that cannot start waits in the queue on the Results page, also while the healer, the planner or the generator works. Two runs never share a system: each signs in to its systems and their test users, and a second run there would replace that sign-in                                                                                                                                              |
 | `TEST_APP_KEEP_RUNS`                                      | unset (keep all)               | Keep only the newest N runs; older ones are deleted after each run. Off by default because the run history is the evidence for the pilot criterion                                                                                                                                                                                                                                                                                                 |
 | `TEST_APP_KEEP_REPORT_DAYS`                               | `14`                           | Days a run keeps its Playwright report, screenshots, videos and traces. Also the days a failure stays in full after the test passed again                                                                                                                                                                                                                                                                                                          |
 | `TEST_APP_KEEP_STEPS_DAYS`                                | `30`                           | Days a run keeps the steps of its tests and its log                                                                                                                                                                                                                                                                                                                                                                                                |

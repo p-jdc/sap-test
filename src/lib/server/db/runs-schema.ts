@@ -56,3 +56,26 @@ export const runTest = sqliteTable(
 	},
 	(t) => [primaryKey({ columns: [t.runId, t.position] })]
 );
+
+/**
+ * Runs that wait for their turn (lib/server/run-queue.ts): a person's start that could not run
+ * yet, as no place was free, a run on the same system was going, or the healer or the planner
+ * worked. When its turn comes it starts and leaves the queue; it then has its row in `run`.
+ */
+export const runQueue = sqliteTable(
+	'run_queue',
+	{
+		id: text('id').primaryKey(),
+		queuedAt: integer('queued_at', { mode: 'timestamp_ms' }).notNull(),
+		/** As startTestRun was given them: relative to tests/, none for every test. */
+		files: text('files', { mode: 'json' }).$type<string[]>().notNull(),
+		grep: text('grep'),
+		headed: integer('headed', { mode: 'boolean' }).notNull(),
+		/** Who started it, with sign-in on: their name to show, and their id to check at its turn. */
+		by: text('by'),
+		userId: text('user_id'),
+		/** Why it did not start when its turn came, in English; it then waits no more. */
+		error: text('error')
+	},
+	(t) => [index('run_queue_queued_at').on(t.queuedAt)]
+);

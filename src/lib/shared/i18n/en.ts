@@ -142,8 +142,13 @@ export const en = {
 		runEverything: 'Run everything',
 		runEverythingHint: 'Also runs the demo and the tests of the plugin, the mocks and the recorder',
 		demo: 'Try the demo',
-		running: 'Tests are running right now.',
+		running: (n: number) =>
+			n === 1 ? 'Tests are running right now.' : `${n} runs are going right now.`,
 		watch: 'Watch the progress',
+		watchRun: (n: number) => `Watch run ${n}`,
+		waiting: (n: number) =>
+			n === 1 ? 'One run waits in the queue.' : `${n} runs wait in the queue.`,
+		openQueue: 'See the queue',
 		systemsError:
 			'The list of systems the tests sign in to cannot be read, so no test can run until it is fixed.',
 		startTitle: 'Getting started',
@@ -251,7 +256,29 @@ export const en = {
 		tests: 'Tests',
 		whatRan: 'What ran',
 		showing: (shown: number, total: number) => `Showing ${shown} of ${total} results`,
-		older: 'Show older results'
+		older: 'Show older results',
+		queue: {
+			title: 'Waiting to run',
+			place: 'Place',
+			queued: 'Queued',
+			by: 'Started by',
+			waitsFor: 'Waits for',
+			cancel: 'Take out of the queue',
+			clear: 'Remove',
+			notStarted: 'Did not start',
+			next: 'Starts in a moment',
+			turn: 'Runs that waited longer on the same system',
+			full: (runs: number) =>
+				runs === 1 ? 'The run that is going' : `A free place: ${runs} runs are going`,
+			system: 'A run on the same system: {system}, {run}',
+			theRun: 'the run going',
+			healer: (title: string) => `The healer, which is working on "${title}"`,
+			assistant: 'The planner or the generator, which is working'
+		},
+		queuedNow: (place: number) =>
+			place === 1
+				? 'The run waits in the queue and starts as soon as it can.'
+				: `The run waits in the queue, at place ${place}.`
 	},
 
 	run: {
@@ -1538,13 +1565,29 @@ export const en = {
 	 */
 	server: {
 		run: {
-			stillRunning: (id: string) => `Run ${id} is still running.`,
+			noPlace: (runs: number) =>
+				runs === 1
+					? 'A run is going, and only one runs at a time.'
+					: `${runs} runs are going, as many as run at once (TEST_APP_MAX_RUNS).`,
+			sameSystem: (system: string, run: string) =>
+				`Run ${run} is going on ${system}; a second run there would replace its sign-in.`,
 			playwrightMissing: (dir: string) =>
 				`Playwright is not installed in ${dir}. Run "bun run setup" in the repo root.`,
 			notImported: 'This process is not imported.',
 			noTestLinked: (about: LinkAbout) => `No test is linked to ${linkedTo(about)}.`,
 			tooManyLinked: (max: number, about: LinkAbout) =>
 				`More than ${max} tests in files that are only partly linked to ${linkedTo(about)}: run a step of it, or the files on the Tests page.`
+		},
+		runQueue: {
+			full: (max: number) =>
+				`${max} runs wait in the queue already. Start this one when fewer wait.`,
+			othersWait:
+				'Runs on the same system wait in the queue. Start this one when they have run, or take them out of the queue on the Results page.',
+			gone: 'This run is no longer in the queue.',
+			notYours: 'Only the person who started this run, or an admin, can take it out of the queue.',
+			queuedUnsigned:
+				'This run was queued while sign-in was off, and now sign-in is on. Start it again.',
+			queuedGone: 'The person who started this run can no longer sign in, so it did not start.'
 		},
 		review: {
 			generatorWaits: (title: string, files: string) =>
@@ -1959,6 +2002,13 @@ export const en = {
 			runStarted: (e: { about?: string; tests?: number; files?: string }) =>
 				`Started a run: ${e.about === undefined ? (e.files ?? 'all tests') : `${e.about}: ${e.tests ?? 0} tests`}`,
 			runStopped: (e: { id: string }) => `Stopped a run: ${e.id}`,
+			runQueued: (e: { about?: string; tests?: number; files?: string }) =>
+				`Put a run in the queue, to start when its turn comes: ${e.about === undefined ? (e.files ?? 'all tests') : `${e.about}: ${e.tests ?? 0} tests`}`,
+			runQueueStarted: (e: { id: string }) =>
+				`The turn of a run in the queue came, and it started: ${e.id}`,
+			runQueueRefused: (e: { id: string }) =>
+				`The turn of a run in the queue came, but it did not start; the Results page says why: ${e.id}`,
+			runUnqueued: (e: { id: string }) => `Took a run out of the queue: ${e.id}`,
 			octaneImported: (e: { ids: string }) => `Imported tests from Octane: ${e.ids}`,
 			octanePlansReplaced: (e: { files: string }) =>
 				`Replaced plans by an Octane import: ${e.files}`,

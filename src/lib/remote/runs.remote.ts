@@ -1,14 +1,13 @@
 import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
-import { recordActivity } from '#lib/server/auth/access.js';
+import { currentUser, recordActivity } from '#lib/server/auth/access.js';
 import { authMode } from '#lib/server/auth/policy.js';
-import { runGate } from '#lib/server/healer.js';
+import { cancelQueued, queuedRuns, requestRun } from '#lib/server/run-queue.js';
 import {
-	activeRunId,
+	activeRunIds,
 	getLiveState,
 	showsBrowser,
-	startRun,
 	stopRun,
 	testSteps,
 	watchRun
@@ -30,8 +29,15 @@ import { RUN_NAME_MAX, RUN_NOTE_MAX } from '#lib/shared/types.js';
 
 const runId = z.string().regex(/^[0-9]{8}-[0-9]{6}-[a-z0-9]{4}$/);
 
-/** The newest runs (one page), the number of all runs and the run in progress. */
-export const getRuns = query(() => ({ ...runsPage(), active: activeRunId() }));
+/**
+ * The newest runs (one page), the number of all runs, the runs in progress and the runs that wait
+ * in the queue.
+ */
+export const getRuns = query(() => ({
+	...runsPage(),
+	active: activeRunIds(),
+	queue: queuedRuns()
+}));
 
 /** The page of runs after the run `before`, for "show older results". */
 export const getOlderRuns = query(runId, (before) => runsPage(before).runs);
@@ -120,22 +126,26 @@ export const startTestRun = command(
 	async ({ process, ...asked }) => {
 		const chosen = process && testsOfLinks(process.model, process.step);
 		const input = chosen ? { ...asked, files: chosen.files } : asked;
-		// The healer runs the test it repairs itself; a run beside it would share the browser's
-		// session and the test results folder; so does the planner with its seed test. And code an
-		// AI assistant wrote runs only after a person has read it.
+		// A run that cannot start now waits in the queue (run-queue.ts): while no place is free, a
+		// run on the same system is going, or the healer or the planner works, as they share the
+		// browser's session. Code an AI assistant wrote runs only after a person has read it.
 		const headed = showsBrowser(input.headed, authMode() !== 'off');
-		const result = await startRun({ ...input, headed }, () => runGate());
+		const user = currentUser();
+		const result = await requestRun(
+			{ ...input, headed },
+			user ? { by: user.name, userId: user.id } : {}
+		);
 		if (!result.ok) error(409, result.error);
-		await recordActivity({
-			key: 'runStarted',
-			...(chosen
-				? { about: chosen.about, tests: chosen.files.length }
-				: input.files?.length
-					? { files: input.files.join(', ').slice(0, 300) }
-					: {})
-		});
+		const what = chosen
+			? { about: chosen.about, tests: chosen.files.length }
+			: input.files?.length
+				? { files: input.files.join(', ').slice(0, 300) }
+				: {};
+		await recordActivity(
+			'id' in result ? { key: 'runStarted', ...what } : { key: 'runQueued', ...what }
+		);
 		await getRuns().refresh();
-		return { id: result.id };
+		return 'id' in result ? { id: result.id } : { queued: result.queued, place: result.place };
 	}
 );
 
@@ -143,4 +153,12 @@ export const stopTestRun = command(runId, async (id) => {
 	const stopped = stopRun(id);
 	if (stopped) await recordActivity({ key: 'runStopped', id });
 	return { stopped };
+});
+
+/** Takes a run out of the queue before it starts, or clears one that did not start. */
+export const cancelQueuedRun = command(z.string().regex(/^[0-9a-f]{12}$/), async (id) => {
+	const result = cancelQueued(id);
+	if (!result.ok) error(409, result.error);
+	await recordActivity({ key: 'runUnqueued', id });
+	await getRuns().refresh();
 });

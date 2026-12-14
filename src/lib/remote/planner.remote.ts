@@ -31,7 +31,7 @@ import {
 	startPlanning,
 	stopPlanning
 } from '#lib/server/planner.js';
-import { startRun } from '#lib/server/runner.js';
+import { startNow } from '#lib/server/run-queue.js';
 import { getHealer } from './healer.remote.js';
 import { getOpenReviews } from './review.remote.js';
 import { getRuns } from './runs.remote.js';
@@ -221,7 +221,7 @@ export const runGeneratedTests = command(reviewInput, async ({ id, read }) => {
 	requireAdmin();
 	const tests = generatedToRun(id, read);
 	if (!tests.ok) error(409, tests.error);
-	const result = await startRun({ files: tests.files }, () =>
+	const result = await startNow({ files: tests.files }, () =>
 		runGate({ runId: id, testId: GENERATED })
 	);
 	// Only a run that starts settles the review: a refused one leaves the tests unread.

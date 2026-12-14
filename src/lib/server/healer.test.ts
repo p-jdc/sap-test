@@ -626,7 +626,7 @@ describe('startHealing on a failed test', () => {
 		}));
 		vi.doMock('./runner.js', async (original) => ({
 			...(await original<typeof import('./runner.js')>()),
-			activeRunId: () => runGoing
+			runsGoing: () => runGoing !== null
 		}));
 		vi.doMock('@anthropic-ai/claude-agent-sdk', async (original) => ({
 			...(await original<typeof import('@anthropic-ai/claude-agent-sdk')>()),

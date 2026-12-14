@@ -10,7 +10,6 @@
 	import ProcessNode from '#lib/components/process/ProcessNode.svelte';
 	import { flowHref, processesHref, recorderHref, signavioHref } from '#lib/client/links.js';
 	import { errorMessage, runAndOpen } from '#lib/client/run-actions.js';
-	import { getRuns } from '#lib/remote/runs.remote.js';
 	import { lang, t, view } from '#lib/client/view.svelte.js';
 	import {
 		getImportedProcess,
@@ -130,8 +129,6 @@
 
 	// Running the tests linked to the process on show, or to the step selected in it. The server
 	// reads the links again when the run starts.
-	const runs = getRuns();
-	const running = $derived(!!runs.current?.active);
 	const processTests = $derived(testsOfProcess(covered).length);
 	let runError = $state<string | null>(null);
 	async function run(model: string, step?: string) {
@@ -262,7 +259,7 @@
 			<ui5-button
 				design="Emphasized"
 				icon="play"
-				disabled={running || processTests === 0 || undefined}
+				disabled={processTests === 0 || undefined}
 				tooltip={processTests === 0 ? t().processes.runNone : t().processes.runAll}
 				onclick={() => run(current.model.id)}
 			>
@@ -381,11 +378,7 @@
 										{@render testLine(test)}
 									{/each}
 								</ul>
-								<ui5-button
-									icon="play"
-									disabled={running || undefined}
-									onclick={() => run(current.model.id, selected.id)}
-								>
+								<ui5-button icon="play" onclick={() => run(current.model.id, selected.id)}>
 									{t().processes.runStep(selectedTests.length)}
 								</ui5-button>
 							{:else}
