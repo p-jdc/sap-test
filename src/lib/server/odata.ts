@@ -28,6 +28,7 @@ import { PACKAGES_DIR, TESTS_ROOT } from './paths.js';
 import { requestLang } from './request-lang.js';
 import { texts } from '#lib/shared/i18n/catalogue.js';
 import type { Lang } from '#lib/shared/i18n/lang.js';
+import { atProcessExit, processState } from './process-state.js';
 
 const MOCK_DIR = resolve(TESTS_ROOT, 'odata', 'mock');
 /** Loaded with `require` in mock.mts, so the import scan doesn't see it. */
@@ -55,29 +56,35 @@ type Running = {
 	forTests: boolean;
 };
 
-let running: Running | null = null;
-let starting = false;
-let lastError: string | undefined;
-/**
- * Why no run may start, set when the API tests were set to call the mock and then lost it: the mock stopped
- * (unexpectedly or because someone stopped it), or someone switched "use for tests" off. Without the mock,
- * `odataTestEnv` is empty and those tests would call the SAP system in the settings, which the person who chose the
- * mock did not want. No run starts until the mock is started again, which puts the tests back on it, or an admin
- * confirms that the tests may call the system (`allowTestsOnSystem`). A new start alone must never lift the block
- * and leave the tests on the system: starting and stopping the mock is open to everyone, the confirmation is not.
- */
-// Kept as what happened, and worded when someone asks, in their language. While the mock still runs
-// (`switchedOff`), "start it again" would name a button the page does not show.
-let testsBlocked: 'lost' | 'stopped' | 'switchedOff' | undefined;
+/** What this module started, kept for the process (process-state.ts). */
+const held = processState(
+	'odata',
+	(): {
+		running: Running | null;
+		starting: boolean;
+		lastError: string | undefined;
+		/**
+		 * Why no run may start, set when the API tests were set to call the mock and then lost it: the mock stopped
+		 * (unexpectedly or because someone stopped it), or someone switched "use for tests" off. Without the mock,
+		 * `odataTestEnv` is empty and those tests would call the SAP system in the settings, which the person who chose the
+		 * mock did not want. No run starts until the mock is started again, which puts the tests back on it, or an admin
+		 * confirms that the tests may call the system (`allowTestsOnSystem`). A new start alone must never lift the block
+		 * and leave the tests on the system: starting and stopping the mock is open to everyone, the confirmation is not.
+		 */
+		// Kept as what happened, and worded when someone asks, in their language. While the mock still runs
+		// (`switchedOff`), "start it again" would name a button the page does not show.
+		testsBlocked: 'lost' | 'stopped' | 'switchedOff' | undefined;
+	} => ({ running: null, starting: false, lastError: undefined, testsBlocked: undefined })
+);
 
 // The mock belongs to the app that started it: it must not keep its ports open after the app is gone.
-process.once('exit', () => {
-	running?.proc.kill('SIGTERM');
+atProcessExit('odata', () => {
+	held.running?.proc.kill('SIGTERM');
 });
 
 export function odataStatus(): OdataStatus {
-	if (!running) return { running: false, error: lastError };
-	return { running: true, startedAt: running.startedAt };
+	if (!held.running) return { running: false, error: held.lastError };
+	return { running: true, startedAt: held.running.startedAt };
 }
 
 /**
@@ -86,9 +93,9 @@ export function odataStatus(): OdataStatus {
  * password; these are only there because the fixture needs some.
  */
 export function odataTestEnv(): Record<string, string> {
-	if (!running?.forTests) return {};
+	if (!held.running?.forTests) return {};
 	return {
-		SAP_API_URL: running.odataUrl,
+		SAP_API_URL: held.running.odataUrl,
 		SAP_API_USERNAME: 'mock',
 		SAP_API_PASSWORD: 'mock',
 		SAP_CLIENT: ''
@@ -101,19 +108,21 @@ export function odataTestProblem(): string | undefined {
 }
 
 function blockedText(lang: Lang): string | undefined {
-	if (testsBlocked === undefined) return undefined;
+	if (held.testsBlocked === undefined) return undefined;
 	const say = texts(lang).server.odata;
-	return testsBlocked === 'switchedOff' ? say.switchedOff : say.blocked(say[testsBlocked]);
+	return held.testsBlocked === 'switchedOff'
+		? say.switchedOff
+		: say.blocked(say[held.testsBlocked]);
 }
 
 /** An admin's confirmation that the API tests may call the SAP system in the settings: runs start again. */
 export function allowTestsOnSystem(): void {
-	testsBlocked = undefined;
+	held.testsBlocked = undefined;
 }
 
 /** The mock's process id while it runs, for tests that stop it the hard way. */
 export function odataMockPid(): number | undefined {
-	return running?.proc.pid;
+	return held.running?.proc.pid;
 }
 
 /**
@@ -123,10 +132,10 @@ export function odataMockPid(): number | undefined {
 export function useOdataMockForTests(use: boolean): void {
 	// A mock that was told to stop is as good as gone: switching it on now would lift the block of that stop, and
 	// the mock would then go away without one.
-	if (!running || running.stopping) throw new Error('The OData mock is not running.');
-	if (use) testsBlocked = undefined;
-	else if (running.forTests) testsBlocked = 'switchedOff';
-	running.forTests = use;
+	if (!held.running || held.running.stopping) throw new Error('The OData mock is not running.');
+	if (use) held.testsBlocked = undefined;
+	else if (held.running.forTests) held.testsBlocked = 'switchedOff';
+	held.running.forTests = use;
 }
 
 /** Bun runs the mock's TypeScript directly; the app itself runs on Bun, so it is always there. */
@@ -141,17 +150,17 @@ function bunBinary(): string {
 export async function startOdataMock(): Promise<void> {
 	// Starting takes a moment, and `running` is only set once the mock answers. Without this, two requests in
 	// that moment would each start one, and the first could never be stopped.
-	if (starting) throw new Error('The OData mock is already starting.');
-	starting = true;
+	if (held.starting) throw new Error('The OData mock is already starting.');
+	held.starting = true;
 	try {
 		await launch();
 	} finally {
-		starting = false;
+		held.starting = false;
 	}
 }
 
 async function launch(): Promise<void> {
-	if (running) throw new Error('The OData mock is already running.');
+	if (held.running) throw new Error('The OData mock is already running.');
 	const missing = missingPackages(PACKAGES_DIR, [
 		...importedPackages(MOCK_DIR),
 		MOCK_SERVER_PACKAGE
@@ -160,7 +169,7 @@ async function launch(): Promise<void> {
 		throw new Error(
 			`The OData mock needs ${missing.join(', ')} in ${PACKAGES_DIR}, which ${missing.length === 1 ? 'is' : 'are'} not installed. ${SETUP_HINT}`
 		);
-	lastError = undefined;
+	held.lastError = undefined;
 	const token = randomBytes(24).toString('hex');
 	// --no-env-file: Bun would otherwise read sap-tests/.env itself; the mock needs nothing from it.
 	const proc = spawn(bunBinary(), ['--no-env-file', resolve(MOCK_DIR, 'server.mts')], {
@@ -212,7 +221,7 @@ async function launch(): Promise<void> {
 			);
 		});
 	}).catch((error: unknown) => {
-		lastError = error instanceof Error ? error.message : String(error);
+		held.lastError = error instanceof Error ? error.message : String(error);
 		throw error;
 	});
 	const current: Running = {
@@ -222,39 +231,39 @@ async function launch(): Promise<void> {
 		startedAt: new Date().toISOString(),
 		stopping: false,
 		// After a block the tests go back to the mock; only so is lifting the block safe.
-		forTests: testsBlocked !== undefined
+		forTests: held.testsBlocked !== undefined
 	};
-	running = current;
-	testsBlocked = undefined;
+	held.running = current;
+	held.testsBlocked = undefined;
 	proc.once('exit', (code) => {
-		if (running !== current) return;
-		running = null;
+		if (held.running !== current) return;
+		held.running = null;
 		if (current.stopping) return;
-		lastError = `The OData mock stopped unexpectedly (exit code ${code}).`;
+		held.lastError = `The OData mock stopped unexpectedly (exit code ${code}).`;
 		if (current.forTests) {
-			testsBlocked = 'lost';
+			held.testsBlocked = 'lost';
 			// The Mock OData page is a technical tool and speaks English (#169).
 			const { odata } = texts('en').server;
-			lastError += ` ${odata.blocked(odata.lost)}`;
+			held.lastError += ` ${odata.blocked(odata.lost)}`;
 		}
 	});
 }
 
 export function stopOdataMock(): boolean {
-	if (!running) return false;
-	running.stopping = true;
+	if (!held.running) return false;
+	held.running.stopping = true;
 	// A deliberate stop sends the next API tests to the SAP system just as an unexpected one would.
-	if (running.forTests) testsBlocked = 'stopped';
-	running.proc.kill('SIGTERM');
+	if (held.running.forTests) held.testsBlocked = 'stopped';
+	held.running.proc.kill('SIGTERM');
 	return true;
 }
 
 async function call<T>(path: string, schema: z.ZodType<T>, init?: RequestInit): Promise<T> {
-	if (!running) throw new Error('The OData mock is not running.');
+	if (!held.running) throw new Error('The OData mock is not running.');
 	const headers = new Headers(init?.headers);
 	headers.set('content-type', 'application/json');
-	headers.set('authorization', `Bearer ${running.token}`);
-	const response = await fetch(running.controlUrl + path, { ...init, headers });
+	headers.set('authorization', `Bearer ${held.running.token}`);
+	const response = await fetch(held.running.controlUrl + path, { ...init, headers });
 	const body: unknown = await response.json().catch(() => null);
 	if (!response.ok) {
 		const message = z.object({ error: z.string() }).safeParse(body);
@@ -353,7 +362,7 @@ export async function* watchOdata(): AsyncGenerator<OdataSnapshot, void, void> {
 					services,
 					requests,
 					answers,
-					forTests: running?.forTests ?? false,
+					forTests: held.running?.forTests ?? false,
 					// The Mock OData page is a technical tool and speaks English.
 					testsBlocked: blockedText('en')
 				};
@@ -365,7 +374,7 @@ export async function* watchOdata(): AsyncGenerator<OdataSnapshot, void, void> {
 					services,
 					requests,
 					// What runs started now get, also while the control API does not answer.
-					forTests: running?.forTests ?? false
+					forTests: held.running?.forTests ?? false
 				};
 			}
 		} else {
