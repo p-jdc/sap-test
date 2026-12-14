@@ -656,9 +656,9 @@ once per worker. A value in the file always comes first, so a person can still f
 uses. A lookup only reads; it searches for what the entry's description asks for and picks the
 same data on every run while the system's data stays the same (the first match by number). When
 nothing matches, or `SAP_API_*` is not set, the test is skipped with both reasons; when the lookup
-itself fails (no answer, a refused request), the test fails. A test whose system names a values
-file of its own (`testData` in `systems.json`) never looks up: `SAP_API_URL` may name another
-system, and its data would be typed into the wrong one. The report notes which data was looked up
+itself fails (no answer, a refused request), the test fails. A test whose system has values of
+its own (`testData` in `systems.json`, its own or, for a system with targets, its target's) never
+looks up: `SAP_API_URL` may name another system, and its data would be typed into the wrong one. The report notes which data was looked up
 (`test-data`); the values show in the test's steps. The workflow's check counts a key that a run
 would look up as there, also without a values file, since only a run can tell whether SAP has the
 data; without `SAP_API_*` (or the OData mock standing in), or for a system with its own file, the
