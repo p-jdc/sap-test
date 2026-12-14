@@ -109,6 +109,9 @@ function failedOf(row: Row, base: RunState | null): WorkflowFailed[] {
 			const again = failedIn(state)[0];
 			if (again) test.at = { run: repair.run, testId: again.testId };
 		}
+		// A workflow that was through stays so: a repair whose run the app no longer keeps would
+		// otherwise show its test as failing again, with nothing a person could do about it.
+		if (row.settledAt !== null) test.settled = true;
 		return test;
 	});
 }
@@ -754,7 +757,12 @@ async function advance(): Promise<void> {
 		if (result.ok || sessionsWait() || !stillQueued(next.id, queued)) return;
 		change(next.id, { queued: null, queueError: result.error });
 		// Nobody is asking now: that it did not start is noted for the person who asked for it.
-		await recordFor(person(queued), { key: 'workflowQueueRefused', id: next.id });
+		// The timer waits for nobody: a note that cannot be written must not end the queue's turn.
+		await recordFor(person(queued), { key: 'workflowQueueRefused', id: next.id }).catch(
+			(error: unknown) => {
+				console.error(`Could not note the refused start of ${next.id}:`, error);
+			}
+		);
 	} finally {
 		advancing = false;
 	}

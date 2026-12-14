@@ -217,33 +217,40 @@ test.describe('the testData fixture', () => {
 
 // The systems are read once per worker and the fixture finds its system among them, so the row of
 // "sap" gets its own file in the tests below and loses it again for the tests that follow.
-const sap = () => signInSystems().find((s) => s.id === 'sap')!;
+const sap = () => signInSystems().find((s) => s.id === 'sap');
 
 test.describe('the testData fixture of a test that starts signed in to a system', () => {
 	const noStock = { material: 'M1', plant: '1010' };
 	let dir: string;
 	const before = process.env.SAP_TEST_DATA;
-	const own = sap().testData;
+	let own: string | undefined;
 	test.use({ system: 'sap' });
+	// A checkout may have replaced the example systems: without "sap" there is nothing to try.
+	test.skip(() => !sap(), 'systems.json has no system "sap"');
 	test.beforeAll(() => {
+		const row = sap();
+		if (!row) return;
+		own = row.testData;
 		dir = mkdtempSync(join(tmpdir(), 'sap-test-data-'));
 		const shared = join(dir, 'shared.json');
 		const system = join(dir, 'system.json');
 		writeFileSync(shared, JSON.stringify({ 'customer-blocked': blocked }));
 		writeFileSync(system, JSON.stringify({ 'material-no-stock': noStock }));
 		process.env.SAP_TEST_DATA = shared;
-		sap().testData = system;
+		row.testData = system;
 	});
 	test.afterAll(() => {
-		if (own === undefined) delete sap().testData;
-		else sap().testData = own;
+		const row = sap();
+		if (!row) return;
+		if (own === undefined) delete row.testData;
+		else row.testData = own;
 		if (before === undefined) delete process.env.SAP_TEST_DATA;
 		else process.env.SAP_TEST_DATA = before;
 		rmSync(dir, { recursive: true, force: true });
 	});
 	// oxlint-disable-next-line no-empty-pattern -- Playwright requires the destructuring form
 	test.afterEach(({}, testInfo) => {
-		if (testInfo.title.startsWith('skips')) expect(testInfo.status).toBe('skipped');
+		if (testInfo.title.startsWith('skips') && sap()) expect(testInfo.status).toBe('skipped');
 	});
 
 	test("returns the entry from the system's own file", ({ testData }) => {

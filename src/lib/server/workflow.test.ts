@@ -743,6 +743,8 @@ describe('the tests of an approved plan', () => {
 		planner.runs.delete('run-2');
 		expect(now(id).step).toBe('done');
 		expect(now(id).closed).toBeUndefined();
+		// The page says "repaired", not that a test failed and can be repaired.
+		expect(now(id).tests?.failed).toMatchObject([{ testId: 'a', settled: true }]);
 	});
 
 	test('end the workflow when they are read and kept without a run', async () => {
