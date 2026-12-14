@@ -113,6 +113,8 @@ const VAR_HINT = {
 const CLIENT = /^\d{3}$/;
 /** A values file of the test data catalog: a name, or an absolute path to a .json file. */
 const TEST_DATA = /^(?:[a-z0-9][a-z0-9-]*|(?:\/|[A-Za-z]:[\\/]).*\.json)$/;
+/** The file with made-up values (test-data/example.json), by name or at the end of a path. */
+const EXAMPLE_DATA = /(?:^|[\\/])example(?:\.json)?$/i;
 const FOLDER = /^[\w-]+(\/[\w-]+)*$/;
 
 type Fail = (message: string) => never;
@@ -377,13 +379,14 @@ export function parseSystems(text: string, file: string): SignInSystem[] {
 		// leave their sessions in sap-tests/.auth after every run.
 		if (systemUsers.length > 0 && signIn.method !== 'sapLogin')
 			fail(`${where}.users: test users need signIn method "sapLogin"`);
-		// "example" holds made-up values (test-data/example.json): never those of a system.
+		// "example" holds made-up values (test-data/example.json): never those of a system. A path
+		// is judged by its file name, because this file cannot know where the repository is.
 		if (
 			s.testData !== undefined &&
-			!(isText(s.testData) && TEST_DATA.test(s.testData) && s.testData !== 'example')
+			!(isText(s.testData) && TEST_DATA.test(s.testData) && !EXAMPLE_DATA.test(s.testData))
 		)
 			fail(
-				`${where}.testData must be the name of the system's values file (lower case letters, digits and dashes, like "qas-100" for test-data/qas-100.json; not "example") or an absolute path to a .json file`
+				`${where}.testData must be the name of the system's values file (lower case letters, digits and dashes, like "qas-100" for test-data/qas-100.json; not "example") or an absolute path to a .json file that is not called example.json`
 			);
 		const tests = folders(s.tests, `${where}.tests`, fail);
 		if (tests.length === 0) fail(`${where}.tests needs at least one folder`);

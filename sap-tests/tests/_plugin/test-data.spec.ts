@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, expect } from '../../sap-plugin';
 import { catalog } from '../../test-data/catalog';
+import { signInSystems } from '../../sap-plugin/systems';
 import {
 	currentTestData,
 	lookup,
@@ -210,6 +211,47 @@ test.describe('the testData fixture', () => {
 
 	test('skips the test when the file lacks the entry', ({ testData }) => {
 		testData('material-no-stock');
+		throw new Error('testData should have skipped the test');
+	});
+});
+
+// The systems are read once per worker and the fixture finds its system among them, so the row of
+// "sap" gets its own file in the tests below and loses it again for the tests that follow.
+const sap = () => signInSystems().find((s) => s.id === 'sap')!;
+
+test.describe('the testData fixture of a test that starts signed in to a system', () => {
+	const noStock = { material: 'M1', plant: '1010' };
+	let dir: string;
+	const before = process.env.SAP_TEST_DATA;
+	const own = sap().testData;
+	test.use({ system: 'sap' });
+	test.beforeAll(() => {
+		dir = mkdtempSync(join(tmpdir(), 'sap-test-data-'));
+		const shared = join(dir, 'shared.json');
+		const system = join(dir, 'system.json');
+		writeFileSync(shared, JSON.stringify({ 'customer-blocked': blocked }));
+		writeFileSync(system, JSON.stringify({ 'material-no-stock': noStock }));
+		process.env.SAP_TEST_DATA = shared;
+		sap().testData = system;
+	});
+	test.afterAll(() => {
+		if (own === undefined) delete sap().testData;
+		else sap().testData = own;
+		if (before === undefined) delete process.env.SAP_TEST_DATA;
+		else process.env.SAP_TEST_DATA = before;
+		rmSync(dir, { recursive: true, force: true });
+	});
+	// oxlint-disable-next-line no-empty-pattern -- Playwright requires the destructuring form
+	test.afterEach(({}, testInfo) => {
+		if (testInfo.title.startsWith('skips')) expect(testInfo.status).toBe('skipped');
+	});
+
+	test("returns the entry from the system's own file", ({ testData }) => {
+		expect(testData('material-no-stock')).toEqual(noStock);
+	});
+
+	test('skips an entry only the file of SAP_TEST_DATA has', ({ testData }) => {
+		testData('customer-blocked');
 		throw new Error('testData should have skipped the test');
 	});
 });

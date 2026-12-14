@@ -2034,6 +2034,8 @@ export const de: Translation<Catalogue> = {
 				`Einen Workflow mit Tests abgeschlossen, die noch fehlschlagen: ${e.plan}`,
 			workflowQueueStarted: (e) =>
 				`Ein Workflow in der Warteschlange war an der Reihe, und seine KI-Sitzung ist gestartet: ${e.id}`,
+			workflowQueueRefused: (e) =>
+				`Ein Workflow in der Warteschlange war an der Reihe, aber seine KI-Sitzung ist nicht gestartet; die Seite des Workflows nennt den Grund: ${e.id}`,
 			workflowUnqueued: (e) => `Einen Workflow aus der Warteschlange genommen: ${e.id}`,
 			workflowWrites: (e) =>
 				`Den Generator mit dem freigegebenen Plan eines Workflows gestartet: ${e.plan}`,

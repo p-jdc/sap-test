@@ -1994,6 +1994,8 @@ export const en = {
 				`Finished a workflow with tests that still fail: ${e.plan}`,
 			workflowQueueStarted: (e: { id: string }) =>
 				`The turn of a workflow in the queue came, and its AI session started: ${e.id}`,
+			workflowQueueRefused: (e: { id: string }) =>
+				`The turn of a workflow in the queue came, but its AI session did not start; the workflow's page says why: ${e.id}`,
 			workflowUnqueued: (e: { id: string }) => `Took a workflow out of the queue: ${e.id}`,
 			workflowWrites: (e: { plan: string }) =>
 				`Started the generator on the approved plan of a workflow: ${e.plan}`,

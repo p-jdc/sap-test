@@ -44,6 +44,11 @@ export const appWorkflow = sqliteTable('app_workflow', {
 	/** When a person finished the workflow with tests that still fail. */
 	closedAt: integer('closed_at', { mode: 'timestamp_ms' }),
 	closedBy: text('closed_by'),
+	/**
+	 * When the run of the tests was seen to have ended with nothing left for a person: no test
+	 * that failed and is not repaired. Such a workflow is not looked at again for Home.
+	 */
+	settledAt: integer('settled_at', { mode: 'timestamp_ms' }),
 	/** A start of the planner or the generator that waits until no AI session or run is going. */
 	queued: text('queued', { mode: 'json' }).$type<WorkflowQueued>(),
 	/** Why that start did not happen when its turn came; gone with the next start. */
