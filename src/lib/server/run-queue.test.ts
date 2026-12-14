@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { ReviewGate } from './healer-review.js';
+import { forgetProcessState } from './process-state.js';
 import type { RunWait, StartRunInput } from './runner.js';
 
 // The runner is a stand-in that keeps the runs going in a map and follows the runner's rules: up
@@ -555,9 +556,11 @@ describe('after a restart', () => {
 	test('the queue is kept in the database and goes on', async () => {
 		await queue.requestRun({ files: ['fiori/a.spec.ts'] }, {});
 		await queue.requestRun({ files: ['fiori/b.spec.ts'] }, {});
-		// The app starts again: no run is going, and the module is loaded anew.
+		// The app starts again: no run is going, nothing of the earlier process is kept, and the
+		// module is loaded anew.
 		fake.going.clear();
 		fake.ended.length = 0;
+		forgetProcessState();
 		vi.resetModules();
 		queue = await import('./run-queue.js');
 		expect(places()).toEqual([{ place: 1, files: ['fiori/b.spec.ts'], waits: { kind: 'next' } }]);
@@ -566,5 +569,14 @@ describe('after a restart', () => {
 			['fiori/a.spec.ts'],
 			['fiori/b.spec.ts']
 		]);
+	});
+});
+
+describe('when the dev server evaluates the module again', () => {
+	test('it listens for ended runs once, in place of the earlier evaluation', async () => {
+		expect(fake.ended).toHaveLength(1);
+		vi.resetModules();
+		queue = await import('./run-queue.js');
+		expect(fake.ended).toHaveLength(1);
 	});
 });

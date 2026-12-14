@@ -183,6 +183,22 @@ describe('runs cut off by an app restart', () => {
 		store.rememberFinished(id);
 		expect(store.readRunState(id)?.status).toBe('interrupted');
 	});
+
+	test('a live run stays running when the dev server evaluates the store again, not after a restart', async () => {
+		const store = await freshStore();
+		const id = writeRun({}, 'running');
+		store.markLive(id);
+		// What the dev server does when a file the module imports changes: the run goes on.
+		vi.resetModules();
+		const again = await import('./runs-store.js');
+		expect(again.readRunState(id)?.status).toBe('running');
+		// A new process (the app started again) knows no run of the one before.
+		const { forgetProcessState } = await import('./process-state.js');
+		forgetProcessState();
+		vi.resetModules();
+		const restarted = await import('./runs-store.js');
+		expect(restarted.readRunState(id)?.status).toBe('interrupted');
+	});
 });
 
 describe('readRunState', () => {
