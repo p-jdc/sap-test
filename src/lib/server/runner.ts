@@ -10,7 +10,7 @@ import { LIVE_REPORTER, PACKAGES_DIR, RUNS_DIR, TESTS_DIR, TESTS_ROOT, within } 
 import { type ReviewGate, unreadEnv, withoutUnread } from './healer-review.js';
 import { redactor } from './redact.js';
 import { requestLang } from './request-lang.js';
-import { systemsOfRun, systemsProblem, systemTitle } from './systems.js';
+import { landscapes, systemsOfRun, systemsProblem, systemTitle, targetProblem } from './systems.js';
 import {
 	ANSI,
 	applyEvent,
@@ -146,6 +146,11 @@ export type StartRunInput = {
 	grep?: string;
 	/** Run in a visible browser window on the machine that runs this app. */
 	headed?: boolean;
+	/**
+	 * The landscape to run on (systems.json, `targets`; sap-tests/sap-plugin/landscape.ts): every
+	 * system with a target of this id runs there. None: each system on its first target.
+	 */
+	target?: string;
 };
 
 /** The arguments of `playwright test` for one run. `files` are relative to tests/. */
@@ -160,6 +165,11 @@ function runArgs(input: StartRunInput, files: string[], results: string): string
 		results
 	];
 }
+
+/** The variable the test project reads the run's target from (sap-plugin/landscape.ts). */
+const TARGET_SETTING = 'SAP_TEST_TARGET';
+
+const targetTitle = (id: string) => landscapes().find((l) => l.id === id)?.title ?? id;
 
 /** The files of a start that lie in tests/; the others are not run. */
 const namedFiles = (files: readonly string[] = []) =>
@@ -198,6 +208,15 @@ export async function startRun(input: StartRunInput, gate: () => ReviewGate): Pr
 	// Of the files it was given, before the unread ones are left out: a file left out is still
 	// matched by Playwright's patterns of the others.
 	const systems = systemsOfRun(named);
+	const off = targetProblem(named, input.target);
+	if (off)
+		return {
+			ok: false,
+			error:
+				off.kind === 'unknown'
+					? say.targetUnknown(input.target ?? '')
+					: say.targetMissing(input.target ?? '', off.systems.join(', '))
+		};
 	const wait = runWait(systems);
 	if (wait) return { ok: false, error: waitText(wait), wait };
 	const unread = gate();
@@ -233,6 +252,8 @@ export async function startRun(input: StartRunInput, gate: () => ReviewGate): Pr
 			PLAYWRIGHT_HTML_OPEN: 'never',
 			FORCE_COLOR: '0',
 			[TOKEN_VARIABLE]: token,
+			// Set here, never inherited: empty runs each system on its first target.
+			[TARGET_SETTING]: input.target ?? '',
 			// Last: no setting may bring back a test file nobody has read.
 			...unreadEnv(unread)
 		}),
@@ -250,10 +271,14 @@ export async function startRun(input: StartRunInput, gate: () => ReviewGate): Pr
 			status: 'running',
 			files,
 			grep: input.grep,
+			...(input.target === undefined ? {} : { target: input.target }),
 			stats: { total: 0, passed: 0, failed: 0, skipped: 0 },
 			tests: [],
 			log: [
 				`$ playwright ${args.join(' ')}`,
+				...(input.target === undefined
+					? []
+					: [`On the landscape ${targetTitle(input.target)} (${TARGET_SETTING}=${input.target}).`]),
 				...(unread.skip.length > 0
 					? [
 							`Not run, as an AI assistant wrote them and nobody has read them yet: ${unread.skip.join(', ')}`

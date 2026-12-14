@@ -4,12 +4,20 @@ import { resolve } from 'node:path';
 // the file is valid. The module has no imports and is bundled into the app's server.
 import {
 	FIXED_SETTINGS,
+	landscapes as landscapesOf,
 	parseSystems,
 	systemOfFile,
+	systemOnTarget,
 	type SignInSystem
 } from '../../../sap-tests/sap-plugin/systems-schema.js';
 import { TESTS_ROOT } from './paths.js';
-import type { RecordTarget, SettingName, SignInSystemInfo } from '#lib/shared/types.js';
+import type {
+	LandscapeInfo,
+	RecordTarget,
+	SettingName,
+	SignInSystemInfo,
+	SystemTargetInfo
+} from '#lib/shared/types.js';
 
 /**
  * The systems the tests sign in to, from sap-tests/systems.json. The test project makes its
@@ -107,6 +115,18 @@ export function readSystems(file: string = SYSTEMS_FILE): {
 		};
 		if (description) system.description = description;
 		if (optional) system.optional = true;
+		const targets = (s.targets ?? []).map((t): SystemTargetInfo => {
+			const on = systemOnTarget(s, t.id) ?? s;
+			const target: SystemTargetInfo = {
+				id: t.id,
+				title: t.title,
+				env: on.env,
+				users: on.users ?? []
+			};
+			if (t.protected) target.protected = true;
+			return target;
+		});
+		if (targets.length > 0) system.targets = targets;
 		return system;
 	});
 	return error ? { systems: infos, error } : { systems: infos };
@@ -116,11 +136,16 @@ export function readSystems(file: string = SYSTEMS_FILE): {
  * The values file of the test data catalog a system names as its own (`testData`), as
  * SAP_TEST_DATA would name one; undefined for a system without one, or no system.
  */
-export const testDataOfSystem = (
+export function testDataOfSystem(
 	id: string | undefined,
 	file: string = SYSTEMS_FILE
-): string | undefined =>
-	id === undefined ? undefined : parsed(file).systems.find((s) => s.id === id)?.testData;
+): string | null | undefined {
+	const system = id === undefined ? undefined : parsed(file).systems.find((s) => s.id === id);
+	if (!system?.targets) return system?.testData;
+	// The AI assistants work on the first target (sap-plugin/landscape.ts): its file, and none
+	// from SAP_TEST_DATA, which could hold another target's values.
+	return system.targets[0]?.testData ?? null;
+}
 
 /**
  * For each spec file (relative to tests/), the system its tests start signed in to.
@@ -197,25 +222,81 @@ export function systemsProblem(file: string = SYSTEMS_FILE): string | undefined 
 	return readSystems(file).error;
 }
 
-/** The password settings of the systems and of their test users. */
-export const signInPasswords = (systems: readonly SignInSystemInfo[]): SettingName[] => [
-	...systems.map((s) => s.env.password),
-	...systems.flatMap((s) => s.users.map((u) => u.env.password))
-];
+/**
+ * The landscapes a run can choose (systems.json, `targets`): each target id with its title, whether
+ * it is protected and the systems that have it. None when no system has targets.
+ */
+export const landscapes = (file: string = SYSTEMS_FILE): LandscapeInfo[] =>
+	landscapesOf(parsed(file).systems);
+
+/**
+ * Why a run of these entries cannot go to the landscape `target`, or undefined: no system has it,
+ * or a system the run may sign in to has targets but not this one. Without a target each system
+ * runs on its first one.
+ */
+export function targetProblem(
+	entries: readonly string[],
+	target: string | undefined,
+	file: string = SYSTEMS_FILE
+): { kind: 'unknown' } | { kind: 'missing'; systems: string[] } | undefined {
+	if (target === undefined) return undefined;
+	const { systems } = parsed(file);
+	if (!landscapesOf(systems).some((l) => l.id === target)) return { kind: 'unknown' };
+	const touched = new Set(systemsOfRun(entries, file));
+	const missing = systems.filter(
+		(s) => touched.has(s.id) && s.targets && !s.targets.some((t) => t.id === target)
+	);
+	return missing.length > 0 ? { kind: 'missing', systems: missing.map((s) => s.title) } : undefined;
+}
+
+/**
+ * Why a person may not start a run on `target` now: on a protected landscape only an admin may,
+ * with sign-in on (`admin`), and only after confirming it. Undefined when they may.
+ */
+export function protectedRefusal(
+	target: string | undefined,
+	asker: { confirmed: boolean; admin: boolean },
+	file: string = SYSTEMS_FILE
+): { kind: 'admin' } | { kind: 'confirm'; title: string } | undefined {
+	const landscape = landscapesOf(parsed(file).systems).find((l) => l.id === target);
+	if (!landscape?.protected) return undefined;
+	if (!asker.admin) return { kind: 'admin' };
+	if (!asker.confirmed) return { kind: 'confirm', title: landscape.title };
+	return undefined;
+}
+
+/**
+ * The system on each of its targets: its own settings for a system without targets, else one entry
+ * per target with that target's settings (the first has the system's own).
+ */
+export const onEachTarget = (system: SignInSystemInfo): Pick<SignInSystemInfo, 'env' | 'users'>[] =>
+	system.targets ?? [system];
+
+/** The password settings of the systems and of their test users, on each target. */
+export function signInPasswords(systems: readonly SignInSystemInfo[]): SettingName[] {
+	const each = systems.flatMap((s) => onEachTarget(s));
+	return [
+		...each.map((s) => s.env.password),
+		...each.flatMap((s) => s.users.map((u) => u.env.password))
+	];
+}
 
 /** The user and password settings of a system's test users (systems.json, "users"). */
 export const userSettings = (system: Pick<SignInSystemInfo, 'users'>): SettingName[] =>
 	system.users.flatMap((u) => [u.env.user, u.env.password]);
 
+/** The settings of a system on all its targets: address, user, password and its test users'. */
+const systemSettingNames = (system: SignInSystemInfo): SettingName[] =>
+	onEachTarget(system).flatMap((s) =>
+		[s.env.url, s.env.user, s.env.password].concat(userSettings(s))
+	);
+
 /**
  * Every setting the app knows: each system's address, user and password and those of its test
- * users, then the fixed ones.
+ * users, on each of its targets, then the fixed ones.
  */
 export function settingNames(systems = signInSystems()): SettingName[] {
-	return [
-		...systems.flatMap((s) => [s.env.url, s.env.user, s.env.password, ...userSettings(s)]),
-		...FIXED_SETTINGS
-	];
+	return [...systems.flatMap((s) => systemSettingNames(s)), ...FIXED_SETTINGS];
 }
 
 /** The settings that hold passwords: stored exactly as typed and masked in everything a run records. */

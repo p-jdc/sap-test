@@ -7,18 +7,22 @@
 // person who never chose gets English; the browser's own language does not decide while only part
 // of the app speaks German (#169).
 //
+// The target a run goes to (systems.json, `targets`: DEV, QA, pre-production) is kept like the
+// language: with the person with sign-in on, else in the browser.
+//
 // "Show browser" opens a browser window for every test run started from this browser, so a person
 // can watch the test work. Without it tests run unseen. It is offered with sign-in off only, and
 // kept in the browser.
 import { setLanguage as setUi5Language } from '@ui5/webcomponents-base/dist/config/Language.js';
 import { refreshAll } from '$app/navigation';
-import { getMe, setMyLanguage, setMyTechnical } from '#lib/remote/people.remote.js';
+import { getMe, setMyLanguage, setMyTarget, setMyTechnical } from '#lib/remote/people.remote.js';
 import { texts, type Catalogue } from '#lib/shared/i18n/catalogue.js';
 import { isLang, LANGUAGE_COOKIE, type Lang } from '#lib/shared/i18n/lang.js';
 
 const TECHNICAL = 'sap-test-lab.technical';
 const SHOW_BROWSER = 'sap-test-lab.show-browser';
 const LANGUAGE = 'sap-test-lab.language';
+const TARGET = 'sap-test-lab.target';
 
 function read(key: string): string | null {
 	try {
@@ -42,7 +46,9 @@ const storedLanguage = read(LANGUAGE);
 export const view = $state({
 	technical: read(TECHNICAL) === '1',
 	showBrowser: read(SHOW_BROWSER) === '1',
-	language: isLang(storedLanguage) ? storedLanguage : 'en'
+	language: isLang(storedLanguage) ? storedLanguage : 'en',
+	/** The landscape runs go to, by its id; null for the first one the systems have. */
+	target: read(TARGET)
 });
 
 /** The texts of the language chosen now; a page that reads them follows a change at once. */
@@ -80,7 +86,7 @@ window.addEventListener('storage', (event) => {
 /** Whether the choice is also kept with the signed-in person. */
 let personal = false;
 /** Whether the person has used a switch since the app loaded. */
-const touched = { technical: false, language: false };
+const touched = { technical: false, language: false, target: false };
 
 /**
  * Takes over the signed-in person's choices, once when the app loads. Signed out, or with sign-in
@@ -105,6 +111,11 @@ export async function loadPersonView() {
 			applyLanguage(me.language);
 			if (changed) refetchServerTexts();
 		}
+		if (touched.target && view.target !== null) void setMyTarget(view.target).catch(() => null);
+		else if (!touched.target && me.target !== null) {
+			view.target = me.target;
+			store(TARGET, me.target);
+		}
 	} catch {
 		// Signed out (401): the sign-in page shows, and the app loads again after it.
 	}
@@ -125,6 +136,13 @@ export function setLanguage(language: Lang) {
 	applyLanguage(language);
 	refetchServerTexts();
 	if (personal) void setMyLanguage(language).catch(() => null);
+}
+
+export function setTarget(target: string) {
+	touched.target = true;
+	view.target = target;
+	store(TARGET, target);
+	if (personal) void setMyTarget(target).catch(() => null);
 }
 
 export function setShowBrowser(on: boolean) {

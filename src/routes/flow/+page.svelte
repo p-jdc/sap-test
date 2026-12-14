@@ -18,6 +18,7 @@
 		traceHref
 	} from '#lib/client/links.js';
 	import { errorMessage } from '#lib/client/run-actions.js';
+	import { runTarget } from '#lib/client/run-target.svelte.js';
 	import { lang, t, view } from '#lib/client/view.svelte.js';
 	import { describeFailure, failureOf } from '#lib/shared/failure-text.js';
 	import { matchFlow } from '#lib/shared/flow-match.js';
@@ -156,8 +157,11 @@
 	async function runThis() {
 		if (!test) return;
 		try {
+			const where = await runTarget();
+			if (!where) return;
 			const started = await startTestRun({
 				files: [`${test.file}:${test.line}`],
+				...where,
 				headed: view.showBrowser
 			});
 			// A run that waits in the queue has no page yet: the Results page lists the queue.

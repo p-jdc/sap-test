@@ -199,6 +199,8 @@ export interface RunMeta {
 	status: RunStatus;
 	files: string[];
 	grep?: string;
+	/** The landscape it ran on (LandscapeInfo); none when each system ran on its first target. */
+	target?: string;
 	stats: { total: number; passed: number; failed: number; skipped: number };
 	exitCode?: number | null;
 	/** What a person called the run ("Regression before the December transport"). */
@@ -228,6 +230,7 @@ export interface QueuedRun {
 	queuedAt: string;
 	files: string[];
 	grep?: string;
+	target?: string;
 	/** Who started it, with sign-in on. */
 	by?: string;
 	/** Its place in the queue, 1 for the next; none once it has a problem. */
@@ -299,6 +302,30 @@ export interface SignInSystemInfo {
 	}[];
 	/** The folders a recording for this system can be saved in, each with its recorder. */
 	record: RecordTarget[];
+	/**
+	 * The systems of a landscape its tests can run on (systems.json, `targets`), each with the
+	 * settings of its own address, user and test users. The first has the system's own settings.
+	 */
+	targets?: SystemTargetInfo[];
+}
+
+/** One target of a system: where a run that chose its landscape goes. */
+export interface SystemTargetInfo {
+	id: string;
+	title: string;
+	protected?: boolean;
+	env: SignInSystemInfo['env'];
+	users: SignInSystemInfo['users'];
+}
+
+/** The targets of one id across the systems: what a run chooses (sap-plugin/landscape.ts). */
+export interface LandscapeInfo {
+	id: string;
+	title: string;
+	/** A run there needs a confirmation, and with sign-in on an admin. */
+	protected: boolean;
+	/** The ids of the systems that have a target of this id. */
+	systems: string[];
 }
 
 /**
@@ -376,6 +403,8 @@ export interface EnvStatus {
 	systems: SignInSystemInfo[];
 	/** What is wrong with sap-tests/systems.json; `systems` is then empty. */
 	systemsError?: string;
+	/** The landscapes a run can choose (systems.json, `targets`); none when no system has targets. */
+	landscapes: LandscapeInfo[];
 	/** Stock Playwright in sap-tests, which runs the tests. */
 	playwrightVersion?: string;
 	/** Whether sap-tests/sap-plugin (the SAP locators for stock Playwright) is there. */

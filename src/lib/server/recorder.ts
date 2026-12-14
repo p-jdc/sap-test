@@ -22,7 +22,7 @@ import {
 } from './node-cli.js';
 import { PACKAGES_DIR, TESTS_DIR, TESTS_ROOT, toPosix, within } from './paths.js';
 import { requestLang } from './request-lang.js';
-import { API_SYSTEM, readSystems, signInPasswords, userSettings } from './systems.js';
+import { API_SYSTEM, onEachTarget, readSystems, signInPasswords, userSettings } from './systems.js';
 import { texts } from '#lib/shared/i18n/catalogue.js';
 import type { RecordTarget, SignInSystemInfo } from '#lib/shared/types.js';
 import { processState } from './process-state.js';
@@ -450,7 +450,9 @@ export function savedSession(systemId: string): string | undefined {
  */
 function blankLogins(systems: SignInSystemInfo[]): Record<string, string> {
 	const names = [
-		...systems.flatMap((s) => [s.env.user, s.env.password, ...userSettings(s)]),
+		...systems
+			.flatMap((s) => onEachTarget(s))
+			.flatMap((s) => [s.env.user, s.env.password].concat(userSettings(s))),
 		API_SYSTEM.user,
 		API_SYSTEM.password,
 		// The names the Playwright-SAP recorder reads (recorder/codegen.cjs).

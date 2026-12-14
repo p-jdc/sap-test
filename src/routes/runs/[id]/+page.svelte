@@ -21,6 +21,7 @@
 	import { duration, isSignOut, kindLabel, scopeLabel, when } from '#lib/shared/format.js';
 	import { plainDuration, problemReport, runTitle } from '#lib/shared/handover.js';
 	import {
+		getLandscapes,
 		getRun,
 		getRuns,
 		getRunTestSteps,
@@ -35,6 +36,7 @@
 
 	const id = $derived(page.params.id ?? '');
 	const runs = getRuns();
+	const landscapes = getLandscapes();
 	const isLive = $derived(runs.current?.active.includes(id) ?? false);
 	const query = $derived(isLive ? watchRunLive({ id, log: true }) : getRun(id));
 	const run = $derived(query.current);
@@ -129,7 +131,7 @@
 		}
 	}
 	async function rerun(files: string[]) {
-		error = await runAndOpen({ files });
+		error = await runAndOpen({ files, target: run?.target ?? null });
 	}
 
 	// A running run's snapshots do not carry the name; the list of runs does.
@@ -207,6 +209,11 @@
 			{/if}
 		</div>
 		<StatusTag status={run.status} />
+		{#if run.target !== undefined}
+			<ui5-tag design="Information" hide-state-icon title={catalogue().runs.target}>
+				{landscapes.current?.find((l) => l.id === run.target)?.title ?? run.target}
+			</ui5-tag>
+		{/if}
 		{#if !draft}
 			<ui5-button
 				icon="edit"

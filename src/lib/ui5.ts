@@ -10,6 +10,7 @@ import '@ui5/webcomponents/dist/Button.js';
 import '@ui5/webcomponents/dist/Card.js';
 import '@ui5/webcomponents/dist/CardHeader.js';
 import '@ui5/webcomponents/dist/CheckBox.js';
+import '@ui5/webcomponents/dist/Dialog.js';
 import '@ui5/webcomponents/dist/Icon.js';
 import '@ui5/webcomponents/dist/Input.js';
 import '@ui5/webcomponents/dist/Label.js';

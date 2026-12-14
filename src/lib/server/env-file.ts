@@ -10,7 +10,9 @@ import { keychain, type SecretStore } from './secret-store.js';
 import {
 	API_SYSTEM,
 	IDOC_SYSTEMS,
+	landscapes,
 	OCTANE_SYSTEM,
+	onEachTarget,
 	readSystems,
 	secretSettings,
 	settingNames,
@@ -58,14 +60,16 @@ function credentialGroups(): {
 	logins: LoginSettings[];
 }[] {
 	return [
-		...signInSystems().map((s) => ({
-			url: s.env.url,
-			credentials: [s.env.user, s.env.password, ...userSettings(s)],
-			logins: [s.env, ...s.users.map((u) => u.env)].map(({ user, password }) => ({
-				user,
-				password
-			}))
-		})),
+		...signInSystems()
+			.flatMap((s) => onEachTarget(s))
+			.map((s) => ({
+				url: s.env.url,
+				credentials: [s.env.user, s.env.password, ...userSettings(s)],
+				logins: [s.env, ...s.users.map((u) => u.env)].map(({ user, password }) => ({
+					user,
+					password
+				}))
+			})),
 		...[API_SYSTEM, ...IDOC_SYSTEMS, OCTANE_SYSTEM, UFT_GIT_SYSTEM, SIGNAVIO_SYSTEM].map(
 			({ url, user, password }) => ({
 				url,
@@ -290,9 +294,11 @@ function packageVersion(packageDir: string): string | undefined {
 	}
 }
 
-function systemsStatus(): Pick<EnvStatus, 'systems' | 'systemsError'> {
+function systemsStatus(): Pick<EnvStatus, 'systems' | 'systemsError' | 'landscapes'> {
 	const { systems, error } = readSystems();
-	return error ? { systems, systemsError: error } : { systems };
+	return error
+		? { systems, systemsError: error, landscapes: [] }
+		: { systems, landscapes: landscapes() };
 }
 
 export async function envStatus(store: SecretStore = keychain()): Promise<EnvStatus> {

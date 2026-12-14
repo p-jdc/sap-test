@@ -1,7 +1,7 @@
 import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
-import { currentUser, recordActivity } from '#lib/server/auth/access.js';
+import { currentUser, isAdmin, recordActivity } from '#lib/server/auth/access.js';
 import { authMode } from '#lib/server/auth/policy.js';
 import { cancelQueued, queuedRuns, requestRun } from '#lib/server/run-queue.js';
 import {
@@ -25,7 +25,8 @@ import { requestLang } from '#lib/server/request-lang.js';
 import { texts } from '#lib/shared/i18n/catalogue.js';
 import { importedProcess } from '#lib/server/signavio-store.js';
 import { listSpecs } from '#lib/server/specs.js';
-import { RUN_NAME_MAX, RUN_NOTE_MAX } from '#lib/shared/types.js';
+import { landscapes, protectedRefusal } from '#lib/server/systems.js';
+import { RUN_NAME_MAX, RUN_NOTE_MAX, RUNS_PER_PAGE } from '#lib/shared/types.js';
 
 const runId = z.string().regex(/^[0-9]{8}-[0-9]{6}-[a-z0-9]{4}$/);
 
@@ -39,8 +40,25 @@ export const getRuns = query(() => ({
 	queue: queuedRuns()
 }));
 
-/** The page of runs after the run `before`, for "show older results". */
-export const getOlderRuns = query(runId, (before) => runsPage(before).runs);
+/**
+ * The landscapes a run can choose (systems.json, `targets`): ids, titles, which are protected and
+ * the systems that have them. No settings or addresses.
+ */
+export const getLandscapes = query(() => landscapes());
+
+const targetId = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/);
+
+/** The newest runs on one landscape (systems.json, `targets`), and how many it has. */
+export const getRunsOn = query(targetId, (target) => runsPage(undefined, RUNS_PER_PAGE, target));
+
+/**
+ * The page of runs after the run `before`, for "show older results"; with `target`, of the runs on
+ * that landscape.
+ */
+export const getOlderRuns = query(
+	z.object({ before: runId, target: targetId.optional() }),
+	({ before, target }) => runsPage(before, RUNS_PER_PAGE, target).runs
+);
 
 export const getRun = query(runId, (id) => {
 	const live = getLiveState(id);
@@ -109,6 +127,10 @@ export const startTestRun = command(
 		files: z.array(z.string().max(500)).max(MAX_FILES).optional(),
 		grep: z.string().max(200).optional(),
 		headed: z.boolean().optional(),
+		/** The landscape to run on (systems.json, `targets`); none for each system's first target. */
+		target: targetId.optional(),
+		/** The person confirmed a run on a protected target. */
+		confirmed: z.boolean().optional(),
 		/**
 		 * The tests linked to an imported process, or to one step of it, in place of `files`. The
 		 * links are read from the specs as they are on disk now.
@@ -123,7 +145,17 @@ export const startTestRun = command(
 			})
 			.optional()
 	}),
-	async ({ process, ...asked }) => {
+	async ({ process, confirmed, ...asked }) => {
+		// A protected target (pre-production): the person confirmed it, and with sign-in on is an
+		// admin. Asked again when a run that waits in the queue gets its turn (run-queue.ts).
+		const say = texts(requestLang()).server.run;
+		const refused = protectedRefusal(asked.target, {
+			confirmed: confirmed === true,
+			admin: authMode() === 'off' || isAdmin()
+		});
+		if (refused?.kind === 'admin') error(403, say.protectedAdmin);
+		if (refused?.kind === 'confirm') error(409, say.protectedConfirm(refused.title));
+		const isProtected = landscapes().some((l) => l.id === asked.target && l.protected);
 		const chosen = process && testsOfLinks(process.model, process.step);
 		const input = chosen ? { ...asked, files: chosen.files } : asked;
 		// A run that cannot start now waits in the queue (run-queue.ts): while no place is free, a
@@ -136,11 +168,18 @@ export const startTestRun = command(
 			user ? { by: user.name, userId: user.id } : {}
 		);
 		if (!result.ok) error(409, result.error);
-		const what = chosen
-			? { about: chosen.about, tests: chosen.files.length }
-			: input.files?.length
-				? { files: input.files.join(', ').slice(0, 300) }
-				: {};
+		const where = {
+			...(input.target === undefined ? {} : { target: input.target }),
+			...(isProtected ? { confirmed: true } : {})
+		};
+		const what = {
+			...(chosen
+				? { about: chosen.about, tests: chosen.files.length }
+				: input.files?.length
+					? { files: input.files.join(', ').slice(0, 300) }
+					: {}),
+			...where
+		};
 		await recordActivity(
 			'id' in result ? { key: 'runStarted', ...what } : { key: 'runQueued', ...what }
 		);

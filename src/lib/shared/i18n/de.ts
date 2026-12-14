@@ -15,6 +15,9 @@ import {
 } from './grammar.js';
 
 /** Eine Zahl mit deutschem Dezimalkomma: 1,5. */
+/** Das Ziel eines Laufs (systems.json, `targets`), und dass ein geschütztes bestätigt wurde. */
+const aufZiel = (e: { target?: string; confirmed?: boolean }) =>
+	e.target === undefined ? '' : ` auf ${e.target}${e.confirmed ? ' (geschützt, bestätigt)' : ''}`;
 const num = (n: number) => n.toLocaleString('de-DE', { maximumFractionDigits: 3 });
 const nom = (t: Target) => targetDe(t, 'nom');
 const acc = (t: Target) => targetDe(t, 'acc');
@@ -171,8 +174,19 @@ export const de: Translation<Catalogue> = {
 		technical: 'Technische Details',
 		technicalHint: 'Auch Dateinamen, Code und Protokolle anzeigen',
 		language: 'Sprache',
+		target: 'Laufen auf',
+		targetHint: 'Das System jeder Landschaft, auf dem die Tests laufen (systems.json, „targets“)',
 		signOut: (name, admin) => `Abmelden: ${name}${admin ? ' (Admin)' : ''}`,
 		pageTitle: (page) => `${page} · SAP Test Lab`
+	},
+
+	runTarget: {
+		confirmTitle: 'Auf einem geschützten System laufen?',
+		confirmText: (target) =>
+			`${target} ist geschützt. Die Tests legen dort Daten an und ändern sie. Auf ${target} laufen lassen?`,
+		confirm: 'Dort laufen lassen',
+		cancel: 'Abbrechen',
+		protectedTag: 'geschützt'
 	},
 
 	nav: {
@@ -319,6 +333,9 @@ export const de: Translation<Catalogue> = {
 		run: 'Lauf',
 		tests: 'Tests',
 		whatRan: 'Was lief',
+		target: 'Lief auf',
+		allTargets: 'Alle Systeme',
+		noneOnTarget: (target) => `Noch kein Lauf auf ${target}`,
 		showing: (shown, total) => `${shown} von ${total} Ergebnissen angezeigt`,
 		older: 'Ältere Ergebnisse anzeigen',
 		queue: {
@@ -410,6 +427,7 @@ export const de: Translation<Catalogue> = {
 		started: 'Gestartet',
 		whatRan: 'Was lief',
 		testedOn: 'Getestet auf',
+		target: 'Landschaft',
 		notFinal: 'Dieser Lauf ist noch nicht beendet; die Ergebnisse unten sind noch nicht endgültig.',
 		signingIn: 'Anmeldung',
 		expectedFailure: ' (wie erwartet fehlgeschlagen)',
@@ -1448,6 +1466,8 @@ export const de: Translation<Catalogue> = {
 			userHint: 'Ein Testbenutzer, der sich nur mit einem Passwort anmeldet',
 			testUser: (id: string) => `Testbenutzer ${id}`,
 			testUserPassword: (id: string) => `Passwort von ${id}`,
+			onTarget: (system: string, target: string, isProtected: boolean) =>
+				`${system}: ${target}${isProtected ? ' (geschützt)' : ''}`,
 			testUserHint: (roles: string[], language?: string) =>
 				(roles.length > 0
 					? `Optional: ein Benutzer mit der Rolle ${roles.join(', ')}`
@@ -1639,6 +1659,12 @@ export const de: Translation<Catalogue> = {
 				`Lauf ${run} läuft auf ${system}; ein zweiter Lauf dort würde seine Anmeldung ersetzen.`,
 			playwrightMissing: (dir) =>
 				`Playwright ist in ${dir} nicht installiert. Führe im Hauptordner des Repositorys „bun run setup“ aus.`,
+			targetUnknown: (target) =>
+				`Kein System in systems.json hat das Ziel „${target}“. Wähle oben in der Leiste ein anderes Ziel.`,
+			targetMissing: (target, systems) =>
+				`${systems} hat in systems.json kein Ziel „${target}“, und dieser Lauf würde sich dort anmelden. Wähle ein anderes Ziel, oder starte nur Tests anderer Systeme.`,
+			protectedConfirm: (target) => `${target} ist geschützt: Der Lauf dort muss bestätigt werden.`,
+			protectedAdmin: 'Nur ein Admin kann einen Lauf auf einem geschützten Ziel starten.',
 			notImported: 'Dieser Prozess ist nicht importiert.',
 			noTestLinked: (about) => `Mit ${linkedToDe(about)} ist kein Test verknüpft.`,
 			tooManyLinked: (max, about) =>
@@ -2063,10 +2089,10 @@ export const de: Translation<Catalogue> = {
 				`${PERSON_CHANGE_DE[e.change] ?? e.change}: ${e.name}${e.revoked ? `; ${e.revoked === 1 ? 'eine offene Einladung' : `${e.revoked} offene Einladungen`} dieser Person zurückgezogen` : ''}`,
 			runNamed: (e) => `Einen Lauf benannt: ${e.id}`,
 			runStarted: (e) =>
-				`Einen Lauf gestartet: ${e.about === undefined ? (e.files ?? 'alle Tests') : `${e.about}: ${e.tests ?? 0} Tests`}`,
+				`Einen Lauf gestartet: ${e.about === undefined ? (e.files ?? 'alle Tests') : `${e.about}: ${e.tests ?? 0} Tests`}${aufZiel(e)}`,
 			runStopped: (e) => `Einen Lauf gestoppt: ${e.id}`,
 			runQueued: (e) =>
-				`Einen Lauf in die Warteschlange gestellt; er startet, wenn er an der Reihe ist: ${e.about === undefined ? (e.files ?? 'alle Tests') : `${e.about}: ${e.tests ?? 0} Tests`}`,
+				`Einen Lauf in die Warteschlange gestellt; er startet, wenn er an der Reihe ist: ${e.about === undefined ? (e.files ?? 'alle Tests') : `${e.about}: ${e.tests ?? 0} Tests`}${aufZiel(e)}`,
 			runQueueStarted: (e) =>
 				`Ein Lauf in der Warteschlange war an der Reihe und ist gestartet: ${e.id}`,
 			runQueueRefused: (e) =>
@@ -2141,6 +2167,12 @@ export const de: Translation<Catalogue> = {
 			ui5Missing: (dir) => `Der UI5-Recorder fehlt in ${dir}/sap-plugin.`,
 			playwrightMissing: (dir) =>
 				`Playwright ist in ${dir} nicht installiert. Führe im Hauptordner des Repositorys „bun run setup“ aus.`,
+			targetUnknown: (target) =>
+				`Kein System in systems.json hat das Ziel „${target}“. Wähle oben in der Leiste ein anderes Ziel.`,
+			targetMissing: (target, systems) =>
+				`${systems} hat in systems.json kein Ziel „${target}“, und dieser Lauf würde sich dort anmelden. Wähle ein anderes Ziel, oder starte nur Tests anderer Systeme.`,
+			protectedConfirm: (target) => `${target} ist geschützt: Der Lauf dort muss bestätigt werden.`,
+			protectedAdmin: 'Nur ein Admin kann einen Lauf auf einem geschützten Ziel starten.',
 			webguiMissing: (dir) =>
 				`Der WebGUI-Recorder (Playwright-SAP) ist in ${dir} nicht installiert. Führe im Hauptordner des Repositorys „bun run setup“ aus.`
 		}

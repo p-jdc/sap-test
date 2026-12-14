@@ -66,10 +66,35 @@ export type SignInSystem = {
 	 */
 	testData?: string;
 	/**
+	 * The systems of one landscape the same tests can run on (development, quality assurance,
+	 * pre-production), instead of `target` and `testData`. A run chooses one of them by its id
+	 * (SAP_TEST_TARGET, sap-plugin/landscape.ts) for every system that has a target of that id. The
+	 * first uses the system's settings as named in `env` and `users`; each other one the same names
+	 * with `_<ID>` added (targetSetting).
+	 */
+	targets?: SystemTarget[];
+	/**
 	 * Further test users of the system, besides the one in `env`, each with the test roles it has.
 	 * A test picks one by role (sap-plugin/users.ts); the sign-in signs in each that is set up.
 	 */
 	users?: SystemUser[];
+};
+
+/** One system of a landscape that a system's tests can run on (SignInSystem, `targets`). */
+export type SystemTarget = {
+	/** Lower case letters, digits and dashes, like "qa": the same id in every system of a landscape. */
+	id: string;
+	/** Shown in the test app where a run's target is chosen. */
+	title: string;
+	/** The hosts and client of this system: the sign-in refuses an address elsewhere. */
+	target: Target;
+	/** The values file of the test data catalog for this system, as the system's `testData`. */
+	testData?: string;
+	/**
+	 * A system where a run needs care (pre-production): the test app asks to confirm a run there,
+	 * and with sign-in on only an admin may start one.
+	 */
+	protected?: boolean;
 };
 
 /**
@@ -222,6 +247,142 @@ function users(value: unknown, where: string, fail: Fail): SystemUser[] {
 	return list;
 }
 
+function testDataFile(value: unknown, where: string, fail: Fail): string | undefined {
+	if (value === undefined) return undefined;
+	// "example" holds made-up values (test-data/example.json): never those of a system. A path
+	// is judged by its file name, because this file cannot know where the repository is.
+	if (!(isText(value) && TEST_DATA.test(value) && !EXAMPLE_DATA.test(value)))
+		fail(
+			`${where} must be the name of the system's values file (lower case letters, digits and dashes, like "qas-100" for test-data/qas-100.json; not "example") or an absolute path to a .json file that is not called example.json`
+		);
+	return value;
+}
+
+function targets(value: unknown, where: string, fail: Fail): SystemTarget[] {
+	if (value === undefined) return [];
+	if (!Array.isArray(value) || value.length === 0)
+		return fail(`${where} must be a list of at least one target`);
+	const list = value.map((raw, i): SystemTarget => {
+		const at = `${where}[${i}]`;
+		knownKeys(raw, ['id', 'title', 'target', 'testData', 'protected'], at, fail);
+		const t = record(raw);
+		if (!isText(t.id) || !ID.test(t.id))
+			fail(`${at}.id must be lower case letters, digits and dashes, like "qa"`);
+		if (!isText(t.title) || /[\r\n]/.test(t.title))
+			fail(`${at}.title is missing or has a line break`);
+		if (t.target === undefined)
+			fail(`${at}.target is missing: the hosts and client the tests may run on`);
+		if (t.protected !== undefined && typeof t.protected !== 'boolean')
+			fail(`${at}.protected must be true or false`);
+		const testData = testDataFile(t.testData, `${at}.testData`, fail);
+		return {
+			id: t.id,
+			title: t.title,
+			target: target(t.target, `${at}.target`, fail),
+			...(testData === undefined ? {} : { testData }),
+			...(t.protected === true ? { protected: true } : {})
+		};
+	});
+	list.forEach((a, i) => {
+		if (list.slice(i + 1).some((b) => b.id === a.id))
+			fail(`${where}: the id "${a.id}" is used twice`);
+	});
+	// A run without a chosen target, the recorder and the AI assistants go to the first one,
+	// without the confirmation and the admin a protected target needs.
+	if (list[0]?.protected)
+		fail(
+			`${where}[0]: the first target cannot be protected: runs that choose no target, recordings and the AI assistants go there. Put a target that is not protected first.`
+		);
+	return list;
+}
+
+/**
+ * The name of a target's setting: the system's own name for its first target, and for each other
+ * one the name with the target's id added in upper case, "_" for "-" (SAP_URL_QA,
+ * SAP_SALES_1_PASSWORD_PRE_PROD).
+ */
+export function targetSetting(
+	system: Pick<SignInSystem, 'targets'>,
+	targetId: string,
+	name: string
+): string {
+	const first = system.targets?.[0]?.id;
+	return first === undefined || first === targetId
+		? name
+		: `${name}_${targetId.toUpperCase().replaceAll('-', '_')}`;
+}
+
+/** The names of a system's own settings, as `env` and `users` name them. */
+export const systemSettings = (system: Pick<SignInSystem, 'env' | 'users'>): string[] => [
+	system.env.url,
+	system.env.user,
+	system.env.password,
+	...(system.users ?? []).flatMap((u) => [u.env.user, u.env.password])
+];
+
+/**
+ * The system as it is on one of its targets: the settings named for that target (targetSetting),
+ * and its hosts, client and values file. A system without targets is returned as it is; undefined
+ * when it has targets but none of this id.
+ */
+export function systemOnTarget(system: SignInSystem, targetId: string): SignInSystem | undefined {
+	if (!system.targets) return system;
+	const chosen = system.targets.find((t) => t.id === targetId);
+	if (!chosen) return undefined;
+	const named = (name: string) => targetSetting(system, chosen.id, name);
+	const { testData: _testData, target: _target, ...rest } = system;
+	return {
+		...rest,
+		env: {
+			url: named(system.env.url),
+			user: named(system.env.user),
+			password: named(system.env.password)
+		},
+		...(system.users
+			? {
+					users: system.users.map((u) => ({
+						...u,
+						env: { user: named(u.env.user), password: named(u.env.password) }
+					}))
+				}
+			: {}),
+		target: chosen.target,
+		...(chosen.testData === undefined ? {} : { testData: chosen.testData })
+	};
+}
+
+/** A system's settings on each of its targets: its own names, then each further target's. */
+export const allSettings = (system: SignInSystem): string[] =>
+	(system.targets ?? [undefined]).flatMap((t) =>
+		systemSettings(t ? (systemOnTarget(system, t.id) ?? system) : system)
+	);
+
+/** A landscape: the targets of one id across the systems. */
+export type Landscape = { id: string; title: string; protected: boolean; systems: string[] };
+
+/**
+ * The landscapes the systems name, in the order they first appear. The title is that of the first
+ * target of the id; a landscape is protected when any of its targets is.
+ */
+export function landscapes(systems: readonly Pick<SignInSystem, 'id' | 'targets'>[]): Landscape[] {
+	const found = new Map<string, Landscape>();
+	for (const system of systems)
+		for (const t of system.targets ?? []) {
+			const known = found.get(t.id);
+			if (known) {
+				known.systems.push(system.id);
+				known.protected ||= t.protected === true;
+			} else
+				found.set(t.id, {
+					id: t.id,
+					title: t.title,
+					protected: t.protected === true,
+					systems: [system.id]
+				});
+		}
+	return [...found.values()];
+}
+
 function method(value: unknown, where: string, fail: Fail): SignInMethod {
 	const m = record(value);
 	const loginHosts =
@@ -355,6 +516,7 @@ export function parseSystems(text: string, file: string): SignInSystem[] {
 				'exclude',
 				'target',
 				'testData',
+				'targets',
 				'users'
 			],
 			where,
@@ -379,14 +541,13 @@ export function parseSystems(text: string, file: string): SignInSystem[] {
 		// leave their sessions in sap-tests/.auth after every run.
 		if (systemUsers.length > 0 && signIn.method !== 'sapLogin')
 			fail(`${where}.users: test users need signIn method "sapLogin"`);
-		// "example" holds made-up values (test-data/example.json): never those of a system. A path
-		// is judged by its file name, because this file cannot know where the repository is.
-		if (
-			s.testData !== undefined &&
-			!(isText(s.testData) && TEST_DATA.test(s.testData) && !EXAMPLE_DATA.test(s.testData))
-		)
+		const testData = testDataFile(s.testData, `${where}.testData`, fail);
+		const systemTargets = targets(s.targets, `${where}.targets`, fail);
+		// With targets, each target has its own hosts and values file: one for the whole system
+		// would apply to all of them.
+		if (systemTargets.length > 0 && (s.target !== undefined || testData !== undefined))
 			fail(
-				`${where}.testData must be the name of the system's values file (lower case letters, digits and dashes, like "qas-100" for test-data/qas-100.json; not "example") or an absolute path to a .json file that is not called example.json`
+				`${where}: a system with "targets" has "target" and "testData" in each target, not of its own`
 			);
 		const tests = folders(s.tests, `${where}.tests`, fail);
 		if (tests.length === 0) fail(`${where}.tests needs at least one folder`);
@@ -404,7 +565,8 @@ export function parseSystems(text: string, file: string): SignInSystem[] {
 			tests,
 			...(exclude.length > 0 ? { exclude } : {}),
 			...(s.target === undefined ? {} : { target: target(s.target, `${where}.target`, fail) }),
-			...(isText(s.testData) ? { testData: s.testData } : {}),
+			...(testData === undefined ? {} : { testData }),
+			...(systemTargets.length > 0 ? { targets: systemTargets } : {}),
 			...(systemUsers.length > 0 ? { users: systemUsers } : {})
 		};
 	});
@@ -418,15 +580,11 @@ export function parseSystems(text: string, file: string): SignInSystem[] {
 						fail(`"${a.id}" and "${b.id}" both claim tests/${inside(fa, fb) ? fa : fb}`);
 		}
 	});
-	// One name for two values would hand one system's user or password to another.
+	// One name for two values would hand one system's user or password to another, or one target's
+	// to another target.
 	const names: string[] = [...FIXED_SETTINGS];
 	for (const system of systems)
-		for (const name of [
-			system.env.url,
-			system.env.user,
-			system.env.password,
-			...(system.users ?? []).flatMap((u) => [u.env.user, u.env.password])
-		]) {
+		for (const name of allSettings(system)) {
 			if (names.includes(name)) fail(`the setting ${name} is used twice`);
 			names.push(name);
 		}

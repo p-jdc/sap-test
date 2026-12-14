@@ -6,7 +6,7 @@
 	import { matchFlow } from '#lib/shared/flow-match.js';
 	import { kindLabel, scopeLabel, statusLabel, when } from '#lib/shared/format.js';
 	import { didFail, plainDuration, runTitle, summaryTests } from '#lib/shared/handover.js';
-	import { getRun } from '#lib/remote/runs.remote.js';
+	import { getLandscapes, getRun } from '#lib/remote/runs.remote.js';
 	import { getEnvStatus, getSpecs } from '#lib/remote/specs.remote.js';
 	import { skipContext, skipText, skipWhy } from '#lib/shared/skip-reason.js';
 	import type { RunTest } from '#lib/shared/types.js';
@@ -44,6 +44,13 @@
 			lang()
 		);
 	const screen = (t: RunTest) => t.attachments.find((a) => a.contentType.startsWith('image/'));
+	const landscapes = getLandscapes();
+	/** The landscape the run went to (systems.json, `targets`), by its title. */
+	const target = $derived(
+		run?.target === undefined
+			? undefined
+			: (landscapes.current?.find((l) => l.id === run.target)?.title ?? run.target)
+	);
 	const took = $derived(
 		run?.finishedAt ? Date.parse(run.finishedAt) - Date.parse(run.startedAt) : undefined
 	);
@@ -82,6 +89,10 @@
 			{#if systems.length}
 				<dt>{catalogue().summary.testedOn}</dt>
 				<dd>{systems.join(', ')}</dd>
+			{/if}
+			{#if target !== undefined}
+				<dt>{catalogue().summary.target}</dt>
+				<dd>{target}</dd>
 			{/if}
 		</dl>
 

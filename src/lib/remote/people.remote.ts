@@ -49,13 +49,14 @@ function inTurn<T>(work: () => Promise<T>): Promise<T> {
 export const getMe = query(async () => {
 	const user = currentUser() ?? null;
 	if (authMode() === 'off' || !user)
-		return { auth: authMode() !== 'off', user, technical: null, language: null };
+		return { auth: authMode() !== 'off', user, technical: null, language: null, target: null };
 	const { store } = await signedIn();
 	return {
 		auth: true,
 		user,
 		technical: store.technical(user.id) ?? defaultTechnical(user.role),
-		language: store.language(user.id) ?? null
+		language: store.language(user.id) ?? null,
+		target: store.target(user.id) ?? null
 	};
 });
 
@@ -73,6 +74,14 @@ export const setMyLanguage = command(z.enum(LANGUAGES), async (language) => {
 	const user = currentUser();
 	if (authMode() === 'off' || !user) return;
 	(await signedIn()).store.setLanguage(user.id, language);
+	await getMe().refresh();
+});
+
+/** Keeps the landscape the signed-in person chose to run on, so another browser starts with it. */
+export const setMyTarget = command(z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), async (target) => {
+	const user = currentUser();
+	if (authMode() === 'off' || !user) return;
+	(await signedIn()).store.setTarget(user.id, target);
 	await getMe().refresh();
 });
 

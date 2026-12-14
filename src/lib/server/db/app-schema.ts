@@ -59,3 +59,15 @@ export const appPersonLanguage = sqliteTable('app_person_language', {
 	language: text('language').notNull(),
 	updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull()
 });
+
+/**
+ * The landscape a person last chose to run on (systems.json, `targets`), so another browser starts
+ * with it too. An id systems.json no longer has is ignored where it is read.
+ */
+export const appPersonTarget = sqliteTable('app_person_target', {
+	userId: text('user_id')
+		.primaryKey()
+		.references(() => user.id, { onDelete: 'cascade' }),
+	target: text('target').notNull(),
+	updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull()
+});

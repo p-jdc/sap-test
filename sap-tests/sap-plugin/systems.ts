@@ -4,6 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import { systemsOnTarget } from './landscape';
 import { parseSystems as parse } from './systems-schema';
 import type { SignInSystem } from './systems-schema';
 
@@ -14,10 +15,18 @@ export const SYSTEMS_FILE = resolve(import.meta.dirname, '..', 'systems.json');
 /** Reads and checks the text of systems.json (systems-schema.ts). Every problem names the file. */
 export const parseSystems = (text: string): SignInSystem[] => parse(text, SYSTEMS_FILE);
 
+let file: SignInSystem[] | undefined;
 let cached: SignInSystem[] | undefined;
 
+/** The systems as systems.json has them, each with all its targets (applyTarget, landscape.ts). */
+export function systemsInFile(): SignInSystem[] {
+	file ??= parseSystems(readFileSync(SYSTEMS_FILE, 'utf8'));
+	return file;
+}
+
+/** The systems on this run's target (SAP_TEST_TARGET, landscape.ts): where its tests go. */
 export function signInSystems(): SignInSystem[] {
-	cached ??= parseSystems(readFileSync(SYSTEMS_FILE, 'utf8'));
+	cached ??= systemsOnTarget(systemsInFile());
 	return cached;
 }
 

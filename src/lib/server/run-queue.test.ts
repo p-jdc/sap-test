@@ -101,13 +101,19 @@ vi.mock('./healing-run.js', () => ({
 	planningBlock: () => (fake.planning ? 'The planner is working.' : undefined)
 }));
 vi.mock('./systems.js', () => ({
-	systemTitle: (id: string) => (id === 'sap' ? 'SAP test system' : id)
+	systemTitle: (id: string) => (id === 'sap' ? 'SAP test system' : id),
+	landscapes: () => [
+		{ id: 'qa', title: 'Quality', protected: false, systems: ['sap'] },
+		{ id: 'preprod', title: 'Pre-production', protected: true, systems: ['sap'] }
+	]
 }));
 vi.mock('./auth/access.js', () => ({
 	currentUser: () => fake.me,
 	isAdmin: () => fake.me !== undefined && fake.admins.has(fake.me.id)
 }));
 vi.mock('./auth/later.js', () => ({
+	adminStill: (userId: string | undefined) =>
+		Promise.resolve(process.env.TEST_APP_AUTH !== 'passkey' || fake.admins.has(userId ?? '')),
 	personStill: (userId: string | undefined) =>
 		Promise.resolve(process.env.TEST_APP_AUTH !== 'passkey' || fake.people.has(userId ?? '')),
 	recordFor: (who: { id: string; name: string } | null, what: unknown) => {
@@ -492,6 +498,29 @@ describe('at its turn, with sign-in on', () => {
 					id: queuedId(waiting)
 				}
 			}
+		]);
+	});
+
+	test('on its landscape; on a protected one only for a person who is still an admin', async () => {
+		fake.people.add('ada');
+		fake.admins.add('ada');
+		await queue.requestRun({ files: ['fiori/a.spec.ts'] }, { by: 'Ada', userId: 'ada' });
+		await queue.requestRun(
+			{ files: ['fiori/b.spec.ts'], target: 'qa' },
+			{ by: 'Ada', userId: 'ada' }
+		);
+		await queue.requestRun(
+			{ files: ['fiori/c.spec.ts'], target: 'preprod' },
+			{ by: 'Ada', userId: 'ada' }
+		);
+		expect(queue.queuedRuns().map((q) => q.target)).toEqual(['qa', 'preprod']);
+		await end('run-1');
+		expect(fake.started[1]).toEqual({ files: ['fiori/b.spec.ts'], target: 'qa', headed: false });
+		fake.admins.delete('ada');
+		await end('run-2');
+		expect(fake.started).toHaveLength(2);
+		expect(queue.queuedRuns()).toMatchObject([
+			{ target: 'preprod', problem: 'Only an admin can start a run on a protected target.' }
 		]);
 	});
 
