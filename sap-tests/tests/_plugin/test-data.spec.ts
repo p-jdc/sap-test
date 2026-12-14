@@ -218,7 +218,9 @@ test('a test is skipped when no file is chosen or the file lacks the entry', () 
 	});
 	// Only a test of a system is told of the system's own file: no other test reads one.
 	expect(lookup(undefined, undefined, 'customer-blocked', 'sap')).toEqual({
-		skip: expect.stringContaining('as testData of the system "sap" in systems.json, or set')
+		skip: expect.stringContaining(
+			'as testData of the system "sap" (or of its target) in systems.json, or set'
+		)
 	});
 	expect(lookup({}, 'qas.json', 'customer-blocked')).toEqual({
 		skip: 'no test data "customer-blocked" in qas.json'
@@ -268,7 +270,9 @@ test("a value in the file wins over the lookup, which runs only for an entry wit
 	expect(
 		await chooseTestData('customer-blocked', { skip: 'no test data' }, noLookUpForOwnFile('qas'))
 	).toEqual({
-		skip: expect.stringMatching(/^no test data; not looked up in SAP: the system "qas" names/)
+		skip: expect.stringMatching(
+			/^no test data; not looked up in SAP: the system "qas" has values of its own/
+		)
 	});
 	// A failed lookup fails the test: a skip would hide a broken system or setup.
 	await expect(
@@ -305,6 +309,10 @@ test("a test reads its system's own file, and the file SAP_TEST_DATA names witho
 	expect(testDataSetting({}, 'other')).toBe('other');
 	expect(testDataSetting(undefined, 'other')).toBe('other');
 	expect(testDataSetting(undefined, '')).toBe('');
+	// A system with targets (sap-plugin/landscape.ts) reads its target's file, never SAP_TEST_DATA,
+	// which could hold another target's values.
+	expect(testDataSetting({ testData: 'qas-200', targets: [] }, 'other')).toBe('qas-200');
+	expect(testDataSetting({ targets: [] }, 'other')).toBeNull();
 });
 
 // oxlint-disable-next-line no-empty-pattern -- Playwright requires the destructuring form

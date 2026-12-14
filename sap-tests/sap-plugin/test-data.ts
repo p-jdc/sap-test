@@ -84,7 +84,7 @@ export function lookup<K extends TestDataKey>(
 	if (!data || !source)
 		return {
 			skip: system
-				? `test data "${key}" needed: name the file with the values as testData of the system "${system}" in systems.json, or set ${TEST_DATA_SETTING} (README, "Test data")`
+				? `test data "${key}" needed: name the file with the values as testData of the system "${system}" (or of its target) in systems.json, or set ${TEST_DATA_SETTING} for a system without targets (README, "Test data")`
 				: `test data "${key}" needed: set ${TEST_DATA_SETTING} to the file with the values for this SAP system (README, "Test data")`
 		};
 	const value = data[key];
@@ -96,12 +96,14 @@ const loaded = new Map<string, TestDataSet>();
 
 /**
  * The file setting for a test: its system's own (`testData` in systems.json) before
- * SAP_TEST_DATA, which is the file of every test that starts without a system.
+ * SAP_TEST_DATA, which is the file of every test that starts without a system. A system with
+ * targets reads only its target's file: null when that names none, as SAP_TEST_DATA could hold
+ * another target's values (sap-plugin/landscape.ts).
  */
 export const testDataSetting = (
-	system: { testData?: string } | undefined,
+	system: { testData?: string; targets?: unknown[] } | undefined,
 	env: string | undefined = process.env[TEST_DATA_SETTING]
-): string | undefined => system?.testData ?? env;
+): string | null | undefined => system?.testData ?? (system?.targets ? null : env);
 
 /** The values for a setting (SAP_TEST_DATA when none is given), read once per worker. */
 export function currentTestData(setting = process.env[TEST_DATA_SETTING]): {

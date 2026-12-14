@@ -66,7 +66,7 @@ export async function lookUpTestData<K extends TestDataKey>(key: K): Promise<Fou
  */
 export const noLookUpForOwnFile = (system: string) => (): Promise<Found<never>> =>
 	Promise.resolve({
-		skip: `not looked up in SAP: the system "${system}" names a values file of its own, and the lookup searches the system of SAP_API_URL`
+		skip: `not looked up in SAP: the system "${system}" has values of its own (testData in systems.json, its own or its targets'), and the lookup searches the system of SAP_API_URL`
 	});
 
 /** Where a test's data came from, or why it is skipped. */

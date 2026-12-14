@@ -7,6 +7,7 @@ import {
 	appActivity,
 	appInvite,
 	appPersonLanguage,
+	appPersonTarget,
 	appPersonView,
 	appRecovery,
 	passkey,
@@ -314,6 +315,23 @@ export function openStore(db: AppDatabase) {
 			db.insert(appPersonLanguage)
 				.values({ userId, language, updatedAt })
 				.onConflictDoUpdate({ target: appPersonLanguage.userId, set: { language, updatedAt } })
+				.run();
+		},
+
+		/** The landscape this person last ran on, or undefined when they never chose one. */
+		target(userId: string): string | undefined {
+			return db
+				.select({ target: appPersonTarget.target })
+				.from(appPersonTarget)
+				.where(eq(appPersonTarget.userId, userId))
+				.get()?.target;
+		},
+
+		setTarget(userId: string, target: string) {
+			const updatedAt = new Date();
+			db.insert(appPersonTarget)
+				.values({ userId, target, updatedAt })
+				.onConflictDoUpdate({ target: appPersonTarget.userId, set: { target, updatedAt } })
 				.run();
 		},
 

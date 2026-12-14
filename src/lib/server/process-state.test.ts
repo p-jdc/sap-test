@@ -1,4 +1,5 @@
 import { expect, test, vi } from 'vitest';
+import { must } from '../../test/must.js';
 
 test('is the same value for a module evaluated again, and gone once forgotten', async () => {
 	const first = await import('./process-state.js');
@@ -24,4 +25,23 @@ test('a kept value of another shape is not handed on: the module starts with its
 		names: []
 	});
 	expect(again.processState('runs', () => new Map())).toEqual(new Map());
+});
+
+test('an exit hook set again replaces the earlier one instead of adding a listener', async () => {
+	const listening = process.listenerCount('exit');
+	const calls: string[] = [];
+	const first = await import('./process-state.js');
+	first.atProcessExit('example', () => {
+		calls.push('first');
+	});
+	vi.resetModules();
+	const again = await import('./process-state.js');
+	again.atProcessExit('example', () => {
+		calls.push('again');
+	});
+	expect(process.listenerCount('exit')).toBe(listening + 1);
+	const added = must(process.listeners('exit').at(-1));
+	process.off('exit', added);
+	added(0);
+	expect(calls).toEqual(['again']);
 });

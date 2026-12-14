@@ -14,11 +14,24 @@
 	/** `technical` groups only show with "Technical details" switched on. */
 	type Group = { title: string; subtitle: string; technical?: boolean; fields: Field[] };
 
-	/** One group per system of sap-tests/systems.json, then the settings of no system. */
-	function systemGroup(system: SignInSystemInfo): Group {
+	/**
+	 * One group per system of sap-tests/systems.json, and per target of a system with targets (DEV,
+	 * QA: systems.json, "targets"), then the settings of no system.
+	 */
+	function systemGroups(system: SignInSystemInfo): Group[] {
+		if (!system.targets) return [systemGroup(system, system.title)];
+		return system.targets.map((target) =>
+			systemGroup(
+				{ ...system, env: target.env, users: target.users },
+				t().settings.system.onTarget(system.title, target.title, target.protected === true)
+			)
+		);
+	}
+
+	function systemGroup(system: SignInSystemInfo, title: string): Group {
 		const words = t().settings;
 		return {
-			title: system.title,
+			title,
 			subtitle: system.description ?? '',
 			fields: [
 				{ name: system.env.url, label: words.field.url, hint: words.system.urlHint },
@@ -152,7 +165,7 @@
 	// With sign-in on, only admins change settings (the server checks this too).
 	const admin = $derived(!me.current?.auth || me.current.user?.role === 'admin');
 	const groups = $derived([
-		...(env.current?.systems ?? []).map((s) => systemGroup(s)),
+		...(env.current?.systems ?? []).flatMap((s) => systemGroups(s)),
 		...otherGroups()
 	]);
 	const drafts = $state<Partial<Record<SettingName, string>>>({});

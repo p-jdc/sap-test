@@ -27,6 +27,7 @@ import { lineSplitter } from './lines.js';
 import { allowsCredentials } from './origin.js';
 import { childEnv } from './node-cli.js';
 import { PACKAGES_DIR, TESTS_ROOT } from './paths.js';
+import { atProcessExit, processState } from './process-state.js';
 
 const MFS_DIR = resolve(TESTS_ROOT, 'mfs');
 export const SETUP_NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
@@ -47,19 +48,25 @@ type Running = {
 	stopping: boolean;
 };
 
-let running: Running | null = null;
-/**
- * The run token of the scenario this app started last. A Mock PLC lets only the one who started a scenario
- * stop it or change anything while it runs (sap-tests/mfs/server.mts), so the app sends it with every request.
- * A token of a run that has ended does no harm: the Mock PLC is free for all again.
- */
-let runToken: string | undefined;
-let starting = false;
-let lastError: string | undefined;
+/** What this module started, kept for the process (process-state.ts). */
+const held = processState(
+	'mfs',
+	(): {
+		running: Running | null;
+		/**
+		 * The run token of the scenario this app started last. A Mock PLC lets only the one who started a scenario
+		 * stop it or change anything while it runs (sap-tests/mfs/server.mts), so the app sends it with every request.
+		 * A token of a run that has ended does no harm: the Mock PLC is free for all again.
+		 */
+		runToken: string | undefined;
+		starting: boolean;
+		lastError: string | undefined;
+	} => ({ running: null, runToken: undefined, starting: false, lastError: undefined })
+);
 
 // The Mock PLC belongs to the app that started it: it must not keep the PLC ports open after the app is gone.
-process.once('exit', () => {
-	running?.proc.kill('SIGTERM');
+atProcessExit('mfs', () => {
+	held.running?.proc.kill('SIGTERM');
 });
 
 /** An emulator started elsewhere (on the cluster): the app watches and controls it, but doesn't start it. */
@@ -126,8 +133,8 @@ export function listScenarios(): MfsScenarioInfo[] {
 
 export function mfsStatus(): MfsStatus {
 	if (externalUrl()) return { running: true, external: true };
-	if (!running) return { running: false, external: false, error: lastError };
-	const { setup, mode, speed, startedAt } = running;
+	if (!held.running) return { running: false, external: false, error: held.lastError };
+	const { setup, mode, speed, startedAt } = held.running;
 	return { running: true, external: false, setup, mode, speed, startedAt };
 }
 
@@ -167,18 +174,18 @@ export type StartInput = { setup: string; mode: MfsMode; speed: number; scenario
 export async function startEmulator(input: StartInput): Promise<void> {
 	// Starting takes a moment, and `running` is only set once the emulator answers. Without this,
 	// two requests in that moment would each start one, and the first could never be stopped.
-	if (starting) throw new Error('The emulator is already starting.');
-	starting = true;
+	if (held.starting) throw new Error('The emulator is already starting.');
+	held.starting = true;
 	try {
 		await launch(input);
 	} finally {
-		starting = false;
+		held.starting = false;
 	}
 }
 
 async function launch(input: StartInput): Promise<void> {
 	if (externalUrl()) throw new Error('The emulator is managed elsewhere (MFS_EMULATOR_URL).');
-	if (running) throw new Error('The emulator is already running.');
+	if (held.running) throw new Error('The emulator is already running.');
 	if (!listSetups().includes(input.setup)) throw new Error(`There is no setup "${input.setup}".`);
 	// Checked before starting: a missing package otherwise surfaces as Bun's resolver error.
 	const missing = missingPackages(PACKAGES_DIR, importedPackages(MFS_DIR));
@@ -186,7 +193,7 @@ async function launch(input: StartInput): Promise<void> {
 		throw new Error(
 			`The Mock PLC needs ${missing.join(', ')} in ${PACKAGES_DIR}, which ${missing.length === 1 ? 'is' : 'are'} not installed. ${SETUP_HINT}`
 		);
-	lastError = undefined;
+	held.lastError = undefined;
 	const demo = input.mode === 'demo';
 	const token = randomBytes(24).toString('hex');
 	const proc = spawn(bunBinary(), [resolve(MFS_DIR, 'server.mts')], {
@@ -242,7 +249,7 @@ async function launch(input: StartInput): Promise<void> {
 			failed(new Error(`The emulator stopped while starting (exit code ${code}):\n${text}${hint}`));
 		});
 	}).catch((error: unknown) => {
-		lastError = error instanceof Error ? error.message : String(error);
+		held.lastError = error instanceof Error ? error.message : String(error);
 		throw error;
 	});
 	const current: Running = {
@@ -253,11 +260,12 @@ async function launch(input: StartInput): Promise<void> {
 		startedAt: new Date().toISOString(),
 		stopping: false
 	};
-	running = current;
+	held.running = current;
 	proc.once('exit', (code) => {
-		if (running !== current) return;
-		running = null;
-		if (!current.stopping) lastError = `The emulator stopped unexpectedly (exit code ${code}).`;
+		if (held.running !== current) return;
+		held.running = null;
+		if (!current.stopping)
+			held.lastError = `The emulator stopped unexpectedly (exit code ${code}).`;
 	});
 	if (input.scenario) {
 		try {
@@ -272,14 +280,14 @@ async function launch(input: StartInput): Promise<void> {
 }
 
 export function stopEmulator(): boolean {
-	if (!running) return false;
-	running.stopping = true;
-	running.proc.kill('SIGTERM');
+	if (!held.running) return false;
+	held.running.stopping = true;
+	held.running.proc.kill('SIGTERM');
 	return true;
 }
 
 function baseUrl(): string {
-	const url = externalUrl() ?? running?.url;
+	const url = externalUrl() ?? held.running?.url;
 	if (!url) throw new Error('The emulator is not running.');
 	const problem = externalUrl() ? tokenProblem(url) : undefined;
 	if (problem) throw new Error(problem);
@@ -300,10 +308,10 @@ function callTimeoutMs(): number {
 
 async function call<T>(path: string, schema: z.ZodType<T>, init?: RequestInit): Promise<T> {
 	// The token of the emulator this app started, or the one set for an emulator run elsewhere.
-	const token = externalUrl() ? process.env.MFS_EMULATOR_TOKEN : running?.token;
+	const token = externalUrl() ? process.env.MFS_EMULATOR_TOKEN : held.running?.token;
 	const headers = new Headers(init?.headers);
 	if (token) headers.set('authorization', `Bearer ${token}`);
-	if (runToken) headers.set('x-mfs-run', runToken);
+	if (held.runToken) headers.set('x-mfs-run', held.runToken);
 	const limit = callTimeoutMs();
 	let response: Response;
 	let body: unknown;
@@ -337,7 +345,7 @@ export async function mfsAction(path: string, body: unknown): Promise<void> {
 	// The app chooses its run token and sends it with the start (`call` adds it to every request). It so
 	// holds the token before the answer: a scenario whose start was carried out, but not answered in time,
 	// is still the app's to pause and stop. Sent again with a later start, it becomes that run's token.
-	if (path === '/scenario/start') runToken ??= randomUUID();
+	if (path === '/scenario/start') held.runToken ??= randomUUID();
 	const answer = await call(path, z.unknown(), {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },
@@ -345,7 +353,7 @@ export async function mfsAction(path: string, body: unknown): Promise<void> {
 	});
 	// An older Mock PLC makes up the token itself and says it in the answer.
 	if (path === '/scenario/start')
-		runToken = z.object({ token: z.string() }).safeParse(answer).data?.token ?? runToken;
+		held.runToken = z.object({ token: z.string() }).safeParse(answer).data?.token ?? held.runToken;
 }
 
 const faultsOf = (plc: string) => `/plcs/${encodeURIComponent(plc)}/faults`;

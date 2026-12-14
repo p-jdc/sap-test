@@ -2,7 +2,7 @@
  * The app's side of the OData mock: it starts the real mock from sap-tests/odata/mock as its own process and
  * drives it only through the control API, like the page does. Plain fetch calls stand in for tests and apps.
  */
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { OdataSnapshot } from '#lib/shared/odata.js';
 import { must } from '../../test/must.js';
 import {
@@ -24,6 +24,7 @@ import {
 } from './odata.js';
 import { importedPackages, missingPackages } from './mfs.js';
 import { PACKAGES_DIR, TESTS_ROOT } from './paths.js';
+import { stopAfterTest } from '../../test/stop-after-test.js';
 
 const SERVICE = 'GWSAMPLE_BASIC';
 const TEST_TIMEOUT_MS = 60_000;
@@ -259,6 +260,32 @@ describe('OData mock', { timeout: TEST_TIMEOUT_MS }, () => {
 		const url = await started();
 		expect(odataTestProblem()).toBeUndefined();
 		expect(odataTestEnv().SAP_API_URL).toBe(url);
+	});
+
+	test('a module evaluated again knows the mock that runs and the block it left: no second one starts', async () => {
+		// A copy of its own, imported after the setup forgot what the process kept: the app's first evaluation.
+		vi.resetModules();
+		const first = await import('./odata.js');
+		stopAfterTest(first.stopOdataMock, () => first.odataStatus().running, HOOK_TIMEOUT_MS);
+		await first.startOdataMock();
+		first.useOdataMockForTests(true);
+		const before = first.odataStatus();
+		const env = first.odataTestEnv();
+		// What the dev server does when a file this module imports changes.
+		vi.resetModules();
+		const again = await import('./odata.js');
+		expect(again.odataStatus()).toEqual(before);
+		expect(again.odataTestEnv()).toEqual(env);
+		await expect(again.startOdataMock()).rejects.toThrow('already running');
+		// Stopped from the new copy while the API tests call the mock: runs are blocked for the old copy too.
+		expect(again.stopOdataMock()).toBe(true);
+		await vi.waitFor(
+			() => {
+				expect(first.odataStatus().running).toBe(false);
+			},
+			{ timeout: HOOK_TIMEOUT_MS }
+		);
+		expect(first.odataTestProblem()).toBeDefined();
 	});
 
 	test('fails a service as set, until set back', async () => {

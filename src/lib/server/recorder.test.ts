@@ -509,6 +509,23 @@ describe('a recording on a shared app', RECORDING, () => {
 		expect(recorder.mayStopRecording({ id: 'u2', role: 'member' })).toBe(true);
 	});
 
+	test('is known to the module evaluated again: who may stop it, no second one, and its stop ends it', async () => {
+		const { recorder } = await installedRecorder('hang');
+		await recorder.startRecording({ folder: 'webgui', name: 'x', by: ANNA });
+		await stateWhen(recorder, (state) => state.log.includes('logging in with ***'));
+		// What the dev server does when a file this module imports changes.
+		vi.resetModules();
+		const again: Recorder = await import('./recorder.js');
+		expect(again.recorderState()).toMatchObject({ status: 'recording', startedBy: 'Anna' });
+		expect(again.mayStopRecording({ id: 'u2', role: 'member' })).toBe(false);
+		expect(await again.startRecording({ folder: 'webgui', name: 'y' })).toEqual({
+			ok: false,
+			error: 'A recording is already running.'
+		});
+		again.stopRecording();
+		await stateWhen(again, ended);
+	});
+
 	test('with sign-in off has no owner', async () => {
 		const { recorder } = await installedRecorder('hang');
 		await recorder.startRecording({ folder: 'webgui', name: 'x' });

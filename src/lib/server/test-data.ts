@@ -103,6 +103,8 @@ const API_SETTINGS = ['SAP_API_URL', 'SAP_API_USERNAME', 'SAP_API_PASSWORD'] as 
 export async function testDataChosen(system?: string): Promise<ChosenTestData> {
 	const own = testDataOfSystem(system);
 	if (own) return { setting: own, own: true, lookUp: false };
+	// A system with targets whose target names no file: none, and no lookup either.
+	if (own === null) return { setting: undefined, own: true, lookUp: false };
 	const env = await readTestEnv();
 	const setting = process.env[TEST_DATA_SETTING] || env[TEST_DATA_SETTING];
 	// As a run started from the app gets them: the mock's when it stands in, else the settings.

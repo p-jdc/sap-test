@@ -411,11 +411,15 @@ export const test = base.extend<
 	testData: async ({ system }, use, testInfo) => {
 		const testData = async <K extends TestDataKey>(key: K): Promise<TestDataValue<K>> => {
 			const ofSystem = signInSystems().find((s) => s.id === system);
-			const { data, source } = currentTestData(testDataSetting(ofSystem));
+			const setting = testDataSetting(ofSystem);
+			const { data, source } = setting === null ? {} : currentTestData(setting);
+			// A system with values of its own (its file, or its targets') is not searched in the
+			// system of SAP_API_URL, which may be another one.
+			const own = ofSystem !== undefined && (ofSystem.testData !== undefined || setting === null);
 			const chosen = await chooseTestData(
 				key,
 				lookup(data, source, key, system),
-				ofSystem?.testData ? noLookUpForOwnFile(ofSystem.id) : undefined
+				own ? noLookUpForOwnFile(ofSystem.id) : undefined
 			);
 			if ('value' in chosen) {
 				// Which data it is shows in the test's steps; the note only says where it came from.
