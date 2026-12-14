@@ -2,9 +2,9 @@
 // Negative tests for the first step of the sales chain, over the API API_SALES_ORDER_SRV: SAP
 // refuses a sales order for a blocked customer or with a material its plant does not have, blocks
 // one over the customer's credit limit, and confirms nothing for a material without stock. Each
-// checks the same order with valid data first, where that can be known, so the outcome comes from
-// the value under test. The master data comes from the test data catalog (test-data/catalog.ts);
-// without SAP_TEST_DATA, or without the entry in its file, the test is skipped. Against the mock
+// checks the same order with valid data first, so the outcome comes from the value under test.
+// The master data comes from the test data catalog (test-data/catalog.ts); without
+// SAP_TEST_DATA, or without the entry in its file, the test is skipped. Against the mock
 // (`bun run test:api:mock`) the values are those of odata/mock/test-data.json.
 import moment from 'moment';
 import type { HttpDestination } from '@sap-cloud-sdk/connectivity';
@@ -222,9 +222,7 @@ test('refuses a sales order item for a material its plant does not have', async 
 	});
 });
 
-// No order of another material checks this one: whether any other material of the plant has stock
-// today is not known. The order being saved shows the material, plant and codes are accepted.
-test('saves a sales order for a material without stock, with nothing confirmed for the day asked', async ({
+test('saves a sales order for a material without stock, with nothing confirmed when one with stock is', async ({
 	sapApi,
 	salesOrder,
 	cleanup,
@@ -236,46 +234,67 @@ test('saves a sales order for a material without stock, with nothing confirmed f
 		salesOrderScheduleLineApi: lines
 	} = salesOrder;
 	const empty = testData('material-no-stock');
+	// Codes from an order with an item from that plant: its material serves as the one with stock.
 	const template = await findOrderTemplate(salesOrder, sapApi, { plant: empty.plant });
-	// Today: stock is a matter of now, and with replenishment lead time SAP may confirm a later day.
-	const today = moment.utc().startOf('day');
-	const draft = inPlant(
-		salesOrder,
-		{ ...template, material: empty.material, unit: empty.unit ?? template.unit },
-		newReference(),
-		empty.plant
-	);
-	draft.requestedDeliveryDate = today;
-	const { salesOrder: order } = await orders.requestBuilder().create(draft).execute(sapApi);
-	expect(order, `SAP saves the order for material ${empty.material}`).toBeTruthy();
-	deleteAfterTest(salesOrder, sapApi, cleanup, order);
+	// Stock is a matter of now, so both orders ask for today. The check compares the two orders,
+	// not either with this day: lead times move any confirmation past it, with stock or without.
+	const requested = moment.utc().startOf('day');
 
-	const read = await orders
-		.requestBuilder()
-		.getByKey(order)
-		.select(
-			orders.schema.TO_ITEM.select(
-				items.schema.SALES_ORDER_ITEM,
-				items.schema.TO_SCHEDULE_LINE.select(
-					lines.schema.SCHEDULE_LINE,
-					lines.schema.CONFIRMED_DELIVERY_DATE,
-					lines.schema.CONFD_ORDER_QTY_BY_MATL_AVAIL_CHECK
+	/** Creates the order from `codes` and returns its confirmed schedule lines. */
+	const confirmedLines = async (codes: OrderTemplate) => {
+		const draft = inPlant(salesOrder, codes, newReference(), empty.plant);
+		draft.requestedDeliveryDate = requested;
+		const { salesOrder: order } = await orders.requestBuilder().create(draft).execute(sapApi);
+		expect(order, `SAP saves the order for material ${codes.material}`).toBeTruthy();
+		deleteAfterTest(salesOrder, sapApi, cleanup, order);
+		const read = await orders
+			.requestBuilder()
+			.getByKey(order)
+			.select(
+				orders.schema.TO_ITEM.select(
+					items.schema.SALES_ORDER_ITEM,
+					items.schema.TO_SCHEDULE_LINE.select(
+						lines.schema.SCHEDULE_LINE,
+						lines.schema.CONFIRMED_DELIVERY_DATE,
+						lines.schema.CONFD_ORDER_QTY_BY_MATL_AVAIL_CHECK
+					)
 				)
 			)
-		)
-		.execute(sapApi);
-	expect(read.toItem, `order ${order} has one item`).toHaveLength(1);
-	const schedule = read.toItem[0].toScheduleLine;
-	expect(schedule.length, `order ${order} has schedule lines`).toBeGreaterThan(0);
-	const confirmedByToday = schedule.filter(
-		(line) =>
-			line.confdOrderQtyByMatlAvailCheck?.gt(0) &&
-			line.confirmedDeliveryDate !== undefined &&
-			line.confirmedDeliveryDate !== null &&
-			!line.confirmedDeliveryDate.isAfter(today, 'day')
-	);
-	expect(
-		confirmedByToday.map((line) => line.scheduleLine),
-		`order ${order}: no schedule line confirms material ${empty.material} for today in plant ${empty.plant}`
-	).toEqual([]);
+			.execute(sapApi);
+		expect(read.toItem, `order ${order} has one item`).toHaveLength(1);
+		const schedule = read.toItem[0].toScheduleLine;
+		expect(schedule.length, `order ${order} has schedule lines`).toBeGreaterThan(0);
+		return {
+			order,
+			confirmed: schedule.filter(
+				(line) => line.confdOrderQtyByMatlAvailCheck?.gt(0) && line.confirmedDeliveryDate
+			)
+		};
+	};
+
+	const firstDay =
+		await test.step(`the same order for material ${template.material} is confirmed`, async () => {
+			const { order, confirmed } = await confirmedLines(template);
+			// Without a confirmation here, nothing below could tell missing stock from scheduling.
+			expect(
+				confirmed.length,
+				`order ${order}: SAP confirms material ${template.material} in plant ${empty.plant}; without it, it has no stock either, and the test cannot compare`
+			).toBeGreaterThan(0);
+			return moment.min(confirmed.map((line) => line.confirmedDeliveryDate!));
+		});
+
+	await test.step(`the order for material ${empty.material} confirms nothing by ${firstDay.format('YYYY-MM-DD')}`, async () => {
+		const { order, confirmed } = await confirmedLines({
+			...template,
+			material: empty.material,
+			unit: empty.unit ?? template.unit
+		});
+		// A later confirmation, after the replenishment lead time, is no stock today.
+		expect(
+			confirmed
+				.filter((line) => !line.confirmedDeliveryDate!.isAfter(firstDay, 'day'))
+				.map((line) => line.scheduleLine),
+			`order ${order}: no schedule line confirms material ${empty.material} by the day material ${template.material} is confirmed`
+		).toEqual([]);
+	});
 });

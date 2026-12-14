@@ -622,9 +622,11 @@ The same file has three more negative tests, each with valid data first where th
 - `material-not-in-plant`: SAP refuses an item for the material from that plant, like the order
   block, with `message` once a person has checked it. The same order with the material of an
   existing order from that plant is accepted (`findOrderTemplate` with `plant`).
-- `material-no-stock`: SAP saves the order, but no schedule line confirms the material for today,
-  the day asked. Stock is a matter of now, so this test uses the day it runs. No other material
-  checks it: whether one has stock today is not known.
+- `material-no-stock`: SAP saves the order, but confirms nothing by the first day it confirms the
+  same order for the material of an existing order from that plant. Stock is a matter of now, so
+  both orders ask for the day the test runs; the check compares the two orders, not either with
+  that day, because shipping lead times move any confirmation past it. When the other material is
+  not confirmed either, the test fails: it cannot tell missing stock from scheduling.
 
 The material entries take an optional `unit`, a sales unit of the material; without it the order
 uses the unit of the order it copies from, which may not fit the material.
