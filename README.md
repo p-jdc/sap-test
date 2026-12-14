@@ -574,7 +574,7 @@ without stock, comes from the **test data catalog**:
   absolute path to a `.json` file, for example one mounted from a ConfigMap. Set it in
   `sap-tests/.env` or in the app's environment; runs started from the app pass it on.
 - A system of `sap-tests/systems.json` may name its own file with `"testData": "qas-100"` (a name
-  or an absolute path, as above). The tests that start signed in to that system read it; tests of
+  or an absolute path, as above; no file called `example.json`, wherever it is). The tests that start signed in to that system read it; tests of
   a system without one, and tests that start without a system (the API tests), read the file
   `SAP_TEST_DATA` names. So two systems with different master data each get their values.
 
@@ -1555,9 +1555,9 @@ written, tests of the generator to read, tests that failed in their run, or a re
 finish. The workflows list says the
 same under each step. Unread tests of a workflow also stay under "Waiting for a review" on Home,
 and that entry leads to the workflow. Home also lists a workflow that is too old for the
-workflows list, which shows the newest 200: every one that is not finished, and of those whose
-tests ran the newest 200. Like the workflows, the list is an admin's to see
-with sign-in on.
+workflows list, which shows the newest 200: every one that is not finished, and every one whose
+tests still run or failed and are neither repaired nor finished as they are. Like the workflows,
+the list is an admin's to see with sign-in on.
 
 **The queue.** Only one AI session works at a time, and none beside the healer or a run of
 tests. A workflow started meanwhile, a plan sent back or a generator asked for does not have to
@@ -1573,7 +1573,8 @@ before anything waits. With sign-in on, a start is made only for the person who 
 and only while they are still an admin who can sign in: one put in the queue while sign-in was
 off, by an earlier version of the app that did not keep who asked, or by someone who has since
 lost that role, is not made. The start is noted in the activity
-log under that person's name at the moment it happens. Why a start was refused is shown in the
+log under that person's name at the moment it happens, and so is a start that was refused when
+its turn came. Why a start was refused is shown in the
 language of the person reading it where the reason is a fixed sentence of the app; a reason that
 names a file or comes from elsewhere stays in English.
 

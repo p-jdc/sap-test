@@ -244,6 +244,8 @@ test('systems.json: refuses rows that would not sign in or would run a test twic
 		],
 		[[row(), row({ id: 'other', tests: ['fiori/x'] })], /both claim tests\/fiori\/x/],
 		[[row({ testData: 'example' })], /testData must be the name/],
+		[[row({ testData: '/repo/sap-tests/test-data/example.json' })], /not called example\.json/],
+		[[row({ testData: 'C:\\data\\Example.json' })], /not called example\.json/],
 		[[row({ testData: 'QAS 100' })], /testData must be the name/],
 		[[row({ testData: '../qas.json' })], /testData must be the name/],
 		[[row({ testData: 7 })], /testData must be the name/]

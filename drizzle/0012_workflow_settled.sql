@@ -1,0 +1,1 @@
+ALTER TABLE `app_workflow` ADD `settled_at` integer;

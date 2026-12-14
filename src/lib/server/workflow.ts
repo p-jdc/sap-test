@@ -109,8 +109,26 @@ function failedOf(row: Row, base: RunState | null): WorkflowFailed[] {
 			const again = failedIn(state)[0];
 			if (again) test.at = { run: repair.run, testId: again.testId };
 		}
+		// A workflow that was through stays so: a repair whose run the app no longer keeps would
+		// otherwise show its test as failing again, with nothing a person could do about it.
+		if (row.settledAt !== null) test.settled = true;
 		return test;
 	});
+}
+
+/**
+ * Notes on the row that the run of a workflow's tests has ended and leaves nothing for a person:
+ * every test passed, each that failed passed in a run after its repair, or the app no longer
+ * keeps the run, so nothing can be repaired from it. Written the first time it is seen, like the
+ * end of the workflow: the app keeps only its newest runs, and the list for Home (openWorkflows)
+ * then needs no look at the runs of workflows that are through.
+ */
+function settle(row: Row, ran: RunState | null, failed: WorkflowFailed[]) {
+	if (row.settledAt !== null || !row.run || ran?.status === 'running') return;
+	if (failed.some((test) => !test.settled)) return;
+	const at = new Date();
+	row.settledAt = at;
+	database().update(appWorkflow).set({ settledAt: at }).where(eq(appWorkflow.id, row.id)).run();
 }
 
 const finished = (at: Date, by: string | null) => ({
@@ -160,7 +178,10 @@ function testsOf(
 			...(state.review ? { review: state.review } : {})
 		}
 	};
-	if (row.finishedAt) return { tests, facts, finished: finished(row.finishedAt, row.finishedBy) };
+	if (row.finishedAt) {
+		settle(row, ran, failed);
+		return { tests, facts, finished: finished(row.finishedAt, row.finishedBy) };
+	}
 	if (state?.status === 'running' || (state?.review !== 'run' && state?.review !== 'kept'))
 		return { tests, facts };
 	const at = new Date();
@@ -170,6 +191,7 @@ function testsOf(
 		.set({ finishedAt: at, finishedBy: by })
 		.where(eq(appWorkflow.id, row.id))
 		.run();
+	settle(row, ran, failed);
 	return { tests, facts, finished: finished(at, by) };
 }
 
@@ -195,7 +217,11 @@ function view(row: Row): Workflow {
 			unstarted: row.rounds.length === 0,
 			finished: tests.finished !== undefined,
 			// Tests that still fail keep the workflow open until a person finishes it as it is.
-			failing: row.closedAt === null && (tests.tests?.failed ?? []).some((test) => !test.settled),
+			// One that was through once stays so, also when the app no longer keeps a repair's run.
+			failing:
+				row.closedAt === null &&
+				row.settledAt === null &&
+				(tests.tests?.failed ?? []).some((test) => !test.settled),
 			testing: tests.tests?.run?.status === 'running',
 			queued: row.queued !== null,
 			...(tests.facts ? { tests: tests.facts } : {})
@@ -279,8 +305,9 @@ export function listWorkflows(): Workflow[] {
 
 /**
  * The workflows that may wait for a person, the newest first: every one that is neither
- * cancelled nor finished, however old, and the newest of those whose tests ran and may have
- * failed. The list above shows only the newest workflows; an old one that still waits is here.
+ * cancelled nor finished, however old, and those whose tests ran and are not through (settle):
+ * still running, or failed and neither repaired nor finished as they are. The list above shows
+ * only the newest workflows; an old one that still waits is here.
  */
 export function openWorkflows(): Workflow[] {
 	watchQueue();
@@ -297,11 +324,10 @@ export function openWorkflows(): Workflow[] {
 				isNull(appWorkflow.cancelledAt),
 				isNotNull(appWorkflow.finishedAt),
 				isNotNull(appWorkflow.run),
-				isNull(appWorkflow.closedAt)
+				isNull(appWorkflow.closedAt),
+				isNull(appWorkflow.settledAt)
 			)
 		)
-		.orderBy(desc(appWorkflow.createdAt), desc(appWorkflow.id))
-		.limit(LIST_MAX)
 		.all();
 	return [...unfinished, ...ran]
 		.toSorted((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id))
@@ -554,6 +580,7 @@ export async function planAgain(
 			// The plan changes: how its tests are written is chosen again once it is approved.
 			way: null,
 			run: null,
+			settledAt: null,
 			queued: null,
 			queueError: null
 		})
@@ -635,6 +662,7 @@ export async function writeTests(
 		way: 'generator',
 		writes: [...(row.writes ?? []), round],
 		run: null,
+		settledAt: null,
 		queued: null,
 		queueError: null
 	});
@@ -685,13 +713,13 @@ async function takeTurn(row: Row, queued: WorkflowQueued): Promise<Result> {
 					queued
 				));
 	// Nobody is asking now: the start is noted for the person who asked for it.
-	if (result.ok)
-		await recordFor(queued.userId && queued.by ? { id: queued.userId, name: queued.by } : null, {
-			key: 'workflowQueueStarted',
-			id: row.id
-		});
+	if (result.ok) await recordFor(person(queued), { key: 'workflowQueueStarted', id: row.id });
 	return result;
 }
+
+/** The person a start waits for, as the activity log names them; null when it kept none. */
+const person = (queued: WorkflowQueued) =>
+	queued.userId && queued.by ? { id: queued.userId, name: queued.by } : null;
 
 /**
  * The queue's turn: when no AI session, healer or run is going, the start that waits longest is
@@ -728,6 +756,13 @@ async function advance(): Promise<void> {
 		// or taken out meanwhile no longer waits.
 		if (result.ok || sessionsWait() || !stillQueued(next.id, queued)) return;
 		change(next.id, { queued: null, queueError: result.error });
+		// Nobody is asking now: that it did not start is noted for the person who asked for it.
+		// The timer waits for nobody: a note that cannot be written must not end the queue's turn.
+		await recordFor(person(queued), { key: 'workflowQueueRefused', id: next.id }).catch(
+			(error: unknown) => {
+				console.error(`Could not note the refused start of ${next.id}:`, error);
+			}
+		);
 	} finally {
 		advancing = false;
 	}
@@ -739,7 +774,7 @@ export function recordTests(id: string): Result {
 	if (typeof found === 'string') return { ok: false, error: found };
 	if (found.now.step !== 'approved') return { ok: false, error: say().notApproved };
 	if (!found.now.approved?.current) return { ok: false, error: say().approveAgain };
-	change(id, { way: 'record', run: null, queueError: null });
+	change(id, { way: 'record', run: null, settledAt: null, queueError: null });
 	return { ok: true, id };
 }
 
@@ -770,7 +805,7 @@ export function testsToRead(
 
 /** The run of the tests a person read: the workflow shows how it ended. */
 export function noteRun(id: string, run: string) {
-	change(id, { run });
+	change(id, { run, settledAt: null });
 }
 
 /**

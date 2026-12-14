@@ -735,6 +735,18 @@ describe('the tests of an approved plan', () => {
 		});
 	});
 
+	test('stay through once they were: a repair whose run is no longer kept does not reopen them', async () => {
+		const id = await ran(['a']);
+		workflows.noteRepair(id, 'a', 'run-2');
+		planner.runs.set('run-2', 'passed');
+		expect(now(id).step).toBe('done');
+		planner.runs.delete('run-2');
+		expect(now(id).step).toBe('done');
+		expect(now(id).closed).toBeUndefined();
+		// The page says "repaired", not that a test failed and can be repaired.
+		expect(now(id).tests?.failed).toMatchObject([{ testId: 'a', settled: true }]);
+	});
+
 	test('end the workflow when they are read and kept without a run', async () => {
 		const id = await approved();
 		await workflows.writeTests(id);
@@ -1036,7 +1048,9 @@ describe('the queue', () => {
 			expect(now(gone).problem).toMatch(/is no longer an admin of the app/);
 			await workflows.advanceQueue();
 			expect(now(stays).step).toBe('planning');
+			// Both are noted for the person who asked: the start that was refused, and the one made.
 			expect(planner.noted).toEqual([
+				{ who: 'Ada', what: { key: 'workflowQueueRefused', id: gone } },
 				{ who: 'Grace', what: { key: 'workflowQueueStarted', id: stays } }
 			]);
 		} finally {
@@ -1128,5 +1142,34 @@ describe('the workflows that may wait for a person', () => {
 		expect(ids).toContain(failed);
 		expect(ids).not.toContain(cancelled);
 		expect(ids).not.toContain(recorded);
+	});
+
+	test('are not those whose tests are through: passed, repaired or finished as they are', async () => {
+		// Every workflow here has the run run-1, so each is looked at while the run says its part:
+		// what is through is noted on the workflow and holds when the run says something else.
+		const passed = await ran([]);
+		expect(now(passed).step).toBe('done');
+		const repaired = await ran(['a']);
+		workflows.noteRepair(repaired, 'a', 'run-2');
+		planner.runs.set('run-2', 'passed');
+		expect(now(repaired).step).toBe('done');
+		const closed = await ran(['a']);
+		workflows.closeWorkflow(closed);
+		const waits = await ran(['a']);
+		const ids = workflows.openWorkflows().map((one) => one.id);
+		expect(ids).toContain(waits);
+		for (const through of [passed, repaired, closed]) expect(ids).not.toContain(through);
+		expect(now(passed).step).toBe('done');
+	});
+
+	test('are not those whose run the app no longer keeps, and are those whose tests still run', async () => {
+		const gone = await ran(['a']);
+		planner.runs.delete('run-1');
+		expect(workflows.openWorkflows().map((one) => one.id)).toContain(gone);
+		expect(workflows.openWorkflows().map((one) => one.id)).not.toContain(gone);
+		const running = await ran([]);
+		planner.runs.set('run-1', 'running');
+		expect(workflows.openWorkflows().map((one) => one.id)).toContain(running);
+		expect(workflows.openWorkflows().map((one) => one.id)).toContain(running);
 	});
 });
