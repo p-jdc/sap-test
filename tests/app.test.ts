@@ -488,6 +488,8 @@ test('a workflow follows the run of its tests, and a repair of the healer is rea
 	page
 }) => {
 	await technical(page);
+	// Two runs of a test that takes eight seconds: more than the usual time on a slow machine.
+	test.setTimeout(120_000);
 	const plan = 'e2e-workflow-healed.plan.md';
 	const planText = '# E2E workflow healed\n\n1. Open the app\n   - expect: it opens\n';
 	const name = 'fiori/demokit/workflow-healed-e2e.spec.ts';
