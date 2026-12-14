@@ -19,16 +19,32 @@ function kept(): Map<string, object> {
 }
 
 /**
+ * Whether a kept value has the shape a new one has: the same kind of object, with every property
+ * the new one starts with. A value made by an older version of the module (the checkout was
+ * updated while the app ran) may lack a property the new code reads; it is not handed on.
+ */
+function sameShape(found: object, made: object): boolean {
+	return (
+		Object.getPrototypeOf(found) === Object.getPrototypeOf(made) &&
+		Object.keys(made).every((name) => Object.hasOwn(found, name))
+	);
+}
+
+/**
  * The value kept under `key` for this process: made by `initial` the first time, the same value
  * for every later evaluation of the module that asks. Keep it an object or a collection and change
  * it in place: a variable assigned anew would again belong to one evaluation only.
+ *
+ * A kept value of another shape is replaced by a new one, which forgets what the old one held, as
+ * before this module existed. The check sees only the value itself: when the shape of what a
+ * collection holds changes (the entries of a Map), give the key a new name.
  */
 export function processState<T extends object>(key: string, initial: () => T): T {
 	const values = kept();
 	const found = values.get(key);
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- each key belongs to one module, whose `initial` made it
-	if (found) return found as T;
 	const made = initial();
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- each key belongs to one module, whose `initial` made it; the shape is checked
+	if (found && sameShape(found, made)) return found as T;
 	values.set(key, made);
 	return made;
 }

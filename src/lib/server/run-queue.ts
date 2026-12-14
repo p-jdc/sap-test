@@ -245,6 +245,8 @@ const queueState = processState(
 		watching?: ReturnType<typeof setInterval>;
 		turns: Promise<void>;
 		stopListening?: () => void;
+		/** The queue's turn of the newest evaluation: the timer calls this, not its own copy. */
+		advance?: () => Promise<void>;
 	} => ({ turns: Promise.resolve() })
 );
 
@@ -254,13 +256,14 @@ const queueState = processState(
  */
 function watchQueue() {
 	if (queueState.watching) return;
-	queueState.watching = setInterval(() => void advanceQueue(), QUEUE_EVERY_MS);
+	queueState.watching = setInterval(() => void queueState.advance?.(), QUEUE_EVERY_MS);
 	queueState.watching.unref();
 }
 
 // A run that ends frees its place and its systems: the next start need not wait for the timer.
 queueState.stopListening?.();
 queueState.stopListening = onRunEnded(() => void advanceQueue());
+queueState.advance = advanceQueue;
 
 /** One turn of the queue at a time: a turn that is asked for while one goes follows it. */
 

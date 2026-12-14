@@ -11,3 +11,17 @@ test('is the same value for a module evaluated again, and gone once forgotten', 
 	again.forgetProcessState();
 	expect(again.processState('example', () => ({ count: 0 }))).toEqual({ count: 0 });
 });
+
+test('a kept value of another shape is not handed on: the module starts with its own', async () => {
+	const first = await import('./process-state.js');
+	first.processState('example', () => ({ count: 1 }));
+	first.processState('runs', () => new Set(['run-1']));
+	vi.resetModules();
+	const again = await import('./process-state.js');
+	// A newer version of the module keeps one property more, or keeps a Map where it kept a Set.
+	expect(again.processState('example', () => ({ count: 0, names: [] }))).toEqual({
+		count: 0,
+		names: []
+	});
+	expect(again.processState('runs', () => new Map())).toEqual(new Map());
+});

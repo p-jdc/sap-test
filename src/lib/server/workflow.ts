@@ -679,7 +679,12 @@ const QUEUE_EVERY_MS = 5000;
 /** The queue's timer and whether a turn is going, kept for the process (process-state.ts). */
 const queueState = processState(
 	'workflow-queue',
-	(): { watching?: ReturnType<typeof setInterval>; advancing: boolean } => ({ advancing: false })
+	(): {
+		watching?: ReturnType<typeof setInterval>;
+		advancing: boolean;
+		/** The queue's turn of the newest evaluation: the timer calls this, not its own copy. */
+		advance?: () => Promise<void>;
+	} => ({ advancing: false })
 );
 
 /**
@@ -688,7 +693,7 @@ const queueState = processState(
  */
 function watchQueue() {
 	if (queueState.watching) return;
-	queueState.watching = setInterval(() => void advanceQueue(), QUEUE_EVERY_MS);
+	queueState.watching = setInterval(() => void queueState.advance?.(), QUEUE_EVERY_MS);
 	queueState.watching.unref();
 }
 
@@ -733,6 +738,7 @@ const person = (queued: WorkflowQueued) =>
 export function advanceQueue(): Promise<void> {
 	return withRequestLang('en', advance);
 }
+queueState.advance = advanceQueue;
 
 async function advance(): Promise<void> {
 	if (queueState.advancing) return;
