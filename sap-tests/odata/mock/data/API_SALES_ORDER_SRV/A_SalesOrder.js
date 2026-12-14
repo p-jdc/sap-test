@@ -10,6 +10,11 @@
 // - An order for a sold-to party with an order block in its sales area is refused (400).
 // - An item without a pricing date gets the order's (PricingDate), as S/4HANA copies it. The mock
 //   prices nothing: an item has no pricing elements.
+// - An item without schedule lines in an order with a requested delivery date gets them, confirmed
+//   in full on that day, or on the next day the customer receives goods when that day is closed
+//   (CLOSED_DAYS): then, as delivery scheduling does it, a first line for the requested day with
+//   nothing confirmed and a second line with the quantity on the confirmed day. No availability
+//   check: the mock has no stock.
 // The mock loads this file with `require` when it starts or is reset.
 
 /**
@@ -46,6 +51,62 @@ function refuseIfBlocked(contributor, data) {
 			}
 		}
 	});
+}
+
+/**
+ * Days on which a customer receives no goods, as the factory calendar of its unloading point would
+ * close them (customer master, unloading points). The same values are the entry
+ * 'customer-closed-day' of odata/mock/test-data.json: change both together.
+ */
+const CLOSED_DAYS = [{ customer: '10100001', days: ['2031-05-01'] }];
+
+const DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * The time of an Edm.DateTime value as the request holds it: "/Date(ms)/", with an offset such as
+ * "+0000" as the SAP Cloud SDK sends it, or a date string. A date has no time of day, so the offset
+ * of a date is left out.
+ */
+function timeOf(value) {
+	if (value instanceof Date) return value.getTime();
+	const ms = /^\/Date\((-?\d+)(?:[+-]\d{4})?\)\/$/.exec(String(value ?? ''))?.[1];
+	if (ms !== undefined) return Number(ms);
+	const time = Date.parse(String(value ?? ''));
+	return Number.isNaN(time) ? undefined : time;
+}
+
+const asDateTime = (time) => `/Date(${time})/`;
+const isoDay = (time) => new Date(time).toISOString().slice(0, 10);
+
+/** The first day from `time` on which `customer` receives goods: `time` itself when it is open. */
+function receivingDay(customer, time) {
+	const closed = CLOSED_DAYS.find((entry) => entry.customer === customer)?.days ?? [];
+	let day = time;
+	while (closed.includes(isoDay(day))) day += DAY;
+	return day;
+}
+
+/** Schedule lines for an item of `order`, as delivery scheduling makes them (see above). */
+function scheduleLines(order, item) {
+	const requested = timeOf(order.RequestedDeliveryDate);
+	if (requested === undefined) return [];
+	const confirmed = receivingDay(order.SoldToParty, requested);
+	const quantity = String(item.RequestedQuantity ?? '0');
+	const unit = item.RequestedQuantityUnit ?? '';
+	const line = (number, day, ordered, confirmedQuantity) => ({
+		ScheduleLine: String(number),
+		RequestedDeliveryDate: asDateTime(day),
+		ConfirmedDeliveryDate: asDateTime(day),
+		OrderQuantityUnit: unit,
+		ScheduleLineOrderQuantity: ordered,
+		ConfdOrderQtyByMatlAvailCheck: confirmedQuantity,
+		DeliveredQtyInOrderQtyUnit: '0',
+		OpenConfdDelivQtyInOrdQtyUnit: confirmedQuantity,
+		DelivBlockReasonForSchedLine: ''
+	});
+	return confirmed === requested
+		? [line(1, requested, quantity, quantity)]
+		: [line(1, requested, quantity, '0'), line(2, confirmed, '0', quantity)];
 }
 
 /** Stands in for the number until it is given, just before the entry is stored. */
@@ -122,6 +183,8 @@ async function storeParts(base, parent, keys, parts, odataRequest) {
 				entry.HigherLevelItem ||= '0';
 				// Priced on the order's pricing date unless the item names its own, as S/4HANA does.
 				entry.PricingDate ||= parent.PricingDate ?? null;
+				if (rowsOf(entry.to_ScheduleLine).length === 0)
+					entry.to_ScheduleLine = scheduleLines(parent, entry);
 				await storeParts(
 					base,
 					entry,

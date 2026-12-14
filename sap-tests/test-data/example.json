@@ -75,5 +75,15 @@
 		"intent": "SalesOrder-exampleDrafts",
 		"parameter": "SalesOrder",
 		"launchpad": "/sap/bc/ui2/flp"
+	},
+	"customer-closed-day": {
+		"customer": "EXAMPLE-CUST-7",
+		"salesOrganization": "1010",
+		"distributionChannel": "10",
+		"division": "00",
+		"material": "EXAMPLE-MAT-7",
+		"unit": "PC",
+		"closedDay": "2031-05-01",
+		"nextWorkingDay": "2031-05-02"
 	}
 }

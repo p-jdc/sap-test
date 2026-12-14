@@ -485,7 +485,11 @@ do and refuse:
   so the mock would keep them inside the order) and deletes them with the order. An order with a
   delivery cannot be deleted. An item without a pricing date gets the order's, as S/4HANA copies
   it; the mock prices nothing, so a test of prices (`tests/api/sales-order-dates.spec.ts`) runs
-  only against SAP.
+  only against SAP. An item without schedule lines in an order with a requested delivery date
+  gets them: confirmed in full on that day or, when its `CLOSED_DAYS` close that day for the
+  customer (the values of `customer-closed-day` in `odata/mock/test-data.json`), a line for the
+  requested day with nothing confirmed and one confirmed on the next open day. The mock has no
+  availability check.
 - `A_OutbDeliveryHeader.js` creates a delivery from the sales order items it refers to (material,
   plant, unit, quantity) and marks them delivered. It gives the quantity in the base unit too,
   converted by the factor in its `MATERIAL_UNITS` (1 CS = 12 PC for TG11, the values of
@@ -614,6 +618,14 @@ closed and one in an open period, the closed day's fiscal year, document type, c
 account). SAP must refuse it with an error that names the fiscal year and stay on that screen. The
 same header dated in the open period must go on to the line item, so the refusal comes from the
 date. The test never posts, so it leaves nothing behind. It has not run on an SAP system yet.
+
+`tests/api/sales-order-factory-calendar.spec.ts` tests the factory calendar in delivery
+scheduling over the API (test data `customer-closed-day`). A sales order requested for a day on
+which the customer's unloading point receives no goods must be confirmed in full for the next
+working day of its calendar. A second order requested for that working day must keep its day, so
+the move comes from the calendar and not from lead times. Both days lie years ahead, inside the
+calendar's years. The test runs on the mock too, which closes that day for its customer (below).
+It has not run on an SAP system yet.
 
 #### Cleaning up
 
