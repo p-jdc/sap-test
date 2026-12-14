@@ -17,7 +17,12 @@
 		"material": "EXAMPLE-MAT-1",
 		"plant": "1010",
 		"unit": "PC",
-		"message": "XX/998"
+		"message": "XX/998",
+		"salesArea": {
+			"salesOrganization": "1010",
+			"distributionChannel": "10",
+			"division": "00"
+		}
 	},
 	"material-no-stock": {
 		"material": "EXAMPLE-MAT-2",

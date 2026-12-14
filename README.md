@@ -617,14 +617,18 @@ once per worker. A value in the file always comes first, so a person can still f
 uses. A lookup only reads; it searches for what the entry's description asks for and picks the
 same data on every run while the system's data stays the same (the first match by number). When
 nothing matches, or `SAP_API_*` is not set, the test is skipped with both reasons; when the lookup
-itself fails (no answer, a refused request), the test fails. The report notes which data was looked
-up (`test-data`); the values show in the test's steps. The workflow's check counts a key that can be
-looked up as there, also without a values file, since only a run can tell whether SAP has the data.
+itself fails (no answer, a refused request), the test fails. A test whose system names a values
+file of its own (`testData` in `systems.json`) never looks up: `SAP_API_URL` may name another
+system, and its data would be typed into the wrong one. The report notes which data was looked up
+(`test-data`); the values show in the test's steps. The workflow's check counts a key that a run
+would look up as there, also without a values file, since only a run can tell whether SAP has the
+data; without `SAP_API_*` (or the OData mock standing in), or for a system with its own file, the
+key needs its values like any other.
 
-| Key                     | Looked up                                                                                                                 |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `customer-blocked`      | The first customer with an order block in the sales area of the newest order the tests copy from (`API_BUSINESS_PARTNER`) |
-| `material-not-in-plant` | The first material sold in that sales area, not blocked, without plant data in that order's plant (`API_PRODUCT_SRV`)     |
+| Key                     | Looked up                                                                                                                                                                                 |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `customer-blocked`      | The first customer with an order block in the sales area of the newest order the tests copy from (`API_BUSINESS_PARTNER`)                                                                 |
+| `material-not-in-plant` | The first material sold in that sales area, not blocked, without plant data in that order's plant (`API_PRODUCT_SRV`), with that sales area; skipped when the order's item names no plant |
 
 Found by a lookup, an entry has no `message`, so the negative tests check the severity of the
 refusal but not its code. Customizing (posting periods, fiscal year variant, factory calendar) and
@@ -652,7 +656,9 @@ The same file has three more negative tests, each with valid data first where th
   (`TotalCreditCheckStatus` B). The same order for another customer of the sales area has none.
 - `material-not-in-plant`: SAP refuses an item for the material from that plant, like the order
   block, with `message` once a person has checked it. The same order with the material of an
-  existing order from that plant is accepted (`findOrderTemplate` with `plant`).
+  existing order from that plant is accepted (`findOrderTemplate` with `plant`), from the entry's
+  optional `salesArea` when it names one, a sales area the material is sold in; a lookup always
+  fills it, so the refusal cannot come from a sales area the material is not sold in.
 - `material-no-stock`: SAP saves the order, but confirms nothing by the first day it confirms the
   same order for the material of an existing order from that plant. Stock is a matter of now, so
   both orders ask for the day the test runs; the check compares the two orders, not either with

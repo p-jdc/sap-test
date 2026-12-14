@@ -8,7 +8,12 @@ import { test, expect } from '../../sap-plugin';
 import { catalog } from '../../test-data/catalog';
 import { lookups } from '../../test-data/lookups';
 import { signInSystems } from '../../sap-plugin/systems';
-import { checked, chooseTestData, lookUpTestData } from '../../sap-plugin/test-data-lookup';
+import {
+	checked,
+	chooseTestData,
+	lookUpTestData,
+	noLookUpForOwnFile
+} from '../../sap-plugin/test-data-lookup';
 import {
 	currentTestData,
 	lookup,
@@ -259,6 +264,12 @@ test("a value in the file wins over the lookup, which runs only for an entry wit
 	expect(await chooseTestData('posting-period-closed', { skip: 'no test data' }, failing)).toEqual({
 		skip: 'no test data'
 	});
+	// A system with a file of its own is not searched: SAP_API_URL may be another system.
+	expect(
+		await chooseTestData('customer-blocked', { skip: 'no test data' }, noLookUpForOwnFile('qas'))
+	).toEqual({
+		skip: expect.stringMatching(/^no test data; not looked up in SAP: the system "qas" names/)
+	});
 	// A failed lookup fails the test: a skip would hide a broken system or setup.
 	await expect(
 		chooseTestData('customer-blocked', { skip: 'no test data' }, failing)
@@ -383,6 +394,14 @@ test.describe('the testData fixture of a test that starts signed in to a system'
 
 	test('skips an entry only the file of SAP_TEST_DATA has', async ({ testData }) => {
 		await testData('material-no-stock');
+		throw new Error('testData should have skipped the test');
+	});
+
+	// Not looked up in SAP_API_URL's system, which may not be this one, also when it is set.
+	test('skips an entry its own file lacks, also one that could be looked up', async ({
+		testData
+	}) => {
+		await testData('material-not-in-plant');
 		throw new Error('testData should have skipped the test');
 	});
 });

@@ -36,8 +36,22 @@ const materialInPlant = z.strictObject({
 	unit: required.optional()
 });
 
-/** A material in one plant that SAP refuses, with the message it refuses it with once known. */
-const materialRefused = materialInPlant.extend({ message: required.optional() });
+/** A sales area: sales organization, distribution channel and division. */
+const salesArea = z.strictObject({
+	salesOrganization: required,
+	distributionChannel: required,
+	division: required
+});
+
+/**
+ * A material in one plant that SAP refuses, with the message it refuses it with once known.
+ * Optional salesArea: one the material is sold in; the test then copies its order from that sales
+ * area, so the plant is the only thing wrong with the item.
+ */
+const materialRefused = materialInPlant.extend({
+	message: required.optional(),
+	salesArea: salesArea.optional()
+});
 
 /**
  * A Fiori app, opened at one object by a launchpad intent with the object's key as a parameter, on
@@ -185,8 +199,8 @@ export const catalog = {
 	),
 	'material-not-in-plant': entry(
 		materialRefused,
-		'A material that exists but has no plant data for this plant (no plant view in MM01), so SAP refuses an item for it in that plant. The plant must deliver other materials: the test copies its codes from an existing order with an item from that plant. Optional unit: a sales unit of the material. Optional message: the code SAP refuses the item with (message class/number), from the sap-message note of a first run.',
-		"The first material, by number, that is sold in the sales area of the newest sales order the tests copy their codes from, is not blocked there or as a whole, and has no plant data in that order's plant (API_PRODUCT_SRV); with its sales unit, or its base unit without one. Found this way, the refusal is not checked for a message."
+		'A material that exists but has no plant data for this plant (no plant view in MM01), so SAP refuses an item for it in that plant. The plant must deliver other materials: the test copies its codes from an existing order with an item from that plant. Optional unit: a sales unit of the material. Optional message: the code SAP refuses the item with (message class/number), from the sap-message note of a first run. Optional salesArea: a sales area the material is sold in, with an order from that plant; the test then copies its order from there.',
+		"The first material, by number, that is sold in the sales area of the newest sales order the tests copy their codes from, is not blocked there or as a whole, and has no plant data in that order's plant (API_PRODUCT_SRV); with its sales unit, or its base unit without one, and that sales area. Skipped when that order's item names no plant. Found this way, the refusal is not checked for a message."
 	),
 	'material-no-stock': entry(
 		materialInPlant,

@@ -173,8 +173,12 @@ test('refuses a sales order item for a material its plant does not have', async 
 	testData
 }) => {
 	const missing = await testData('material-not-in-plant');
-	// Codes from an order with an item from that plant, so the plant itself delivers.
-	const template = await findOrderTemplate(salesOrder, sapApi, { plant: missing.plant });
+	// Codes from an order with an item from that plant, so the plant itself delivers; from the
+	// sales area the material is sold in when the entry names one, so the plant is all that is wrong.
+	const template = await findOrderTemplate(salesOrder, sapApi, {
+		plant: missing.plant,
+		salesArea: missing.salesArea
+	});
 
 	await test.step(`the same order for material ${template.material} from plant ${missing.plant} is accepted`, async () => {
 		// Without this, a refusal below could come from the plant, order type or customer.

@@ -245,7 +245,7 @@
 					{/if}
 					{#if testData.file === 'unreadable'}{t().workflows.testData.unreadable}{/if}
 					{#if testData.file === 'invalid'}{t().workflows.testData.invalid}{/if}
-					{#if testData.needs.some((need) => need.known && need.values !== 'there')}
+					{#if testData.needs.some((need) => need.known && need.values !== 'there' && need.values !== 'lookup')}
 						{t().workflows.testData.howValues}
 					{/if}
 					{#if testData.needs.some((need) => !need.known)}

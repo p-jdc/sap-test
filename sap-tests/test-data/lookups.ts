@@ -74,6 +74,11 @@ export const lookups: { [K in TestDataKey]?: Lookup<K> } = {
 
 	'material-not-in-plant': async (sapApi) => {
 		const template = await templateOrder(sapApi);
+		// A service or other item without a plant: no plant to look for a material without.
+		if (!template.plant)
+			return {
+				skip: `the item of the newest order the tests copy their codes from names no plant`
+			};
 		const {
 			productApi: products,
 			productPlantApi: plants,
@@ -126,7 +131,13 @@ export const lookups: { [K in TestDataKey]?: Lookup<K> } = {
 				without.find((row) => row.product === product.product)?.salesMeasureUnit ||
 				product.baseUnit ||
 				undefined;
-			return { value: { material: product.product, plant: template.plant, unit } };
+			// The test copies its order from this sales area: the material is sold there.
+			const salesArea = {
+				salesOrganization: template.salesOrganization,
+				distributionChannel: template.distributionChannel,
+				division: template.organizationDivision
+			};
+			return { value: { material: product.product, plant: template.plant, unit, salesArea } };
 		}
 		return {
 			skip: `none of the ${sold.length} materials sold in sales area ${template.salesOrganization}/${template.distributionChannel} lacks plant data in plant ${template.plant}, the plant of the newest order the tests copy their codes from`

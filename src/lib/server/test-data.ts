@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { TEST_DATA_SETTING } from '../../../sap-tests/sap-plugin/test-data.ts';
 import { testDataNamed, type PlanTestData, type TestDataNeed } from '#lib/shared/test-data.js';
 import { readTestEnv } from './env-file.js';
+import { odataTestEnv } from './odata.js';
 import { TESTS_ROOT } from './paths.js';
 import { testDataOfSystem } from './systems.js';
 
@@ -84,8 +85,15 @@ async function report(program: string, setting?: string): Promise<Report | NoRep
 	return { failed: 'unavailable' };
 }
 
-/** Which values file is meant, and whether a system names it as its own. */
-export type ChosenTestData = { setting: string | undefined; own: boolean };
+/**
+ * Which values file is meant, and whether a system names it as its own. `lookUp`: a run looks up
+ * the keys that can be looked up (sap-tests/test-data/lookups.ts), which it does only for a system
+ * without a file of its own and with SAP_API_* set; without it, such a key needs its values too.
+ */
+export type ChosenTestData = { setting: string | undefined; own: boolean; lookUp?: boolean };
+
+/** What a run needs to look data up: the sapApi fixture's settings. */
+const API_SETTINGS = ['SAP_API_URL', 'SAP_API_USERNAME', 'SAP_API_PASSWORD'] as const;
 
 /**
  * The values file as a test of the system reads it: the system's own (`testData` in
@@ -94,9 +102,15 @@ export type ChosenTestData = { setting: string | undefined; own: boolean };
  */
 export async function testDataChosen(system?: string): Promise<ChosenTestData> {
 	const own = testDataOfSystem(system);
-	if (own) return { setting: own, own: true };
-	const setting = process.env[TEST_DATA_SETTING] || (await readTestEnv())[TEST_DATA_SETTING];
-	return { setting, own: false };
+	if (own) return { setting: own, own: true, lookUp: false };
+	const env = await readTestEnv();
+	const setting = process.env[TEST_DATA_SETTING] || env[TEST_DATA_SETTING];
+	// As a run started from the app gets them: the mock's when it stands in, else the settings.
+	const mock = odataTestEnv();
+	const lookUp = API_SETTINGS.every((name) =>
+		Boolean(mock[name] || process.env[name] || env[name])
+	);
+	return { setting, own: false, lookUp };
 }
 
 /**
@@ -115,7 +129,7 @@ export async function planTestData(
 		return { file: 'none', catalog: catalog.failed, needs: [], ready: false };
 	const named = testDataNamed(plan, Object.keys(catalog.keys));
 	if (named.length === 0) return { file: 'none', needs: [], ready: true };
-	const { setting, own } = await chosen();
+	const { setting, own, lookUp = false } = await chosen();
 	const read = setting?.trim() ? await report(program, setting) : catalog;
 	if ('failed' in read) return { file: 'none', catalog: read.failed, needs: [], ready: false };
 	const needs = named.map(({ key, proposal }): TestDataNeed => {
@@ -127,7 +141,7 @@ export async function planTestData(
 		}
 		const values = read.values?.[key];
 		// A wrong entry fails the run before any lookup.
-		if (values !== 'there' && values !== 'wrong' && read.lookups.includes(key))
+		if (lookUp && values !== 'there' && values !== 'wrong' && read.lookups.includes(key))
 			return { key, known: true, description, values: 'lookup' };
 		return { key, known: true, description, values: values ?? 'unknown' };
 	});

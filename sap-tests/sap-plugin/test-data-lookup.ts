@@ -59,6 +59,16 @@ export async function lookUpTestData<K extends TestDataKey>(key: K): Promise<Fou
 	return checked(key, await answer);
 }
 
+/**
+ * The lookup of a test whose system names its own values file: none. A lookup searches the system
+ * SAP_API_URL names, which may be another one than the test's, and data from there would be typed
+ * into the wrong system.
+ */
+export const noLookUpForOwnFile = (system: string) => (): Promise<Found<never>> =>
+	Promise.resolve({
+		skip: `not looked up in SAP: the system "${system}" names a values file of its own, and the lookup searches the system of SAP_API_URL`
+	});
+
 /** Where a test's data came from, or why it is skipped. */
 export type Chosen<K extends TestDataKey> =
 	| { value: TestDataValue<K>; from: 'file' | 'lookup' }

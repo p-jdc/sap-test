@@ -36,7 +36,7 @@ import {
 	type TestDataKey,
 	type TestDataValue
 } from './test-data';
-import { chooseTestData } from './test-data-lookup';
+import { chooseTestData, noLookUpForOwnFile } from './test-data-lookup';
 import { chooseUser, testUser, userSessionKey, type TestUser, type UserChoice } from './users';
 import { attachWebGUIState } from './webgui';
 import { readUserFormats, startUpAddress, type UserFormats } from './user-formats';
@@ -410,10 +410,13 @@ export const test = base.extend<
 	// The file is the one of the system the test starts signed in to, when that names one.
 	testData: async ({ system }, use, testInfo) => {
 		const testData = async <K extends TestDataKey>(key: K): Promise<TestDataValue<K>> => {
-			const { data, source } = currentTestData(
-				testDataSetting(signInSystems().find((s) => s.id === system))
+			const ofSystem = signInSystems().find((s) => s.id === system);
+			const { data, source } = currentTestData(testDataSetting(ofSystem));
+			const chosen = await chooseTestData(
+				key,
+				lookup(data, source, key, system),
+				ofSystem?.testData ? noLookUpForOwnFile(ofSystem.id) : undefined
 			);
-			const chosen = await chooseTestData(key, lookup(data, source, key, system));
 			if ('value' in chosen) {
 				// Which data it is shows in the test's steps; the note only says where it came from.
 				if (chosen.from === 'lookup')
