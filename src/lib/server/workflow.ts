@@ -34,6 +34,7 @@ import {
 	type WorkflowRound,
 	type WorkflowSource
 } from '#lib/shared/workflow.js';
+import { processState } from './process-state.js';
 
 // A workflow takes one test case from its source to tests (lib/shared/workflow.ts). It starts the
 // planner, and on an approved plan the generator, and waits for a person at each approval; it does nothing the planner's own
@@ -675,17 +676,20 @@ export function leaveQueue(id: string): Result {
 
 /** How often the queue is looked at while a start waits in it. */
 const QUEUE_EVERY_MS = 5000;
-let watching: ReturnType<typeof setInterval> | undefined;
-let advancing = false;
+/** The queue's timer and whether a turn is going, kept for the process (process-state.ts). */
+const queueState = processState(
+	'workflow-queue',
+	(): { watching?: ReturnType<typeof setInterval>; advancing: boolean } => ({ advancing: false })
+);
 
 /**
  * Looks at the queue until it is empty. Called when a start begins to wait, and when the
  * workflows are listed, so that a queue the app was stopped with goes on after its next start.
  */
 function watchQueue() {
-	if (watching) return;
-	watching = setInterval(() => void advanceQueue(), QUEUE_EVERY_MS);
-	watching.unref();
+	if (queueState.watching) return;
+	queueState.watching = setInterval(() => void advanceQueue(), QUEUE_EVERY_MS);
+	queueState.watching.unref();
 }
 
 /** The start a workflow waited for, made now. */
@@ -731,13 +735,13 @@ export function advanceQueue(): Promise<void> {
 }
 
 async function advance(): Promise<void> {
-	if (advancing) return;
-	advancing = true;
+	if (queueState.advancing) return;
+	queueState.advancing = true;
 	try {
 		const [next] = queue();
 		if (!next) {
-			clearInterval(watching);
-			watching = undefined;
+			clearInterval(queueState.watching);
+			queueState.watching = undefined;
 			return;
 		}
 		if (sessionsWait()) return;
@@ -759,7 +763,7 @@ async function advance(): Promise<void> {
 			}
 		);
 	} finally {
-		advancing = false;
+		queueState.advancing = false;
 	}
 }
 

@@ -82,6 +82,7 @@ import {
 	type StepChange,
 	type StepWords
 } from '#lib/shared/types.js';
+import { processState } from './process-state.js';
 
 /** What the healer says back, in the language of the person asking (request-lang.ts). */
 const say = () => texts(requestLang()).server.assistant;
@@ -181,12 +182,13 @@ export function agentProblem(name: AiSwitch, agentFile: string): string | undefi
 
 type Original = z.infer<typeof originalSchema>;
 type Healing = { state: HealerState; abort: AbortController };
-let active: Healing | null = null;
+/** The session at work, kept for the process (process-state.ts). */
+const held = processState('healer', (): { active: Healing | null } => ({ active: null }));
 
 /** The test the healer is working on, if any. One at a time, and never during a run. */
 export function activeHealing(): { runId: string; testId: string; title: string } | null {
-	if (active?.state.status !== 'running') return null;
-	const { runId, testId, title } = active.state;
+	if (held.active?.state.status !== 'running') return null;
+	const { runId, testId, title } = held.active.state;
 	return { runId, testId, title };
 }
 
@@ -335,7 +337,8 @@ function withReview(state: HealerState): HealerState {
 }
 
 function storedState(runId: string, testId: string): HealerState | null {
-	if (active && active.state.runId === runId && active.state.testId === testId) return active.state;
+	if (held.active && held.active.state.runId === runId && held.active.state.testId === testId)
+		return held.active.state;
 	const files = healerFiles(runId, testId);
 	if (!files) return null;
 	const state = readJson(files.state, stateSchema);
@@ -766,7 +769,7 @@ export async function startHealing(
 		activity: [],
 		changes: redact(changesOf(originals))
 	};
-	active = { state, abort };
+	held.active = { state, abort };
 	setHealingRun(runId);
 	save(state);
 
@@ -945,8 +948,8 @@ export async function startHealing(
 		}
 		save(state, originals);
 		moveBrowserFiles(browserFilesBefore, files.browser);
-		if (active?.state === state) {
-			active = null;
+		if (held.active?.state === state) {
+			held.active = null;
 			setHealingRun(null);
 		}
 	};
@@ -1030,8 +1033,9 @@ export async function startHealing(
 }
 
 export function stopHealing(runId: string, testId: string): boolean {
-	if (!active || active.state.runId !== runId || active.state.testId !== testId) return false;
-	active.abort.abort();
+	if (!held.active || held.active.state.runId !== runId || held.active.state.testId !== testId)
+		return false;
+	held.active.abort.abort();
 	return true;
 }
 

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { z } from 'zod';
 import { describeStep } from '#lib/shared/step-text.js';
 import type { PlannerState } from '#lib/shared/types.js';
+import { must } from '../../test/must.js';
 import type { StaticCheck } from './static-check.js';
 
 // paths.ts takes the repository root from the working directory and reads TEST_APP_DATA_DIR when
@@ -539,6 +540,32 @@ describe('what the generator is told after it wrote a test', () => {
 		expect(checkedFiles).toEqual([FILE]);
 		expect(told).toContain(`found 1 problem in ${FILE}:\n- ${FILE}(3,7): error TS2322: wrong type`);
 		expect(activity()).toContain(`  ${FILE}: the type check and the linter found 1 problem`);
+	});
+
+	test('stays at work when the dev server evaluates the module again, and no second one starts', async () => {
+		expect(await start('cart.plan.md')).toMatchObject({ ok: true });
+		const { id } = must(planner.activePlanning());
+		// What the dev server does when a file the module imports changes: the module anew.
+		vi.resetModules();
+		const again = await import('./planner.js');
+		expect(again.activePlanning()).toMatchObject({ id, kind: 'write' });
+		expect(again.planningState(id)?.status).toBe('running');
+		expect(again.sessionsWait()).toBe(true);
+		const hash = must(again.planToRead('cart.plan.md')).hash;
+		expect(
+			await again.startGenerating({ plan: 'cart.plan.md', hash, address: 'https://example.org' })
+		).toMatchObject({
+			ok: false,
+			error: 'The generator is working already.'
+		});
+		// The new copy can stop it: the session ends as stopped, and the lock is free again.
+		expect(again.stopPlanning(id)).toBe(true);
+		// The stand-in for Claude Code does not listen for the stop; the real one ends.
+		end();
+		await vi.waitFor(() => {
+			expect(again.planningState(id)?.status).toBe('stopped');
+		});
+		expect(again.activePlanning()).toBeNull();
 	});
 
 	test('tells it when nothing was found, and checks after no other tool', async () => {

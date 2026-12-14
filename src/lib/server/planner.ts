@@ -84,6 +84,7 @@ import {
 	type SessionLine
 } from '#lib/shared/session-line.js';
 import type { GeneratedTest, PlannerState } from '#lib/shared/types.js';
+import { processState } from './process-state.js';
 
 /** The planner's definition, the same file Claude Code uses for its subagent. */
 /** What the assistants say back, in the language of the person asking (request-lang.ts). */
@@ -141,12 +142,13 @@ export const sessionsWait = () =>
 	activePlanning() !== null || activeHealing() !== null || runsGoing();
 
 type Planning = { state: PlannerState; abort: AbortController };
-let active: Planning | null = null;
+/** The session at work, kept for the process (process-state.ts). */
+const held = processState('planner', (): { active: Planning | null } => ({ active: null }));
 
 /** The session the planner is working on, if any. One at a time, and never beside a run. */
 export function activePlanning(): { id: string; flow: string; kind: 'plan' | 'write' } | null {
-	if (active?.state.status !== 'running') return null;
-	const { id, flow, kind = 'plan' } = active.state;
+	if (held.active?.state.status !== 'running') return null;
+	const { id, flow, kind = 'plan' } = held.active.state;
 	return { id, flow, kind };
 }
 
@@ -240,7 +242,7 @@ function stored(id: string): PlannerState | null {
 
 /** What the planner did or is doing in one session, or null if there is none. */
 export function planningState(id: string): PlannerState | null {
-	return active?.state.id === id ? active.state : stored(id);
+	return held.active?.state.id === id ? held.active.state : stored(id);
 }
 
 const sessionIds = () =>
@@ -352,7 +354,7 @@ function removeBrowserData(id: string) {
  */
 function pruneSessions() {
 	sessionIds().forEach((id, i) => {
-		if (id === active?.state.id) return;
+		if (id === held.active?.state.id) return;
 		if (i < KEEP_SESSIONS) removeBrowserData(id);
 		else
 			try {
@@ -473,7 +475,7 @@ export function savePlan(
 	if (!PLAN_NAME.test(name)) return { ok: false, error: say().notAPlan };
 	if (text.length > PLAN_MAX) return { ok: false, error: say().planTooLong };
 	if (!text.trim()) return { ok: false, error: say().planEmptyNotSaved };
-	const working = active?.state;
+	const working = held.active?.state;
 	if (working?.status === 'running' && working.plan === `${PLANS_DIR}/${name}`)
 		return {
 			ok: false,
@@ -702,7 +704,7 @@ async function startSession(
 	} catch (e) {
 		return refuse(say().notSaved(errorText(e)));
 	}
-	active = { state, abort };
+	held.active = { state, abort };
 	setPlanning(state.flow, assistant.kind === 'write');
 	pruneSessions();
 
@@ -968,8 +970,8 @@ async function startSession(
 		// First what others wait for: a failing disk below must not keep runs, the healer and the
 		// planner blocked.
 		proxy.close();
-		if (active?.state === state) {
-			active = null;
+		if (held.active?.state === state) {
+			held.active = null;
 			setPlanning(null);
 		}
 		try {
@@ -1069,8 +1071,8 @@ async function startSession(
 }
 
 export function stopPlanning(id: string): boolean {
-	if (active?.state.id !== id) return false;
-	active.abort.abort();
+	if (held.active?.state.id !== id) return false;
+	held.active.abort.abort();
 	return true;
 }
 

@@ -38,6 +38,7 @@ import {
 import { isSignOut } from '#lib/shared/format.js';
 import { texts } from '#lib/shared/i18n/catalogue.js';
 import type { LiveView, RunState, RunStatus, RunStep } from '#lib/shared/types.js';
+import { processState } from './process-state.js';
 
 const LOG_TAIL = LOG_LINES;
 /** The longest line of output kept, in characters; a longer one is cut. */
@@ -63,7 +64,8 @@ type Live = {
 	reported?: RunStatus;
 };
 /** The runs this process executes, by id; a run leaves when it has finished. */
-const active = new Map<string, Live>();
+/** The runs at work, kept for the process (process-state.ts). */
+const active = processState('runner', () => new Map<string, Live>());
 
 /** The ids of the runs going now, the one that started first first. */
 export function activeRunIds(): string[] {
@@ -117,7 +119,7 @@ export function waitText(wait: RunWait): string {
 }
 
 /** Calls `listener` with a run's id whenever a run has ended (run-queue.ts). */
-const ended = new EventTarget();
+const ended = processState('runner-ended', () => new EventTarget());
 export function onRunEnded(listener: (id: string) => void): () => void {
 	const handler = (event: Event) => {
 		if (event instanceof CustomEvent && typeof event.detail === 'string') listener(event.detail);

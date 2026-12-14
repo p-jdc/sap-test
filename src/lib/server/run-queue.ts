@@ -35,6 +35,7 @@ import { workflowWaitingSince } from './workflow.js';
 import type { ReviewGate } from './healer-review.js';
 import { texts } from '#lib/shared/i18n/catalogue.js';
 import type { QueuedRun, QueueWait } from '#lib/shared/types.js';
+import { processState } from './process-state.js';
 
 type Row = typeof runQueue.$inferSelect;
 
@@ -233,23 +234,35 @@ async function takeTurn(row: Row): Promise<StartResult> {
 
 /** How often the queue is looked at while a run waits in it: the healer and the planner end unseen. */
 const QUEUE_EVERY_MS = 5000;
-let watching: ReturnType<typeof setInterval> | undefined;
+/**
+ * The queue's timer, its turns and its listener for runs that end, kept for the process
+ * (process-state.ts): a module evaluated again takes over the timer and puts its listener in the
+ * place of the earlier one, so a run that ends gives the queue one turn, not one per evaluation.
+ */
+const queueState = processState(
+	'run-queue',
+	(): {
+		watching?: ReturnType<typeof setInterval>;
+		turns: Promise<void>;
+		stopListening?: () => void;
+	} => ({ turns: Promise.resolve() })
+);
 
 /**
  * Looks at the queue until it is empty. Called when a run begins to wait, and when the queue is
  * listed, so that a queue the app was stopped with goes on after its next start.
  */
 function watchQueue() {
-	if (watching) return;
-	watching = setInterval(() => void advanceQueue(), QUEUE_EVERY_MS);
-	watching.unref();
+	if (queueState.watching) return;
+	queueState.watching = setInterval(() => void advanceQueue(), QUEUE_EVERY_MS);
+	queueState.watching.unref();
 }
 
 // A run that ends frees its place and its systems: the next start need not wait for the timer.
-onRunEnded(() => void advanceQueue());
+queueState.stopListening?.();
+queueState.stopListening = onRunEnded(() => void advanceQueue());
 
 /** One turn of the queue at a time: a turn that is asked for while one goes follows it. */
-let turns: Promise<void> = Promise.resolve();
 
 /**
  * The queue's turn: every start that waits for nothing now starts, in the queue's order. A start
@@ -261,19 +274,19 @@ let turns: Promise<void> = Promise.resolve();
  */
 export function advanceQueue(): Promise<void> {
 	// A turn that failed must not end the chain: every later turn would then be skipped.
-	turns = turns
+	queueState.turns = queueState.turns
 		.then(() => withRequestLang('en', advance))
 		.catch((error: unknown) => {
 			console.error('The run queue could not take its turn:', error);
 		});
-	return turns;
+	return queueState.turns;
 }
 
 async function advance(): Promise<void> {
 	const rows = waiting();
 	if (rows.length === 0) {
-		clearInterval(watching);
-		watching = undefined;
+		clearInterval(queueState.watching);
+		queueState.watching = undefined;
 		return;
 	}
 	if (assistantWait()) return;

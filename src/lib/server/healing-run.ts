@@ -2,28 +2,34 @@
 // session ends. A module of its own, since the healer itself depends on the run store.
 import { requestLang } from './request-lang.js';
 import { texts } from '#lib/shared/i18n/catalogue.js';
+import { processState } from './process-state.js';
 
-let current: string | null = null;
+// Kept for the process (process-state.ts), like the sessions they describe.
+const held = processState(
+	'healing-run',
+	(): { run: string | null; plan: { flow: string; writing: boolean } | null } => ({
+		run: null,
+		plan: null
+	})
+);
 
 export function setHealingRun(runId: string | null) {
-	current = runId;
+	held.run = runId;
 }
 
-export const healingRun = () => current;
+export const healingRun = () => held.run;
 
 // The flow the planner is exploring (planner.ts), for the healer and the runs: one AI session at a
 // time, and none beside a run. Here for the same reason: the planner depends on the healer.
 // The generator (writing tests from a plan) is a session of the same kind and holds the same lock.
-let plan: { flow: string; writing: boolean } | null = null;
-
 export function setPlanning(flow: string | null, writing = false) {
-	plan = flow === null ? null : { flow, writing };
+	held.plan = flow === null ? null : { flow, writing };
 }
 
 /** Why nothing else may use the browser now, if the planner or the generator is working. */
 export const planningBlock = () =>
-	plan === null
+	held.plan === null
 		? undefined
-		: plan.writing
+		: held.plan.writing
 			? texts(requestLang()).server.assistant.generatorBusy
 			: texts(requestLang()).server.assistant.plannerBusy;

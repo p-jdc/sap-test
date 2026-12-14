@@ -17,6 +17,7 @@ import {
 	type RunTest,
 	type StabilityRow
 } from '#lib/shared/types.js';
+import { processState } from './process-state.js';
 
 // The run history is kept in the app's database (db/runs-schema.ts): one row per run and one per
 // test of a finished run. The log, the Playwright report, screenshots, videos and traces stay files
@@ -33,7 +34,7 @@ export const MAX_LOG_LINE = 4000;
 const LOG_BYTES = LOG_LINES * (MAX_LOG_LINE + 20) * 4;
 
 /** The runs this process is executing. Set by runner.ts. */
-const liveIds = new Set<string>();
+const liveIds = processState('runs-live', () => new Set<string>());
 
 export function markLive(id: string) {
 	liveIds.add(id);
