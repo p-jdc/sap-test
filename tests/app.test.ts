@@ -946,8 +946,9 @@ test('"Run the failed tests again" runs only the failed tests, and the two runs 
 	await expect(page).toHaveURL(/\/runs\/\d{8}-/);
 	// Only the failed test runs, and it fails again: the button stays for the next try.
 	await expect(page.getByText('1 of 1 tests')).toBeVisible({ timeout: 30_000 });
-	await expect(page.getByText('demo: intentional failure (shows trace)')).toBeVisible();
-	await expect(page.getByText('demo: create sales order')).toHaveCount(0);
+	// The tests of the run, not its log, which names them too.
+	const titles = page.locator('span.title');
+	await expect(titles).toHaveText(['demo: intentional failure (shows trace)']);
 	await expect(page.locator('ui5-button', { hasText: 'Run the failed tests again' })).toBeVisible();
 	const again = page.url();
 

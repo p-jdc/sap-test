@@ -219,6 +219,8 @@ export const startTestRun = command(
 			'id' in result ? { key: 'runStarted', ...what } : { key: 'runQueued', ...what }
 		);
 		await getRuns().refresh();
+		// The repeated run's page, cached in the browser, now links to this one.
+		if (repeats !== undefined) await getRepeats(repeats).refresh();
 		return 'id' in result ? { id: result.id } : { queued: result.queued, place: result.place };
 	}
 );
