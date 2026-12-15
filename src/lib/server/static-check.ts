@@ -172,12 +172,14 @@ export async function formatTest(
 /**
  * What follows from a check: the line for the session's activity (as data), and what the generator is told.
  * It is told in every case, so that it does not wait for an answer that does not come. `runs`:
- * whether it can run its tests in this session.
+ * whether it can run its tests in this session. `reformatted`: whether the app formatted the file
+ * after the write, so that its lines are no longer those the generator wrote.
  */
 export function staticTold(
 	file: string,
 	check: StaticCheck,
-	runs: boolean
+	runs: boolean,
+	reformatted = false
 ): { line: SessionLine; tell: string } {
 	if (!check.checked)
 		return {
@@ -197,6 +199,11 @@ export function staticTold(
 		tell: [
 			`The type check (tsc) and the linter (oxlint, with the rules for SAP tests) found ${n} ${n === 1 ? 'problem' : 'problems'} in ${file}:`,
 			...shown,
+			...(reformatted
+				? [
+						`The app formatted ${file} after your write, so the lines and columns are those of the file as it is now, not of the text you wrote: read it before you write it again.`
+					]
+				: []),
 			`Correct ${n === 1 ? 'it' : 'them'} by writing the whole file again${runs ? ', before you run it' : ''}, without removing or weakening an assertion.`
 		].join('\n')
 	};

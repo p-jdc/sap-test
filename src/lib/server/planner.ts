@@ -565,7 +565,7 @@ function generatorTask(
 		`${start} Use this seed and project for every scenario, whatever seed the plan names.`,
 		'You are started from the Test Lab app, not from a chat: nobody can answer a question, and your closing report is shown to the person who reviews the tests.',
 		`In this app \`browser_run_code_unsafe\`, \`browser_file_upload\`${noRun} are not available, tool results cannot be saved to files, and the browser reaches only the host you start on. ${soNoRun} prove an SAP locator with \`sap_locator_check\` instead of Playwright code. Walk through each step with the browser tools (\`browser_click\`, \`browser_type\`, ...) and read the type and the properties of each UI5 control you act on with \`browser_evaluate\` as your instructions describe. Before you write the test, check every \`getByRoleUI5\` locator of it with \`sap_locator_check\`, on the page as it is at that step: the locator of an action and of an assertion must match exactly one control (with \`visible: true\` when hidden twins exist, and then write \`.filter({ visible: true })\`); for an assertion that something is gone, check that it matches none. Change the properties until the count is right, and write the locator exactly as the tool's answer gives it. The checks appear in the browser log as code; they are no steps of the test. Do not save or delete data unless the plan's step says so.`,
-		`Write each test with \`generator_write_test\` as a new file ${TESTS_DIR}/<folder>/<scenario>.spec.ts, where <folder> is one of: ${folders.join(', ') || '(none is set up)'}. Tests in these folders start the way this session did, with or without sign-in. At most ${MAX_TESTS} files; a file that exists already is refused, one you wrote in this session you may write again. After each write the app formats the file as the repository formats its code, then runs the type check and the linter (with the rules for SAP tests) on the file and tells you what they found: correct every finding by writing the whole file again${runs ? ' before you run it' : ''}. ${afterWriting}`
+		`Write each test with \`generator_write_test\` as a new file ${TESTS_DIR}/<folder>/<scenario>.spec.ts, where <folder> is one of: ${folders.join(', ') || '(none is set up)'}. Tests in these folders start the way this session did, with or without sign-in. At most ${MAX_TESTS} files; a file that exists already is refused, one you wrote in this session you may write again. After each write the app formats the file as the repository formats its code, so the line numbers the app and test runs name are those of the file as it is then: read it before you change it. Then it runs the type check and the linter (with the rules for SAP tests) on the file and tells you what they found: correct every finding by writing the whole file again${runs ? ' before you run it' : ''}. ${afterWriting}`
 	].join('\n\n');
 }
 
@@ -928,7 +928,7 @@ async function startSession(
 	};
 	// A test it wrote: what the type check and the linter find in it (static-check.ts), so that it
 	// corrects that before it runs the test and before a person reads it.
-	const checkStatic = async (file: string): Promise<string | undefined> => {
+	const checkStatic = async (file: string, formatted: boolean): Promise<string | undefined> => {
 		const abs = resolve(APP_ROOT, file);
 		const holds = () => {
 			try {
@@ -942,7 +942,7 @@ async function startSession(
 		const found = await staticCheck(APP_ROOT, file, { signal: abort.signal });
 		// Written again meanwhile: the answer is about code that is gone.
 		if (holds() !== before) return undefined;
-		const result = staticTold(file, found, boundary !== null);
+		const result = staticTold(file, found, boundary !== null, formatted);
 		note(result.line);
 		return redact(result.tell);
 	};
@@ -962,19 +962,20 @@ async function startSession(
 	};
 
 	// A test it wrote, formatted before it goes on the record as what the generator left.
-	const formatWritten = async (tool: string, given: unknown) => {
-		if (assistant.kind !== 'write' || tool !== WRITE_TEST) return;
+	// Whether it changed the file: then the lines a check names are no longer those it wrote.
+	const formatWritten = (tool: string, given: unknown): Promise<boolean> => {
+		if (assistant.kind !== 'write' || tool !== WRITE_TEST) return Promise.resolve(false);
 		const file = testFile(APP_ROOT, inputText(toolInput(given), 'fileName'));
-		if (file) await formatTest(APP_ROOT, file, { signal: abort.signal });
+		return file ? formatTest(APP_ROOT, file, { signal: abort.signal }) : Promise.resolve(false);
 	};
 
 	const afterTool: HookCallback = async (hook) => {
 		if (hook.hook_event_name !== 'PostToolUse') return {};
-		await formatWritten(hook.tool_name, hook.tool_input);
+		const formatted = await formatWritten(hook.tool_name, hook.tool_input);
 		const written = closeWrite(hook.tool_name, hook.tool_input);
 		const passed = closeRun(hook.tool_name, hook.tool_input, runOutcome(hook.tool_response));
 		const told = written
-			? await checkStatic(written)
+			? await checkStatic(written, formatted)
 			: passed
 				? await checkCanFail(passed)
 				: undefined;

@@ -626,6 +626,15 @@ describe('what the generator and the planner are told', () => {
 		expect(formattedFiles).toEqual([FILE]);
 	});
 
+	test('says that the lines it is told are those of the formatted file', async () => {
+		answer = () =>
+			Promise.resolve({ checked: true, findings: [`${FILE}(2,2): error TS2304: no expect`] });
+		expect(await start('cart.plan.md')).toMatchObject({ ok: true });
+		expect(await written('test("x", () => {\n  expect(1).toBe(1);\n});\n')).toContain(
+			`The app formatted ${FILE} after your write`
+		);
+	});
+
 	test('tells the planner where the tests of its plan go, and which start the same way already', async () => {
 		writeFileSync(
 			join(root, FILE),

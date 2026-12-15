@@ -210,6 +210,15 @@ describe('staticTold', () => {
 		);
 	});
 
+	it('says that the lines are those of the formatted file when the app formatted it', () => {
+		const told = staticTold(FILE, found([`${FILE}(27,1): error TS2322: x`]), true, true);
+		expect(told.tell.split('\n').at(-2)).toBe(
+			`The app formatted ${FILE} after your write, so the lines and columns are those of the file as it is now, not of the text you wrote: read it before you write it again.`
+		);
+		// Nothing found: no line to look for.
+		expect(staticTold(FILE, found([]), true, true).tell).not.toContain('formatted');
+	});
+
 	it('asks for no run where the generator cannot run its tests', () => {
 		const told = staticTold(FILE, found(['a', 'b']), false);
 		expect(told.tell).toContain(
