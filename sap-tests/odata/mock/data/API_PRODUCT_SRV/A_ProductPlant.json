@@ -1,0 +1,22 @@
+[
+	{
+		"Product": "TG11",
+		"Plant": "1010",
+		"IsMarkedForDeletion": false
+	},
+	{
+		"Product": "TG12",
+		"Plant": "1010",
+		"IsMarkedForDeletion": false
+	},
+	{
+		"Product": "TG21",
+		"Plant": "1710",
+		"IsMarkedForDeletion": false
+	},
+	{
+		"Product": "TG22",
+		"Plant": "1010",
+		"IsMarkedForDeletion": false
+	}
+]

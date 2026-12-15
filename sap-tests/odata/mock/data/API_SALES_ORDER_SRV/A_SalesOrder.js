@@ -8,7 +8,10 @@
 // - Deleting an order deletes its parts. An order with a delivery cannot be deleted, and a delete
 //   without If-Match is refused (428), as S/4HANA refuses it.
 // - An order for a sold-to party with an order block in its sales area is refused (400), and so is
-//   one with an item from a plant that does not have its material (MATERIALS_NOT_IN_PLANT).
+//   one with an item from a plant that does not have its material. Both come from the master data
+//   of the mock's other services, which the test data lookups (test-data/lookups.ts) search as
+//   well: the order block from A_CustomerSalesArea of API_BUSINESS_PARTNER, the plants of a
+//   material from A_ProductPlant of API_PRODUCT_SRV (only for a material in its A_Product).
 // - An order for a sold-to party whose credit limit is used up (CREDIT_LIMIT_EXCEEDED) is saved
 //   with a credit block, TotalCreditCheckStatus B ("not OK"); any other new order gets A ("OK").
 // - An item without a pricing date gets the order's (PricingDate), as S/4HANA copies it. The mock
@@ -21,26 +24,20 @@
 //   (NO_STOCK): one line with nothing confirmed.
 // The mock loads this file with `require` when it starts or is reset.
 
-/**
- * Customers with an order block in one sales area, as the customer master would hold it. The same
- * values are the entry 'customer-blocked' of odata/mock/test-data.json, which the API tests read
- * against the mock: change both together.
- */
-const ORDER_BLOCKS = [
-	{ customer: '10100009', salesOrganization: '1010', distributionChannel: '10', division: '00' }
-];
+/** The folders of the services that hold the customer and material master data. */
+const BUSINESS_PARTNERS = 'API_BUSINESS_PARTNER';
+const PRODUCTS = 'API_PRODUCT_SRV';
 
 /** The message code of the mock's refusal; S/4HANA sends its own message class and number. */
 const BLOCKED_CODE = 'MOCK/010';
 
 /**
- * Customers whose credit limit is used up, and materials that a plant does not have or has no
- * stock of, as credit management and the material master would hold them. The same values are the
- * entries 'customer-credit-limit-exceeded', 'material-not-in-plant' and 'material-no-stock' of
- * odata/mock/test-data.json: change both together.
+ * Customers whose credit limit is used up, and materials that a plant has no stock of, as credit
+ * management and inventory would hold them. The same values are the entries
+ * 'customer-credit-limit-exceeded' and 'material-no-stock' of odata/mock/test-data.json: change
+ * both together.
  */
 const CREDIT_LIMIT_EXCEEDED = ['10100010'];
-const MATERIALS_NOT_IN_PLANT = [{ material: 'TG21', plant: '1010' }];
 const NO_STOCK = [{ material: 'TG22', plant: '1010' }];
 
 /** The message code of the refusal of a material its plant does not have. */
@@ -59,33 +56,48 @@ function refuse(contributor, code, message) {
 	});
 }
 
-function refuseIfBlocked(contributor, data) {
-	const block = ORDER_BLOCKS.find(
-		(entry) =>
-			entry.customer === data.SoldToParty &&
-			entry.salesOrganization === data.SalesOrganization &&
-			entry.distributionChannel === data.DistributionChannel &&
-			entry.division === data.OrganizationDivision
-	);
-	if (!block) return;
+async function refuseIfBlocked(contributor, data) {
+	const areas = await contributor.base.getEntityInterface('A_CustomerSalesArea', BUSINESS_PARTNERS);
+	const [area] = areas
+		? await areas.fetchEntries({
+				Customer: data.SoldToParty,
+				SalesOrganization: data.SalesOrganization,
+				DistributionChannel: data.DistributionChannel,
+				Division: data.OrganizationDivision
+			})
+		: [];
+	if (!area?.OrderIsBlockedForCustomer) return;
 	refuse(
 		contributor,
 		BLOCKED_CODE,
-		`Sold-to party ${block.customer} is blocked for orders in sales area ${block.salesOrganization}/${block.distributionChannel}/${block.division}`
+		`Sold-to party ${data.SoldToParty} is blocked for orders in sales area ${data.SalesOrganization}/${data.DistributionChannel}/${data.OrganizationDivision}`
 	);
 }
 
 const listed = (list, item) =>
 	list.some((entry) => entry.material === item.Material && entry.plant === item.ProductionPlant);
 
-function refuseIfNotInPlant(contributor, data) {
-	const item = rowsOf(data.to_Item).find((row) => listed(MATERIALS_NOT_IN_PLANT, row));
-	if (item)
-		refuse(
-			contributor,
-			NOT_IN_PLANT_CODE,
-			`Material ${item.Material} is not defined for plant ${item.ProductionPlant}`
-		);
+/** Whether the product master has `material` and no plant data for it in `plant`. */
+async function notInPlant(base, material, plant) {
+	const products = await base.getEntityInterface('A_Product', PRODUCTS);
+	const plants = await base.getEntityInterface('A_ProductPlant', PRODUCTS);
+	if (!products || !plants) return false;
+	const [product] = await products.fetchEntries({ Product: material });
+	if (!product) return false;
+	const [inPlant] = await plants.fetchEntries({ Product: material, Plant: plant });
+	return !inPlant;
+}
+
+async function refuseIfNotInPlant(contributor, data) {
+	for (const item of rowsOf(data.to_Item)) {
+		if (!item.Material || !item.ProductionPlant) continue;
+		if (await notInPlant(contributor.base, item.Material, item.ProductionPlant))
+			refuse(
+				contributor,
+				NOT_IN_PLANT_CODE,
+				`Material ${item.Material} is not defined for plant ${item.ProductionPlant}`
+			);
+	}
 }
 
 /**
@@ -243,8 +255,8 @@ export default {
 	},
 
 	async onBeforeAddEntry(_keys, data, odataRequest) {
-		refuseIfBlocked(this, data);
-		refuseIfNotInPlant(this, data);
+		await refuseIfBlocked(this, data);
+		await refuseIfNotInPlant(this, data);
 		data.TotalCreditCheckStatus = CREDIT_LIMIT_EXCEEDED.includes(data.SoldToParty) ? 'B' : 'A';
 		if (data.SalesOrder === NEW) data.SalesOrder = await nextNumber(this.base, odataRequest);
 	},

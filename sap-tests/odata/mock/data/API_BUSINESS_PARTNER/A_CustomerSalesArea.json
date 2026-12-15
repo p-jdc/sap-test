@@ -1,0 +1,32 @@
+[
+	{
+		"Customer": "10100001",
+		"SalesOrganization": "1010",
+		"DistributionChannel": "10",
+		"Division": "00",
+		"OrderIsBlockedForCustomer": "",
+		"DeliveryIsBlockedForCustomer": "",
+		"BillingIsBlockedForCustomer": "",
+		"DeletionIndicator": false
+	},
+	{
+		"Customer": "10100009",
+		"SalesOrganization": "1010",
+		"DistributionChannel": "10",
+		"Division": "00",
+		"OrderIsBlockedForCustomer": "01",
+		"DeliveryIsBlockedForCustomer": "",
+		"BillingIsBlockedForCustomer": "",
+		"DeletionIndicator": false
+	},
+	{
+		"Customer": "10100010",
+		"SalesOrganization": "1010",
+		"DistributionChannel": "10",
+		"Division": "00",
+		"OrderIsBlockedForCustomer": "",
+		"DeliveryIsBlockedForCustomer": "",
+		"BillingIsBlockedForCustomer": "",
+		"DeletionIndicator": false
+	}
+]

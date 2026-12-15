@@ -87,7 +87,9 @@ test('serves the configured services and says where', async () => {
 		services: [
 			{ name: SERVICE, basePath: BASE },
 			{ name: 'API_SALES_ORDER_SRV', basePath: SALES_ORDER_BASE },
-			{ name: 'API_OUTBOUND_DELIVERY_SRV', basePath: DELIVERY_BASE }
+			{ name: 'API_OUTBOUND_DELIVERY_SRV', basePath: DELIVERY_BASE },
+			{ name: 'API_BUSINESS_PARTNER', basePath: '/sap/opu/odata/sap/API_BUSINESS_PARTNER' },
+			{ name: 'API_PRODUCT_SRV', basePath: '/sap/opu/odata/sap/API_PRODUCT_SRV' }
 		]
 	});
 	const response = await odata(m, '/ProductSet?$format=json');

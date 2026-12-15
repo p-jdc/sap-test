@@ -15,6 +15,8 @@ type Values = 'there' | 'missing' | 'wrong';
 type Report = {
 	/** Every key of the catalog with what its data must be in SAP. */
 	keys: Record<string, string>;
+	/** The keys a run looks up in SAP when the file has no value for them (`lookup`). */
+	lookups: string[];
 	/** `invalid`: read, but a run refuses it as a whole (parseTestData). */
 	file: 'ok' | 'none' | 'unreadable' | 'invalid';
 	/** Per key of the catalog, when the file could be read. */
@@ -61,6 +63,9 @@ const report: Report = {
 	keys: Object.fromEntries(
 		Object.entries(catalog).map(([key, { description }]) => [key, description])
 	),
+	lookups: Object.entries(catalog)
+		.filter(([, { lookup }]) => lookup !== undefined)
+		.map(([key]) => key),
 	...fileOf(process.argv[2])
 };
 process.stdout.write(JSON.stringify(report));

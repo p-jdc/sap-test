@@ -107,7 +107,7 @@ test('a G/L document on the last day of a fiscal year and one on the first day o
 	testData
 }) => {
 	requireEnv('SAP_URL', 'SAP_USERNAME', 'SAP_PASSWORD');
-	const data = testData('fiscal-year-change');
+	const data = await testData('fiscal-year-change');
 	await page.SAPLogin(process.env.SAP_USERNAME!, process.env.SAP_PASSWORD!, process.env.SAP_URL);
 	const formats = await page.userFormats();
 

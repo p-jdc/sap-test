@@ -42,7 +42,7 @@ test('a sales order one user edits in a draft is locked for a second one', async
 	testData
 }) => {
 	requireEnv('SAP_URL', 'SAP_USERNAME', 'SAP_PASSWORD');
-	const app = testData('fiori-draft-app-sales-order');
+	const app = await testData('fiori-draft-app-sales-order');
 	// The page's user: set, or the test was skipped before it starts.
 	const first = sapUser!;
 	expect(first.name, `the user name of ${first.id}`).not.toBe('');

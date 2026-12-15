@@ -480,7 +480,8 @@ function values(content: unknown) {
 }
 
 describe('the test data of an approved plan', () => {
-	const NEEDS = 'A blocked customer (`customer-blocked`).';
+	// A key without a lookup: only the values file can have its data.
+	const NEEDS = 'A material without stock (`material-no-stock`).';
 	const needing = async () => {
 		const id = await started();
 		planned(NEEDS);
@@ -500,7 +501,7 @@ describe('the test data of an approved plan', () => {
 		expect(await workflows.workflowTestData(id)).toMatchObject({
 			file: 'none',
 			ready: false,
-			needs: [{ key: 'customer-blocked', known: true, values: 'unknown' }]
+			needs: [{ key: 'material-no-stock', known: true, values: 'unknown' }]
 		});
 	});
 
@@ -509,16 +510,11 @@ describe('the test data of an approved plan', () => {
 		values({});
 		expect(errorOf(await workflows.writeTests(id))).toMatch(/^The plan needs test data/);
 		values({
-			'customer-blocked': {
-				customer: 'SECRET-CUSTOMER',
-				salesOrganization: '1010',
-				distributionChannel: '10',
-				division: '00'
-			}
+			'material-no-stock': { material: 'SECRET-MATERIAL', plant: '1010' }
 		});
 		const data = await workflows.workflowTestData(id);
 		expect(data).toMatchObject({ file: 'ok', ready: true });
-		expect(JSON.stringify(data)).not.toContain('SECRET-CUSTOMER');
+		expect(JSON.stringify(data)).not.toContain('SECRET-MATERIAL');
 		expect(await workflows.writeTests(id)).toEqual({ ok: true, id });
 	});
 
@@ -560,14 +556,9 @@ describe('the test data of an approved plan', () => {
 	});
 
 	test("is that of the workflow's system, where the system names a file of its own", async () => {
-		const customer = {
-			customer: 'C1',
-			salesOrganization: '1010',
-			distributionChannel: '10',
-			division: '00'
-		};
+		const noStock = { material: 'M1', plant: '1010' };
 		// The file SAP_TEST_DATA names has the values; the system's own has none.
-		values({ 'customer-blocked': customer });
+		values({ 'material-no-stock': noStock });
 		planner.ownData.set('sap', valuesFile({}));
 		const plan = 'needs-data.plan.md';
 		planner.plans.set(plan, NEEDS);
@@ -587,10 +578,10 @@ describe('the test data of an approved plan', () => {
 			file: 'ok',
 			own: true,
 			ready: false,
-			needs: [{ key: 'customer-blocked', values: 'missing' }]
+			needs: [{ key: 'material-no-stock', values: 'missing' }]
 		});
 		expect(errorOf(await workflows.writeTests(id))).toMatch(/^The plan needs test data/);
-		planner.ownData.set('sap', valuesFile({ 'customer-blocked': customer }));
+		planner.ownData.set('sap', valuesFile({ 'material-no-stock': noStock }));
 		expect(await workflows.writeTests(id)).toEqual({ ok: true, id });
 	});
 

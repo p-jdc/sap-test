@@ -22,6 +22,9 @@ const customer = {
 	distributionChannel: '10',
 	division: '00'
 };
+const noStock = { material: 'SECRET-MATERIAL', plant: '1010' };
+/** A values file as a run reads it, with SAP_API_* set: keys with a lookup are looked up. */
+const choose = (setting: string) => () => ({ setting, own: false, lookUp: true });
 const PLAN = [
 	'Needs `customer-blocked` and `material-no-stock`.',
 	'`customer-delivery-blocked` (new): a customer with a delivery block'
@@ -30,12 +33,29 @@ const PLAN = [
 describe('the values file', () => {
 	test("is the system's own, and the one SAP_TEST_DATA names for a system without one", async () => {
 		vi.stubEnv('SAP_TEST_DATA', '');
-		expect(await testDataChosen('qas')).toEqual({ setting: 'qas-100', own: true });
-		expect(await testDataChosen('dev')).toEqual({ setting: 'shared', own: false });
-		expect(await testDataChosen()).toEqual({ setting: 'shared', own: false });
+		vi.stubEnv('SAP_API_URL', '');
+		expect(await testDataChosen('qas')).toEqual({ setting: 'qas-100', own: true, lookUp: false });
+		expect(await testDataChosen('dev')).toEqual({ setting: 'shared', own: false, lookUp: false });
+		expect(await testDataChosen()).toEqual({ setting: 'shared', own: false, lookUp: false });
 		// The app's own environment comes before the test project's settings file, as in a run.
 		vi.stubEnv('SAP_TEST_DATA', 'from-the-app');
-		expect(await testDataChosen('dev')).toEqual({ setting: 'from-the-app', own: false });
+		expect(await testDataChosen('dev')).toEqual({
+			setting: 'from-the-app',
+			own: false,
+			lookUp: false
+		});
+		vi.unstubAllEnvs();
+	});
+
+	test('is looked up in SAP only with the API settings, and never for a system with a file of its own', async () => {
+		vi.stubEnv('SAP_API_URL', 'https://sap.example');
+		vi.stubEnv('SAP_API_USERNAME', 'user');
+		vi.stubEnv('SAP_API_PASSWORD', 'secret');
+		expect(await testDataChosen('dev')).toMatchObject({ own: false, lookUp: true });
+		// A lookup searches SAP_API_URL, which may be another system than this one.
+		expect(await testDataChosen('qas')).toMatchObject({ own: true, lookUp: false });
+		vi.stubEnv('SAP_API_PASSWORD', '');
+		expect(await testDataChosen('dev')).toMatchObject({ lookUp: false });
 		vi.unstubAllEnvs();
 	});
 
@@ -77,14 +97,15 @@ describe('the test data of a plan', () => {
 		expect(JSON.stringify(data)).not.toMatch(/SECRET-CUSTOMER|M-1/);
 	});
 
+	// material-no-stock has no lookup: only the file has its data.
 	test('is ready when every key has its values', async () => {
-		const path = file(JSON.stringify({ 'customer-blocked': customer }));
+		const path = file(JSON.stringify({ 'material-no-stock': noStock }));
 		expect(
-			await planTestData('`customer-blocked`', () => ({ setting: path, own: false }))
+			await planTestData('`material-no-stock`', () => ({ setting: path, own: false }))
 		).toMatchObject({ ready: true });
 		const empty = file('{}');
 		expect(
-			await planTestData('`customer-blocked`', () => ({ setting: empty, own: false }))
+			await planTestData('`material-no-stock`', () => ({ setting: empty, own: false }))
 		).toMatchObject({
 			ready: false,
 			needs: [{ values: 'missing' }]
@@ -102,9 +123,54 @@ describe('the test data of a plan', () => {
 		});
 	});
 
+	test('is ready with keys a run looks up in SAP, also without a file, but not with a broken one', async () => {
+		// customer-blocked has a lookup (sap-tests/test-data/lookups.ts).
+		expect(await planTestData('`customer-blocked`', choose(file('{}')))).toMatchObject({
+			file: 'ok',
+			ready: true,
+			needs: [{ key: 'customer-blocked', values: 'lookup' }]
+		});
+		expect(await planTestData('`customer-blocked`', choose(''))).toMatchObject({
+			file: 'none',
+			ready: true,
+			needs: [{ values: 'lookup' }]
+		});
+		// The file's value comes first.
+		expect(
+			await planTestData(
+				'`customer-blocked`',
+				choose(file(JSON.stringify({ 'customer-blocked': customer })))
+			)
+		).toMatchObject({ ready: true, needs: [{ values: 'there' }] });
+		// Without a file, a key only the file can have is missing.
+		expect(
+			await planTestData('`customer-blocked` and `material-no-stock`', choose(''))
+		).toMatchObject({
+			ready: false,
+			needs: [{ values: 'lookup' }, { values: 'unknown' }]
+		});
+		// A run that cannot look up needs the values like any other key's.
+		expect(
+			await planTestData('`customer-blocked`', () => ({ setting: '', own: false, lookUp: false }))
+		).toMatchObject({ ready: false, needs: [{ values: 'unknown' }] });
+		expect(
+			await planTestData('`customer-blocked`', () => ({
+				setting: file('{}'),
+				own: true,
+				lookUp: false
+			}))
+		).toMatchObject({ ready: false, needs: [{ values: 'missing' }] });
+		// A file a run refuses fails it before any lookup.
+		const refused = file(JSON.stringify({ 'no-such-key': {} }));
+		expect(await planTestData('`customer-blocked`', choose(refused))).toMatchObject({
+			file: 'invalid',
+			ready: false
+		});
+	});
+
 	test('says when no file is chosen, or the chosen one cannot be read', async () => {
 		expect(
-			await planTestData('`customer-blocked`', () => ({ setting: '', own: false }))
+			await planTestData('`material-no-stock`', () => ({ setting: '', own: false }))
 		).toMatchObject({
 			file: 'none',
 			ready: false,

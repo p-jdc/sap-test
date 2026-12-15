@@ -108,7 +108,9 @@ describe('OData mock', { timeout: TEST_TIMEOUT_MS }, () => {
 			{
 				name: 'API_OUTBOUND_DELIVERY_SRV',
 				basePath: '/sap/opu/odata/sap/API_OUTBOUND_DELIVERY_SRV;v=0002'
-			}
+			},
+			{ name: 'API_BUSINESS_PARTNER', basePath: '/sap/opu/odata/sap/API_BUSINESS_PARTNER' },
+			{ name: 'API_PRODUCT_SRV', basePath: '/sap/opu/odata/sap/API_PRODUCT_SRV' }
 		]);
 		const request = must(snapshot.requests[0]);
 		expect(request).toMatchObject({

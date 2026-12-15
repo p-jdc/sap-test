@@ -1000,6 +1000,7 @@ export const de: Translation<Catalogue> = {
 			missing: 'Keine Werte',
 			wrong: 'Werte haben nicht die Form, die der Katalog verlangt',
 			unknown: 'Werte nicht geprüft',
+			lookup: 'Wird beim Lauf in SAP gesucht',
 			proposed: 'Nicht im Katalog',
 			howValues:
 				'Fehlende Werte: Richte die Daten in SAP wie beschrieben ein und trage sie in die Wertedatei ein. Die App zeigt die Werte nicht und nimmt sie nicht entgegen.',
