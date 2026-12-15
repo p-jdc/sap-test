@@ -16,6 +16,8 @@ export const run = sqliteTable(
 		grep: text('grep'),
 		/** The landscape it ran on (systems.json, `targets`); none for each system's first target. */
 		target: text('target'),
+		/** The run whose failed tests this run started again ("Run the failed tests again"). */
+		repeats: text('repeats'),
 		total: integer('total').notNull(),
 		passed: integer('passed').notNull(),
 		failed: integer('failed').notNull(),
@@ -29,7 +31,7 @@ export const run = sqliteTable(
 		/** When the retention rules left nothing more to delete: no steps, error messages or log. */
 		detailsRemovedAt: integer('details_removed_at', { mode: 'timestamp_ms' })
 	},
-	(t) => [index('run_started_at').on(t.startedAt)]
+	(t) => [index('run_started_at').on(t.startedAt), index('run_repeats').on(t.repeats)]
 );
 
 /**
@@ -73,6 +75,7 @@ export const runQueue = sqliteTable(
 		files: text('files', { mode: 'json' }).$type<string[]>().notNull(),
 		grep: text('grep'),
 		target: text('target'),
+		repeats: text('repeats'),
 		headed: integer('headed', { mode: 'boolean' }).notNull(),
 		/** Who started it, with sign-in on: their name to show, and their id to check at its turn. */
 		by: text('by'),

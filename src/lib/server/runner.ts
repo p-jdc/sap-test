@@ -151,6 +151,8 @@ export type StartRunInput = {
 	 * system with a target of this id runs there. None: each system on its first target.
 	 */
 	target?: string;
+	/** The run whose failed tests this run starts again; stored with the run, to link the two. */
+	repeats?: string;
 };
 
 /** The arguments of `playwright test` for one run. `files` are relative to tests/. */
@@ -272,6 +274,7 @@ export async function startRun(input: StartRunInput, gate: () => ReviewGate): Pr
 			files,
 			grep: input.grep,
 			...(input.target === undefined ? {} : { target: input.target }),
+			...(input.repeats === undefined ? {} : { repeats: input.repeats }),
 			stats: { total: 0, passed: 0, failed: 0, skipped: 0 },
 			tests: [],
 			log: [

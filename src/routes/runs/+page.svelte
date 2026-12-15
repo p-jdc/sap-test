@@ -6,7 +6,7 @@
 	import { lang, t, view } from '#lib/client/view.svelte.js';
 	import { scopeLabel, when } from '#lib/shared/format.js';
 	import { plainDuration } from '#lib/shared/handover.js';
-	import { errorMessage } from '#lib/client/run-actions.js';
+	import { errorMessage, runAndOpen } from '#lib/client/run-actions.js';
 	import {
 		cancelQueuedRun,
 		getLandscapes,
@@ -24,6 +24,16 @@
 	const anyBy = $derived(queue.some((q) => q.by !== undefined));
 	let queueError = $state<string | null>(null);
 	let cancelling = $state<string | null>(null);
+	/** Why "Run the failed tests again" did not start, as the server said. */
+	let startError = $state<string | null>(null);
+
+	// The server picks the failed tests from the stored run (GitHub issue #318); a row offers it
+	// when the run counted a failure, and the server says so if only a sign-in failed.
+	async function rerunFailed(e: Event, r: RunMeta) {
+		// The row opens the run on a click; the button starts a run instead.
+		e.stopPropagation();
+		startError = await runAndOpen({ repeats: r.id, target: r.target ?? null });
+	}
 
 	// The list is no live stream: while runs go or wait, it is asked again now and then, so a run
 	// that leaves the queue shows up among the results.
@@ -120,7 +130,18 @@
 		{#if showTarget}
 			<ui5-table-cell>{targetTitle(r.target)}</ui5-table-cell>
 		{/if}
-		<ui5-table-cell>{t().common.counts(r.stats)}</ui5-table-cell>
+		<ui5-table-cell>
+			{t().common.counts(r.stats)}
+			{#if r.status !== 'running' && r.stats.failed > 0}
+				<ui5-button
+					icon="restart"
+					design="Transparent"
+					tooltip={t().run.failedAgain}
+					accessible-name={t().run.failedAgain}
+					onclick={(e: Event) => rerunFailed(e, r)}
+				></ui5-button>
+			{/if}
+		</ui5-table-cell>
 		<ui5-table-cell>
 			{r.finishedAt
 				? plainDuration(
@@ -177,6 +198,11 @@
 	></ui5-button>
 </div>
 
+{#if startError}
+	<ui5-message-strip design="Negative" onclose={() => (startError = null)}>
+		{startError}
+	</ui5-message-strip>
+{/if}
 <!-- Outside the queue: a run that started meanwhile has left it, and the queue may be empty. -->
 {#if queueError}
 	<ui5-message-strip design="Negative" onclose={() => (queueError = null)}>

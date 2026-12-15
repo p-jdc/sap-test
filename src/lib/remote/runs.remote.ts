@@ -16,6 +16,7 @@ import {
 	labelRun,
 	PILOT_STREAK,
 	readRunState,
+	repeatsOf,
 	runLabel,
 	runsPage,
 	stability
@@ -26,6 +27,7 @@ import { texts } from '#lib/shared/i18n/catalogue.js';
 import { importedProcess } from '#lib/server/signavio-store.js';
 import { listSpecs } from '#lib/server/specs.js';
 import { landscapes, protectedRefusal } from '#lib/server/systems.js';
+import { failedAgain } from '#lib/shared/failed-again.js';
 import { RUN_NAME_MAX, RUN_NOTE_MAX, RUNS_PER_PAGE } from '#lib/shared/types.js';
 
 const runId = z.string().regex(/^[0-9]{8}-[0-9]{6}-[a-z0-9]{4}$/);
@@ -64,6 +66,9 @@ export const getRun = query(runId, (id) => {
 	const live = getLiveState(id);
 	return live ? { ...live, ...runLabel(id) } : readRunState(id);
 });
+
+/** The run whose failed tests a run repeats, and the runs that repeated its own (repeatsOf). */
+export const getRepeats = query(runId, (id) => repeatsOf(id));
 
 /** Gives a run a name and a note, so its result can be handed over; empty texts take them away. */
 export const nameRun = command(
@@ -122,6 +127,22 @@ function testsOfLinks(model: string, step?: string): { files: string[]; about: s
 	return chosen;
 }
 
+/**
+ * The failed tests of a finished run, to start again on the target that run went to. A run still
+ * going has no final results yet; one with no failed test starts nothing, as a run without files
+ * would run every test.
+ */
+function failedOfRun(id: string): { files: string[]; target?: string } {
+	const say = texts(requestLang()).server;
+	if (getLiveState(id)) error(409, say.run.repeatGoing);
+	const state = readRunState(id);
+	if (!state) error(404, say.commands.resultGone);
+	const files = failedAgain(state.tests);
+	if (files.length === 0) error(409, say.run.nothingFailed);
+	if (files.length > MAX_FILES) error(409, say.run.tooManyFailed(MAX_FILES));
+	return { files, ...(state.target === undefined ? {} : { target: state.target }) };
+}
+
 export const startTestRun = command(
 	z.object({
 		files: z.array(z.string().max(500)).max(MAX_FILES).optional(),
@@ -131,6 +152,11 @@ export const startTestRun = command(
 		target: targetId.optional(),
 		/** The person confirmed a run on a protected target. */
 		confirmed: z.boolean().optional(),
+		/**
+		 * A finished run whose failed tests to start again, in place of `files` and on that run's
+		 * own target (GitHub issue #318). The new run is stored with it, so the two link each other.
+		 */
+		repeats: runId.optional(),
 		/**
 		 * The tests linked to an imported process, or to one step of it, in place of `files`. The
 		 * links are read from the specs as they are on disk now.
@@ -145,7 +171,16 @@ export const startTestRun = command(
 			})
 			.optional()
 	}),
-	async ({ process, confirmed, ...asked }) => {
+	async ({ process, confirmed, repeats, ...given }) => {
+		if (repeats !== undefined && process !== undefined) error(400);
+		const again = repeats === undefined ? undefined : failedOfRun(repeats);
+		const asked = again
+			? {
+					...(given.headed === undefined ? {} : { headed: given.headed }),
+					...again,
+					repeats
+				}
+			: given;
 		// A protected target (pre-production): the person confirmed it, and with sign-in on is an
 		// admin. Asked again when a run that waits in the queue gets its turn (run-queue.ts).
 		const say = texts(requestLang()).server.run;

@@ -396,6 +396,16 @@ export const de: Translation<Catalogue> = {
 		replayTechnical: 'Schritt für Schritt abspielen (Trace Viewer)',
 		replay: 'Test abspielen',
 		runTestAgain: 'Diesen Test erneut ausführen',
+		failedAgain: 'Fehlgeschlagene Tests erneut ausführen',
+		failedAgainTitle: (n) =>
+			n === 1
+				? 'Führt den Test aus, der in diesem Lauf fehlgeschlagen ist'
+				: `Führt die ${n} Tests aus, die in diesem Lauf fehlgeschlagen sind`,
+		repeats: 'Wiederholt die fehlgeschlagenen Tests von:',
+		repeatedIn: (n) =>
+			n === 1
+				? 'Fehlgeschlagene Tests erneut ausgeführt in:'
+				: `Fehlgeschlagene Tests ${n}-mal erneut ausgeführt, zuletzt in:`,
 		reportProblem: 'Problem melden',
 		copied:
 			'Der Text unten ist kopiert. Füge ihn in ein Ticket oder eine Nachricht an die Entwicklung ein.',
@@ -1665,6 +1675,12 @@ export const de: Translation<Catalogue> = {
 				`${systems} hat in systems.json kein Ziel „${target}“, und dieser Lauf würde sich dort anmelden. Wähle ein anderes Ziel, oder starte nur Tests anderer Systeme.`,
 			protectedConfirm: (target) => `${target} ist geschützt: Der Lauf dort muss bestätigt werden.`,
 			protectedAdmin: 'Nur ein Admin kann einen Lauf auf einem geschützten Ziel starten.',
+			repeatGoing:
+				'Dieser Lauf läuft noch. Seine fehlgeschlagenen Tests können erneut laufen, sobald er beendet ist.',
+			nothingFailed:
+				'In diesem Lauf ist kein Test fehlgeschlagen, es gibt nichts erneut auszuführen.',
+			tooManyFailed: (max) =>
+				`In diesem Lauf sind mehr als ${max} Tests fehlgeschlagen. Führe den ganzen Lauf erneut aus oder die Dateien auf der Seite „Tests“.`,
 			notImported: 'Dieser Prozess ist nicht importiert.',
 			noTestLinked: (about) => `Mit ${linkedToDe(about)} ist kein Test verknüpft.`,
 			tooManyLinked: (max, about) =>

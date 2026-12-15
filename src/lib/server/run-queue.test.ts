@@ -524,6 +524,22 @@ describe('at its turn, with sign-in on', () => {
 		]);
 	});
 
+	test('a run of the failed tests of another keeps the run it repeats while it waits', async () => {
+		fake.people.add('ada');
+		await queue.requestRun({ files: ['fiori/a.spec.ts'] }, { by: 'Ada', userId: 'ada' });
+		await queue.requestRun(
+			{ files: ['fiori/b.spec.ts:12'], repeats: '20261215-101500-abcd' },
+			{ by: 'Ada', userId: 'ada' }
+		);
+		expect(queue.queuedRuns()).toMatchObject([{ repeats: '20261215-101500-abcd' }]);
+		await end('run-1');
+		expect(fake.started[1]).toEqual({
+			files: ['fiori/b.spec.ts:12'],
+			repeats: '20261215-101500-abcd',
+			headed: false
+		});
+	});
+
 	test('not for a start that was queued while sign-in was off', async () => {
 		vi.stubEnv('TEST_APP_AUTH', 'off');
 		await queue.requestRun({ files: ['fiori/a.spec.ts'] }, {});

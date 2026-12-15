@@ -201,6 +201,8 @@ export interface RunMeta {
 	grep?: string;
 	/** The landscape it ran on (LandscapeInfo); none when each system ran on its first target. */
 	target?: string;
+	/** The run whose failed tests this run started again ("Run the failed tests again"). */
+	repeats?: string;
 	stats: { total: number; passed: number; failed: number; skipped: number };
 	exitCode?: number | null;
 	/** What a person called the run ("Regression before the December transport"). */
@@ -231,6 +233,7 @@ export interface QueuedRun {
 	files: string[];
 	grep?: string;
 	target?: string;
+	repeats?: string;
 	/** Who started it, with sign-in on. */
 	by?: string;
 	/** Its place in the queue, 1 for the next; none once it has a problem. */

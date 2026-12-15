@@ -16,12 +16,14 @@
 	} from '#lib/client/links.js';
 	import { errorMessage, runAndOpen } from '#lib/client/run-actions.js';
 	import { lang, t as catalogue, view } from '#lib/client/view.svelte.js';
+	import { failedAgain } from '#lib/shared/failed-again.js';
 	import { failureOf } from '#lib/shared/failure-text.js';
 	import { matchFlow } from '#lib/shared/flow-match.js';
 	import { duration, isSignOut, kindLabel, scopeLabel, when } from '#lib/shared/format.js';
 	import { plainDuration, problemReport, runTitle } from '#lib/shared/handover.js';
 	import {
 		getLandscapes,
+		getRepeats,
 		getRun,
 		getRuns,
 		getRunTestSteps,
@@ -66,6 +68,7 @@
 		if (wasRunning && !running) {
 			void runs.refresh();
 			void getStability().refresh();
+			void getRepeats(id).refresh();
 		}
 		wasRunning = running;
 	});
@@ -133,6 +136,17 @@
 	async function rerun(files: string[]) {
 		error = await runAndOpen({ files, target: run?.target ?? null });
 	}
+
+	// "Run the failed tests again" (GitHub issue #318): the server picks the tests from the stored
+	// run; the page counts them only to show the button and say how many.
+	const failed = $derived(run && run.status !== 'running' ? failedAgain(run.tests) : []);
+	async function rerunFailed() {
+		error = await runAndOpen({ repeats: id, target: run?.target ?? null });
+	}
+	/** The run this one repeats the failed tests of, and the runs that repeated its own. */
+	const repeats = $derived(getRepeats(id));
+	const repeatOf = $derived(repeats.current?.of ?? null);
+	const repeatedBy = $derived(repeats.current?.by ?? []);
 
 	// A running run's snapshots do not carry the name; the list of runs does.
 	const label = $derived(
@@ -207,6 +221,19 @@
 			{:else}
 				<div class="muted">{scopeLabel(run.files, lang())}</div>
 			{/if}
+			{#if repeatOf}
+				<div class="muted">
+					{catalogue().run.repeats}
+					<a href={runHref(repeatOf.id)}>{runTitle(repeatOf, lang())}</a>
+				</div>
+			{/if}
+			{#if repeatedBy[0]}
+				<div class="muted">
+					{catalogue().run.repeatedIn(repeatedBy.length)}
+					<a href={runHref(repeatedBy[0].id)}>{runTitle(repeatedBy[0], lang())}</a>
+					<StatusTag status={repeatedBy[0].status} />
+				</div>
+			{/if}
 		</div>
 		<StatusTag status={run.status} />
 		{#if run.target !== undefined}
@@ -230,6 +257,16 @@
 			<ui5-button icon="refresh" onclick={() => rerun(run.files)}>
 				{catalogue().run.again}
 			</ui5-button>
+			{#if failed.length > 0}
+				<ui5-button
+					icon="restart"
+					design="Emphasized"
+					tooltip={catalogue().run.failedAgainTitle(failed.length)}
+					onclick={rerunFailed}
+				>
+					{catalogue().run.failedAgain}
+				</ui5-button>
+			{/if}
 			<ui5-button icon="print" onclick={() => window.open(runSummaryHref(id), '_blank')}>
 				{catalogue().run.summary}
 			</ui5-button>

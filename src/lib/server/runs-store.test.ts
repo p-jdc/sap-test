@@ -56,6 +56,18 @@ function writeRun(
 	return state.id;
 }
 
+/** Stores a run of the failed tests of the run `repeats`. */
+function writeRepeat(
+	repeats: string,
+	results: Record<string, TestStatus>,
+	status: RunState['status']
+): string {
+	const state = { ...runState(results, status), repeats };
+	mkdirSync(join(dataDir, 'runs', state.id), { recursive: true });
+	current.saveRun(state);
+	return state.id;
+}
+
 beforeEach(() => {
 	n = 0;
 	vi.unstubAllEnvs();
@@ -124,6 +136,31 @@ describe('runsPage', () => {
 		expect(store.runsPage(ids[4], 2).runs).toEqual([]);
 		expect(store.runsPage('20250101-000000-gone', 2).runs).toEqual([]);
 		expect(store.runsPage().runs).toHaveLength(5);
+	});
+});
+
+describe('a run of the failed tests of another', () => {
+	test('names the run it repeats, and that run names the runs that repeated it, newest first', async () => {
+		const store = await freshStore();
+		const first = writeRun({ flow: 'failed', other: 'passed' }, 'failed');
+		const second = writeRepeat(first, { flow: 'failed' }, 'failed');
+		const third = writeRepeat(first, { flow: 'passed' }, 'passed');
+		expect(store.readRunState(second)?.repeats).toBe(first);
+		expect(store.runsPage().runs.find((r) => r.id === third)?.repeats).toBe(first);
+		expect(store.repeatsOf(first)).toMatchObject({
+			of: null,
+			by: [
+				{ id: third, status: 'passed' },
+				{ id: second, status: 'failed' }
+			]
+		});
+		expect(store.repeatsOf(third)).toMatchObject({ of: { id: first, status: 'failed' }, by: [] });
+	});
+
+	test('a run whose repeated run was deleted names none', async () => {
+		const store = await freshStore();
+		const id = writeRepeat('20250101-000000-gone', { flow: 'passed' }, 'passed');
+		expect(store.repeatsOf(id)).toEqual({ of: null, by: [] });
 	});
 });
 

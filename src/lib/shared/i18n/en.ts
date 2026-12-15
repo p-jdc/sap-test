@@ -330,6 +330,14 @@ export const en = {
 		replayTechnical: 'Replay step by step (trace viewer)',
 		replay: 'Replay the test',
 		runTestAgain: 'Run this test again',
+		failedAgain: 'Run the failed tests again',
+		failedAgainTitle: (n: number): string =>
+			n === 1
+				? 'Runs the test that failed in this run'
+				: `Runs the ${n} tests that failed in this run`,
+		repeats: 'Repeats the failed tests of:',
+		repeatedIn: (n: number): string =>
+			n === 1 ? 'Failed tests run again in:' : `Failed tests run again ${n} times, last in:`,
 		reportProblem: 'Report a problem',
 		copied: 'The text below is copied. Paste it into a ticket or a message to the developer.',
 		copyIt: 'Copy the text below into a ticket or a message to the developer.',
@@ -1605,6 +1613,10 @@ export const en = {
 			protectedConfirm: (target: string) =>
 				`${target} is protected: the run there needs to be confirmed.`,
 			protectedAdmin: 'Only an admin can start a run on a protected target.',
+			repeatGoing: 'This run is still going. Its failed tests can run again once it has ended.',
+			nothingFailed: 'No test failed in this run, so there is nothing to run again.',
+			tooManyFailed: (max: number) =>
+				`More than ${max} tests failed in this run. Run the whole run again, or the files on the Tests page.`,
 			notImported: 'This process is not imported.',
 			noTestLinked: (about: LinkAbout) => `No test is linked to ${linkedTo(about)}.`,
 			tooManyLinked: (max: number, about: LinkAbout) =>

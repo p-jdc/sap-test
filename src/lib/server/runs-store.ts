@@ -65,6 +65,7 @@ function toMeta(row: RunRow): RunMeta {
 		files: row.files,
 		...(row.grep === null ? {} : { grep: row.grep }),
 		...(row.target === null ? {} : { target: row.target }),
+		...(row.repeats === null ? {} : { repeats: row.repeats }),
 		stats: { total: row.total, passed: row.passed, failed: row.failed, skipped: row.skipped },
 		...(row.name ? { name: row.name } : {}),
 		...(row.note ? { note: row.note } : {})
@@ -85,6 +86,7 @@ function writeRun(db: AppDatabase, state: RunState, removed: { artifacts?: Date;
 		files: state.files,
 		grep: state.grep ?? null,
 		target: state.target ?? null,
+		repeats: state.repeats ?? null,
 		...state.stats,
 		exitCode: state.exitCode ?? null
 	};
@@ -297,6 +299,24 @@ export function readRunState(id: string): RunState | null {
 		hasReport: existsSync(join(dir, 'report/index.html')),
 		...(row.artifactsRemovedAt ? { artifactsRemoved: true } : {})
 	};
+}
+
+/**
+ * How a run links to the runs of "Run the failed tests again": `of`, the run whose failed tests it
+ * repeats (null when it repeats none, or that run was deleted), and `by`, the runs that repeated its
+ * own failed tests, the newest first.
+ */
+export function repeatsOf(id: string): { of: RunMeta | null; by: RunMeta[] } {
+	const d = history();
+	const own = d.select({ repeats: run.repeats }).from(run).where(eq(run.id, id)).get();
+	const of = own?.repeats ? d.select().from(run).where(eq(run.id, own.repeats)).get() : undefined;
+	const by = d
+		.select()
+		.from(run)
+		.where(eq(run.repeats, id))
+		.orderBy(desc(run.startedAt), desc(run.id))
+		.all();
+	return { of: of ? toMeta(of) : null, by: by.map((row) => toMeta(row)) };
 }
 
 /** The name and note a person gave a run; a running run's state in memory does not carry them. */
