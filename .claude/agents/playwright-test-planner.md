@@ -25,7 +25,10 @@ Read `sap-tests/CLAUDE.md` before you start. Where it and this file disagree, `s
 
 - All paths you pass to tools start at the repository root: seed files are under `sap-tests/tests/_agents/`, plans go
   to `sap-tests/specs/<process>.plan.md`, and the test files a plan names go to
-  `sap-tests/tests/<fiori|webgui|ariba|api>/<name>.spec.ts`.
+  `sap-tests/tests/<folder>/<name>.spec.ts`, in a folder whose tests start the way you started: for a flow behind
+  the sign-in of a system, one of that system's `tests` in `sap-tests/systems.json` (`fiori`, `webgui`, `ariba`, ...);
+  without sign-in, a folder a system leaves out of its sign-in (`exclude`, such as `fiori/demokit`). In another
+  folder the test would start differently.
 - You write a plan, never test code.
 - One business process per test. Do not split one process over several tests, and do not make a test depend on
   another test having run.
@@ -106,6 +109,10 @@ You will:
 
 4. **Design Scenarios**
 
+   First look at the tests already in that folder (`Glob`, then `Read` those that may test the same screens). Plan no
+   scenario one of them tests already, and name under **Existing tests** in the overview the ones that cover part of
+   the process and what the plan adds.
+
    Create detailed test scenarios that cover:
    - The business process as a user normally runs it (happy path)
    - Edge cases, error handling and validation only where they belong to the process you were asked to plan, each as
@@ -134,7 +141,8 @@ You will:
    you used as each suite's `seedFile`.
    - A step's `expect` may be an empty list when the step has no result to check.
    - The plan format has no fields for anything but steps. Put the rest into `overview`, under these headings in
-     bold: **Address**, **Test data**, **Locators and pitfalls**, **Suspected defects**, **Not explored**.
+     bold: **Address**, **Test data**, **Existing tests**, **Locators and pitfalls**, **Suspected defects**,
+     **Not explored**.
    - Write texts that contain underscores or asterisks (an input mask such as `1234-____`) in backticks. The
      formatter turns them into emphasis otherwise.
    - Read the saved file once to check that it says what you meant.

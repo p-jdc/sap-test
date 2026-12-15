@@ -1,9 +1,18 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+	chmodSync,
+	copyFileSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { APP_ROOT } from './paths.js';
-import { staticCheck, staticTold, type StaticCheck } from './static-check.js';
+import { formatTest, staticCheck, staticTold, type StaticCheck } from './static-check.js';
 import { sessionLineText } from '#lib/shared/session-line.js';
 
 const FILE = 'sap-tests/tests/fiori/order.spec.ts';
@@ -119,6 +128,60 @@ describe('staticCheck when the tools give no answer', () => {
 		const check = await staticCheck(root, 'sap-tests/tests/a.spec.ts', { signal: abort.signal });
 		expect(check.checked).toBe(false);
 		expect(Date.now() - started).toBeLessThan(4000);
+	});
+});
+
+describe('formatTest', () => {
+	const TEST = 'sap-tests/tests/order.spec.ts';
+	/** As the generator writes a test, against the rules of the repository's formatter. */
+	const UNFORMATTED =
+		'import { test, expect } from \'../sap-plugin\';\n\ntest("order", async ({ page }) => {\n  await expect(page.getByText("989,00 EUR")).toBeVisible({ timeout: 5000, });\n});\n';
+	const roots: string[] = [];
+	/** A project with the real formatter and the repository's settings for it, holding `code`. */
+	function withFormatter(code: string): string {
+		const root = project({ [TEST]: code });
+		copyFileSync(join(APP_ROOT, '.oxfmtrc.json'), join(root, '.oxfmtrc.json'));
+		roots.push(root);
+		return root;
+	}
+	const holds = (root: string) => readFileSync(join(root, TEST), 'utf8');
+	afterAll(() => {
+		for (const root of roots) rmSync(root, { recursive: true, force: true });
+	});
+
+	it('formats a test as `bun run format` does', async () => {
+		const root = withFormatter(UNFORMATTED);
+		expect(await formatTest(root, TEST)).toBe(true);
+		expect(holds(root)).toBe(
+			"import { test, expect } from '../sap-plugin';\n\ntest('order', async ({ page }) => {\n\tawait expect(page.getByText('989,00 EUR')).toBeVisible({ timeout: 5000 });\n});\n"
+		);
+		// Formatted already: nothing to write.
+		expect(await formatTest(root, TEST)).toBe(false);
+	}, 60_000);
+
+	it('leaves code it cannot parse as it is, for the type check to name', async () => {
+		const root = withFormatter('test("order", async ({ page }) => {\n');
+		expect(await formatTest(root, TEST)).toBe(false);
+		expect(holds(root)).toBe('test("order", async ({ page }) => {\n');
+	}, 60_000);
+
+	it('changes nothing without the formatter, or for a file that is not there', async () => {
+		const root = project({ [TEST]: UNFORMATTED }, {});
+		roots.push(root);
+		expect(await formatTest(root, TEST)).toBe(false);
+		expect(holds(root)).toBe(UNFORMATTED);
+		expect(await formatTest(root, 'sap-tests/tests/gone.spec.ts')).toBe(false);
+	});
+
+	it('keeps what the generator wrote while the formatter worked', async () => {
+		// A stand-in that formats slowly: the file is written again before its answer comes.
+		const root = project(
+			{ [TEST]: UNFORMATTED },
+			{ oxfmt: `cat >/dev/null\nprintf 'written again' > ${TEST}\nprintf 'formatted'` }
+		);
+		roots.push(root);
+		expect(await formatTest(root, TEST)).toBe(false);
+		expect(holds(root)).toBe('written again');
 	});
 });
 

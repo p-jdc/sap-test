@@ -1,8 +1,10 @@
 // The type check and the linter on one test file the generator wrote, so that it is told what they
 // find and corrects it before a person reads the test. Neither runs the test's code: tsc reads the
 // test project, oxlint lints the one file with the rules for SAP tests (sap-tests/.oxlintrc.json).
-// So it works with and without the run boundary.
+// So it works with and without the run boundary. Before the check the file is formatted as the
+// repository formats its code, so that the reader sees it as it would be committed.
 import { execFile } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { typeErrors } from './generator-bench.js';
 import { childEnv } from './node-cli.js';
@@ -104,6 +106,67 @@ export async function staticCheck(
 	if (lint.status !== 0 && lintFound.length === 0)
 		return { checked: false, why: silence('The linter', lint) };
 	return { checked: true, findings: [...typeFound, ...lintFound] };
+}
+
+/**
+ * The text of `source` as `bun run format` writes it (oxfmt with the repository's .oxfmtrc.json),
+ * for a file at `file` (relative to `root`); undefined when the formatter is not installed, runs
+ * out of time or cannot parse the code. The code is read from stdin, so a file is never written here.
+ */
+function formatted(
+	root: string,
+	file: string,
+	source: string,
+	o: { signal?: AbortSignal; limit?: number } = {}
+): Promise<string | undefined> {
+	const limit = o.limit ?? STATIC_LIMIT_MS;
+	return new Promise((done) => {
+		const child = execFile(
+			resolve(root, 'node_modules', '.bin', 'oxfmt'),
+			[`--stdin-filepath=${file}`],
+			{
+				cwd: root,
+				env: toolEnv(),
+				timeout: limit,
+				maxBuffer: 10 * 1024 * 1024,
+				encoding: 'utf8',
+				...(o.signal ? { signal: o.signal } : {})
+			},
+			(error, stdout) => {
+				done(error || !stdout ? undefined : stdout);
+			}
+		);
+		// A formatter that is missing or ended early closes its input: nothing to report from here.
+		child.stdin?.on('error', () => {});
+		child.stdin?.end(source);
+	});
+}
+
+/**
+ * Formats a test the generator wrote, so that the person who reads it sees it as it would be
+ * committed. Written back only when the file still holds the text that was formatted: a write of
+ * the generator meanwhile wins. Code the formatter cannot parse stays as it is; the type check
+ * names what is wrong with it. Whether the file was changed.
+ */
+export async function formatTest(
+	root: string,
+	file: string,
+	o: { signal?: AbortSignal; limit?: number } = {}
+): Promise<boolean> {
+	const abs = resolve(root, file);
+	const holds = () => {
+		try {
+			return readFileSync(abs, 'utf8');
+		} catch {
+			return null;
+		}
+	};
+	const before = holds();
+	if (before === null) return false;
+	const after = await formatted(root, file, before, o);
+	if (after === undefined || after === before || holds() !== before) return false;
+	writeFileSync(abs, after);
+	return true;
 }
 
 /**
