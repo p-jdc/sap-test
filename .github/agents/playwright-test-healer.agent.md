@@ -67,7 +67,9 @@ Read `sap-tests/CLAUDE.md` before you start. Where it and this file disagree, `s
 - **No forced actions.** Never add `force: true` to an action or replace it with `dispatchEvent`: both skip the
   check that the element is visible, enabled and not covered, so the test would pass where a user could not click.
   If an action fails because the element is covered, hidden or disabled, find what is in the way (an open dialog, a
-  busy indicator, the wrong control) and wait for it to go, or report it.
+  busy indicator, the wrong control) and wait for it to go, or report it. A `click({ force: true })` the recorder
+  wrote stays as it is: it is on a part of a UI5 control that UI5 marks `aria-disabled` yet still takes the click
+  (a day in a calendar), and without `force` the click waits until it times out.
 - **Never weaken a test.** Do not remove an assertion, loosen it (an exact value to a pattern, a value check to a
   visibility check), raise a timeout to hide a wait problem, or add `waitForTimeout`. Wait for a control or a status
   message instead. `page.waitForUI5()` is only for reads that do not retry (model reads, `count()`).
