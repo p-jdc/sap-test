@@ -8,7 +8,7 @@
 // and takes every target's own names out of the run. A setting the target does not have stays
 // unset: a value of another target never stands in for it.
 import { allSettings, landscapes, systemOnTarget, systemSettings } from './systems-schema';
-import type { SignInSystem, Target } from './systems-schema';
+import type { Landscape, SignInSystem, Target } from './systems-schema';
 
 /** The target of this run, by its id; set by the test app or by hand. */
 export const TARGET_SETTING = 'SAP_TEST_TARGET';
@@ -24,6 +24,19 @@ type Env = NodeJS.ProcessEnv;
 /** The target id the run chose, or undefined for each system's first target. */
 export const chosenTarget = (env: Env = process.env): string | undefined =>
 	env[TARGET_SETTING] || undefined;
+
+/**
+ * The landscape of this run when it is protected (a target of its id has `protected`), else
+ * undefined: its tests tagged @destructive are left out (destructive.ts). Without a chosen target
+ * each system runs on its first, which cannot be protected.
+ */
+export function protectedLandscape(
+	systems: readonly SignInSystem[],
+	id: string | undefined = chosenTarget()
+): Landscape | undefined {
+	if (id === undefined) return undefined;
+	return landscapes(systems).find((l) => l.id === id && l.protected);
+}
 
 /**
  * Puts the values of the chosen target's settings under the system's plain names, and takes the

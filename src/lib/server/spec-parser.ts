@@ -886,6 +886,41 @@ function processLinks(
 	return { links, issues };
 }
 
+/** Playwright's tags in a title: every word that starts with "@". */
+const TITLE_TAG = /@\S+/g;
+
+/**
+ * The tags of a `test` or `describe` call: those in its title and those of its `tag` detail
+ * (`{ tag: '@destructive' }` or a list). A tag the parser cannot read (computed when the test runs)
+ * is reported: the app reads @destructive from the file to name the tests a run on a protected
+ * landscape leaves out (destructive.ts), while Playwright leaves them out anyway.
+ */
+function tagsOf(
+	ctx: Ctx,
+	call: ts.CallExpression,
+	title: string
+): { tags: string[]; issues: Issue[] } {
+	const tags: string[] = [...(title.match(TITLE_TAG) ?? [])];
+	const issues: Issue[] = [];
+	const details = detailsOf(call);
+	const tag = details && propertyOf(details, 'tag');
+	if (!tag) return { tags, issues };
+	const entries = ts.isArrayLiteralExpression(tag) ? tag.elements : [tag];
+	for (const entry of entries) {
+		const text = ts.isSpreadElement(entry) ? undefined : titleText(ctx, entry);
+		if (text && !text.dynamic && text.text.startsWith('@')) tags.push(text.text);
+		else
+			issues.push({
+				rule: 'tag',
+				severity: 'warning',
+				message:
+					'This tag cannot be read. Write it as text in the file ("@destructive"): the Test Lab app reads tags from the file to know which tests a run on a protected system leaves out.',
+				line: lineOf(ctx, entry.getStart(ctx.sf))
+			});
+	}
+	return { tags, issues };
+}
+
 export function parseSpec(file: string, source: string, helpers: HelperMap = {}): SpecFile {
 	const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 	const ctx: Ctx = {
@@ -902,14 +937,15 @@ export function parseSpec(file: string, source: string, helpers: HelperMap = {})
 
 	/**
 	 * `dynamic`: an enclosing describe title is only known at run time. `covers`: the process links
-	 * of the enclosing describe blocks, which every test in them carries.
+	 * of the enclosing describe blocks, which every test in them carries; `tags` their tags.
 	 */
 	const walk = (
 		statements: readonly ts.Statement[],
 		titles: string[],
 		hooks: FlowStep[],
 		dynamic: boolean,
-		covers: ProcessLink[]
+		covers: ProcessLink[],
+		tags: string[]
 	) => {
 		const scopeHooks = [...hooks];
 		// beforeEach applies to the whole scope regardless of position, so collect hooks first.
@@ -934,7 +970,7 @@ export function parseSpec(file: string, source: string, helpers: HelperMap = {})
 					const outer = ctx.consts.get(name);
 					for (const value of values) {
 						ctx.consts.set(name, value);
-						walk(loop.body, titles, scopeHooks, dynamic, covers);
+						walk(loop.body, titles, scopeHooks, dynamic, covers, tags);
 					}
 					if (outer === undefined) ctx.consts.delete(name);
 					else ctx.consts.set(name, outer);
@@ -942,7 +978,7 @@ export function parseSpec(file: string, source: string, helpers: HelperMap = {})
 					// The loop variable hides a constant of the same name.
 					const outer = name === undefined ? undefined : ctx.consts.get(name);
 					if (name !== undefined) ctx.consts.delete(name);
-					walk(loop.body, titles, scopeHooks, dynamic, covers);
+					walk(loop.body, titles, scopeHooks, dynamic, covers, tags);
 					if (name !== undefined && outer !== undefined) ctx.consts.set(name, outer);
 				}
 				continue;
@@ -959,13 +995,15 @@ export function parseSpec(file: string, source: string, helpers: HelperMap = {})
 				const fn = fnArg(call);
 				if (fn && ts.isBlock(fn.body)) {
 					const carried = processLinks(ctx, call);
-					fileIssues.push(...carried.issues);
+					const tagged = tagsOf(ctx, call, title.text);
+					fileIssues.push(...carried.issues, ...tagged.issues);
 					walk(
 						fn.body.statements,
 						title.text ? [...titles, title.text] : titles,
 						scopeHooks,
 						dynamic || title.dynamic,
-						[...covers, ...carried.links]
+						[...covers, ...carried.links],
+						[...tags, ...tagged.tags]
 					);
 				}
 			} else if (kind === 'test' && first) {
@@ -991,13 +1029,16 @@ export function parseSpec(file: string, source: string, helpers: HelperMap = {})
 				const carried = processLinks(ctx, call);
 				const links = [...covers, ...carried.links];
 				if (links.length > 0) test.covers = links;
+				const tagged = tagsOf(ctx, call, title.text);
+				const allTags = [...new Set([...tags, ...tagged.tags])];
+				if (allTags.length > 0) test.tags = allTags;
 				test.issues = checkRules(ctx, test);
-				fileIssues.push(...carried.issues);
+				fileIssues.push(...carried.issues, ...tagged.issues);
 				tests.push(test);
 			}
 		}
 	};
-	walk(sf.statements, [], [], false, []);
+	walk(sf.statements, [], [], false, [], []);
 
 	// The name must be on the marker's own line: an empty name is not filled by the next line.
 	const marker = /KI-generiert,\s*geprüft von:[ \t]*(.*)/.exec(source);

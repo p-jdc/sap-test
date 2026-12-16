@@ -102,6 +102,11 @@ export interface SpecTest {
 	dynamic?: boolean;
 	/** The steps of imported processes this test covers, its own and those of its describe blocks. */
 	covers?: ProcessLink[];
+	/**
+	 * Its Playwright tags ("@destructive"), its own and those of its describe blocks, from the
+	 * titles and the `tag` details as written in the file.
+	 */
+	tags?: string[];
 }
 
 export interface SpecFile {

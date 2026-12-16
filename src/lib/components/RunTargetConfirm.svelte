@@ -16,6 +16,9 @@
 		onclose={() => confirming.asked?.answer(false)}
 	>
 		<p>{t().runTarget.confirmText(asked.title)}</p>
+		{#if asked.leftOut > 0}
+			<p>{t().runTarget.leftOut(asked.leftOut)}</p>
+		{/if}
 		<div slot="footer" class="footer">
 			<ui5-button design="Emphasized" onclick={() => confirming.asked?.answer(true)}>
 				{t().runTarget.confirm}
@@ -31,6 +34,9 @@
 	p {
 		max-width: 32rem;
 		margin: 0;
+	}
+	p + p {
+		margin-top: 0.5rem;
 	}
 	.footer {
 		display: flex;

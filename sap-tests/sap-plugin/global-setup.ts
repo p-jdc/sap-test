@@ -2,13 +2,21 @@
 // `globalSetup`): from here on the systems' passwords are held by the main process, and the
 // workers' environment has none (sign-in-broker.ts): each system's own user and its further users.
 import { randomUUID } from 'node:crypto';
+import { DESTRUCTIVE_TAG } from './destructive';
+import { protectedLandscape, TARGET_SETTING } from './landscape';
 import { RUN } from './session';
 import { startBroker } from './sign-in-broker';
-import { signInSystems } from './systems';
+import { signInSystems, systemsInFile } from './systems';
 import { signInAccounts } from './systems-schema';
 
 export default function globalSetup(): Promise<() => Promise<void>> {
 	// The workers inherit it: the sign-out ends only the session this run saved (session.ts).
 	process.env[RUN] ??= randomUUID();
+	// playwright.config.ts left these tests out; Playwright itself does not say so.
+	const shut = protectedLandscape(systemsInFile());
+	if (shut)
+		console.log(
+			`${shut.title} (${TARGET_SETTING}=${shut.id}) is protected: tests tagged ${DESTRUCTIVE_TAG} are left out of this run. To list them, without ${TARGET_SETTING}: npx playwright test --list --grep ${DESTRUCTIVE_TAG}`
+		);
 	return startBroker(signInAccounts(signInSystems()));
 }

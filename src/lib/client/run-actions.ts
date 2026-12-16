@@ -41,8 +41,9 @@ export async function runAndOpen(
 ): Promise<string | null> {
 	try {
 		const { target, ...rest } = input;
-		const where = await runTarget(target);
+		const where = await runTarget(target, { files: rest.files, process: rest.process });
 		if (!where) return null;
+		if ('refused' in where) return where.refused;
 		const started = await startTestRun({ ...rest, ...where, headed: view.showBrowser });
 		if (open) await goto(started.id === undefined ? runsHref() : runHref(started.id));
 		return null;

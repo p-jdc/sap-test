@@ -157,10 +157,15 @@
 	async function runThis() {
 		if (!test) return;
 		try {
-			const where = await runTarget();
+			const files = [`${test.file}:${test.line}`];
+			const where = await runTarget(undefined, { files });
 			if (!where) return;
+			if ('refused' in where) {
+				error = where.refused;
+				return;
+			}
 			const started = await startTestRun({
-				files: [`${test.file}:${test.line}`],
+				files,
 				...where,
 				headed: view.showBrowser
 			});

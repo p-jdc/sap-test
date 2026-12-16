@@ -5,7 +5,8 @@ import 'dotenv/config';
 import { join } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 import type { SapOptions } from './sap-plugin';
-import { applyTarget } from './sap-plugin/landscape';
+import { DESTRUCTIVE } from './sap-plugin/destructive';
+import { applyTarget, protectedLandscape } from './sap-plugin/landscape';
 import { acceptsSelfSigned, SELF_SIGNED_SETTING } from './sap-plugin/self-signed';
 import { withoutPasswords } from './sap-plugin/sign-in-broker';
 import { signInAccounts } from './sap-plugin/systems-schema';
@@ -171,6 +172,10 @@ const SIGNED_IN_SEED = /[\\/]tests[\\/]_agents[\\/]seed-signed-in\.spec\.ts$/;
 // Test files an AI assistant of the Test Lab app wrote that nobody has read yet: no project loads
 // them (sap-plugin/unread.ts). A project with an ignore list of its own names them there too.
 const unread = unreadIgnore(process.env[UNREAD_SETTING]);
+// A run on a protected landscape (pre-production) leaves out the tests tagged @destructive
+// (sap-plugin/destructive.ts), for every project; a --grep-invert given on the command line adds to
+// this one, it does not replace it. The global setup says so in the run's output.
+const leaveOutDestructive = protectedLandscape(systemsInFile()) !== undefined;
 const browser = { ...devices['Desktop Chrome'] };
 // The password is typed only in the sign-in projects: no trace (it would record the filled field
 // and the login request) and no video.
@@ -191,6 +196,7 @@ export default defineConfig<SapOptions>({
 	globalSetup: './sap-plugin/global-setup.ts',
 	testDir: './tests',
 	testIgnore: unread,
+	...(leaveOutDestructive ? { grepInvert: DESTRUCTIVE } : {}),
 	// Results and report in this folder, named outright: left to itself, Playwright puts them next to
 	// the package.json, which is the project root's. There they lay among the results of the app's
 	// e2e tests, and CI, which uploads sap-tests/test-results and sap-tests/playwright-report when a

@@ -116,6 +116,10 @@ this file disagree, `sap-tests/CLAUDE.md` wins.
       `test.use({ user: { role } })` for its page, `await userPage({ role, without: true })` for a second one, as
       `tests/webgui/authorization-sales-order.spec.ts` does (locks: `tests/webgui/lock-sales-order.spec.ts`). Use only roles of the system's `users` in
       `sap-tests/systems.json`; if the role is missing, do not write the test and say which role is missing.
+    - A test that does what cannot be undone or changes much data (a posting that cannot be reversed, a period
+      close or opening, a mass change, a deletion run, a Customizing change) gets `{ tag: '@destructive' }` in its
+      details, written as text: it then never runs on a protected system (rule in `sap-tests/CLAUDE.md`). When
+      unsure, set it and say so in your report.
     - Other values the test types (quantities, texts) go into constants at the top of the file.
   - The test stands on its own: it opens the application itself. A test behind the SAP login calls
     `page.SAPLogin(…)` with the values from the environment, as tests/_reference/gold-standard.spec.ts does; under

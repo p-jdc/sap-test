@@ -1,8 +1,10 @@
 // A run on one system of a landscape (systems.json, `targets`; sap-plugin/landscape.ts): the
 // target's settings under the plain names, nothing of another target in the run.
 import { test, expect } from '../../sap-plugin';
+import { DESTRUCTIVE } from '../../sap-plugin/destructive';
 import {
 	applyTarget,
+	protectedLandscape,
 	systemsOnTarget,
 	targetMissing,
 	TARGET_SETTING
@@ -184,4 +186,20 @@ test('a target no system has stops the run; a system without the chosen target i
 	expect(targetMissing(aribaInFile, 'pre-prod')).toMatch(/Ariba has no target "pre-prod"/);
 	expect(targetMissing(aribaInFile, 'dev')).toBeUndefined();
 	expect(targetMissing(aribaInFile, undefined)).toBeUndefined();
+});
+
+test('a protected landscape leaves out the tests tagged @destructive', () => {
+	const systems = parseSystems(file(sap(twoTargets), ariba));
+	expect(protectedLandscape(systems, 'pre-prod')).toMatchObject({
+		id: 'pre-prod',
+		title: 'Pre-production'
+	});
+	expect(protectedLandscape(systems, 'dev')).toBeUndefined();
+	// Without a choice each system runs on its first target, which cannot be protected.
+	expect(protectedLandscape(systems, undefined)).toBeUndefined();
+	// Playwright's grep sees the title path and the tags, joined by spaces.
+	expect(DESTRUCTIVE.test('orders.spec.ts close the period @destructive')).toBe(true);
+	expect(DESTRUCTIVE.test('orders.spec.ts close the period @destructive @smoke')).toBe(true);
+	expect(DESTRUCTIVE.test('orders.spec.ts close the period @destructive-check')).toBe(false);
+	expect(DESTRUCTIVE.test('orders.spec.ts close the period')).toBe(false);
 });

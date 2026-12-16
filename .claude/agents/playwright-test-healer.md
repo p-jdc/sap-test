@@ -42,6 +42,8 @@ Read `sap-tests/CLAUDE.md` before you start. Where it and this file disagree, `s
 - **Never weaken a test.** Do not remove an assertion, loosen it (an exact value to a pattern, a value check to a
   visibility check), raise a timeout to hide a wait problem, or add `waitForTimeout`. Wait for a control or a status
   message instead. `page.waitForUI5()` is only for reads that do not retry (model reads, `count()`).
+- **Keep the tags and annotations.** Never remove or change a test's `tag` or `annotation`, nor an `@…` word in its
+  title or its describe's: `@destructive` keeps it off protected systems (rule in `sap-tests/CLAUDE.md`).
 - A test that is skipped because values in `sap-tests/.env` are missing is not broken. Report it and leave it.
 - Only work on the tests you were asked about. Do not touch `sap-tests/tests/_demo` (one test there fails on
   purpose), `_plugin`, `_reference`, `_agents`, or `sap-tests/tests/fiori/rule-findings.example.spec.ts`, and
