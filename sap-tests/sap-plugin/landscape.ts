@@ -7,6 +7,7 @@
 // playwright.config.ts first puts the chosen target's values under the plain names (applyTarget),
 // and takes every target's own names out of the run. A setting the target does not have stays
 // unset: a value of another target never stands in for it.
+import { DESTRUCTIVE } from './destructive';
 import { allSettings, landscapes, systemOnTarget, systemSettings } from './systems-schema';
 import type { Landscape, SignInSystem, Target } from './systems-schema';
 
@@ -37,6 +38,17 @@ export function protectedLandscape(
 	if (id === undefined) return undefined;
 	return landscapes(systems).find((l) => l.id === id && l.protected);
 }
+
+/**
+ * What playwright.config.ts adds to its top level so that a run on a protected landscape leaves
+ * out the tests tagged @destructive, for every project. A --grep-invert on the command line adds to
+ * it; a project's own grepInvert would replace it, so no project has one.
+ */
+export const destructiveFilter = (
+	systems: readonly SignInSystem[],
+	id: string | undefined = chosenTarget()
+): { grepInvert?: RegExp } =>
+	protectedLandscape(systems, id) === undefined ? {} : { grepInvert: DESTRUCTIVE };
 
 /**
  * Puts the values of the chosen target's settings under the system's plain names, and takes the

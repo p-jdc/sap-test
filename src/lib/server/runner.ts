@@ -182,14 +182,14 @@ const namedFiles = (files: readonly string[] = []) =>
 
 /**
  * The tests tagged @destructive a run on a protected landscape leaves out (destructive.ts), of the
- * files as startRun runs them.
+ * files as startRun runs them. Its grep is not applied: it can only leave out more.
  */
-export const leftOutOfRun = (input: Pick<StartRunInput, 'files' | 'grep' | 'target'>) =>
-	leftOutOn(input.target, namedFiles(input.files), input.grep);
+export const leftOutOfRun = (input: Pick<StartRunInput, 'files' | 'target'>) =>
+	leftOutOn(input.target, namedFiles(input.files));
 
 /** Why a run does not start: every test of it would be left out on its protected landscape. */
 export function onlyDestructive(
-	input: Pick<StartRunInput, 'files' | 'grep' | 'target'>
+	input: Pick<StartRunInput, 'files' | 'target'>
 ): string | undefined {
 	const leftOut = leftOutOfRun(input);
 	return leftOut?.all

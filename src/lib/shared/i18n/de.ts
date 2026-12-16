@@ -2198,7 +2198,7 @@ export const de: Translation<Catalogue> = {
 		'has-assertion': 'Der Test hat keine Prüfung.',
 		'process-link':
 			'Dieser Link zu einem Signavio-Prozess lässt sich nicht lesen. Schreib die Beschreibung als Text in die Datei: die Modell-ID, „#“ und die BPMN-ID des Schritts, so wie die Seite Prozesse aus Signavio sie kopiert.',
-		tag: 'Dieses Tag lässt sich nicht lesen. Schreib es als Text in die Datei („@destructive“): Die Test-App liest Tags aus der Datei, um zu wissen, welche Tests ein Lauf auf einem geschützten System auslässt.',
+		tag: 'Die Tags dieses Tests lassen sich nicht lesen. Schreib sie als Text in den Aufruf ({ tag: "@destructive" }): Die Test-App liest Tags aus der Datei, um zu wissen, welche Tests ein Lauf auf einem geschützten System auslässt.',
 		'ai-review':
 			'KI-generierter Test ohne genannten Prüfer. Wer ihn geprüft hat, trägt den eigenen Namen in den Kommentar oben in der Datei ein.',
 		'uft-review':

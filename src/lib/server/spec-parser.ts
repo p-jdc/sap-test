@@ -824,8 +824,11 @@ function loopOf(ctx: Ctx, stmt: ts.Statement): Loop | undefined {
 /** The annotation type that links a test to a process imported from Signavio. */
 const PROCESS_LINK = 'signavio';
 
+/** A property of an object literal by name: `name: value`, or `name` alone for a variable of that name. */
 function propertyOf(object: ts.ObjectLiteralExpression, name: string): ts.Expression | undefined {
 	for (const property of object.properties) {
+		if (ts.isShorthandPropertyAssignment(property) && property.name.text === name)
+			return property.name;
 		if (
 			ts.isPropertyAssignment(property) &&
 			(ts.isIdentifier(property.name) || ts.isStringLiteralLike(property.name)) &&
@@ -889,11 +892,16 @@ function processLinks(
 /** Playwright's tags in a title: every word that starts with "@". */
 const TITLE_TAG = /@\S+/g;
 
+/** Says why a test's tags, or details that may hold them, are not read from the file. */
+const TAG_UNREAD =
+	'The tags of this test cannot be read. Write them as text in the call ({ tag: "@destructive" }): the Test Lab app reads tags from the file to know which tests a run on a protected system leaves out.';
+
 /**
  * The tags of a `test` or `describe` call: those in its title and those of its `tag` detail
- * (`{ tag: '@destructive' }` or a list). A tag the parser cannot read (computed when the test runs)
- * is reported: the app reads @destructive from the file to name the tests a run on a protected
- * landscape leaves out (destructive.ts), while Playwright leaves them out anyway.
+ * (`{ tag: '@destructive' }` or a list). Tags the parser cannot read are reported: one computed
+ * when the test runs, details held in a variable or spread in. The app reads @destructive from the
+ * file to name the tests a run on a protected landscape leaves out (destructive.ts), while
+ * Playwright leaves them out anyway.
  */
 function tagsOf(
 	ctx: Ctx,
@@ -902,21 +910,29 @@ function tagsOf(
 ): { tags: string[]; issues: Issue[] } {
 	const tags: string[] = [...(title.match(TITLE_TAG) ?? [])];
 	const issues: Issue[] = [];
+	const unread = (node: ts.Node) =>
+		issues.push({
+			rule: 'tag',
+			severity: 'warning',
+			message: TAG_UNREAD,
+			line: lineOf(ctx, node.getStart(ctx.sf))
+		});
+	// `test('title', details, body)` with the details in a variable or call; the body comes last.
+	const elsewhere = call.arguments
+		.slice(1, -1)
+		.find((argument) => !ts.isObjectLiteralExpression(unwrap(argument)));
+	if (elsewhere) unread(elsewhere);
 	const details = detailsOf(call);
-	const tag = details && propertyOf(details, 'tag');
+	if (!details) return { tags, issues };
+	const tag = propertyOf(details, 'tag');
+	const spread = details.properties.find((property) => ts.isSpreadAssignment(property));
+	if (spread && !tag) unread(spread);
 	if (!tag) return { tags, issues };
 	const entries = ts.isArrayLiteralExpression(tag) ? tag.elements : [tag];
 	for (const entry of entries) {
 		const text = ts.isSpreadElement(entry) ? undefined : titleText(ctx, entry);
 		if (text && !text.dynamic && text.text.startsWith('@')) tags.push(text.text);
-		else
-			issues.push({
-				rule: 'tag',
-				severity: 'warning',
-				message:
-					'This tag cannot be read. Write it as text in the file ("@destructive"): the Test Lab app reads tags from the file to know which tests a run on a protected system leaves out.',
-				line: lineOf(ctx, entry.getStart(ctx.sf))
-			});
+		else unread(entry);
 	}
 	return { tags, issues };
 }

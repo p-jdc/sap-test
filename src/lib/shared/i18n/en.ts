@@ -2176,7 +2176,7 @@ export const en = {
 		'has-assertion': 'Test has no assertion.',
 		'process-link':
 			'This link to a Signavio process cannot be read. Write the description as text in the file: the model ID, "#" and the BPMN ID of the step, as the Processes from Signavio page copies it.',
-		tag: 'This tag cannot be read. Write it as text in the file ("@destructive"): the Test Lab app reads tags from the file to know which tests a run on a protected system leaves out.',
+		tag: 'The tags of this test cannot be read. Write them as text in the call ({ tag: "@destructive" }): the Test Lab app reads tags from the file to know which tests a run on a protected system leaves out.',
 		'ai-review':
 			'AI-generated test without a named reviewer. Whoever reviewed it puts their name in the comment at the top of the file.',
 		'uft-review':

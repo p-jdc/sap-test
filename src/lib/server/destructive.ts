@@ -5,48 +5,53 @@
 import { isDestructive } from '#lib/shared/destructive.js';
 import type { SpecFile, SpecTest } from '#lib/shared/types.js';
 import { listSpecs } from './specs.js';
+import { TESTS_DIR } from './paths.js';
 import { landscapes } from './systems.js';
 
-/** Playwright's grep, when it is a pattern at all; an invalid one picks nothing out here. */
-function grepPattern(grep: string | undefined): RegExp | undefined {
-	if (!grep) return undefined;
-	try {
-		return new RegExp(grep);
-	} catch {
-		return undefined;
-	}
+const isNumber = (part: string | undefined) => part !== undefined && /^\d+$/.test(part);
+
+/** A location argument as Playwright reads it: `file`, `file:line` or `file:line:column`. */
+function locationOf(entry: string): { file: string; line?: number } {
+	const parts = entry.split(':');
+	// The file comes first, so at most all parts but one are numbers.
+	const numbers = Math.min(
+		isNumber(parts.at(-1)) ? (isNumber(parts.at(-2)) ? 2 : 1) : 0,
+		parts.length - 1
+	);
+	if (numbers === 0) return { file: entry };
+	return { file: parts.slice(0, -numbers).join(':'), line: Number(parts.at(-numbers)) };
 }
 
 /**
- * The tests a run of these entries holds, as far as the files tell. An entry is relative to tests/:
- * a folder, a file or `file:line`; none means every test. A line that is no test's (a describe
- * block's) counts the whole file, and so does a grep this cannot read: more rather than fewer.
+ * The tests a run of these entries holds, as far as the files tell: never fewer than Playwright
+ * runs, so that a run is not refused for tests it would not hold. An entry is relative to tests/:
+ * a folder, a file or `file:line`; none means every test. Playwright reads `tests/<entry>` as a
+ * regular expression, case ignored, anywhere in a file's absolute path (so `fiori` also runs
+ * fiori-old/). Here it is read as plain text, so that no pattern from a caller runs in the server;
+ * that differs only for paths with special characters. A line that is no test's (a describe
+ * block's) counts the whole file. The run's grep is not applied: it can only run fewer.
  */
 export function testsOfEntries(
 	entries: readonly string[],
 	specs: readonly SpecFile[],
-	grep?: string
+	root: string = TESTS_DIR
 ): SpecTest[] {
+	const pathOf = (spec: SpecFile) => `${root}/${spec.file}`.replaceAll('\\', '/').toLowerCase();
 	const picked =
 		entries.length === 0
 			? specs.flatMap((spec) => spec.tests)
 			: entries.flatMap((entry) => {
-					const [path = '', line] = entry.split(':');
-					const folder = path.replace(/\/+$/, '') + '/';
+					const { file, line } = locationOf(entry);
+					const needle = `tests/${file}`.toLowerCase();
 					return specs
-						.filter((spec) => spec.file === path || spec.file.startsWith(folder))
+						.filter((spec) => pathOf(spec).includes(needle))
 						.flatMap((spec) => {
-							const at = spec.tests.filter((test) => String(test.line) === line);
+							const at = spec.tests.filter((test) => test.line === line);
 							return at.length > 0 ? at : spec.tests;
 						});
 				});
 	// Tests from a loop share a key; their lines differ.
-	const unique = [...new Map(picked.map((test) => [`${test.key}:${test.line}`, test])).values()];
-	const pattern = grepPattern(grep);
-	if (!pattern) return unique;
-	return unique.filter((test) =>
-		pattern.test([test.file, ...test.titlePath, ...(test.tags ?? [])].join(' '))
-	);
+	return [...new Map(picked.map((test) => [`${test.key}:${test.line}`, test])).values()];
 }
 
 /** What a run on a protected landscape leaves out: the landscape's title, the tests, and whether that is all of them. */
@@ -59,13 +64,12 @@ export type LeftOut = { landscape: string; tests: SpecTest[]; all: boolean };
 export function leftOutOn(
 	target: string | undefined,
 	entries: readonly string[],
-	grep?: string,
 	specs: readonly SpecFile[] = listSpecs()
 ): LeftOut | undefined {
 	if (target === undefined) return undefined;
 	const landscape = landscapes().find((l) => l.id === target && l.protected);
 	if (!landscape) return undefined;
-	const tests = testsOfEntries(entries, specs, grep);
+	const tests = testsOfEntries(entries, specs);
 	const out = tests.filter((test) => isDestructive(test));
 	if (out.length === 0) return undefined;
 	return { landscape: landscape.title, tests: out, all: out.length === tests.length };
