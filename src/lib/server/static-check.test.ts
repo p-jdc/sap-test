@@ -1,9 +1,18 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+	chmodSync,
+	copyFileSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { APP_ROOT } from './paths.js';
-import { staticCheck, staticTold, type StaticCheck } from './static-check.js';
+import { formatTest, staticCheck, staticTold, type StaticCheck } from './static-check.js';
 import { sessionLineText } from '#lib/shared/session-line.js';
 
 const FILE = 'sap-tests/tests/fiori/order.spec.ts';
@@ -122,6 +131,60 @@ describe('staticCheck when the tools give no answer', () => {
 	});
 });
 
+describe('formatTest', () => {
+	const TEST = 'sap-tests/tests/order.spec.ts';
+	/** As the generator writes a test, against the rules of the repository's formatter. */
+	const UNFORMATTED =
+		'import { test, expect } from \'../sap-plugin\';\n\ntest("order", async ({ page }) => {\n  await expect(page.getByText("989,00 EUR")).toBeVisible({ timeout: 5000, });\n});\n';
+	const roots: string[] = [];
+	/** A project with the real formatter and the repository's settings for it, holding `code`. */
+	function withFormatter(code: string): string {
+		const root = project({ [TEST]: code });
+		copyFileSync(join(APP_ROOT, '.oxfmtrc.json'), join(root, '.oxfmtrc.json'));
+		roots.push(root);
+		return root;
+	}
+	const holds = (root: string) => readFileSync(join(root, TEST), 'utf8');
+	afterAll(() => {
+		for (const root of roots) rmSync(root, { recursive: true, force: true });
+	});
+
+	it('formats a test as `bun run format` does', async () => {
+		const root = withFormatter(UNFORMATTED);
+		expect(await formatTest(root, TEST)).toBe(true);
+		expect(holds(root)).toBe(
+			"import { test, expect } from '../sap-plugin';\n\ntest('order', async ({ page }) => {\n\tawait expect(page.getByText('989,00 EUR')).toBeVisible({ timeout: 5000 });\n});\n"
+		);
+		// Formatted already: nothing to write.
+		expect(await formatTest(root, TEST)).toBe(false);
+	}, 60_000);
+
+	it('leaves code it cannot parse as it is, for the type check to name', async () => {
+		const root = withFormatter('test("order", async ({ page }) => {\n');
+		expect(await formatTest(root, TEST)).toBe(false);
+		expect(holds(root)).toBe('test("order", async ({ page }) => {\n');
+	}, 60_000);
+
+	it('changes nothing without the formatter, or for a file that is not there', async () => {
+		const root = project({ [TEST]: UNFORMATTED }, {});
+		roots.push(root);
+		expect(await formatTest(root, TEST)).toBe(false);
+		expect(holds(root)).toBe(UNFORMATTED);
+		expect(await formatTest(root, 'sap-tests/tests/gone.spec.ts')).toBe(false);
+	});
+
+	it('keeps what the generator wrote while the formatter worked', async () => {
+		// A stand-in that formats slowly: the file is written again before its answer comes.
+		const root = project(
+			{ [TEST]: UNFORMATTED },
+			{ oxfmt: `cat >/dev/null\nprintf 'written again' > ${TEST}\nprintf 'formatted'` }
+		);
+		roots.push(root);
+		expect(await formatTest(root, TEST)).toBe(false);
+		expect(holds(root)).toBe('written again');
+	});
+});
+
 describe('staticTold', () => {
 	it('tells the generator when nothing was found', () => {
 		expect(staticTold(FILE, found([]), true)).toEqual({
@@ -145,6 +208,15 @@ describe('staticTold', () => {
 				'Correct it by writing the whole file again, before you run it, without removing or weakening an assertion.'
 			].join('\n')
 		);
+	});
+
+	it('says that the lines are those of the formatted file when the app formatted it', () => {
+		const told = staticTold(FILE, found([`${FILE}(27,1): error TS2322: x`]), true, true);
+		expect(told.tell.split('\n').at(-2)).toBe(
+			`The app formatted ${FILE} after your write, so the lines and columns are those of the file as it is now, not of the text you wrote: read it before you write it again.`
+		);
+		// Nothing found: no line to look for.
+		expect(staticTold(FILE, found([]), true, true).tell).not.toContain('formatted');
 	});
 
 	it('asks for no run where the generator cannot run its tests', () => {

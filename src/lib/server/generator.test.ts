@@ -422,16 +422,22 @@ async function* silentSession(ended: Promise<void>): AsyncGenerator<never> {
 /** The activity of the session at work. */
 const activity = () => planner.planningState(planner.activePlanning()?.id ?? '')?.activity ?? [];
 
-describe('what the generator is told after it wrote a test', () => {
+describe('what the generator and the planner are told', () => {
 	const AGENT =
 		'---\nname: generator\ndescription: Writes tests\ntools: Read, mcp__playwright-test__generator_write_test\nmodel: sonnet\n---\n\nYou are the generator.\n';
 	const FILE = 'sap-tests/tests/fiori/demokit/order.spec.ts';
 	const WRITE = 'mcp__playwright-test__generator_write_test';
 	/** The session's PostToolUse hook, as the app hands it to Claude Code. */
 	let afterTool: HookCallback | undefined;
+	/** Its PreToolUse hook: the gate that allows a call, and opens the record of a write. */
+	let beforeTool: HookCallback | undefined;
 	/** The files the type check and the linter were asked about, and what they answer. */
 	let checkedFiles: string[] = [];
 	let answer: (file: string) => Promise<StaticCheck> = nothingFound;
+	/** The files the formatter was asked about. */
+	let formattedFiles: string[] = [];
+	/** The task the session was given. */
+	let prompt = '';
 	let end: () => void = nothing;
 
 	beforeEach(async () => {
@@ -443,6 +449,10 @@ describe('what the generator is told after it wrote a test', () => {
 		])
 			mkdirSync(join(root, folder), { recursive: true });
 		writeFileSync(join(root, '.claude/agents/playwright-test-generator.md'), AGENT);
+		writeFileSync(
+			join(root, '.claude/agents/playwright-test-planner.md'),
+			AGENT.replace('generator_write_test', 'planner_save_plan')
+		);
 		writeFileSync(join(root, 'src/lib/server/healer-mask.ts'), '');
 		writeFileSync(
 			join(root, 'sap-tests/systems.json'),
@@ -463,6 +473,8 @@ describe('what the generator is told after it wrote a test', () => {
 		writeFileSync(join(root, 'sap-tests/specs/cart.plan.md'), '# Cart');
 		afterTool = undefined;
 		checkedFiles = [];
+		formattedFiles = [];
+		prompt = '';
 		answer = nothingFound;
 		const ended = new Promise<void>((resolve) => {
 			end = resolve;
@@ -470,6 +482,7 @@ describe('what the generator is told after it wrote a test', () => {
 		for (const name of ['TEST_APP_AI', 'TEST_APP_AUTH', 'HOST', 'TEST_APP_PLANNER_HOSTS'])
 			vi.stubEnv(name, '');
 		vi.stubEnv('TEST_APP_GENERATOR', 'on');
+		vi.stubEnv('TEST_APP_PLANNER', 'on');
 		// The tell is the same with the boundary; static-check.test.ts covers the wording of both.
 		vi.stubEnv('TEST_APP_RUN_BOUNDARY', 'off');
 		vi.resetModules();
@@ -488,12 +501,22 @@ describe('what the generator is told after it wrote a test', () => {
 			staticCheck: (_root: string, file: string) => {
 				checkedFiles.push(file);
 				return answer(file);
+			},
+			// As the formatter would: the code as the repository formats it.
+			formatTest: (_root: string, file: string) => {
+				formattedFiles.push(file);
+				const abs = join(root, file);
+				writeFileSync(abs, readFileSync(abs, 'utf8').replaceAll('  ', '\t'));
+				return Promise.resolve(true);
 			}
 		}));
 		vi.doMock('@anthropic-ai/claude-agent-sdk', async (original) => ({
 			...(await original<typeof import('@anthropic-ai/claude-agent-sdk')>()),
 			query: (input: unknown) => {
-				afterTool = sessionHooks.parse(input).options.hooks.PostToolUse[0]?.hooks[0];
+				const given = sessionHooks.parse(input);
+				afterTool = given.options.hooks.PostToolUse[0]?.hooks[0];
+				beforeTool = given.options.hooks.PreToolUse[0]?.hooks[0];
+				prompt = given.prompt;
 				return silentSession(ended);
 			}
 		}));
@@ -568,6 +591,78 @@ describe('what the generator is told after it wrote a test', () => {
 		expect(again.activePlanning()).toBeNull();
 	});
 
+	test('formats the test it wrote before it is checked and goes on the record as unread', async () => {
+		let seen = '';
+		answer = (file) => {
+			seen = readFileSync(join(root, file), 'utf8');
+			return nothingFound();
+		};
+		expect(await start('cart.plan.md')).toMatchObject({ ok: true });
+		const code = 'test("x", () => {\n  expect(1).toBe(1);\n});\n';
+		// The gate allows the write, as Claude Code asks it before the tool runs.
+		const allowed = await beforeTool?.(
+			{
+				hook_event_name: 'PreToolUse',
+				tool_name: WRITE,
+				tool_input: { fileName: FILE, code },
+				tool_use_id: 'tool-1',
+				session_id: 'session-1',
+				transcript_path: '',
+				cwd: root
+			},
+			'tool-1',
+			{ signal: new AbortController().signal }
+		);
+		expect(JSON.stringify(allowed)).toContain('"permissionDecision":"allow"');
+		await written(code);
+		const formatted = 'test("x", () => {\n\texpect(1).toBe(1);\n});\n';
+		expect(formattedFiles).toEqual([FILE]);
+		expect(seen).toBe(formatted);
+		// What a person has to read is the formatted code.
+		const record = readFileSync(join(data, 'healer-unreviewed.json'), 'utf8');
+		expect(record).toContain(sha(formatted));
+		// Only a write is formatted.
+		await written('// the test', 'mcp__playwright-test__browser_click');
+		expect(formattedFiles).toEqual([FILE]);
+	});
+
+	test('says that the lines it is told are those of the formatted file', async () => {
+		answer = () =>
+			Promise.resolve({ checked: true, findings: [`${FILE}(2,2): error TS2304: no expect`] });
+		expect(await start('cart.plan.md')).toMatchObject({ ok: true });
+		expect(await written('test("x", () => {\n  expect(1).toBe(1);\n});\n')).toContain(
+			`The app formatted ${FILE} after your write`
+		);
+	});
+
+	test('tells the planner where the tests of its plan go, and which start the same way already', async () => {
+		writeFileSync(
+			join(root, FILE),
+			"import { test } from '../../../sap-plugin';\ntest('orders a laptop', async () => {});\n"
+		);
+		// Signed in to SAP: no test for a session without sign-in.
+		writeFileSync(
+			join(root, 'sap-tests/tests/fiori/order.spec.ts'),
+			"import { test } from '../../sap-plugin';\ntest('creates an order', async () => {});\n"
+		);
+		expect(
+			await planner.startPlanning({ address: 'https://example.org', flow: 'order a laptop' })
+		).toMatchObject({ ok: true });
+		expect(prompt).toContain(
+			'Name each test file of the plan as sap-tests/tests/<folder>/<scenario>.spec.ts, where <folder> is one of: fiori/demokit.'
+		);
+		expect(prompt).toContain(`- ${FILE}: "orders a laptop"`);
+		expect(prompt).not.toContain('fiori/order.spec.ts');
+		expect(prompt).toContain('Plan no scenario that one of them tests already');
+	});
+
+	test('tells the planner when no test starts that way yet', async () => {
+		expect(
+			await planner.startPlanning({ address: 'https://example.org', flow: 'order a laptop' })
+		).toMatchObject({ ok: true });
+		expect(prompt).toContain('No test in these folders starts this way yet.');
+	});
+
 	test('tells it when nothing was found, and checks after no other tool', async () => {
 		expect(await start('cart.plan.md')).toMatchObject({ ok: true });
 		expect(await written('// the test')).toBe(
@@ -589,10 +684,16 @@ describe('what the generator is told after it wrote a test', () => {
 	});
 });
 
-/** The hooks the generator hands Claude Code, as far as these tests look at them. */
+/** The task and the hooks the session hands Claude Code, as far as these tests look at them. */
 const sessionHooks = z.object({
+	prompt: z.string(),
 	options: z.object({
 		hooks: z.object({
+			PreToolUse: z.array(
+				z.object({
+					hooks: z.array(z.custom<HookCallback>((hook) => typeof hook === 'function'))
+				})
+			),
 			PostToolUse: z.array(
 				z.object({
 					hooks: z.array(z.custom<HookCallback>((hook) => typeof hook === 'function'))

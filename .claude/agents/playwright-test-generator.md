@@ -136,7 +136,8 @@ this file disagree, `sap-tests/CLAUDE.md` wins.
 - `browser_run_code_unsafe` has no `expect` and no `require`, so the assertions are first proven by this run, not
   by your browser steps. In the browser, wait with `locator.waitFor()` or `await page.waitForUI5()`; note that
   `waitFor({ state: 'hidden' })` also passes when the locator matches nothing at all.
-- You cannot run the formatter. Say in your report that the test needs `bun run format` in `sap-tests`.
+- You cannot run the formatter. Started from the Test Lab app, you are told that the app formats each test you write;
+  otherwise say in your report that the test needs `bun run format` in `sap-tests`.
 
    <example-generation>
    For following plan:
