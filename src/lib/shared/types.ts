@@ -206,6 +206,11 @@ export interface RunMeta {
 	grep?: string;
 	/** The landscape it ran on (LandscapeInfo); none when each system ran on its first target. */
 	target?: string;
+	/**
+	 * The commit of the test project the run's tests came from, and the files that differed from
+	 * it (relative to the test project). None when the test project is no git repository.
+	 */
+	source?: { commit: string; changed: string[] };
 	stats: { total: number; passed: number; failed: number; skipped: number };
 	exitCode?: number | null;
 	/** What a person called the run ("Regression before the December transport"). */

@@ -308,6 +308,9 @@ export const en = {
 
 	run: {
 		from: (when: string) => `Run from ${when}`,
+		/** The commit of the test project a run's tests came from, and how many files differed from it. */
+		testsAt: (commit: string, changed: number) =>
+			`Tests at ${commit}${changed === 0 ? '' : `, ${changed} ${changed === 1 ? 'file' : 'files'} changed`}`,
 		rename: (named: boolean): string => (named ? 'Change the name' : 'Name this run'),
 		stop: 'Stop',
 		again: 'Run again',
@@ -1923,7 +1926,6 @@ export const en = {
 			notAsShown: (files: string) => `Not what this page showed: ${files}. Read the tests again.`,
 			noTestLeft: 'No test of this session is left.',
 			notRemoved: (reason: string) => `A test could not be removed: ${reason}`,
-			notKept: 'The tests could not be kept.',
 			badAddress:
 				'The address must start with http:// or https:// and hold no user name or password.',
 			giveAddress: 'Give the address of the application.',
@@ -2131,7 +2133,13 @@ export const en = {
 			settingRemoved: (e: { name: string }) => `Removed a setting: ${e.name}`,
 			recordingStarted: (e: { file: string }) => `Started a recording: ${e.file}`,
 			recordingStopped: (e: { file?: string }) =>
-				`Stopped a recording${e.file ? `: ${e.file}` : ''}`
+				`Stopped a recording${e.file ? `: ${e.file}` : ''}`,
+			testsCommitted: (e: { branch: string; pushed: boolean }) =>
+				`Committed saved tests on branch ${e.branch}${e.pushed ? ' and pushed it' : ''}`,
+			testsNotCommitted: (e: { branch?: string }) =>
+				e.branch
+					? `Committed saved tests on branch ${e.branch}, but could not push it`
+					: 'Saved tests, but could not commit them'
 		},
 		/** Why a recording cannot start (recorder.ts). */
 		recorder: {

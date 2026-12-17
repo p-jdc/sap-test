@@ -4,6 +4,7 @@ import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
 import { currentUser, recordActivity, requireAdmin } from '#lib/server/auth/access.js';
+import { commitSaved, fromTests } from '#lib/server/tests-commit.js';
 import { readTestEnv } from '#lib/server/env-file.js';
 import { signavioConfig, withSignavio, type SignavioSession } from '#lib/server/signavio.js';
 import { processOutline } from '#lib/server/signavio-bpmn.js';
@@ -154,7 +155,7 @@ export const writePlanOfProcess = command(
 		const found = importedProcess(model);
 		if (!found) error(404, texts(requestLang()).server.signavio.notImported);
 		const result = writeProcessPlan(found, replace);
-		if (result.outcome !== 'kept')
+		if (result.outcome !== 'kept') {
 			await recordActivity({
 				key: 'processPlanWritten',
 				name: found.model.name,
@@ -162,6 +163,8 @@ export const writePlanOfProcess = command(
 				file: result.file,
 				replaced: result.outcome === 'replaced'
 			});
+			await commitSaved(fromTests([result.file]), `Write plan from Signavio: ${found.model.name}`);
+		}
 		await getProcessPlan(model).refresh();
 		await getPlanner().refresh();
 		return result;

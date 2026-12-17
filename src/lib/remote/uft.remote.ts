@@ -2,6 +2,7 @@ import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
 import { currentUser, recordActivity, requireAdmin } from '#lib/server/auth/access.js';
+import { commitSaved, importedFiles } from '#lib/server/tests-commit.js';
 import { readTestEnv } from '#lib/server/env-file.js';
 import { PILOT_STREAK } from '#lib/server/runs-store.js';
 import { importFolders, importTests, scan } from '#lib/server/uft-import.js';
@@ -159,6 +160,10 @@ export const importUft = command(
 			const replaced = results.filter((r) => r.plan.outcome === 'replaced').map((r) => r.plan.file);
 			if (replaced.length > 0)
 				await recordActivity({ key: 'uftPlansReplaced', files: replaced.join(', ') });
+			await commitSaved(
+				importedFiles(results),
+				`Import from UFT: ${results.map((r) => r.name).join(', ')}`
+			);
 			await getSpecs().refresh();
 			await scanUft(input.source).refresh();
 			return results;

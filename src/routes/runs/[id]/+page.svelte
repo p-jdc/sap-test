@@ -204,6 +204,11 @@
 				<div class="muted mono">
 					{run.files.length ? run.files.join(', ') : catalogue().common.allTests}
 				</div>
+				{#if run.source}
+					<div class="muted mono" title={run.source.changed.join('\n') || undefined}>
+						{catalogue().run.testsAt(run.source.commit.slice(0, 7), run.source.changed.length)}
+					</div>
+				{/if}
 			{:else}
 				<div class="muted">{scopeLabel(run.files, lang())}</div>
 			{/if}

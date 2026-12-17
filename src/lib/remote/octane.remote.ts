@@ -2,6 +2,7 @@ import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
 import { recordActivity, requireAdmin } from '#lib/server/auth/access.js';
+import { commitSaved, importedFiles } from '#lib/server/tests-commit.js';
 import { readTestEnv } from '#lib/server/env-file.js';
 import { octaneConfig, PAGE_SIZE } from '#lib/server/octane.js';
 import { OctaneError } from '#lib/server/octane-error.js';
@@ -62,6 +63,7 @@ export const importOctaneTests = command(
 		const replaced = results.filter((r) => r.plan.outcome === 'replaced').map((r) => r.plan.file);
 		if (replaced.length > 0)
 			await recordActivity({ key: 'octanePlansReplaced', files: replaced.join(', ') });
+		await commitSaved(importedFiles(results), `Import from Octane: ${ids.join(', ')}`);
 		await getSpecs().refresh();
 		return results;
 	}

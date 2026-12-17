@@ -22,6 +22,7 @@ import {
 } from './node-cli.js';
 import { PACKAGES_DIR, TESTS_DIR, TESTS_ROOT, toPosix, within } from './paths.js';
 import { requestLang } from './request-lang.js';
+import { commitTests, committedNote } from './tests-git.js';
 import { API_SYSTEM, onEachTarget, readSystems, signInPasswords, userSettings } from './systems.js';
 import { texts } from '#lib/shared/i18n/catalogue.js';
 import type { RecordTarget, SignInSystemInfo } from '#lib/shared/types.js';
@@ -96,7 +97,8 @@ export type RecordInput = {
 	 */
 	noLogin?: boolean;
 	/** Who starts the recording, with sign-in on: only they and admins may stop it. */
-	by?: Pick<Person, 'id' | 'name'>;
+	/** With an email, the author of the commit of the recording (tests-git.ts). */
+	by?: Pick<Person, 'id' | 'name'> & { email?: string };
 	/**
 	 * The caller may only start on the system's own address: a member with sign-in on. An admin,
 	 * and anyone with sign-in off, may give another start URL.
@@ -720,6 +722,23 @@ function saveNew(file: string, source: string): string {
 }
 
 /**
+ * The saved recording in git, with TEST_APP_TESTS_GIT: the answer goes into the recorder's log,
+ * while that is still the log of this recording.
+ */
+async function commitRecording(file: string, by: RecordInput['by']) {
+	const result = await commitTests({
+		files: [resolve(TESTS_DIR, file)],
+		message: `Record tests/${file}`,
+		...(by?.email ? { author: { name: by.name, email: by.email } } : {})
+	});
+	const note = committedNote(result);
+	if (!note) return;
+	if (result.outcome === 'failed') console.error(`Recording ${file}: ${note}`);
+	if (held.state.file === file && held.state.status === 'saved')
+		held.state = { ...held.state, log: [...held.state.log, note] };
+}
+
+/**
  * Starts a recording. Credentials come from the settings and never go back to the UI. The browser
  * opens on the machine running this app. A recording still running after `limitMs` is stopped,
  * which saves what it has.
@@ -931,6 +950,7 @@ export async function startRecording(
 				checks: countChecks(spec),
 				log: [...held.state.log, ...notes]
 			};
+			void commitRecording(savedAs, input.by);
 		} catch (failure) {
 			const reason = failure instanceof Error ? failure.message : String(failure);
 			// The recorder's own file holds what was typed, a password too: it stays only without.

@@ -65,6 +65,9 @@ function toMeta(row: RunRow): RunMeta {
 		files: row.files,
 		...(row.grep === null ? {} : { grep: row.grep }),
 		...(row.target === null ? {} : { target: row.target }),
+		...(row.testsCommit === null
+			? {}
+			: { source: { commit: row.testsCommit, changed: row.testsChanged ?? [] } }),
 		stats: { total: row.total, passed: row.passed, failed: row.failed, skipped: row.skipped },
 		...(row.name ? { name: row.name } : {}),
 		...(row.note ? { note: row.note } : {})
@@ -85,6 +88,8 @@ function writeRun(db: AppDatabase, state: RunState, removed: { artifacts?: Date;
 		files: state.files,
 		grep: state.grep ?? null,
 		target: state.target ?? null,
+		testsCommit: state.source?.commit ?? null,
+		testsChanged: state.source?.changed ?? null,
 		...state.stats,
 		exitCode: state.exitCode ?? null
 	};
