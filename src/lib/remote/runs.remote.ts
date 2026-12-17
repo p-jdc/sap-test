@@ -7,6 +7,8 @@ import { cancelQueued, queuedRuns, requestRun } from '#lib/server/run-queue.js';
 import {
 	activeRunIds,
 	getLiveState,
+	leftOutOfRun,
+	onlyDestructive,
 	showsBrowser,
 	stopRun,
 	testSteps,
@@ -122,6 +124,33 @@ function testsOfLinks(model: string, step?: string): { files: string[]; about: s
 	return chosen;
 }
 
+const processLink = z.object({
+	model: z.string().regex(/^[A-Za-z0-9]{1,64}$/),
+	step: z
+		.string()
+		.regex(/^[\w.-]{1,200}$/)
+		.optional()
+});
+
+/**
+ * What a run of these files, or of the tests linked to a process, leaves out on a protected
+ * target: how many tests are tagged @destructive, and why it would not start when that is all of
+ * them. Asked before the question about the target (run-target.svelte.ts).
+ */
+export const getLeftOut = query(
+	z.object({
+		files: z.array(z.string().max(500)).max(MAX_FILES).optional(),
+		process: processLink.optional(),
+		target: targetId
+	}),
+	({ files, process, target }) => {
+		const chosen = process && testsOfLinks(process.model, process.step);
+		const input = { files: chosen ? chosen.files : files, target };
+		const refused = onlyDestructive(input);
+		return { count: leftOutOfRun(input)?.tests.length ?? 0, ...(refused ? { refused } : {}) };
+	}
+);
+
 export const startTestRun = command(
 	z.object({
 		files: z.array(z.string().max(500)).max(MAX_FILES).optional(),
@@ -135,15 +164,7 @@ export const startTestRun = command(
 		 * The tests linked to an imported process, or to one step of it, in place of `files`. The
 		 * links are read from the specs as they are on disk now.
 		 */
-		process: z
-			.object({
-				model: z.string().regex(/^[A-Za-z0-9]{1,64}$/),
-				step: z
-					.string()
-					.regex(/^[\w.-]{1,200}$/)
-					.optional()
-			})
-			.optional()
+		process: processLink.optional()
 	}),
 	async ({ process, confirmed, ...asked }) => {
 		// A protected target (pre-production): the person confirmed it, and with sign-in on is an

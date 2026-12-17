@@ -584,6 +584,56 @@ test.describe('block', { annotation: { type: 'signavio', description: '#sid-1' }
 		]);
 	});
 
+	test('reads the tags of a test and its describe blocks, from the details and the titles', () => {
+		const spec = parseSpec(
+			'fiori/close.spec.ts',
+			`const DESTRUCTIVE = '@destructive';
+test.describe('period end', { tag: ['@finance'] }, () => {
+	test('close the period', { tag: DESTRUCTIVE }, async () => {});
+	test('report @smoke', async () => {});
+});
+test.describe('mass change @destructive', () => {
+	test('prices', { tag: ['@destructive', '@slow'] }, async () => {});
+});
+const tag = '@destructive';
+test('shorthand', { tag }, async () => {});
+test('plain', async () => {});`
+		);
+		expect(spec.tests.map((t) => t.tags)).toEqual([
+			['@finance', '@destructive'],
+			['@finance', '@smoke'],
+			['@destructive', '@slow'],
+			['@destructive'],
+			undefined
+		]);
+		expect(spec.issues).toEqual([]);
+	});
+
+	test('reports a tag it cannot read', () => {
+		const spec = parseSpec(
+			'fiori/close.spec.ts',
+			`test('computed', { tag: tagOf('close') }, async () => {});
+test('spread', { tag: [...TAGS, '@slow'] }, async () => {});
+test('details spread in', { ...CLOSING }, async () => {});
+test('details in a variable', CLOSING, async () => {});
+test('a spread and a tag', { ...CLOSING, tag: '@slow' }, async () => {});`
+		);
+		expect(spec.tests.map((t) => t.tags)).toEqual([
+			undefined,
+			['@slow'],
+			undefined,
+			undefined,
+			['@slow']
+		]);
+		expect(spec.issues).toMatchObject([
+			{ rule: 'tag', severity: 'warning', line: 1 },
+			{ rule: 'tag', line: 2 },
+			{ rule: 'tag', line: 3 },
+			{ rule: 'tag', line: 4 }
+		]);
+		expect(spec.issues).toHaveLength(4);
+	});
+
 	test('reports an unreadable link once per line, also in a loop and with two on one line', () => {
 		const spec = parseSpec(
 			'fiori/order.spec.ts',

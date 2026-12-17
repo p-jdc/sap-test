@@ -8,6 +8,7 @@
 	import { flowHref, recorderHref, testsHref } from '#lib/client/links.js';
 	import { runAndOpen } from '#lib/client/run-actions.js';
 	import { lang, t, view } from '#lib/client/view.svelte.js';
+	import { isDestructive } from '#lib/shared/destructive.js';
 	import { kindLabel, specName } from '#lib/shared/format.js';
 	import { isInternal, searchSpecs } from '#lib/shared/internal.js';
 	import { qualityHint } from '#lib/shared/quality.js';
@@ -198,6 +199,11 @@
 					<ui5-table-cell>
 						<div>
 							<a href={flowHref(test.key)}>{test.title}</a>
+							{#if isDestructive(test)}
+								<ui5-tag design="Negative" hide-state-icon title={t().tests.destructiveHint}>
+									{t().tests.destructive}
+								</ui5-tag>
+							{/if}
 							{#if view.technical}
 								<div class="muted">
 									{t().tests.lineOf(test.line, !!test.dynamic)}

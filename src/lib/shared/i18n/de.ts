@@ -186,7 +186,11 @@ export const de: Translation<Catalogue> = {
 			`${target} ist geschützt. Die Tests legen dort Daten an und ändern sie. Auf ${target} laufen lassen?`,
 		confirm: 'Dort laufen lassen',
 		cancel: 'Abbrechen',
-		protectedTag: 'geschützt'
+		protectedTag: 'geschützt',
+		leftOut: (count) =>
+			count === 1
+				? 'Ein Test dieses Laufs ist mit @destructive gekennzeichnet: Er wird dort ausgelassen.'
+				: `${count} Tests dieses Laufs sind mit @destructive gekennzeichnet: Sie werden dort ausgelassen.`
 	},
 
 	nav: {
@@ -316,6 +320,9 @@ export const de: Translation<Catalogue> = {
 		quality: 'Qualitätsprüfung',
 		actions: 'Aktionen',
 		noIssues: 'Keine Befunde',
+		destructive: 'zerstörend',
+		destructiveHint:
+			'Mit @destructive gekennzeichnet: läuft nie auf einem geschützten System (Vorproduktion), auch nicht, wenn der Lauf dort bestätigt wurde.',
 		viewSteps: 'Schritte ansehen',
 		run: 'Ausführen',
 		hidden: (n) =>
@@ -1666,6 +1673,8 @@ export const de: Translation<Catalogue> = {
 				`${systems} hat in systems.json kein Ziel „${target}“, und dieser Lauf würde sich dort anmelden. Wähle ein anderes Ziel, oder starte nur Tests anderer Systeme.`,
 			protectedConfirm: (target) => `${target} ist geschützt: Der Lauf dort muss bestätigt werden.`,
 			protectedAdmin: 'Nur ein Admin kann einen Lauf auf einem geschützten Ziel starten.',
+			onlyDestructive: (target, tests) =>
+				`Jeder Test dieses Laufs ist mit @destructive gekennzeichnet, und ${target} ist geschützt: Solche Tests laufen dort nie (${tests}). Wähle ein anderes Ziel.`,
 			notImported: 'Dieser Prozess ist nicht importiert.',
 			noTestLinked: (about) => `Mit ${linkedToDe(about)} ist kein Test verknüpft.`,
 			tooManyLinked: (max, about) =>
@@ -2168,12 +2177,6 @@ export const de: Translation<Catalogue> = {
 			ui5Missing: (dir) => `Der UI5-Recorder fehlt in ${dir}/sap-plugin.`,
 			playwrightMissing: (dir) =>
 				`Playwright ist in ${dir} nicht installiert. Führe im Hauptordner des Repositorys „bun run setup“ aus.`,
-			targetUnknown: (target) =>
-				`Kein System in systems.json hat das Ziel „${target}“. Wähle oben in der Leiste ein anderes Ziel.`,
-			targetMissing: (target, systems) =>
-				`${systems} hat in systems.json kein Ziel „${target}“, und dieser Lauf würde sich dort anmelden. Wähle ein anderes Ziel, oder starte nur Tests anderer Systeme.`,
-			protectedConfirm: (target) => `${target} ist geschützt: Der Lauf dort muss bestätigt werden.`,
-			protectedAdmin: 'Nur ein Admin kann einen Lauf auf einem geschützten Ziel starten.',
 			webguiMissing: (dir) =>
 				`Der WebGUI-Recorder (Playwright-SAP) ist in ${dir} nicht installiert. Führe im Hauptordner des Repositorys „bun run setup“ aus.`
 		}
@@ -2196,6 +2199,7 @@ export const de: Translation<Catalogue> = {
 		'has-assertion': 'Der Test hat keine Prüfung.',
 		'process-link':
 			'Dieser Link zu einem Signavio-Prozess lässt sich nicht lesen. Schreib die Beschreibung als Text in die Datei: die Modell-ID, „#“ und die BPMN-ID des Schritts, so wie die Seite Prozesse aus Signavio sie kopiert.',
+		tag: 'Die Tags dieses Tests lassen sich nicht lesen. Schreib sie als Text in den Aufruf ({ tag: "@destructive" }): Die Test-App liest Tags aus der Datei, um zu wissen, welche Tests ein Lauf auf einem geschützten System auslässt.',
 		'ai-review':
 			'KI-generierter Test ohne genannten Prüfer. Wer ihn geprüft hat, trägt den eigenen Namen in den Kommentar oben in der Datei ein.',
 		'uft-review':

@@ -5,7 +5,7 @@ import 'dotenv/config';
 import { join } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 import type { SapOptions } from './sap-plugin';
-import { applyTarget } from './sap-plugin/landscape';
+import { applyTarget, destructiveFilter } from './sap-plugin/landscape';
 import { acceptsSelfSigned, SELF_SIGNED_SETTING } from './sap-plugin/self-signed';
 import { withoutPasswords } from './sap-plugin/sign-in-broker';
 import { signInAccounts } from './sap-plugin/systems-schema';
@@ -191,6 +191,9 @@ export default defineConfig<SapOptions>({
 	globalSetup: './sap-plugin/global-setup.ts',
 	testDir: './tests',
 	testIgnore: unread,
+	// A run on a protected landscape (pre-production) leaves out the tests tagged @destructive
+	// (sap-plugin/destructive.ts), for every project. The global setup says so in the run's output.
+	...destructiveFilter(systemsInFile()),
 	// Results and report in this folder, named outright: left to itself, Playwright puts them next to
 	// the package.json, which is the project root's. There they lay among the results of the app's
 	// e2e tests, and CI, which uploads sap-tests/test-results and sap-tests/playwright-report when a

@@ -62,6 +62,11 @@ vi.mock('./runner.js', () => ({
 	},
 	runWait: waitOf,
 	showsBrowser: (asked: boolean | undefined, signIn: boolean) => asked === true && !signIn,
+	// Every test of the run tagged @destructive, on a protected landscape.
+	onlyDestructive: (input: StartRunInput) =>
+		input.target === 'pre' && input.files?.includes('fiori/close.spec.ts')
+			? 'Every test of this run is tagged @destructive.'
+			: undefined,
 	onRunEnded: (listener: (id: string) => void) => {
 		fake.ended.push(listener);
 		return () => {
@@ -222,6 +227,15 @@ describe('a start', () => {
 		expect(await queue.requestRun({}, {})).toEqual({
 			ok: false,
 			error: 'Code nobody has read holds up every run.'
+		});
+		expect(queue.queuedRuns()).toEqual([]);
+	});
+
+	test('a run of only destructive tests on a protected landscape is refused at once, not queued', async () => {
+		await queue.requestRun({ files: ['fiori/a.spec.ts'] }, {});
+		expect(await queue.requestRun({ files: ['fiori/close.spec.ts'], target: 'pre' }, {})).toEqual({
+			ok: false,
+			error: 'Every test of this run is tagged @destructive.'
 		});
 		expect(queue.queuedRuns()).toEqual([]);
 	});

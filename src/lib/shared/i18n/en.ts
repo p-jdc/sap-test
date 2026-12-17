@@ -128,7 +128,11 @@ export const en = {
 			`${target} is protected. The tests create and change data there. Run them on ${target}?`,
 		confirm: 'Run there',
 		cancel: 'Cancel',
-		protectedTag: 'protected'
+		protectedTag: 'protected',
+		leftOut: (count: number) =>
+			count === 1
+				? 'One test of this run is tagged @destructive: it is left out there.'
+				: `${count} tests of this run are tagged @destructive: they are left out there.`
 	},
 
 	nav: {
@@ -254,6 +258,9 @@ export const en = {
 		quality: 'Quality check',
 		actions: 'Actions',
 		noIssues: 'No issues',
+		destructive: 'destructive',
+		destructiveHint:
+			'Tagged @destructive: never runs on a protected system (pre-production), even when the run there is confirmed.',
 		viewSteps: 'View steps',
 		run: 'Run',
 		hidden: (n: number) =>
@@ -1606,6 +1613,8 @@ export const en = {
 			protectedConfirm: (target: string) =>
 				`${target} is protected: the run there needs to be confirmed.`,
 			protectedAdmin: 'Only an admin can start a run on a protected target.',
+			onlyDestructive: (target: string, tests: string) =>
+				`Every test of this run is tagged @destructive, and ${target} is protected: such tests never run there (${tests}). Choose another target.`,
 			notImported: 'This process is not imported.',
 			noTestLinked: (about: LinkAbout) => `No test is linked to ${linkedTo(about)}.`,
 			tooManyLinked: (max: number, about: LinkAbout) =>
@@ -2147,13 +2156,6 @@ export const en = {
 			ui5Missing: (dir: string) => `The UI5 recorder is missing in ${dir}/sap-plugin.`,
 			playwrightMissing: (dir: string) =>
 				`Playwright is not installed in ${dir}. Run "bun run setup" in the repo root.`,
-			targetUnknown: (target: string) =>
-				`No system in systems.json has the target "${target}". Choose another target in the top bar.`,
-			targetMissing: (target: string, systems: string) =>
-				`${systems} has no target "${target}" in systems.json, and this run would sign in there. Choose another target, or run only tests of other systems.`,
-			protectedConfirm: (target: string) =>
-				`${target} is protected: the run there needs to be confirmed.`,
-			protectedAdmin: 'Only an admin can start a run on a protected target.',
 			webguiMissing: (dir: string) =>
 				`The WebGUI recorder (Playwright-SAP) is not installed in ${dir}. Run "bun run setup" in the repo root.`
 		}
@@ -2175,6 +2177,7 @@ export const en = {
 		'has-assertion': 'Test has no assertion.',
 		'process-link':
 			'This link to a Signavio process cannot be read. Write the description as text in the file: the model ID, "#" and the BPMN ID of the step, as the Processes from Signavio page copies it.',
+		tag: 'The tags of this test cannot be read. Write them as text in the call ({ tag: "@destructive" }): the Test Lab app reads tags from the file to know which tests a run on a protected system leaves out.',
 		'ai-review':
 			'AI-generated test without a named reviewer. Whoever reviewed it puts their name in the comment at the top of the file.',
 		'uft-review':

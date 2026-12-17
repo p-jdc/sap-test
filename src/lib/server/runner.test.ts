@@ -500,6 +500,69 @@ describe('startRun', () => {
 		expect(ariba.target).toBe('qa');
 	});
 
+	test('a protected landscape leaves out the tests tagged @destructive, and refuses a run of only those', async () => {
+		vi.stubEnv('SAP_TEST_TARGET', '');
+		const runner = await freshRunner('env');
+		const file = join(testsRoot, 'systems.json');
+		const { systems } = z
+			.object({ systems: z.array(z.record(z.string(), z.unknown())) })
+			.parse(JSON.parse(readFileSync(file, 'utf8')));
+		Object.assign(must(systems.find((s) => s.id === 'sap')), {
+			targets: [
+				{ id: 'dev', title: 'Development', target: onHost('dev') },
+				{ id: 'pre', title: 'Pre-production', target: onHost('pre'), protected: true }
+			]
+		});
+		writeFileSync(file, JSON.stringify({ systems }));
+		mkdirSync(join(testsRoot, 'tests/fiori'), { recursive: true });
+		writeFileSync(
+			join(testsRoot, 'tests/fiori/close.spec.ts'),
+			`test.describe('period end', () => {
+	test('close the period', { tag: '@destructive' }, async () => {});
+	test('show the period', async () => {});
+});`
+		);
+		writeFileSync(
+			join(testsRoot, 'tests/fiori/mass.spec.ts'),
+			`test.describe('mass change @destructive', () => {
+	test('prices', async () => {});
+});`
+		);
+
+		const pre = await finished(
+			runner,
+			await started(runner, { files: ['fiori/close.spec.ts'], target: 'pre' })
+		);
+		const said =
+			'Left out, as Pre-production is protected and they are tagged @destructive: fiori/close.spec.ts › period end › close the period';
+		expect(pre.log).toContain(said);
+		// Also once the run has ended: the stored run reads its log from the file.
+		expect(must(runner.readRunState(pre.id)).log).toContain(said);
+		const dev = await finished(
+			runner,
+			await started(runner, { files: ['fiori/close.spec.ts'], target: 'dev' })
+		);
+		expect(dev.log.join('\n')).not.toContain('Left out');
+		expect(runner.leftOutOfRun({ files: ['fiori'], target: 'pre' })?.tests).toHaveLength(2);
+
+		const only = await runner.startRun({ files: ['fiori/mass.spec.ts'], target: 'pre' }, FREE);
+		expect(only).toMatchObject({
+			ok: false,
+			error:
+				'Every test of this run is tagged @destructive, and Pre-production is protected: such tests never run there (fiori/mass.spec.ts › mass change @destructive › prices). Choose another target.'
+		});
+		// One test of a file by its line: only that one counts.
+		expect(
+			await runner.startRun({ files: ['fiori/close.spec.ts:2'], target: 'pre' }, FREE)
+		).toMatchObject({ ok: false });
+		expect(runner.onlyDestructive({ files: ['fiori/close.spec.ts:3'], target: 'pre' })).toBe(
+			undefined
+		);
+		expect(runner.onlyDestructive({ files: ['fiori/mass.spec.ts'], target: 'dev' })).toBe(
+			undefined
+		);
+	});
+
 	test("the run gets the settings and the system, not the rest of the app's environment", async () => {
 		vi.stubEnv('SOME_CLOUD_TOKEN', 'not for tests');
 		vi.stubEnv('SAP_URL', 'https://sap.example.com');

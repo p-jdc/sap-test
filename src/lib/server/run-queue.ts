@@ -22,6 +22,7 @@ import { planningBlock } from './healing-run.js';
 import { requestLang, withRequestLang } from './request-lang.js';
 import { reworded } from './reworded.js';
 import {
+	onlyDestructive,
 	onRunEnded,
 	runSystems,
 	runWait,
@@ -155,6 +156,9 @@ export function queuedRuns(): QueuedRun[] {
  * read) is said now when it can start now; a start that waits is told at its turn.
  */
 export async function requestRun(input: StartRunInput, who: Asker): Promise<RequestResult> {
+	// Refused at once, not when its turn comes: nothing of it would run on its protected landscape.
+	const destructive = onlyDestructive(input);
+	if (destructive) return { ok: false, error: destructive };
 	const systems = runSystems(input.files);
 	const ahead = waiting();
 	const clashing = ahead.some((row) => clash(runSystems(row.files), systems));

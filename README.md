@@ -177,6 +177,16 @@ A `protected` target (pre-production) needs a confirmation in a dialog that name
 sign-in on only an admin may start a run there; the activity log notes it. The Settings page shows
 one group per system and target. Recording and the AI assistants use each system's first target.
 
+**Tests that never run on a protected target.** A test that does what must not happen on
+pre-production even when the run is confirmed (a posting that cannot be reversed, a period close,
+a mass change) carries the tag `@destructive`: `test('…', { tag: '@destructive' }, async …)`, on
+its `test.describe` for a whole block, or in its title. A run on a protected target leaves such
+tests out, from the app or by hand with `SAP_TEST_TARGET` (`grepInvert` in `playwright.config.ts`;
+a `--grep-invert` on the command line adds to it and does not lift it), and says so in its output.
+The app reads the tag from the file as written: the Tests page marks the test, the question before
+a run on a protected target says how many tests are left out, the run's log names them, and a run
+that would hold nothing else does not start. On every other target the tests run as before.
+
 **Where the password is typed.** With `sapLogin`, only on the host of the system's address: if that
 address sends the browser to a login page elsewhere, nothing is typed. `"loginHosts": ["…"]` in
 `signIn` names further hosts (an identity service); with `ias` and `form` the login page is checked

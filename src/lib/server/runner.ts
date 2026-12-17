@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { leftOutOn, testNames } from './destructive.js';
 import { runSettings } from './env-file.js';
 import { idocTestEnv } from './idoc.js';
 import { odataTestEnv, odataTestProblem } from './odata.js';
@@ -36,6 +37,7 @@ import {
 	saveRun
 } from './runs-store.js';
 import { isSignOut } from '#lib/shared/format.js';
+import { DESTRUCTIVE_TAG } from '#lib/shared/destructive.js';
 import { texts } from '#lib/shared/i18n/catalogue.js';
 import type { LiveView, RunState, RunStatus, RunStep } from '#lib/shared/types.js';
 import { processState } from './process-state.js';
@@ -178,6 +180,23 @@ const namedFiles = (files: readonly string[] = []) =>
 		return within(TESTS_DIR, path) !== null;
 	});
 
+/**
+ * The tests tagged @destructive a run on a protected landscape leaves out (destructive.ts), of the
+ * files as startRun runs them. Its grep is not applied: it can only leave out more.
+ */
+export const leftOutOfRun = (input: Pick<StartRunInput, 'files' | 'target'>) =>
+	leftOutOn(input.target, namedFiles(input.files));
+
+/** Why a run does not start: every test of it would be left out on its protected landscape. */
+export function onlyDestructive(
+	input: Pick<StartRunInput, 'files' | 'target'>
+): string | undefined {
+	const leftOut = leftOutOfRun(input);
+	return leftOut?.all
+		? texts(requestLang()).server.run.onlyDestructive(leftOut.landscape, testNames(leftOut.tests))
+		: undefined;
+}
+
 /** The systems a run of these files signs in to (systemsOfRun), as startRun counts them. */
 export const runSystems = (files?: readonly string[]): string[] => systemsOfRun(namedFiles(files));
 
@@ -217,6 +236,11 @@ export async function startRun(input: StartRunInput, gate: () => ReviewGate): Pr
 					? say.targetUnknown(input.target ?? '')
 					: say.targetMissing(input.target ?? '', off.systems.join(', '))
 		};
+	// Tests tagged @destructive that a protected landscape leaves out (playwright.config.ts does):
+	// named in the log, and a run of nothing else does not start.
+	const leftOut = leftOutOfRun(input);
+	if (leftOut?.all)
+		return { ok: false, error: say.onlyDestructive(leftOut.landscape, testNames(leftOut.tests)) };
 	const wait = runWait(systems);
 	if (wait) return { ok: false, error: waitText(wait), wait };
 	const unread = gate();
@@ -279,6 +303,11 @@ export async function startRun(input: StartRunInput, gate: () => ReviewGate): Pr
 				...(input.target === undefined
 					? []
 					: [`On the landscape ${targetTitle(input.target)} (${TARGET_SETTING}=${input.target}).`]),
+				...(leftOut
+					? [
+							`Left out, as ${leftOut.landscape} is protected and they are tagged ${DESTRUCTIVE_TAG}: ${testNames(leftOut.tests, 50)}`
+						]
+					: []),
 				...(unread.skip.length > 0
 					? [
 							`Not run, as an AI assistant wrote them and nobody has read them yet: ${unread.skip.join(', ')}`
@@ -298,6 +327,9 @@ export async function startRun(input: StartRunInput, gate: () => ReviewGate): Pr
 	saveRun(live.state);
 
 	const logFile = join(dir, 'output.log');
+	// The app's own lines first (the command, the landscape, what is left out): the stored run reads
+	// its log from the file once it has ended.
+	appendFileSync(logFile, live.state.log.join('\n') + '\n');
 	// Lines wait here until the chunk they came in is done: one write per chunk, not per line.
 	let pending: string[] = [];
 	let logged = 0;
