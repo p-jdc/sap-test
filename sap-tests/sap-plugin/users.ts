@@ -9,9 +9,11 @@ import type { SignInSystem, SystemUser } from './systems-schema';
 /**
  * Which test user to run as: one with the role, or with `without` one that lacks it. With
  * `language`, one that signs in with that language (systems.json, a user's "language"); without
- * it, one that has none, so a test that does not ask for a language never gets one.
+ * it, one that has none, so a test that does not ask for a language never gets one. With `id`,
+ * the user of that id in systems.json, whatever its roles and language: for a test that goes
+ * through every user, such as the smoke test of each one's sign-in.
  */
-export type UserChoice = { role: string; without?: boolean; language?: string };
+export type UserChoice = { role: string; without?: boolean; language?: string } | { id: string };
 
 /** The test user a page runs as. */
 export type TestUser = {
@@ -55,8 +57,19 @@ const savedStatus = (system: Pick<SignInSystem, 'id' | 'env'>, user: SystemUser)
 	return { signedIn: hasSession(key), ...(failure ? { failure } : {}) };
 };
 
-const described = ({ role, without, language }: UserChoice) =>
-	`${without ? `without the role "${role}"` : `with the role "${role}"`}${language ? ` and the language ${language}` : ''}`;
+/** The choice in words, as messages name it: `with the role "sales"`, `with the id "sales-1"`. */
+export function describeChoice(choice: UserChoice): string {
+	if ('id' in choice) return `with the id "${choice.id}"`;
+	const { role, without, language } = choice;
+	return `${without ? `without the role "${role}"` : `with the role "${role}"`}${language ? ` and the language ${language}` : ''}`;
+}
+
+/** Whether `user` is one the choice asks for. */
+const fits = (user: SystemUser, choice: UserChoice) =>
+	'id' in choice
+		? user.id === choice.id
+		: user.roles.includes(choice.role) !== (choice.without ?? false) &&
+			user.language === choice.language;
 
 export type Chosen = { user: SystemUser } | { skip: string } | { fail: string };
 
@@ -75,14 +88,11 @@ export function chooseUser(
 	}: { exclude?: string[]; spread?: number; status?: (user: SystemUser) => UserStatus } = {}
 ): Chosen {
 	const declared = (system.users ?? []).filter(
-		(user) =>
-			user.roles.includes(choice.role) !== (choice.without ?? false) &&
-			user.language === choice.language &&
-			!exclude.includes(user.id)
+		(user) => fits(user, choice) && !exclude.includes(user.id)
 	);
 	if (declared.length === 0)
 		return {
-			fail: `systems.json declares no user of "${system.id}" ${described(choice)}${exclude.length > 0 ? ` besides ${exclude.join(', ')}` : ''}: add one to the system's "users" (README, "Test users per role")`
+			fail: `systems.json declares no user of "${system.id}" ${describeChoice(choice)}${exclude.length > 0 ? ` besides ${exclude.join(', ')}` : ''}: add one to the system's "users" (README, "Test users per role")`
 		};
 	const states = declared.map((user) => ({ user, ...status(user) }));
 	const signedIn = states.filter((s) => s.signedIn);
@@ -90,11 +100,11 @@ export function chooseUser(
 	const failed = states.filter((s) => s.failure);
 	if (failed.length > 0)
 		return {
-			fail: `no user ${described(choice)} is signed in to ${system.title}: ${failed.map((s) => `the sign-in of ${s.user.id} failed (${s.failure})`).join('; ')}`
+			fail: `no user ${describeChoice(choice)} is signed in to ${system.title}: ${failed.map((s) => `the sign-in of ${s.user.id} failed (${s.failure})`).join('; ')}`
 		};
 	const settings = declared.map((u) => `${u.env.user} and ${u.env.password}`).join(', or ');
 	return {
-		skip: `no user ${described(choice)} is set up for ${system.title}: set ${settings} on the Settings page or in sap-tests/.env`
+		skip: `no user ${describeChoice(choice)} is set up for ${system.title}: set ${settings} on the Settings page or in sap-tests/.env`
 	};
 }
 
