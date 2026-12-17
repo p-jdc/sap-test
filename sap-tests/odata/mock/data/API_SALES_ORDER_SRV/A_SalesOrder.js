@@ -12,6 +12,9 @@
 //   of the mock's other services, which the test data lookups (test-data/lookups.ts) search as
 //   well: the order block from A_CustomerSalesArea of API_BUSINESS_PARTNER, the plants of a
 //   material from A_ProductPlant of API_PRODUCT_SRV (only for a material in its A_Product).
+// - An order without a sold-to party is refused (400), as a required entry left empty, and so is
+//   one with an item whose material is not in A_Product of API_PRODUCT_SRV, as a value SAP does
+//   not know.
 // - An order for a sold-to party whose credit limit is used up (CREDIT_LIMIT_EXCEEDED) is saved
 //   with a credit block, TotalCreditCheckStatus B ("not OK"); any other new order gets A ("OK").
 // - An item without a pricing date gets the order's (PricingDate), as S/4HANA copies it. The mock
@@ -43,6 +46,10 @@ const NO_STOCK = [{ material: 'TG22', plant: '1010' }];
 /** The message code of the refusal of a material its plant does not have. */
 const NOT_IN_PLANT_CODE = 'MOCK/011';
 
+/** The message codes of the refusal of an order without a sold-to party and of an unknown material. */
+const NO_SOLD_TO_CODE = 'MOCK/012';
+const UNKNOWN_MATERIAL_CODE = 'MOCK/013';
+
 /** Refuses the order as SAP Gateway does: status 400, the message also in errordetails. */
 function refuse(contributor, code, message) {
 	contributor.throwError(message, 400, {
@@ -54,6 +61,22 @@ function refuse(contributor, code, message) {
 			}
 		}
 	});
+}
+
+function refuseIfNoSoldTo(contributor, data) {
+	if (!data.SoldToParty) refuse(contributor, NO_SOLD_TO_CODE, 'Enter the sold-to party');
+}
+
+/** Refuses an item whose material the product master does not have. */
+async function refuseIfUnknownMaterial(contributor, data) {
+	const products = await contributor.base.getEntityInterface('A_Product', PRODUCTS);
+	if (!products) return;
+	for (const item of rowsOf(data.to_Item)) {
+		if (!item.Material) continue;
+		const [product] = await products.fetchEntries({ Product: item.Material });
+		if (!product)
+			refuse(contributor, UNKNOWN_MATERIAL_CODE, `Material ${item.Material} does not exist`);
+	}
 }
 
 async function refuseIfBlocked(contributor, data) {
@@ -255,6 +278,8 @@ export default {
 	},
 
 	async onBeforeAddEntry(_keys, data, odataRequest) {
+		refuseIfNoSoldTo(this, data);
+		await refuseIfUnknownMaterial(this, data);
 		await refuseIfBlocked(this, data);
 		await refuseIfNotInPlant(this, data);
 		data.TotalCreditCheckStatus = CREDIT_LIMIT_EXCEEDED.includes(data.SoldToParty) ? 'B' : 'A';

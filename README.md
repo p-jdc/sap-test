@@ -717,6 +717,19 @@ The same file has three more negative tests, each with valid data first where th
 The material entries take an optional `unit`, a sales unit of the material; without it the order
 uses the unit of the order it copies from, which may not fit the material.
 
+Two negative tests in the file need no test data. One sends an order with the sold-to party left
+empty. The other sends one whose item names a material that does not exist: a number the test
+makes up and first looks for in the product master (`API_PRODUCT_SRV`), so it fails rather than
+use a material that exists. SAP must refuse both, as above, after the same order with the sold-to
+party and material of an existing order was accepted. The OData mock refuses both too. WebGUI's
+status bar gives the type of a message but not its number, so
+`tests/webgui/sales-order-entry-errors.spec.ts` checks the same cases on VA01 by type: the first
+screen without an order type gets an error and stays, the same screen with the order type of an
+existing order goes on to the overview, and there a made-up sold-to party (checked against
+`API_BUSINESS_PARTNER` first) gets an error, after which that order's customer is taken. It signs
+in as `sales-en`, because the API returns the order type's key (OR) and VA01 reads it in the
+user's language (TA in German). It never saves an order. It has not run on an SAP system yet.
+
 Dates that matter to a test come from the test or the catalog, never from the day it runs.
 `tests/webgui/closed-posting-period.spec.ts` fills F-02's first screen for a G/L posting dated in
 a posting period that OB52 has closed (test data `posting-period-closed`: company code, a day in a
