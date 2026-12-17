@@ -256,27 +256,27 @@ function commitMessage(subject: string, paths: readonly string[]): string {
 	return `${line}\n\n${paths.map((rel) => `- ${rel}`).join('\n')}\n`;
 }
 
-/** Makes the branch, with -2, -3 … when the name is taken. Never moves a branch that exists. */
+/**
+ * Makes the branch, with -2, -3 … when the name is taken. Never moves a branch that exists; any
+ * other failure of git (a branch `tests` in the way, a lock) is passed on as git said it.
+ */
 async function newBranch(top: string, name: string, commit: string): Promise<string> {
 	for (let n = 1; n <= 20; n++) {
 		const candidate = n === 1 ? name : `${name}-${n}`;
-		try {
-			// The empty old value: create only, fail when the branch exists.
-			// oxlint-disable-next-line no-await-in-loop -- the next name only when this one is taken
-			await git(['update-ref', `refs/heads/${candidate}`, commit, ''], top);
-			return candidate;
-		} catch {
-			// Taken: the next name.
-		}
+		const ref = `refs/heads/${candidate}`;
+		// oxlint-disable-next-line no-await-in-loop -- the next name only when this one is taken
+		const taken = await git(['rev-parse', '--verify', '--quiet', ref], top, { answers: [1] });
+		if (taken) continue;
+		// The empty old value: create only, fail when the branch appeared in the meantime.
+		// oxlint-disable-next-line no-await-in-loop -- as above
+		await git(['update-ref', ref, commit, ''], top);
+		return candidate;
 	}
 	throw new TestsGitError(`No free branch name for ${name}.`);
 }
 
 /** The commit a run's tests came from, and the files of the test project that differed from it. */
 export type TestsVersion = { commit: string; changed: string[] };
-
-/** How many changed files a run keeps by name. */
-const CHANGED_KEPT = 200;
 
 /**
  * The commit checked out in the test project and the files there that differ from it (relative to
@@ -301,7 +301,7 @@ export function testsVersion(root: string = TESTS_ROOT): TestsVersion | undefine
 		const status = run(['status', '--porcelain=v1', '-z', '--untracked-files=all', '--', '.']);
 		return {
 			commit,
-			changed: changedFiles(status, top, realpathSync(root)).slice(0, CHANGED_KEPT)
+			changed: changedFiles(status, top, realpathSync(root))
 		};
 	} catch {
 		return undefined;

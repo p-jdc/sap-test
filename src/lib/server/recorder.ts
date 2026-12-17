@@ -22,7 +22,7 @@ import {
 } from './node-cli.js';
 import { PACKAGES_DIR, TESTS_DIR, TESTS_ROOT, toPosix, within } from './paths.js';
 import { requestLang } from './request-lang.js';
-import { commitTests, committedNote } from './tests-git.js';
+import { commitTests, committedNote, testsGitMode } from './tests-git.js';
 import { API_SYSTEM, onEachTarget, readSystems, signInPasswords, userSettings } from './systems.js';
 import { texts } from '#lib/shared/i18n/catalogue.js';
 import type { RecordTarget, SignInSystemInfo } from '#lib/shared/types.js';
@@ -721,11 +721,22 @@ function saveNew(file: string, source: string): string {
 	}
 }
 
+/** Why a recording is left out of git: what it types may be a password the app did not see as one. */
+const TYPED_NOT_COMMITTED =
+	'Git: not committed, because the test types text that may be a password. Check the test, then commit it yourself.';
+
 /**
  * The saved recording in git, with TEST_APP_TESTS_GIT: the answer goes into the recorder's log,
- * while that is still the log of this recording.
+ * while that is still the log of this recording. A recording that types text the app could not
+ * tell from a password (typedNote) is not committed: a commit, and a pushed branch, would keep
+ * the password even after the person deletes the step.
  */
-async function commitRecording(file: string, by: RecordInput['by']) {
+async function commitRecording(file: string, by: RecordInput['by'], typesText: boolean) {
+	if (typesText) {
+		if (testsGitMode() !== 'off' && held.state.file === file && held.state.status === 'saved')
+			held.state = { ...held.state, log: [...held.state.log, TYPED_NOT_COMMITTED] };
+		return;
+	}
 	const result = await commitTests({
 		files: [resolve(TESTS_DIR, file)],
 		message: `Record tests/${file}`,
@@ -950,7 +961,7 @@ export async function startRecording(
 				checks: countChecks(spec),
 				log: [...held.state.log, ...notes]
 			};
-			void commitRecording(savedAs, input.by);
+			void commitRecording(savedAs, input.by, typedNote(target.recorder, spec).length > 0);
 		} catch (failure) {
 			const reason = failure instanceof Error ? failure.message : String(failure);
 			// The recorder's own file holds what was typed, a password too: it stays only without.

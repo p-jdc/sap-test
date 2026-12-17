@@ -175,6 +175,20 @@ describe('commitTests', () => {
 		expect(second).toMatchObject({ branch: 'tests/20261217-143005-new-2' });
 	});
 
+	test('a git failure other than a taken name is passed on as git said it', async () => {
+		// A branch `tests` leaves no room for branches under tests/.
+		git(repo, 'branch', 'tests');
+		const file = join(root, 'tests/fiori/new.spec.ts');
+		writeFileSync(file, 'new\n');
+		const result = await commitTests(
+			{ files: [file], message: 'm' },
+			{ root, env: on('commit'), now: at }
+		);
+		expect(result.outcome).toBe('failed');
+		expect(committedNote(result)).toMatch(/^Git: not committed: git update-ref: .*tests/);
+		expect(git(repo, 'branch', '--list', 'tests/*')).toBe('');
+	});
+
 	test('with push, the branch reaches the remote', async () => {
 		const file = join(root, 'tests/fiori/new.spec.ts');
 		writeFileSync(file, 'new\n');

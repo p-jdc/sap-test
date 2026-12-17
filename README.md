@@ -918,7 +918,9 @@ Where the app has the test project to itself (a standalone install, the cluster)
 `TEST_APP_TESTS_GIT=commit` or `push`. Each save then becomes a commit on a new branch
 `tests/<date>-<time>-<name>`, made from the commit that is checked out:
 
-- a recording, once it is saved;
+- a recording, once it is saved. Not one made with the web recorder that types text: the app
+  cannot tell a password typed there from other text, and a commit would keep it. The
+  recorder's log says so; check the test and commit it yourself;
 - what an import from UFT, Octane or Signavio wrote or replaced;
 - a plan corrected on its page, an IDoc type or sample saved or deleted;
 - tests of the generator and repairs of the healer, only once a person has read them and run or
