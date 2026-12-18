@@ -192,6 +192,29 @@ test('chooseUser: a user with a language only for a test that asks for it', () =
 	expect(testUser(system.users[0])).not.toHaveProperty('language');
 });
 
+test('chooseUser: one user by its id, whatever its roles and language', () => {
+	const german = { ...user('sales-de', ['sales']), language: 'DE' };
+	const withGerman = { ...system, users: [...system.users, german] };
+	expect(chooseUser(withGerman, { id: 'sales-de' }, { status: signedIn })).toEqual({
+		user: german
+	});
+	// The same one whatever the worker: the spread picks among several, and an id names one.
+	expect(chooseUser(withGerman, { id: 'sales-2' }, { spread: 1, status: signedIn })).toEqual({
+		user: system.users[1]
+	});
+	expect(chooseUser(withGerman, { id: 'nobody' }, { status: signedIn })).toEqual({
+		fail: expect.stringContaining('systems.json declares no user of "sap" with the id "nobody"')
+	});
+	expect(
+		chooseUser(withGerman, { id: 'sales-1' }, { exclude: ['sales-1'], status: signedIn })
+	).toEqual({ fail: expect.stringContaining('with the id "sales-1" besides sales-1') });
+	expect(chooseUser(withGerman, { id: 'sales-1' }, { status: all({ signedIn: false }) })).toEqual({
+		skip: expect.stringContaining(
+			'no user with the id "sales-1" is set up for SAP test system: set SAP_SALES_1_USERNAME and SAP_SALES_1_PASSWORD'
+		)
+	});
+});
+
 test('chooseUser: fails without a declared user or a working sign-in, skips one not set up', () => {
 	expect(chooseUser(system, { role: 'admin' }, { status: signedIn })).toEqual({
 		fail: expect.stringContaining('systems.json declares no user of "sap" with the role "admin"')

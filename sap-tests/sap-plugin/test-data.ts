@@ -105,6 +105,21 @@ export const testDataSetting = (
 	env: string | undefined = process.env[TEST_DATA_SETTING]
 ): string | null | undefined => system?.testData ?? (system?.targets ? null : env);
 
+/**
+ * The value of `key` in the values file of `system` (as `testDataSetting` chooses it), or undefined
+ * when there is no file or no such entry: for a test with a default of its own, which must not be
+ * skipped without the entry. Never looked up in SAP. A file that does not match the catalog fails,
+ * as with `testData`.
+ */
+export function testDataInFile<K extends TestDataKey>(
+	system: { testData?: string; targets?: unknown[] } | undefined,
+	key: K,
+	env: string | undefined = process.env[TEST_DATA_SETTING]
+): TestDataSet[K] {
+	const setting = testDataSetting(system, env);
+	return setting ? currentTestData(setting).data?.[key] : undefined;
+}
+
 /** The values for a setting (SAP_TEST_DATA when none is given), read once per worker. */
 export function currentTestData(setting = process.env[TEST_DATA_SETTING]): {
 	data?: TestDataSet;

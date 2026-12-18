@@ -37,7 +37,14 @@ import {
 	type TestDataValue
 } from './test-data';
 import { chooseTestData, noLookUpForOwnFile } from './test-data-lookup';
-import { chooseUser, testUser, userSessionKey, type TestUser, type UserChoice } from './users';
+import {
+	chooseUser,
+	describeChoice,
+	testUser,
+	userSessionKey,
+	type TestUser,
+	type UserChoice
+} from './users';
 import { attachWebGUIState } from './webgui';
 import { readUserFormats, startUpAddress, type UserFormats } from './user-formats';
 
@@ -268,8 +275,9 @@ export type SapOptions = {
 	allowPasswordInTrace: boolean;
 	/**
 	 * The test user the page starts as, by role: `test.use({ user: { role: 'sales' } })`, or
-	 * `{ role: 'sales', without: true }` for one that lacks it. A user of the system's "users" in
-	 * systems.json (README, "Test users per role"). Without it: the system's own user.
+	 * `{ role: 'sales', without: true }` for one that lacks it, or one user by its id:
+	 * `{ id: 'sales-1' }`. A user of the system's "users" in systems.json (README, "Test users per
+	 * role"). Without it: the system's own user.
 	 */
 	user: UserChoice | undefined;
 };
@@ -343,7 +351,7 @@ function pickUser(
 ): TestUser {
 	if (!system)
 		throw new Error(
-			`A test user ${choice.without ? 'without' : 'with'} the role "${choice.role}" needs a test in a folder of a system in systems.json: only those start signed in.`
+			`A test user ${describeChoice(choice)} needs a test in a folder of a system in systems.json: only those start signed in.`
 		);
 	const chosen = chooseUser(signInSystem(system), choice, {
 		exclude: taken,
@@ -555,6 +563,7 @@ export {
 } from './systems';
 export type { Locator, Page } from '@playwright/test';
 export type { TestDataKey, TestDataValue } from './test-data';
+export { testDataInFile } from './test-data';
 export type { TestUser, UserChoice } from './users';
 export type { WaitForUI5Options } from './ui5';
 export type { DateFormat, DecimalNotation, DecimalValue, UserFormats } from './user-formats';

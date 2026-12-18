@@ -290,7 +290,9 @@ test('a user without the role is refused', async ({ page, sapUser, userPage }) =
 `userPage({ role: 'sales' })` in a test that runs as a sales user is a second one, for a test of
 "locked by user …". A test whose user is not set up is skipped; it fails when `systems.json`
 declares no such user or every such user's sign-in failed. Without `user`, a test runs as the
-system's own user, as before. `tests/webgui/authorization-sales-order.spec.ts` is an example: a
+system's own user, as before. A test that goes through every user names each by its id,
+`test.use({ user: { id: 'sales-1' } })`, whatever its roles and language; the smoke tests do
+(below). `tests/webgui/authorization-sales-order.spec.ts` is an example: a
 sales user opens VA01, a user without the role gets an error. `tests/webgui/lock-sales-order.spec.ts`
 is one for locks: a sales user has an order open in VA02, a second one gets an error that names the
 first and gets the order once the first has left. An undo step leaves the transaction before the
@@ -363,6 +365,25 @@ such as cases of 12 pieces) keeps the quantity in that unit, and the delivery ma
 the same quantity in the sales unit and, converted by the material master's factor, in the base
 unit (36 PC). The entry names both units and the factor; the material needs stock for the delivery.
 The test runs on the mock too, which converts by the same factor (below).
+
+#### Smoke tests
+
+Before a run goes through the business processes, the smoke tests show that the landscape can be
+used at all. `tests/webgui/smoke.spec.ts` has one test per test user of `systems.json`: its saved
+session opens WebGUI (the command field, no error). It also has one test per critical transaction:
+it opens its first screen without an error and shows a field of it.
+`tests/fiori/smoke.spec.ts` does the same in Fiori: the launchpad loads for each test user (its
+header), and each critical app shows a control of its first screen. The transactions and apps
+open as the system's own user. What is critical is listed in `sap-tests/smoke.ts`: each
+transaction with the technical name of a field of its first screen (VA01 with `VBAK-AUART`), each
+app with its launchpad intent and a UI5 control type (a list report's `FilterBar`). The list
+starts with the transactions and apps the tests use; add one there when a process depends on it,
+and change an app when the landscape's release names it differently. The launchpad is on the host
+of `SAP_URL`, at the path `launchpad` of the test data `fiori-draft-app-sales-order` names, else
+at `/sap/bc/ui2/flp`; without that entry the smoke tests run with the default and are not
+skipped. A user that is not set up is skipped, and one
+whose sign-in failed fails, as in any test that picks users. They have not run on an SAP system
+yet.
 
 ## What the app does
 

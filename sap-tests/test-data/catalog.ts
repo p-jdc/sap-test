@@ -236,7 +236,7 @@ export const catalog = {
 	),
 	'fiori-draft-app-sales-order': entry(
 		fioriApp,
-		'A Fiori elements app with drafts for sales orders that the role "sales" may use (such as Manage Sales Orders - Version 2): its launchpad intent (semantic object-action, such as SalesOrder-manageV2) and the parameter that opens one sales order on its object page (such as SalesOrder). Optional launchpad: the path of the Fiori launchpad on the host of SAP_URL, when it is not /sap/bc/ui2/flp.'
+		'A Fiori elements app with drafts for sales orders that the role "sales" may use (such as Manage Sales Orders - Version 2): its launchpad intent (semantic object-action, such as SalesOrder-manageV2) and the parameter that opens one sales order on its object page (such as SalesOrder). Optional launchpad: the path of the Fiori launchpad on the host of SAP_URL, when it is not /sap/bc/ui2/flp; the Fiori smoke tests open the launchpad there too.'
 	)
 };
 
