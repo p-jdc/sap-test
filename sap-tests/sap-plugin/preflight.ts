@@ -14,9 +14,10 @@
 // checks a value before a test gets it (`testDataProblem`), and skips the test when it no longer
 // holds. A check only reads, and says what is wrong as a code (preflight-problems.ts), never with
 // a value of the system.
-import { createHmac } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { createHash, createHmac } from 'node:crypto';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { HttpDestination } from '@sap-cloud-sdk/connectivity';
 import { z } from 'zod';
 import { findOrderTemplate } from '../helpers/sales-order';
@@ -24,10 +25,12 @@ import { apiSalesOrderSrv } from '../odata/clients/API_SALES_ORDER_SRV';
 import type { TestDataKey, TestDataValue } from '../test-data/catalog';
 import { checks, unrestrictedStock, type Check } from '../test-data/checks';
 import {
+	API_GROUP,
 	PREFLIGHT_PROBLEMS,
 	type PreflightCheck,
 	type PreflightGroup,
-	type PreflightProblem
+	type PreflightProblem,
+	RUN_DIR_SETTING
 } from './preflight-problems';
 import { sapApiDestination } from './sap-api';
 import { isInsecureHttp } from './secure-url';
@@ -53,6 +56,18 @@ const CHECK_MS = 30_000;
  */
 export const KEY_SETTING = 'SAP_PREFLIGHT_KEY';
 export const REFUSED_SETTING = 'SAP_PREFLIGHT_REFUSED';
+
+/**
+ * A check that was not run, and why: an API address that is not allowed, or an API user that was
+ * refused (or got no answer) earlier in this run. Nothing was sent.
+ */
+export class CheckNotRun extends Error {
+	readonly problem: PreflightProblem;
+	constructor(problem: PreflightProblem) {
+		super(PREFLIGHT_PROBLEMS[problem]);
+		this.problem = problem;
+	}
+}
 
 /** Rejects with no answer when `promise` has not settled within `ms`. */
 function withinTime<T>(promise: Promise<T>, ms: number): Promise<T> {
@@ -111,10 +126,29 @@ function errorStatus(error: unknown): number | undefined {
 	return undefined;
 }
 
-/** A check whose request failed: what its status says, or no answer at all. */
+/**
+ * Whether `error` says that a request got no answer: given up (`withinTime`, a time limit of the
+ * HTTP client) or no connection (a system error code such as ECONNREFUSED).
+ */
+function unanswered(error: unknown): boolean {
+	for (let cause = error; cause instanceof Error; cause = cause.cause) {
+		if (cause.message.startsWith('no answer within')) return true;
+		if (cause.name === 'TimeoutError' || cause.name === 'AbortError') return true;
+		const code: unknown = 'code' in cause ? cause.code : undefined;
+		if (typeof code === 'string' && /^E[A-Z_]+$/.test(code)) return true;
+	}
+	return false;
+}
+
+/**
+ * A check that failed: why it was not run, what the status of its answer says, no answer at all,
+ * or something else (an answer it could not read, a fault of the check).
+ */
 export const failed = (error: unknown): Pick<PreflightCheck, 'problem' | 'status'> => {
+	if (error instanceof CheckNotRun) return { problem: error.problem };
 	const status = errorStatus(error);
-	return status === undefined ? { problem: 'noAnswer' } : statusProblem(status);
+	if (status !== undefined) return statusProblem(status);
+	return { problem: unanswered(error) ? 'noAnswer' : 'unexpected' };
 };
 
 type Get = (url: string, init: RequestInit) => Promise<{ status: number }>;
@@ -365,19 +399,19 @@ export async function preflight(env: NodeJS.ProcessEnv = process.env): Promise<P
 			} catch {
 				// http://, or an address the targets do not allow: the API tests refuse it too.
 				const problem = isInsecureHttp(env.SAP_API_URL ?? '') ? 'insecure' : 'notAllowed';
-				return { id: 'api', checks: [{ kind: 'service', name: '', problem }] };
+				return { id: API_GROUP, checks: [{ kind: 'service', name: '', problem }] };
 			}
 			if (!destination) return undefined;
 			const answered = await checkServices(destination, env);
 			const ready = DATA_SERVICES.every((name) =>
 				answered.some((check) => check.name === name && !check.problem)
 			);
-			if (!ready) return { id: 'api', checks: answered };
+			if (!ready) return { id: API_GROUP, checks: answered };
 			const [order, values] = await Promise.all([
 				checkOrderToCopy(destination),
 				checkValues(destination, testDataSetting(undefined, env.SAP_TEST_DATA) ?? undefined)
 			]);
-			return { id: 'api', checks: [...answered, order, ...values] };
+			return { id: API_GROUP, checks: [...answered, order, ...values] };
 		})()
 	);
 	return (await Promise.all(groups)).filter((group) => group !== undefined);
@@ -393,11 +427,75 @@ const checked = new Map<string, Promise<PreflightProblem | undefined>>();
  */
 const unusable = new Map<string, unknown>();
 
+/** Per system, whether the API user could sign in, as this worker learnt it. */
+const signIns = new Map<string, Promise<void>>();
+
+/**
+ * Whether the API user can sign in to `system`, asked once per run, not once per worker:
+ * Playwright starts a new worker after every failed test, and each refused try counts towards a
+ * lock. The first worker that needs it claims the question in the run's directory
+ * (RUN_DIR_SETTING) and asks at the first service; the others wait for its answer there. Without
+ * the directory (a run without global-setup.ts) each worker asks once. Rejects (`CheckNotRun`)
+ * when the user was refused or there was no answer, so that no check is tried.
+ */
+function apiSignIn(destination: HttpDestination, system: string): Promise<void> {
+	let known = signIns.get(system);
+	if (!known) {
+		known = askSignIn(destination, system);
+		signIns.set(system, known);
+	}
+	return known;
+}
+
+async function askSignIn(destination: HttpDestination, system: string): Promise<void> {
+	const ask = async () => {
+		const [first] = services();
+		return first ? (await checkService(destination, first)).problem : undefined;
+	};
+	const dir = process.env[RUN_DIR_SETTING];
+	let problem: PreflightProblem | undefined;
+	if (dir) {
+		// The system's address and client, not its user or password.
+		const base = join(dir, createHash('sha256').update(system).digest('hex').slice(0, 32));
+		if (claim(`${base}.claim`)) {
+			problem = await ask();
+			writeFileSync(`${base}.tmp`, problem ?? '');
+			renameSync(`${base}.tmp`, `${base}.answer`);
+		} else problem = await answerIn(`${base}.answer`);
+	} else problem = await ask();
+	if (problem === 'refused' || problem === 'noAnswer') throw new CheckNotRun(problem);
+}
+
+/** Whether this worker is the first to create `file`. */
+function claim(file: string): boolean {
+	try {
+		writeFileSync(file, '', { flag: 'wx' });
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/** The answer another worker leaves in `file`; no answer when it has none by the time it could. */
+async function answerIn(file: string): Promise<PreflightProblem | undefined> {
+	const until = Date.now() + REQUEST_MS + 5000;
+	while (!existsSync(file)) {
+		if (Date.now() > until) return 'noAnswer';
+		await sleep(200);
+	}
+	const text = readFileSync(file, 'utf8');
+	return isProblem(text) ? text : undefined;
+}
+
+const isProblem = (text: string): text is PreflightProblem =>
+	Object.hasOwn(PREFLIGHT_PROBLEMS, text);
+
 /**
  * What is wrong with `value` of `key` from the values file in the system the OData clients call,
  * or undefined when it holds, the catalog has no check for it, or no such system is set up. Asked
- * once per worker, system and key. Rejects when the check could not run (a service that is not
- * active or not allowed for the API user, no answer, an address the targets do not allow): the
+ * once per worker, system and key, after the API user's sign-in, which is asked once per run
+ * (`apiSignIn`). Rejects when the check could not run (a service that is not active or not allowed
+ * for the API user, the user refused, no answer, an address the targets do not allow): the
  * fixture then hands the value out unchecked, with a note (`uncheckedNote`).
  */
 export async function testDataProblem<K extends TestDataKey>(
@@ -405,11 +503,19 @@ export async function testDataProblem<K extends TestDataKey>(
 	value: TestDataValue<K>
 ): Promise<PreflightProblem | undefined> {
 	if (!checks[key]) return undefined;
-	// Throws for an address the targets do not allow: a rejection, as for any check that cannot run.
-	const { destination } = sapApiDestination();
+	let destination: HttpDestination | undefined;
+	try {
+		({ destination } = sapApiDestination());
+	} catch {
+		// http://, or an address the targets do not allow: nothing is sent.
+		throw new CheckNotRun(
+			isInsecureHttp(process.env.SAP_API_URL ?? '') ? 'insecure' : 'notAllowed'
+		);
+	}
 	if (!destination) return undefined;
 	const system = `${destination.url}|${destination.sapClient ?? ''}`;
 	if (unusable.has(system)) throw unusable.get(system);
+	await apiSignIn(destination, system);
 	const id = `${system}|${key}`;
 	let answer = checked.get(id);
 	if (!answer) {

@@ -3,13 +3,15 @@
 // it has an order to copy with stock, and the values the mock's test data file has still hold. A
 // service that fails leaves the data checks out, and a value that changed is named by its code. In
 // a test, the testData fixture skips on such a value and hands out one it cannot check.
+import { execFile } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { z } from 'zod';
 import { test, expect } from '../../sap-plugin';
 import { preflight } from '../../sap-plugin/preflight';
-import { notReadyReason } from '../../sap-plugin/preflight-problems';
+import { API_GROUP, notReadyReason, REPORT_MARKER } from '../../sap-plugin/preflight-problems';
 import { startOdataMock, type RunningOdataMock } from '../../odata/mock/mock.mts';
 
 const MOCK_TEST_DATA = join(import.meta.dirname, '..', '..', 'odata', 'mock', 'test-data.json');
@@ -33,7 +35,7 @@ async function mockEnv(testData = MOCK_TEST_DATA) {
 
 test('the mock is ready: every check passes', async () => {
 	const groups = await preflight(await mockEnv());
-	expect(groups.map((g) => g.id)).toEqual(['api']);
+	expect(groups.map((g) => g.id)).toEqual([API_GROUP]);
 	const checks = groups[0]?.checks ?? [];
 	expect(checks.filter((c) => c.problem)).toEqual([]);
 	expect(checks.map((c) => c.kind)).toEqual(
@@ -42,6 +44,34 @@ test('the mock is ready: every check passes', async () => {
 	expect(checks.filter((c) => c.kind === 'testData').map((c) => c.name)).toEqual(
 		expect.arrayContaining(['material-no-stock', 'order-alternative-unit'])
 	);
+});
+
+test('the report program writes its answer on a line after the marker', async () => {
+	const dir = mkdtempSync(join(tmpdir(), 'preflight-program-'));
+	try {
+		const { stdout } = await promisify(execFile)(
+			'bun',
+			['--no-env-file', join('sap-plugin', 'preflight-report.ts')],
+			{
+				cwd: join(import.meta.dirname, '..', '..'),
+				env: {
+					PATH: process.env.PATH,
+					HOME: process.env.HOME,
+					// Not the machine's own settings file: its systems would get sign-ins.
+					DOTENV_CONFIG_PATH: join(dir, 'none'),
+					...(await mockEnv())
+				}
+			}
+		);
+		const at = stdout.lastIndexOf(REPORT_MARKER);
+		expect(at).toBeGreaterThanOrEqual(0);
+		const answer: unknown = JSON.parse(
+			stdout.slice(at + REPORT_MARKER.length).split('\n')[0] ?? ''
+		);
+		expect(answer).toMatchObject({ groups: [{ id: API_GROUP }] });
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });
 
 test('values that no longer hold are named by key and code', async () => {

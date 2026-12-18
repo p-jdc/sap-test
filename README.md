@@ -731,17 +731,18 @@ service, the test user's id or the catalog key, never a value of the system. It 
 rules: on a protected landscape only an admin may start it, it does not start while the Mock OData
 page holds runs back, and each check is in the activity list. A sign-in that was refused (a test
 user's or the API user's) is not tried again for half an hour while its settings stay the same, as
-each try counts towards a lock in SAP: the checks meanwhile say so instead. A new password or user
-is tried at once.
+each try counts towards a lock in SAP: the checks meanwhile say so instead, on every landscape the
+system has the same settings on. A new password or user is tried at once.
 
 In a run, the `testData` fixture checks a value from the file before the test gets it, once per
 worker; when the value no longer holds, the test is skipped as "system not ready", and the run page
 says which entry and why. Like a lookup, this happens only for a test without values of its own,
 against the system `SAP_API_URL` names. A check that cannot run (a service the test does not need
 is not active or not allowed for the API user, no answer within 30 s) stops no test: the value goes
-out unchecked, and the report notes why (`test-data`). When the API user was refused or the system
-did not answer, the worker checks no further value there, so a wrong API password costs one try
-per worker, not one per test.
+out unchecked, and the report notes why (`test-data`). Before the first check of a run, the API user's
+sign-in is tried once at the first service, by whichever worker needs it first; the others take its
+answer. When the user was refused or the system did not answer, no value is checked in that run,
+so a wrong API password costs one try per run, not one per test or worker.
 
 The stock check reads `API_MATERIAL_STOCK_SRV`. Its metadata in the repository is a part written by
 hand from SAP's description of the service; `bun run odata:fetch` replaces it with the system's own.

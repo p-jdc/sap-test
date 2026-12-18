@@ -8,7 +8,10 @@
 	import { getLandscapes } from '#lib/remote/runs.remote.js';
 	import { kindLabel, when } from '#lib/shared/format.js';
 	import type { SignInSystemInfo } from '#lib/shared/types.js';
-	import type { PreflightCheck } from '../../../sap-tests/sap-plugin/preflight-problems.ts';
+	import {
+		API_GROUP,
+		type PreflightCheck
+	} from '../../../sap-tests/sap-plugin/preflight-problems.ts';
 
 	let { systems }: { systems: SignInSystemInfo[] } = $props();
 
@@ -26,7 +29,7 @@
 	);
 
 	const groupTitle = (id: string) =>
-		id === 'api'
+		id === API_GROUP
 			? kindLabel('api', undefined, lang())
 			: (systems.find((s) => s.id === id)?.title ?? id);
 

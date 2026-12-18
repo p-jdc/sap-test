@@ -15,6 +15,8 @@ export const PREFLIGHT_PROBLEMS = {
 	redirected:
 		'it sends the sign-in on to another page (single sign-on), which this check cannot follow',
 	noAnswer: 'no answer: the system is not reachable from here, or took too long',
+	unexpected:
+		'the check failed on something it did not expect: an answer it cannot read, or a fault of the check itself',
 	notAllowed:
 		'its address is not one systems.json allows for this system (target), so nothing was sent',
 	insecure:
@@ -59,12 +61,29 @@ export type PreflightCheck = {
 };
 
 /**
- * The checks of one system: a system of systems.json by its id (its test users), or `api` for the
- * system the OData clients call (its services, the order to copy, the test data).
+ * The id of the group of the system the OData clients call (its services, the order to copy, the
+ * test data). No system of systems.json can have it: their ids start with a letter.
+ */
+export const API_GROUP = '@api';
+
+/**
+ * The checks of one system: a system of systems.json by its id (its test users), or `API_GROUP`.
  */
 export type PreflightGroup = { id: string; checks: PreflightCheck[] };
 
 export type PreflightReport = { checkedAt: string; groups: PreflightGroup[] };
+
+/**
+ * The directory global-setup.ts makes for a run, where its workers leave whether the API user
+ * could sign in (preflight.ts, `apiSignIn`).
+ */
+export const RUN_DIR_SETTING = 'SAP_PREFLIGHT_RUN_DIR';
+
+/**
+ * What the report program (preflight-report.ts) writes before its answer, on a line of its own:
+ * the SAP Cloud SDK logs to the same output, and the test app reads only what follows the last one.
+ */
+export const REPORT_MARKER = 'SAP-PREFLIGHT-REPORT ';
 
 /**
  * The start of the reason a test is skipped with when its test data no longer holds in the system:

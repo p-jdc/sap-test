@@ -580,6 +580,8 @@ export const de: Translation<Catalogue> = {
 		redirected:
 			'er leitet die Anmeldung auf eine andere Seite weiter (Single Sign-on), der diese Prüfung nicht folgen kann',
 		noAnswer: 'keine Antwort: Das System ist von hier nicht erreichbar oder hat zu lange gebraucht',
+		unexpected:
+			'die Prüfung ist an etwas Unerwartetem gescheitert: an einer Antwort, die sie nicht lesen kann, oder an einem Fehler der Prüfung selbst',
 		notAllowed:
 			'seine Adresse gehört nicht zu denen, auf denen die Tests laufen dürfen, deshalb wurde nichts gesendet',
 		insecure:

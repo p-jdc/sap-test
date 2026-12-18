@@ -18,6 +18,7 @@ import { resolve } from 'node:path';
 import { z } from 'zod';
 import {
 	PREFLIGHT_PROBLEMS,
+	REPORT_MARKER,
 	type PreflightReport
 } from '../../../sap-tests/sap-plugin/preflight-problems.ts';
 import type { PreflightResult } from '#lib/shared/types.js';
@@ -29,10 +30,11 @@ import { TESTS_ROOT } from './paths.js';
 const PROGRAM = resolve(TESTS_ROOT, 'sap-plugin', 'preflight-report.ts');
 
 /**
- * Each request of the program gives up after 15 s, and they go side by side; past this the program
- * itself is given up.
+ * Past this the program itself is given up. Its own limits add up to less: the sign-ins go side
+ * by side (15 s each); the API user's first service (15 s), then the other services (15 s), then
+ * the order to copy and its stock (30 s each) beside the test data (30 s): 90 s, and the start.
  */
-const PROGRAM_MS = 90_000;
+const PROGRAM_MS = 120_000;
 
 /** A code of the test project's list; one this version does not know makes the answer unread. */
 const problem = z.custom<keyof typeof PREFLIGHT_PROBLEMS>(
@@ -103,10 +105,15 @@ const runProgram: Program = (env) =>
 		);
 	});
 
-/** Reads the program's answer; anything else counts as no answer. */
+/**
+ * Reads the program's answer: the line after its last REPORT_MARKER (the SAP Cloud SDK logs to the
+ * same output before it). Anything else counts as no answer.
+ */
 export function readReport(stdout: string): PreflightResult {
+	const at = stdout.lastIndexOf(REPORT_MARKER);
+	const line = at === -1 ? '' : (stdout.slice(at + REPORT_MARKER.length).split('\n')[0] ?? '');
 	try {
-		const read = reportSchema.safeParse(JSON.parse(stdout));
+		const read = reportSchema.safeParse(JSON.parse(line));
 		if (read.success) return { report: read.data };
 	} catch {
 		// Not JSON: said below.
@@ -119,10 +126,16 @@ const last = new Map<string, PreflightResult>();
 /** How long a refused sign-in is not tried again: after it, the next check tries once more. */
 const RETRY_MS = 30 * 60_000;
 /**
- * The marks of the sign-ins the last check per landscape found refused, each with when it was
- * last tried.
+ * The marks of refused sign-ins, from the checks of every landscape, each with when it was last
+ * tried. A mark covers the system, the user and the address, not the landscape: a system with the
+ * same settings on two landscapes is the same sign-in, and is not tried again on the other one.
  */
-const refused = new Map<string, Map<string, number>>();
+const refused = new Map<string, number>();
+
+const marksOf = (report: PreflightReport) =>
+	report.groups.flatMap((group) =>
+		group.checks.flatMap((item) => (item.fingerprint ? [item.fingerprint] : []))
+	);
 
 /** The answer as the page gets it: without the marks of refused sign-ins. */
 const withoutMarks = (report: PreflightReport): PreflightReport => ({
@@ -159,10 +172,9 @@ export function checkSystems(
 	if (already) return already;
 	const check = (async (): Promise<PreflightResult> => {
 		const now = clock();
-		const marks = refused.get(key) ?? new Map<string, number>();
-		const handedBack = [...marks].filter(([, at]) => now - at < RETRY_MS).map(([mark]) => mark);
-		// A mark handed back was not tried this time: it keeps the time it was.
-		const triedAt = (mark: string) => (handedBack.includes(mark) ? (marks.get(mark) ?? now) : now);
+		const handedBack = new Set(
+			[...refused].filter(([, at]) => now - at < RETRY_MS).map(([mark]) => mark)
+		);
 		const answer = await program(
 			childEnv({
 				...(await settings()),
@@ -170,24 +182,21 @@ export function checkSystems(
 				...odataTestEnv(),
 				[TARGET_SETTING]: key,
 				[KEY_SETTING]: KEY,
-				[REFUSED_SETTING]: handedBack.join(',')
+				[REFUSED_SETTING]: [...handedBack].join(',')
 			})
 		);
 		const read: PreflightResult =
 			'failed' in answer
 				? { failed: answer.failed, at: new Date().toISOString() }
 				: readReport(answer.stdout);
-		if ('report' in read)
-			refused.set(
-				key,
-				new Map(
-					read.report.groups.flatMap((group) =>
-						group.checks.flatMap((item) =>
-							item.fingerprint ? [[item.fingerprint, triedAt(item.fingerprint)] as const] : []
-						)
-					)
-				)
-			);
+		// Without an answer the marks stay as they were: the sign-ins it may have tried are not
+		// known, and the ones handed back are still refused.
+		if ('report' in read) {
+			// Half an hour old: tried again this time, or due on the next check of its landscape.
+			for (const [mark, at] of refused) if (now - at >= RETRY_MS) refused.delete(mark);
+			// A mark handed back was not tried this time: it keeps the time it was.
+			for (const mark of marksOf(read.report)) if (!handedBack.has(mark)) refused.set(mark, now);
+		}
 		const result = 'report' in read ? { report: withoutMarks(read.report) } : read;
 		last.set(key, result);
 		return result;

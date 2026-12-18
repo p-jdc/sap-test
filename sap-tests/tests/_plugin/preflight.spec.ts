@@ -1,13 +1,16 @@
 // Checks the environment preflight's own rules (sap-plugin/preflight.ts) without a system: what an
 // answer's status says, where a sign-in or service check sends its request and when it sends
 // none. tests/_odata/preflight.spec.mts runs the checks against the OData mock.
-import { readdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { test, expect } from '../../sap-plugin';
 import {
 	checkService,
 	checkSignIn,
+	failed,
 	fingerprint,
 	KEY_SETTING,
 	preflight,
@@ -18,7 +21,13 @@ import {
 	uncheckedNote
 } from '../../sap-plugin/preflight';
 import { signInSystems } from '../../sap-plugin/systems';
-import { NOT_READY, notReadyReason, PREFLIGHT_PROBLEMS } from '../../sap-plugin/preflight-problems';
+import {
+	API_GROUP,
+	NOT_READY,
+	notReadyReason,
+	PREFLIGHT_PROBLEMS,
+	RUN_DIR_SETTING
+} from '../../sap-plugin/preflight-problems';
 import { catalog } from '../../test-data/catalog';
 import { checks } from '../../test-data/checks';
 
@@ -193,7 +202,7 @@ async function refusing() {
 }
 
 const apiGroup = (groups: Awaited<ReturnType<typeof preflight>>) =>
-	groups.find((g) => g.id === 'api')?.checks;
+	groups.find((g) => g.id === API_GROUP)?.checks;
 
 test('a refused API user signs in once per check, and not again while its settings stay the same', async () => {
 	const server = await refusing();
@@ -277,6 +286,78 @@ test('once the API user was refused, the worker checks no further value in that 
 		});
 		server.close();
 	}
+});
+
+/** Runs `body` with the API settings pointing at `url`, and puts the machine's own back after. */
+async function withApi<T>(url: string, body: () => Promise<T>, more: NodeJS.ProcessEnv = {}) {
+	const names = ['SAP_API_URL', 'SAP_API_USERNAME', 'SAP_API_PASSWORD', ...Object.keys(more)];
+	const before = names.map((name) => process.env[name]);
+	Object.assign(process.env, {
+		SAP_API_URL: url,
+		SAP_API_USERNAME: 'API',
+		SAP_API_PASSWORD: 'wrong',
+		...more
+	});
+	try {
+		return await body();
+	} finally {
+		names.forEach((name, i) => {
+			const value = before[i];
+			if (value === undefined) delete process.env[name];
+			else process.env[name] = value;
+		});
+	}
+}
+
+const area = { salesOrganization: '1010', distributionChannel: '10', division: '00' };
+const note = (key: string, run: Promise<unknown>) =>
+	run.then(
+		() => 'checked',
+		(error: unknown) => uncheckedNote(key, error)
+	);
+
+test('a worker that comes later takes the API sign-in another worker of the run found refused', async () => {
+	const server = await refusing();
+	const dir = mkdtempSync(join(tmpdir(), 'sap-run-'));
+	try {
+		// Another worker claimed the question and left its answer for the system's address.
+		const base = join(
+			dir,
+			createHash('sha256').update(`${server.url}|`).digest('hex').slice(0, 32)
+		);
+		writeFileSync(`${base}.claim`, '');
+		writeFileSync(`${base}.answer`, 'refused');
+		const said = await withApi(
+			server.url,
+			() =>
+				note('customer-blocked', testDataProblem('customer-blocked', { customer: '1', ...area })),
+			{ [RUN_DIR_SETTING]: dir }
+		);
+		expect(said).toBe(`customer-blocked: not checked in SAP, ${PREFLIGHT_PROBLEMS.refused}`);
+		expect(server.requests()).toBe(0);
+	} finally {
+		server.close();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test('a value is not checked over http://, and its note says so', async () => {
+	const said = await withApi('http://s4.example.com', () =>
+		note('customer-blocked', testDataProblem('customer-blocked', { customer: '1', ...area }))
+	);
+	expect(said).toBe(`customer-blocked: not checked in SAP, ${PREFLIGHT_PROBLEMS.insecure}`);
+});
+
+test('a check that failed without an answer is told apart from one that failed otherwise', () => {
+	const refusedConnection = Object.assign(new Error('connect ECONNREFUSED'), {
+		code: 'ECONNREFUSED'
+	});
+	expect(failed(new Error('request failed', { cause: refusedConnection }))).toEqual({
+		problem: 'noAnswer'
+	});
+	expect(failed(new TypeError("Cannot read properties of undefined (reading 'results')"))).toEqual({
+		problem: 'unexpected'
+	});
 });
 
 test('a mark tells the settings apart, and there is none without the key', () => {

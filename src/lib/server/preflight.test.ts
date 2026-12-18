@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'vitest';
+import { REPORT_MARKER } from '../../../sap-tests/sap-plugin/preflight-problems.ts';
 import { checkSystems, lastPreflight, readReport } from './preflight.js';
+
+/** What the program writes: its answer on a line after the marker. */
+const out = (answer: unknown) => `\n${REPORT_MARKER}${JSON.stringify(answer)}\n`;
 
 const report = {
 	checkedAt: '2026-12-18T10:00:00.000Z',
@@ -16,24 +20,38 @@ const report = {
 
 describe('the preflight program’s answer', () => {
 	test('is read when it has the expected form', () => {
-		expect(readReport(JSON.stringify(report))).toEqual({ report });
+		expect(readReport(out(report))).toEqual({ report });
+	});
+
+	test('is found after what the SAP Cloud SDK logged to the same output', () => {
+		const log = '[2026-12-18] WARN (http-proxy-util): The no_proxy env contains a wildcard\n';
+		expect(readReport(`${log}${out(report)}`)).toEqual({ report });
+		// The answer without its marker, as an older program wrote it, is not read.
+		expect(readReport(JSON.stringify(report))).toMatchObject({ failed: 'unavailable' });
 	});
 
 	test('counts as no answer when it is not JSON, has an unknown code or more fields', () => {
 		expect(readReport('Error: something')).toMatchObject({ failed: 'unavailable' });
 		const unknown = structuredClone(report);
 		unknown.groups[0]!.checks[1]!.problem = 'somethingNew';
-		expect(readReport(JSON.stringify(unknown))).toMatchObject({ failed: 'unavailable' });
+		expect(readReport(out(unknown))).toMatchObject({ failed: 'unavailable' });
 		// A field the app does not read could carry a value of the system: refused, not passed on.
 		const more = {
 			...report,
 			groups: [{ id: 'api', checks: [{ kind: 'service', name: 'X', customer: '1000' }] }]
 		};
-		expect(readReport(JSON.stringify(more))).toMatchObject({ failed: 'unavailable' });
+		expect(readReport(out(more))).toMatchObject({ failed: 'unavailable' });
 	});
 });
 
 const noSettings = () => Promise.resolve({});
+
+/** The next of `list`, which a test gives as many as it asks for. */
+function next<T>(list: T[]): T {
+	const item = list.shift();
+	if (item === undefined) throw new Error('asked once more than the test expects');
+	return item;
+}
 
 describe('checking the systems', () => {
 	test('runs the program with the run’s settings and target, and keeps the answer', async () => {
@@ -42,7 +60,7 @@ describe('checking the systems', () => {
 			settings: () => Promise.resolve({ SAP_URL: 'https://s4.example.com' }),
 			program: (env) => {
 				seen.push(env);
-				return Promise.resolve({ stdout: JSON.stringify(report) });
+				return Promise.resolve({ stdout: out(report) });
 			}
 		});
 		expect(result).toEqual({ report });
@@ -60,7 +78,7 @@ describe('checking the systems', () => {
 		};
 		const first = checkSystems(undefined, { program, settings: noSettings });
 		const second = checkSystems(undefined, { program, settings: noSettings });
-		answer.resolve({ stdout: JSON.stringify(report) });
+		answer.resolve({ stdout: out(report) });
 		expect(await first).toEqual(await second);
 		expect(calls).toBe(1);
 	});
@@ -79,7 +97,7 @@ describe('checking the systems', () => {
 		const seen: NodeJS.ProcessEnv[] = [];
 		const program = (env: NodeJS.ProcessEnv) => {
 			seen.push(env);
-			return Promise.resolve({ stdout: JSON.stringify(refused) });
+			return Promise.resolve({ stdout: out(refused) });
 		};
 		const first = await checkSystems('marks', { program, settings: noSettings });
 		expect(JSON.stringify(first)).not.toContain(mark);
@@ -106,12 +124,14 @@ describe('checking the systems', () => {
 		const handed: (string | undefined)[] = [];
 		const program = (env: NodeJS.ProcessEnv) => {
 			handed.push(env.SAP_PREFLIGHT_REFUSED);
-			return Promise.resolve({ stdout: JSON.stringify(answer) });
+			return Promise.resolve({ stdout: out(answer) });
 		};
+		// Later than the marks of the tests before: those are past their half hour.
+		const start = Date.now() + 24 * 3_600_000;
 		const at = (minutes: number) => ({
 			program,
 			settings: noSettings,
-			clock: () => minutes * 60_000
+			clock: () => start + minutes * 60_000
 		});
 		await checkSystems('retry', at(0));
 		// Handed back, so not tried: it keeps the time of its try.
@@ -120,6 +140,38 @@ describe('checking the systems', () => {
 		await checkSystems('retry', at(31));
 		await checkSystems('retry', at(40));
 		expect(handed).toEqual(['', mark, '', mark]);
+	});
+
+	test('a sign-in refused on one landscape is not tried on another, nor after no answer', async () => {
+		const mark = 'c'.repeat(32);
+		const answer = {
+			checkedAt: report.checkedAt,
+			groups: [
+				{ id: 'ewm', checks: [{ kind: 'user', name: '', problem: 'refused', fingerprint: mark }] }
+			]
+		};
+		const handed: (string | undefined)[] = [];
+		// Two answers, then a program that gave none, then an answer again.
+		const replies: ({ stdout: string } | { failed: 'unavailable' })[] = [
+			{ stdout: out(answer) },
+			{ stdout: out(answer) },
+			{ failed: 'unavailable' },
+			{ stdout: out(answer) }
+		];
+		const start = Date.now() + 48 * 3_600_000;
+		const options = {
+			settings: noSettings,
+			clock: () => start,
+			program: (env: NodeJS.ProcessEnv) => {
+				handed.push(env.SAP_PREFLIGHT_REFUSED);
+				return Promise.resolve(next(replies));
+			}
+		};
+		await checkSystems('dev', options);
+		await checkSystems('qa', options);
+		await checkSystems('qa', options);
+		await checkSystems('dev', options);
+		expect(handed).toEqual(['', mark, mark, mark]);
 	});
 
 	test('a program that failed is kept as such', async () => {
