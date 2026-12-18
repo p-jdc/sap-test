@@ -211,7 +211,7 @@ export const en = {
 			unavailable: 'The check did not answer. Try again, or ask the person who installed this app.'
 		},
 		checkWhat: {
-			service: (name: string) => `Service ${name}`,
+			service: (name: string) => (name ? `Service ${name}` : 'The address of the SAP services'),
 			user: (name: string) => (name ? `Test user ${name}` : 'Its own user'),
 			order: 'A sales order to copy the codes from',
 			testData: (name: string) => (name ? `Test data “${name}”` : 'The test data file')
@@ -493,6 +493,8 @@ export const en = {
 	/** What the environment preflight found wrong (sap-tests/sap-plugin/preflight-problems.ts). */
 	preflight: {
 		refused: 'the user was refused: wrong password, locked, or its password expired',
+		refusedBefore:
+			'the user was refused at the last check and its settings have not changed since, so it was not tried again: each try counts towards a lock in SAP',
 		forbidden: 'the user signed in but may not use it',
 		inactive: 'it is not there: the service is not active in SAP Gateway',
 		answered: 'it answered with an unexpected status',
@@ -1669,6 +1671,8 @@ export const en = {
 			protectedConfirm: (target: string) =>
 				`${target} is protected: the run there needs to be confirmed.`,
 			protectedAdmin: 'Only an admin can start a run on a protected target.',
+			checkProtectedAdmin:
+				'Only an admin can check the systems on a protected target: the check signs in there as each test user.',
 			onlyDestructive: (target: string, tests: string) =>
 				`Every test of this run is tagged @destructive, and ${target} is protected: such tests never run there (${tests}). Choose another target.`,
 			notImported: 'This process is not imported.',
@@ -2112,6 +2116,8 @@ export const en = {
 			}) =>
 				`Started a run: ${e.about === undefined ? (e.files ?? 'all tests') : `${e.about}: ${e.tests ?? 0} tests`}${onTarget(e)}`,
 			runStopped: (e: { id: string }) => `Stopped a run: ${e.id}`,
+			systemsChecked: (e: { target?: string }) =>
+				`Checked the systems${e.target === undefined ? '' : ` on ${e.target}`}`,
 			runQueued: (e: {
 				about?: string;
 				tests?: number;

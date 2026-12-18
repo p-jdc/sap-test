@@ -17,4 +17,6 @@ import { systemsInFile } from './systems';
 // The target's values under the systems' plain setting names, as playwright.config.ts does.
 applyTarget(systemsInFile());
 const report: PreflightReport = { checkedAt: new Date().toISOString(), groups: await preflight() };
-process.stdout.write(JSON.stringify(report));
+// Ends once the answer is out: a request still waiting after its check gave up must not keep the
+// program running.
+process.stdout.write(JSON.stringify(report), () => process.exit(0));

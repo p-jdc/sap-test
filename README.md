@@ -727,11 +727,18 @@ the APIs, reading only:
 
 On the home page, **Check the systems** (in Setup) runs every check on the landscape chosen in the
 top bar, with the settings a run there gets, and lists what is missing per system. It names the
-service, the test user's id or the catalog key, never a value of the system. In a run, the
-`testData` fixture checks a value from the file before the test gets it, once per worker; when the
-value no longer holds, the test is skipped as "system not ready", and the run page says which entry
-and why. Like a lookup, this happens only for a test without values of its own, against the system
-`SAP_API_URL` names. A check that gets no answer fails the test, as a lookup does.
+service, the test user's id or the catalog key, never a value of the system. It follows a run's
+rules: on a protected landscape only an admin may start it, it does not start while the Mock OData
+page holds runs back, and each check is in the activity list. A sign-in that was refused is not
+tried again while its settings stay the same, as each try counts towards a lock in SAP: the next
+check says so instead, until the password or user changes (or the app is started again).
+
+In a run, the `testData` fixture checks a value from the file before the test gets it, once per
+worker; when the value no longer holds, the test is skipped as "system not ready", and the run page
+says which entry and why. Like a lookup, this happens only for a test without values of its own,
+against the system `SAP_API_URL` names. A check that cannot run (a service the test does not need
+is not active or not allowed for the API user, no answer within 30 s) stops no test: the value goes
+out unchecked, and the report notes why (`test-data`).
 
 The stock check reads `API_MATERIAL_STOCK_SRV`. Its metadata in the repository is a part written by
 hand from SAP's description of the service; `bun run odata:fetch` replaces it with the system's own.

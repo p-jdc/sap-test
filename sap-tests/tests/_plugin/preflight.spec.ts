@@ -2,9 +2,21 @@
 // answer's status says, where a sign-in or service check sends its request and when it sends
 // none. tests/_odata/preflight.spec.mts runs the checks against the OData mock.
 import { readdirSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { test, expect } from '../../sap-plugin';
-import { checkService, checkSignIn, services, statusProblem } from '../../sap-plugin/preflight';
+import {
+	checkService,
+	checkSignIn,
+	fingerprint,
+	KEY_SETTING,
+	preflight,
+	REFUSED_SETTING,
+	services,
+	statusProblem,
+	uncheckedNote
+} from '../../sap-plugin/preflight';
+import { signInSystems } from '../../sap-plugin/systems';
 import { NOT_READY, notReadyReason, PREFLIGHT_PROBLEMS } from '../../sap-plugin/preflight-problems';
 import { catalog } from '../../test-data/catalog';
 import { checks } from '../../test-data/checks';
@@ -105,4 +117,68 @@ test('the reason of a skip names the key and the code, as the test app reads it'
 	expect(reason).toBe(
 		`${NOT_READY}: test data "customer-blocked" (customerNotBlocked): ${PREFLIGHT_PROBLEMS.customerNotBlocked}`
 	);
+});
+
+test('a value that cannot be checked gets a note that names the key and why, not the value', () => {
+	const refused = Object.assign(new Error('request failed'), {
+		cause: Object.assign(new Error('403'), { response: { status: 403 } })
+	});
+	expect(uncheckedNote('material-no-stock', refused)).toBe(
+		`material-no-stock: not checked in SAP, ${PREFLIGHT_PROBLEMS.forbidden}`
+	);
+	expect(uncheckedNote('material-no-stock', new Error('no answer within 30 s'))).toBe(
+		`material-no-stock: not checked in SAP, ${PREFLIGHT_PROBLEMS.noAnswer}`
+	);
+});
+
+/** The check of the system "sap"'s own user. */
+const own = (groups: Awaited<ReturnType<typeof preflight>>) =>
+	groups.find((g) => g.id === 'sap')?.checks.find((c) => c.kind === 'user' && c.name === '');
+
+test('a refused sign-in is not tried again while its settings stay the same', async () => {
+	const sap = signInSystems().find((s) => s.id === 'sap' && s.signIn.method === 'sapLogin');
+	test.skip(!sap, 'systems.json has no system "sap" with SAP\'s own login');
+	if (!sap) return;
+	let requests = 0;
+	const server = createServer((_, response) => {
+		requests += 1;
+		response.writeHead(401).end();
+	});
+	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+	try {
+		const address = server.address();
+		if (typeof address !== 'object' || address === null) throw new Error('no port');
+		const { port } = address;
+		// Only the system's own user is set up; no API, so only the sign-in is checked.
+		const env: NodeJS.ProcessEnv = {
+			[sap.env.url]: `http://127.0.0.1:${port}`,
+			[sap.env.user]: 'TESTER',
+			[sap.env.password]: 'wrong',
+			[KEY_SETTING]: 'k'.repeat(64)
+		};
+		const first = own(await preflight(env));
+		expect(first).toMatchObject({ problem: 'refused' });
+		expect(first?.fingerprint).toMatch(/^[0-9a-f]{32}$/);
+		expect(requests).toBe(1);
+
+		const again = own(await preflight({ ...env, [REFUSED_SETTING]: first?.fingerprint }));
+		expect(again).toMatchObject({ problem: 'refusedBefore', fingerprint: first?.fingerprint });
+		expect(requests).toBe(1);
+
+		// A new password is a new try.
+		const changed = { ...env, [sap.env.password]: 'new', [REFUSED_SETTING]: first?.fingerprint };
+		expect(own(await preflight(changed))).toMatchObject({ problem: 'refused' });
+		expect(requests).toBe(2);
+	} finally {
+		server.close();
+	}
+});
+
+test('a mark tells the settings apart, and there is none without the key', () => {
+	const env = { SAP_URL: 'https://s4.example.com', [KEY_SETTING]: 'secret-key' };
+	const one = fingerprint(system, login, env);
+	expect(fingerprint(system, login, env)).toBe(one);
+	expect(fingerprint(system, { ...login, password: 'other' }, env)).not.toBe(one);
+	expect(fingerprint(system, login, { ...env, [KEY_SETTING]: 'another-key' })).not.toBe(one);
+	expect(fingerprint(system, login, { SAP_URL: env.SAP_URL })).toBeUndefined();
 });

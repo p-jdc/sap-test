@@ -7,11 +7,18 @@
 //
 // One check at a time per landscape; a second request while one goes gets the same answer. The
 // last answer per landscape is kept in memory until the app stops: the next check replaces it.
+// A sign-in that was refused is not tried again while its settings stay the same (each try counts
+// towards a lock in SAP): the program marks it with a key only this process holds, and gets the
+// marks back next time. The marks stay here; the page gets the answer without them.
 import { execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { z } from 'zod';
-import { PREFLIGHT_PROBLEMS } from '../../../sap-tests/sap-plugin/preflight-problems.ts';
+import {
+	PREFLIGHT_PROBLEMS,
+	type PreflightReport
+} from '../../../sap-tests/sap-plugin/preflight-problems.ts';
 import type { PreflightResult } from '#lib/shared/types.js';
 import { runSettings } from './env-file.js';
 import { childEnv } from './node-cli.js';
@@ -41,7 +48,11 @@ const reportSchema = z.strictObject({
 					kind: z.enum(['service', 'user', 'order', 'testData']),
 					name: z.string().max(100),
 					problem: problem.optional(),
-					status: z.number().int().optional()
+					status: z.number().int().optional(),
+					fingerprint: z
+						.string()
+						.regex(/^[0-9a-f]{32}$/)
+						.optional()
 				})
 			)
 		})
@@ -50,6 +61,12 @@ const reportSchema = z.strictObject({
 
 /** The variable the test project reads the run's target from (sap-plugin/landscape.ts). */
 const TARGET_SETTING = 'SAP_TEST_TARGET';
+/** sap-plugin/preflight.ts, KEY_SETTING and REFUSED_SETTING. */
+const KEY_SETTING = 'SAP_PREFLIGHT_KEY';
+const REFUSED_SETTING = 'SAP_PREFLIGHT_REFUSED';
+
+/** The key the program marks refused sign-ins with, for as long as this app runs. */
+const KEY = randomBytes(32).toString('hex');
 
 type Program = (
 	env: NodeJS.ProcessEnv
@@ -98,6 +115,17 @@ export function readReport(stdout: string): PreflightResult {
 }
 
 const last = new Map<string, PreflightResult>();
+/** The marks of the sign-ins the last check per landscape found refused. */
+const refused = new Map<string, string[]>();
+
+/** The answer as the page gets it: without the marks of refused sign-ins. */
+const withoutMarks = (report: PreflightReport): PreflightReport => ({
+	...report,
+	groups: report.groups.map((group) => ({
+		...group,
+		checks: group.checks.map(({ fingerprint: _, ...check }) => check)
+	}))
+});
 const going = new Map<string, Promise<PreflightResult>>();
 
 /** The last answer for the landscape `target` (none: each system's first target), if any. */
@@ -124,13 +152,23 @@ export function checkSystems(
 				...(await settings()),
 				// The OData mock this app started, when the Mock OData page points the API tests at it.
 				...odataTestEnv(),
-				[TARGET_SETTING]: key
+				[TARGET_SETTING]: key,
+				[KEY_SETTING]: KEY,
+				[REFUSED_SETTING]: (refused.get(key) ?? []).join(',')
 			})
 		);
-		const result =
+		const read: PreflightResult =
 			'failed' in answer
 				? { failed: answer.failed, at: new Date().toISOString() }
 				: readReport(answer.stdout);
+		if ('report' in read)
+			refused.set(
+				key,
+				read.report.groups.flatMap((group) =>
+					group.checks.flatMap((item) => (item.fingerprint ? [item.fingerprint] : []))
+				)
+			);
+		const result = 'report' in read ? { report: withoutMarks(read.report) } : read;
 		last.set(key, result);
 		return result;
 	})().finally(() => {

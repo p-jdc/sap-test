@@ -7,6 +7,8 @@
 export const PREFLIGHT_PROBLEMS = {
 	// A service or a sign-in.
 	refused: 'the user was refused: wrong password, locked, or its password expired',
+	refusedBefore:
+		'the user was refused at the last check and its settings have not changed since, so it was not tried again (each try counts towards a lock)',
 	forbidden: 'the user signed in but may not use it',
 	inactive: 'it is not there: the service is not active (/IWFND/MAINT_SERVICE)',
 	answered: 'it answered with an unexpected status',
@@ -49,6 +51,11 @@ export type PreflightCheck = {
 	problem?: PreflightProblem;
 	/** The HTTP status, for `answered`. */
 	status?: number;
+	/**
+	 * For a refused sign-in: the mark of its settings (preflight.ts, `fingerprint`), which the test
+	 * app hands back to the next check so that it is not tried again. The app keeps it to itself.
+	 */
+	fingerprint?: string;
 };
 
 /**

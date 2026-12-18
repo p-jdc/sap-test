@@ -432,10 +432,15 @@ export const test = base.extend<
 			);
 			// A value from the file may no longer hold in the system (test-data/checks.ts): the test
 			// is skipped as "system not ready" then. Only where a lookup would search, for the same
-			// reason: the system of SAP_API_URL. Loaded only here, as the lookups are.
+			// reason: the system of SAP_API_URL. Loaded only here, as the lookups are. A check that
+			// cannot run (a service the test does not need is not active, or not allowed for the API
+			// user) stops no test: the value goes out unchecked, with a note why.
 			if ('value' in chosen && chosen.from === 'file' && !own) {
-				const { testDataProblem } = await import('./preflight');
-				const problem = await testDataProblem(key, chosen.value);
+				const { testDataProblem, uncheckedNote } = await import('./preflight');
+				const problem = await testDataProblem(key, chosen.value).catch((error: unknown) => {
+					testInfo.annotations.push({ type: 'test-data', description: uncheckedNote(key, error) });
+					return undefined;
+				});
 				if (problem) {
 					const skip = notReadyReason(key, problem);
 					testInfo.skip(true, skip);

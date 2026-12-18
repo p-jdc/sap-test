@@ -346,23 +346,34 @@ test('a chosen file that is missing fails instead of skipping', ({}, testInfo) =
 
 test.describe('the testData fixture', () => {
 	let dir: string;
-	// This worker runs other tests afterwards, which need the machine's own SAP_TEST_DATA back.
+	// This worker runs other tests afterwards, which need the machine's own settings back.
 	const before = process.env.SAP_TEST_DATA;
+	// Without an API: a value from the file is checked in the system of SAP_API_URL
+	// (test-data/checks.ts), which on a developer's machine is a company system, and these values
+	// are made up.
+	const api = ['SAP_API_URL', 'SAP_API_USERNAME', 'SAP_API_PASSWORD'] as const;
+	const apiBefore = api.map((name) => process.env[name]);
 	test.beforeAll(() => {
 		dir = mkdtempSync(join(tmpdir(), 'sap-test-data-'));
 		const file = join(dir, 'fixture.json');
 		writeFileSync(file, JSON.stringify({ 'customer-blocked': blocked }));
 		process.env.SAP_TEST_DATA = file;
+		for (const name of api) delete process.env[name];
 	});
 	test.afterAll(() => {
 		if (before === undefined) delete process.env.SAP_TEST_DATA;
 		else process.env.SAP_TEST_DATA = before;
+		api.forEach((name, i) => {
+			const value = apiBefore[i];
+			if (value === undefined) delete process.env[name];
+			else process.env[name] = value;
+		});
 		rmSync(dir, { recursive: true, force: true });
 	});
-	// The skip below can only be seen once the test has ended.
+	// The outcome below can only be seen once the test has ended.
 	// oxlint-disable-next-line no-empty-pattern -- Playwright requires the destructuring form
 	test.afterEach(({}, testInfo) => {
-		if (testInfo.title.startsWith('skips')) expect(testInfo.status).toBe('skipped');
+		expect(testInfo.status).toBe(testInfo.title.startsWith('skips') ? 'skipped' : 'passed');
 	});
 
 	test('returns the entry from the chosen file', async ({ testData }) => {

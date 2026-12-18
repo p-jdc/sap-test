@@ -65,6 +65,33 @@ describe('checking the systems', () => {
 		expect(calls).toBe(1);
 	});
 
+	test('the marks of refused sign-ins go back to the next check, never to the page', async () => {
+		const mark = 'a'.repeat(32);
+		const refused = {
+			checkedAt: report.checkedAt,
+			groups: [
+				{
+					id: 'sap',
+					checks: [{ kind: 'user', name: 'sales-2', problem: 'refused', fingerprint: mark }]
+				}
+			]
+		};
+		const seen: NodeJS.ProcessEnv[] = [];
+		const program = (env: NodeJS.ProcessEnv) => {
+			seen.push(env);
+			return Promise.resolve({ stdout: JSON.stringify(refused) });
+		};
+		const first = await checkSystems('marks', { program, settings: noSettings });
+		expect(JSON.stringify(first)).not.toContain(mark);
+		expect(JSON.stringify(lastPreflight('marks'))).not.toContain(mark);
+		expect(seen[0]?.SAP_PREFLIGHT_REFUSED).toBe('');
+		expect(seen[0]?.SAP_PREFLIGHT_KEY).toMatch(/^[0-9a-f]{64}$/);
+		await checkSystems('marks', { program, settings: noSettings });
+		expect(seen[1]?.SAP_PREFLIGHT_REFUSED).toBe(mark);
+		// The same key for as long as the app runs, so the marks stay comparable.
+		expect(seen[1]?.SAP_PREFLIGHT_KEY).toBe(seen[0]?.SAP_PREFLIGHT_KEY);
+	});
+
 	test('a program that failed is kept as such', async () => {
 		const result = await checkSystems('dev', {
 			settings: noSettings,

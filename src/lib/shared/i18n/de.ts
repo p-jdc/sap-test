@@ -271,7 +271,7 @@ export const de: Translation<Catalogue> = {
 				'Die Prüfung hat nicht geantwortet. Versuch es noch einmal oder frag die Person, die diese App installiert hat.'
 		},
 		checkWhat: {
-			service: (name) => `Service ${name}`,
+			service: (name) => (name ? `Service ${name}` : 'Die Adresse der SAP-Services'),
 			user: (name) => (name ? `Testbenutzer ${name}` : 'Sein eigener Benutzer'),
 			order: 'Ein Kundenauftrag, von dem die Tests ihre Schlüssel übernehmen',
 			testData: (name) => (name ? `Testdaten „${name}“` : 'Die Datei mit den Testdaten')
@@ -570,6 +570,8 @@ export const de: Translation<Catalogue> = {
 	preflight: {
 		refused:
 			'der Benutzer wurde abgewiesen: falsches Passwort, gesperrt oder sein Passwort ist abgelaufen',
+		refusedBefore:
+			'der Benutzer wurde bei der letzten Prüfung abgewiesen, und seine Einstellungen haben sich seitdem nicht geändert, deshalb wurde er nicht noch einmal versucht: Jeder Versuch zählt in SAP bis zur Sperre',
 		forbidden: 'der Benutzer ist angemeldet, darf ihn aber nicht nutzen',
 		inactive: 'er ist nicht da: Der Service ist in SAP Gateway nicht aktiviert',
 		answered: 'er hat mit einem unerwarteten Status geantwortet',
@@ -1730,6 +1732,8 @@ export const de: Translation<Catalogue> = {
 				`${systems} hat in systems.json kein Ziel „${target}“, und dieser Lauf würde sich dort anmelden. Wähle ein anderes Ziel, oder starte nur Tests anderer Systeme.`,
 			protectedConfirm: (target) => `${target} ist geschützt: Der Lauf dort muss bestätigt werden.`,
 			protectedAdmin: 'Nur ein Admin kann einen Lauf auf einem geschützten Ziel starten.',
+			checkProtectedAdmin:
+				'Nur ein Admin kann die Systeme auf einem geschützten Ziel prüfen: Die Prüfung meldet sich dort als jeder Testbenutzer an.',
 			onlyDestructive: (target, tests) =>
 				`Jeder Test dieses Laufs ist mit @destructive gekennzeichnet, und ${target} ist geschützt: Solche Tests laufen dort nie (${tests}). Wähle ein anderes Ziel.`,
 			notImported: 'Dieser Prozess ist nicht importiert.',
@@ -2158,6 +2162,8 @@ export const de: Translation<Catalogue> = {
 			runStarted: (e) =>
 				`Einen Lauf gestartet: ${e.about === undefined ? (e.files ?? 'alle Tests') : `${e.about}: ${e.tests ?? 0} Tests`}${aufZiel(e)}`,
 			runStopped: (e) => `Einen Lauf gestoppt: ${e.id}`,
+			systemsChecked: (e) =>
+				`Die Systeme geprüft${e.target === undefined ? '' : ` auf ${e.target}`}`,
 			runQueued: (e) =>
 				`Einen Lauf in die Warteschlange gestellt; er startet, wenn er an der Reihe ist: ${e.about === undefined ? (e.files ?? 'alle Tests') : `${e.about}: ${e.tests ?? 0} Tests`}${aufZiel(e)}`,
 			runQueueStarted: (e) =>
