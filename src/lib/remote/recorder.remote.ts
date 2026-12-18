@@ -34,7 +34,7 @@ export const startRecorder = command(
 			...input,
 			url: input.url || undefined,
 			ownAddressOnly: !isAdmin(),
-			...(user ? { by: { id: user.id, name: user.name } } : {})
+			...(user ? { by: { id: user.id, name: user.name, email: user.email } } : {})
 		});
 		if (!result.ok) error(result.refused ? 403 : 400, result.error);
 		await recordActivity({ key: 'recordingStarted', file: result.file });

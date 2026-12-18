@@ -11,9 +11,12 @@ import {
 	listIdocTypes,
 	readIdocType,
 	readSample,
+	sampleFile,
 	saveSample,
-	TYPE_NAME
+	TYPE_NAME,
+	typeFile
 } from '#lib/server/idoc-editor.js';
+import { commitSaved } from '#lib/server/tests-commit.js';
 import { EditedIdocSchema, MAX_PACKED_SCHEMA } from '#lib/shared/idoc.js';
 import { getIdocSamples } from './idoc.remote.js';
 
@@ -47,6 +50,10 @@ export const importIdocType = command(
 			imported.replaced ? 'Replaced an IDoc type' : 'Imported an IDoc type',
 			imported.name
 		);
+		await commitSaved(
+			[typeFile(imported.name)],
+			`${imported.replaced ? 'Replace' : 'Import'} IDoc type ${imported.name}`
+		);
 		// A replaced type must not be read from the page's cache.
 		await Promise.all([getIdocTypes().refresh(), getIdocType(imported.name).refresh()]);
 		return imported;
@@ -67,6 +74,7 @@ export const saveIdocSample = command(
 		const saved = act(() => saveSample(input));
 		if (saved.saved) {
 			await recordActivity('Saved an IDoc sample', input.name);
+			await commitSaved([sampleFile(input.name)], `Save IDoc sample ${input.name}`);
 			// Opened again, the sample must come as saved, not from the page's cache.
 			await Promise.all([getIdocSamples().refresh(), getIdocSampleToEdit(input.name).refresh()]);
 		}
@@ -79,5 +87,6 @@ export const deleteIdocSample = command(sampleName, async (name) => {
 		deleteSample(name);
 	});
 	await recordActivity('Deleted an IDoc sample', name);
+	await commitSaved([sampleFile(name)], `Delete IDoc sample ${name}`);
 	await getIdocSamples().refresh();
 });

@@ -45,7 +45,7 @@ export const MAX_TYPES = 200;
 export class IdocEditorError extends Error {}
 
 /** The file of a type: SAP's `_-` for the `/` of a namespace, as in IDoc-XML. */
-const typeFile = (name: string) => resolve(TYPES_DIR, `${name.replaceAll('/', '_-')}.xsd`);
+export const typeFile = (name: string) => resolve(TYPES_DIR, `${name.replaceAll('/', '_-')}.xsd`);
 
 function countSegments(defs: SegmentDef[]): number {
 	return defs.reduce((sum, def) => sum + 1 + countSegments(def.children), 0);
@@ -145,7 +145,8 @@ export function importIdocSchema(gzipBase64: string): { name: string; replaced: 
 	return { name: type.name, replaced };
 }
 
-function sampleFile(name: string): string {
+/** The file of a sample; refused for a name that is none. */
+export function sampleFile(name: string): string {
 	if (!SAMPLE_NAME.test(name))
 		throw new IdocEditorError(
 			`"${name}" is not a sample name: lower-case letters, digits and dashes, ending in .xml`

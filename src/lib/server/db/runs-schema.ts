@@ -16,6 +16,9 @@ export const run = sqliteTable(
 		grep: text('grep'),
 		/** The landscape it ran on (systems.json, `targets`); none for each system's first target. */
 		target: text('target'),
+		/** The commit checked out in the test project as the run started (tests-git.ts), and the files that differed from it. */
+		testsCommit: text('tests_commit'),
+		testsChanged: text('tests_changed', { mode: 'json' }).$type<string[]>(),
 		total: integer('total').notNull(),
 		passed: integer('passed').notNull(),
 		failed: integer('failed').notNull(),

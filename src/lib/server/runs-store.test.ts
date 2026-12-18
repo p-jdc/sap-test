@@ -155,6 +155,19 @@ describe('a run with a name', () => {
 		expect(store.runsPage().runs[0]).toMatchObject({ name: 'Sign-off', status: 'passed' });
 	});
 
+	test('keeps the commit its tests came from, and the files that differed from it', async () => {
+		const store = await freshStore();
+		const source = { commit: 'a'.repeat(40), changed: ['tests/fiori/new.spec.ts'] };
+		const state = { ...runState({ flow: 'passed' }, 'passed'), source };
+		mkdirSync(join(dataDir, 'runs', state.id), { recursive: true });
+		store.saveRun(state);
+		expect(store.readRunState(state.id)?.source).toEqual(source);
+		const without = runState({ flow: 'passed' }, 'passed');
+		mkdirSync(join(dataDir, 'runs', without.id), { recursive: true });
+		store.saveRun(without);
+		expect(store.readRunState(without.id)).not.toHaveProperty('source');
+	});
+
 	test('loses them again with empty texts, and an unknown run is refused', async () => {
 		const store = await freshStore();
 		const id = writeRun({ flow: 'passed' });

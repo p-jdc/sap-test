@@ -41,6 +41,7 @@ import { DESTRUCTIVE_TAG } from '#lib/shared/destructive.js';
 import { texts } from '#lib/shared/i18n/catalogue.js';
 import type { LiveView, RunState, RunStatus, RunStep } from '#lib/shared/types.js';
 import { processState } from './process-state.js';
+import { testsVersion } from './tests-git.js';
 
 const LOG_TAIL = LOG_LINES;
 /** The longest line of output kept, in characters; a longer one is cut. */
@@ -256,6 +257,8 @@ export async function startRun(input: StartRunInput, gate: () => ReviewGate): Pr
 	const id = newId();
 	const dir = join(RUNS_DIR, id);
 	mkdirSync(dir, { recursive: true });
+	// Read before Playwright starts: what the run's tests came from.
+	const source = testsVersion();
 
 	const args = runArgs(input, files, join(dir, 'results'));
 	// The OData mock this app started, when the Mock OData page points the API tests at it. Last in the
@@ -296,6 +299,7 @@ export async function startRun(input: StartRunInput, gate: () => ReviewGate): Pr
 			files,
 			grep: input.grep,
 			...(input.target === undefined ? {} : { target: input.target }),
+			...(source ? { source } : {}),
 			stats: { total: 0, passed: 0, failed: 0, skipped: 0 },
 			tests: [],
 			log: [

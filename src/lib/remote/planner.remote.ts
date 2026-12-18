@@ -2,6 +2,8 @@ import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
 import { currentUser, isAdmin, recordActivity, requireAdmin } from '#lib/server/auth/access.js';
+import { PLANS_DIR } from '#lib/server/planner-rules.js';
+import { commitGenerated, commitSaved, fromRepository } from '#lib/server/tests-commit.js';
 import { markdownHtml } from '#lib/server/markdown.js';
 import { requestLang } from '#lib/server/request-lang.js';
 import { texts } from '#lib/shared/i18n/catalogue.js';
@@ -109,6 +111,7 @@ export const savePlan = command(
 		const result = savePlanFile(name, text, hash);
 		if (!result.ok) error(409, result.error);
 		await recordActivity({ key: 'planCorrected', name });
+		await commitSaved(fromRepository([`${PLANS_DIR}/${name}`]), `Correct plan ${name}`);
 		await getPlan(name).refresh();
 		return { hash: result.hash };
 	}
@@ -226,8 +229,9 @@ export const runGeneratedTests = command(reviewInput, async ({ id, read }) => {
 	);
 	// Only a run that starts settles the review: a refused one leaves the tests unread.
 	if (!result.ok) error(409, result.error);
-	settleGenerated(id, 'run', read, currentUser()?.name);
+	const settled = settleGenerated(id, 'run', read, currentUser()?.name);
 	await recordActivity({ key: 'generatedRan', id, files: tests.files.join(', ') });
+	if (settled.ok) await commitGenerated(settled.files);
 	await Promise.all([reviewed(id), getRuns().refresh()]);
 	return { id: result.id };
 });
@@ -236,8 +240,9 @@ export const runGeneratedTests = command(reviewInput, async ({ id, read }) => {
 export const keepGeneratedTests = command(reviewInput, async ({ id, read }) => {
 	requireAdmin();
 	const result = settleGenerated(id, 'kept', read, currentUser()?.name);
-	if (!result.ok) error(409, result.error ?? texts(requestLang()).server.assistant.notKept);
+	if (!result.ok) error(409, result.error);
 	await recordActivity({ key: 'generatedKept', id });
+	await commitGenerated(result.files);
 	await reviewed(id);
 });
 
