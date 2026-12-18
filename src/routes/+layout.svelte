@@ -107,11 +107,14 @@
 	const landscape = $derived(chosenLandscape(landscapes));
 
 	// A session that ended (expired, or removed by an admin) answers 401: sign in again and return.
+	// Not while signing out: a query that answers after the session is gone would send the person
+	// back to the page they left instead of to the sign-in page.
+	let signingOut = false;
 	window.fetch = new Proxy(window.fetch, {
 		apply: async (target, thisArg, args: Parameters<typeof fetch>) => {
 			// oxlint-disable-next-line anti-slop/no-reflect-apply -- an apply trap passes the call on as it came
 			const response = await Reflect.apply(target, thisArg, args);
-			if (response.status === 401 && location.pathname !== '/signin')
+			if (response.status === 401 && !signingOut && location.pathname !== '/signin')
 				location.replace(
 					`/signin?redirect=${encodeURIComponent(location.pathname + location.search)}`
 				);
@@ -120,6 +123,7 @@
 	});
 
 	async function signOut() {
+		signingOut = true;
 		await authClient.signOut();
 		location.replace('/signin');
 	}
