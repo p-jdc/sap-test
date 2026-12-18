@@ -14,6 +14,7 @@
  */
 import { DocxError, readDocx, type DocxBlock, type DocxContent, type DocxProblem } from './docx.js';
 import type { ImportedFile } from './octane.js';
+import { slug } from './slug.js';
 
 interface BpStep {
 	name: string;
@@ -327,12 +328,18 @@ export interface BpSample {
  * replaced before 1710.
  */
 export function sampleValues(script: Pick<BpScript, 'data'>): BpSample[] {
-	const found = new Map<string, string>();
+	// One code is often the sample of several rows (1710: company code, plant, sales organization):
+	// it is named by all of them, so that none is taken for the others.
+	const found = new Map<string, string[]>();
 	for (const row of script.data)
-		for (const token of row.sample.match(/\b[0-9A-Z][0-9A-Z_-]{2,}\b/g) ?? [])
-			if (/\d/.test(token) && !found.has(token)) found.set(token, row.what);
+		for (const token of row.sample.match(/\b[0-9A-Z][0-9A-Z_-]{2,}\b/g) ?? []) {
+			if (!/\d/.test(token)) continue;
+			const rows = found.get(token) ?? [];
+			if (!rows.includes(row.what)) rows.push(row.what);
+			found.set(token, rows);
+		}
 	return [...found]
-		.map(([value, what]) => ({ value, what }))
+		.map(([value, rows]) => ({ value, what: rows.join(' / ') }))
 		.toSorted((a, b) => b.value.length - a.value.length);
 }
 
@@ -361,6 +368,21 @@ export function withoutSamples(text: string, samples: readonly BpSample[]): stri
 	}
 	return out;
 }
+
+const two = (n: number) => String(n).padStart(2, '0');
+
+/** A procedure as the import names it to a person: `<scope item>-<number>`, such as BD9-01. */
+export const procedureKey = (scopeItem: string, n: number) =>
+	`${scopeItem.toUpperCase()}-${two(n)}`;
+
+/**
+ * The name of the files imported from a procedure, without folder or ending:
+ * `bp-<scope item>-<number>-<name>`. An import finds the files imported before by this whole
+ * name, so that another version of the script, whose procedure at the same place is another one,
+ * never lands on that procedure's files.
+ */
+export const procedureFile = (scopeItem: string, procedure: Pick<BpProcedure, 'number' | 'name'>) =>
+	`bp-${scopeItem.toLowerCase()}-${two(procedure.number)}-${slug(procedure.name)}`;
 
 /** What the import did with one procedure's two files. */
 export interface BpImportResult {

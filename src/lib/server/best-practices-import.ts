@@ -2,10 +2,12 @@ import { requestLang } from '#lib/server/request-lang.js';
 import { texts } from '#lib/shared/i18n/catalogue.js';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
-import { PRINT_WIDTH, slug, tsString } from './octane-import.js';
+import { PRINT_WIDTH, tsString } from './octane-import.js';
 import { TESTS_DIR, TESTS_ROOT, toPosix, within } from './paths.js';
 import { signInSystems, systemsOfFiles } from './systems.js';
 import {
+	procedureFile,
+	procedureKey,
 	sampleValues,
 	SCOPE_ITEM,
 	withoutSamples,
@@ -27,24 +29,17 @@ export class BestPracticesError extends Error {}
 
 const SPECS_DIR = resolve(TESTS_ROOT, 'specs');
 
-const two = (n: number) => String(n).padStart(2, '0');
+const IMPORTED = /(?:^|\/)(bp-[0-9a-z]{2,4}-\d{2,3}-[^/]*)\.(?:plan\.md|spec\.ts)$/;
 
-/** The start of every file imported from one procedure: `bp-<scope item>-<number>-`. */
-const prefix = (scopeItem: string, n: number) => `bp-${scopeItem.toLowerCase()}-${two(n)}-`;
-
-/** The key of a procedure among the imported files: `<scope item>-<number>`, such as `BD9-01`. */
-export const procedureKey = (scopeItem: string, n: number) =>
-	`${scopeItem.toUpperCase()}-${two(n)}`;
-
-const IMPORTED = /(?:^|\/)bp-([0-9a-z]{2,4})-(\d{2,3})-[^/]*$/;
-
-/** The files imported from each procedure before, relative to sap-tests, found by their prefix. */
+/**
+ * The files imported from each procedure before, relative to sap-tests, by the name of their files
+ * (procedureFile): the plan in specs, the test file in any folder under tests.
+ */
 export function importedFiles(): Map<string, { plan?: string; spec?: string }> {
 	const found = new Map<string, { plan?: string; spec?: string }>();
 	const note = (file: string, kind: 'plan' | 'spec') => {
-		const match = IMPORTED.exec(file);
-		if (!match) return;
-		const key = procedureKey(match[1] ?? '', Number(match[2]));
+		const key = IMPORTED.exec(file)?.[1];
+		if (!key) return;
 		const entry = found.get(key) ?? {};
 		// oxlint-disable-next-line secure-coding/detect-object-injection -- kind is 'plan' or 'spec'
 		entry[kind] ??= file;
@@ -95,7 +90,8 @@ function source(script: BpScript, procedure: BpProcedure): string {
 		script.product,
 		script.language && (LANGUAGES[script.language] ?? script.language)
 	].filter(Boolean);
-	return `scope item ${script.scopeItem}, "${oneLine(script.title)}"${about.length > 0 ? ` (${about.join(', ')})` : ''}, test procedure ${procedure.number} of ${script.procedures.length}, file \`${script.fileName.replaceAll('`', '')}\``;
+	// Each text on one line: a line break would start a heading or a scenario of its own in the plan.
+	return `scope item ${script.scopeItem}, "${oneLine(script.title)}"${about.length > 0 ? ` (${oneLine(about.join(', '))})` : ''}, test procedure ${procedure.number} of ${script.procedures.length}, file \`${oneLine(script.fileName).replaceAll('`', '')}\``;
 }
 
 const quote = (text: string) => text.split('\n').map((l) => (l ? `> ${l}` : '>'));
@@ -147,7 +143,7 @@ export function renderPlan(input: RenderInput): string {
 	}
 	if (script.roles.length > 0)
 		lines.push(
-			`**Roles in the script:** ${script.roles.map((r) => oneLine(r.name) + (r.id ? ` (\`${r.id.replaceAll('`', '')}\`)` : '')).join(', ')}. Match each to a test user of the system by its role key (\`users\` in \`sap-tests/systems.json\`, such as \`sales\`).`,
+			`**Roles in the script:** ${script.roles.map((r) => oneLine(r.name) + (r.id ? ` (\`${oneLine(r.id).replaceAll('`', '')}\`)` : '')).join(', ')}. Match each to a test user of the system by its role key (\`users\` in \`sap-tests/systems.json\`, such as \`sales\`).`,
 			''
 		);
 	lines.push(
@@ -261,8 +257,8 @@ export function importBestPractices(input: ImportInput, now: Date = new Date()):
 	return chosen.map((procedure) => {
 		const notes: string[] = [];
 		const key = procedureKey(script.scopeItem, procedure.number);
-		const existing = files.get(key);
-		const name = `${prefix(script.scopeItem, procedure.number)}${slug(procedure.name)}`;
+		const name = procedureFile(script.scopeItem, procedure);
+		const existing = files.get(name);
 		const planRel = existing?.plan ?? `specs/${name}.plan.md`;
 		const specRel = existing?.spec ?? `tests/${input.folder}/${name}.spec.ts`;
 		const planFull = within(TESTS_ROOT, planRel);

@@ -1269,7 +1269,7 @@ export const de: Translation<Catalogue> = {
 				'Keine Tabelle mit Testschritten gefunden: Keine Tabelle hat die Spalten Instruction und Expected Result. Ist das ein Testskript?'
 		},
 		scopeItem: 'Scope Item',
-		scopeItemMissing: 'Das Skript nennt sein Scope Item nicht. Gib es ein:',
+		scopeItemMissing: 'Das Skript nennt sein Scope Item nicht: Gib es ein, etwa BD9.',
 		scopeItemHint: 'Zwei bis vier Buchstaben und Ziffern, etwa BD9',
 		facts: (f) =>
 			[

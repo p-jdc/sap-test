@@ -169,9 +169,10 @@ describe('sample values', () => {
 				{ what: 'Plant', sample: 'Plant 1710 / US' }
 			]
 		});
+		// 1710 is the sample of two rows: named by both, so that neither is taken for the other.
 		expect(values).toEqual([
 			{ value: '17100001', what: 'Customer' },
-			{ value: '1710', what: 'Sales Organization' },
+			{ value: '1710', what: 'Sales Organization / Plant' },
 			{ value: 'TG11', what: 'Material' },
 			{ value: 'TG12', what: 'Material' }
 		]);

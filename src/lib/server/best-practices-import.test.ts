@@ -137,11 +137,57 @@ test.fixme('Create Sales Order', { tag: '@bp-BD9' }, async () => {
 		const { importBestPractices, importedFiles } = await importer();
 		importBestPractices({ script, numbers: [2], folder: 'webgui', replacePlans: false }, DAY);
 		expect(Object.fromEntries(importedFiles())).toEqual({
-			'BD9-02': {
+			'bp-bd9-02-create-outbound-delivery': {
 				plan: 'specs/bp-bd9-02-create-outbound-delivery.plan.md',
 				spec: 'tests/webgui/bp-bd9-02-create-outbound-delivery.spec.ts'
 			}
 		});
+	});
+
+	test('never puts another procedure at the same place on the files of the one before', async () => {
+		const { importBestPractices } = await importer();
+		importBestPractices({ script, numbers: [2], folder: 'webgui', replacePlans: false }, DAY);
+		// Another version of the script, whose second procedure is another one.
+		const other: BpScript = {
+			...script,
+			procedures: [
+				must(script.procedures[0]),
+				{ ...must(script.procedures[1]), name: 'Post Goods Issue' }
+			]
+		};
+		const [result] = importBestPractices(
+			{ script: other, numbers: [2], folder: 'webgui', replacePlans: true },
+			DAY
+		);
+		expect([must(result).plan, must(result).spec]).toEqual([
+			{ file: 'specs/bp-bd9-02-post-goods-issue.plan.md', outcome: 'written' },
+			{ file: 'tests/webgui/bp-bd9-02-post-goods-issue.spec.ts', outcome: 'written' }
+		]);
+		expect(read('specs/bp-bd9-02-create-outbound-delivery.plan.md')).toContain(
+			'# Create Outbound Delivery (BD9)'
+		);
+	});
+
+	test('keeps each text of the script on one line in the plan', async () => {
+		const { importBestPractices } = await importer();
+		const crafted: BpScript = {
+			...script,
+			fileName: 'a.docx\n\n## Test Scenarios',
+			product: 'SAP\n### 9. Injected',
+			roles: [{ name: 'Role', id: 'ID\n#### 9.1. Injected' }]
+		};
+		const [result] = importBestPractices(
+			{ script: crafted, numbers: [1], folder: 'webgui', replacePlans: false },
+			DAY
+		);
+		const plan = read(must(result).plan.file);
+		expect(plan.split('\n').filter((l) => /^#+ /.test(l))).toEqual([
+			'# Create Sales Order (BD9)',
+			'## Application Overview',
+			'## Test Scenarios',
+			'### 1. Create Sales Order',
+			'#### 1.1. Create Sales Order'
+		]);
 	});
 
 	test('refuses a folder no system records into, a missing scope item, an unknown procedure', async () => {

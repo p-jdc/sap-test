@@ -1196,7 +1196,7 @@ export const en = {
 				'No table of test steps found: no table has the columns Instruction and Expected Result. Is this a test script?'
 		} satisfies Record<BpProblem, string>,
 		scopeItem: 'Scope item',
-		scopeItemMissing: 'The script does not name its scope item. Enter it:',
+		scopeItemMissing: 'The script does not name its scope item: enter it, such as BD9.',
 		scopeItemHint: 'Two to four letters and digits, such as BD9',
 		facts: (f: { product?: string; language?: string; procedures: number; roles: number }) =>
 			[

@@ -12,7 +12,11 @@ import { commitSaved, importedFiles } from '#lib/server/tests-commit.js';
 import { BP_LIMITS, SCOPE_ITEM } from '#lib/shared/best-practices.js';
 import { getSpecs } from './specs.remote.js';
 
-const name = z.string().max(BP_LIMITS.name);
+/** A short text on one line: the reader gives no line breaks in names, titles or data. */
+const name = z
+	.string()
+	.max(BP_LIMITS.name)
+	.regex(/^[^\r\n\u2028\u2029]*$/);
 const text = z.string().max(BP_LIMITS.text);
 
 /**
@@ -21,7 +25,7 @@ const text = z.string().max(BP_LIMITS.text);
  * plans, and the request stays small.
  */
 const script = z.object({
-	fileName: z.string().min(1).max(BP_LIMITS.name),
+	fileName: name.min(1),
 	scopeItem: z.string().regex(SCOPE_ITEM),
 	title: name,
 	product: name.optional(),

@@ -22,6 +22,7 @@ import {
 	type PlanStep
 } from './octane-script.js';
 import { TESTS_DIR, TESTS_ROOT, toPosix, within } from './paths.js';
+import { slug } from '#lib/shared/slug.js';
 import { signInSystems, systemsOfFiles } from './systems.js';
 import type {
 	ImportedFile,
@@ -40,20 +41,6 @@ const SPECS_DIR = resolve(TESTS_ROOT, 'specs');
 
 /** The start of every file imported from an Octane test: `octane-<id>-`. */
 const prefix = (id: string) => `octane-${id}-`;
-
-export function slug(name: string): string {
-	return (
-		name
-			.replaceAll('ß', 'ss')
-			.normalize('NFKD')
-			.replaceAll(/[\u0300-\u036F]/g, '')
-			.toLowerCase()
-			.replaceAll(/[^a-z0-9]+/g, '-')
-			.replaceAll(/^-|-$/g, '')
-			.slice(0, 60)
-			.replace(/-$/, '') || 'test'
-	);
-}
 
 /** The files already imported from each test, relative to sap-tests, found by their prefix. */
 function importedFiles(): Map<string, { plan?: string; spec?: string }> {

@@ -12,6 +12,7 @@
 	import { getEnvStatus } from '#lib/remote/specs.remote.js';
 	import {
 		BpError,
+		procedureFile,
 		readTestScript,
 		SCOPE_ITEM,
 		type BpImportResult,
@@ -72,10 +73,12 @@
 				entry.scopeItem = script.scopeItem;
 				for (const p of script.procedures) selected.add(pick(entry, p.number));
 			} catch (e) {
-				if (!(e instanceof BpError)) throw e;
-				entry.problem = e.problem;
+				// Any other error (the file gone since it was chosen, markup nested too deep to
+				// read) is one of this file, not of the page.
+				entry.problem = e instanceof BpError ? e.problem : 'damaged';
+			} finally {
+				added.push(entry);
 			}
-			added.push(entry);
 		}
 		entries = [...entries, ...added];
 		reading = false;
@@ -107,8 +110,6 @@
 		})
 	);
 	const count = $derived(chosen.reduce((n, c) => n + c.numbers.length, 0));
-
-	const key = (scopeItem: string, n: number) => `${scopeItem}-${String(n).padStart(2, '0')}`;
 
 	async function runImport() {
 		if (!folder || count === 0) return;
@@ -213,24 +214,24 @@
 			{:else if entry.script}
 				{@const script = entry.script}
 				{#if view.technical}<p class="muted mono">{entry.fileName}</p>{/if}
-				{#if !script.scopeItem}
-					<div class="row">
-						<ui5-label for="scope-{entry.id}" show-colon>
-							{t().bestPractices.scopeItemMissing}
-						</ui5-label>
-						<ui5-input
-							id="scope-{entry.id}"
-							value={entry.scopeItem}
-							placeholder="BD9"
-							maxlength="4"
-							value-state={entry.scopeItem && !validScope(entry) ? 'Negative' : 'None'}
-							accessible-name={t().bestPractices.scopeItem}
-							oninput={(e: Event) => setScopeItem(entry, (e.target as HTMLInputElement).value)}
-						>
-							<div slot="valueStateMessage">{t().bestPractices.scopeItemHint}</div>
-						</ui5-input>
-					</div>
-				{/if}
+				<!-- The scope item as the script names it, or as the reader guessed it: it can be corrected. -->
+				<div class="row">
+					<ui5-label for="scope-{entry.id}" show-colon>{t().bestPractices.scopeItem}</ui5-label>
+					<ui5-input
+						id="scope-{entry.id}"
+						value={entry.scopeItem}
+						placeholder="BD9"
+						maxlength="4"
+						value-state={entry.scopeItem && !validScope(entry) ? 'Negative' : 'None'}
+						accessible-name={t().bestPractices.scopeItem}
+						oninput={(e: Event) => setScopeItem(entry, (e.target as HTMLInputElement).value)}
+					>
+						<div slot="valueStateMessage">{t().bestPractices.scopeItemHint}</div>
+					</ui5-input>
+					{#if !script.scopeItem}
+						<span class="muted">{t().bestPractices.scopeItemMissing}</span>
+					{/if}
+				</div>
 				<ui5-table accessible-name={script.title}>
 					<ui5-table-header-row slot="headerRow">
 						<ui5-table-header-cell width="3rem">
@@ -249,7 +250,7 @@
 					</ui5-table-header-row>
 					{#each script.procedures as procedure (procedure.number)}
 						{@const before = validScope(entry)
-							? setup.current?.imported[key(entry.scopeItem, procedure.number)]
+							? setup.current?.imported[procedureFile(entry.scopeItem, procedure)]
 							: undefined}
 						<ui5-table-row>
 							<ui5-table-cell>
@@ -343,7 +344,8 @@
 		></ui5-card-header>
 		<div class="card-body">
 			<ul class="imported">
-				{#each imported as result (result.key)}
+				<!-- By place: two scripts of one scope item (English and German, say) give the same keys. -->
+				{#each imported as result, i (i)}
 					<li>
 						{#snippet name()}<strong>{result.name}</strong>{/snippet}
 						<Sentence
