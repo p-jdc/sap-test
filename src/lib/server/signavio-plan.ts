@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { slug } from './octane-import.js';
+import { slug } from '#lib/shared/slug.js';
 import { TESTS_ROOT, within } from './paths.js';
 import { requestLang } from './request-lang.js';
 import { texts } from '#lib/shared/i18n/catalogue.js';

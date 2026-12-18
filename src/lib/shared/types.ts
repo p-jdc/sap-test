@@ -219,6 +219,8 @@ export interface RunMeta {
 	name?: string;
 	/** Their note on it. */
 	note?: string;
+	/** The run whose failed tests this one runs again ("Run failed again", failed-again.ts). */
+	repeats?: string;
 }
 
 /**
@@ -243,6 +245,8 @@ export interface QueuedRun {
 	files: string[];
 	grep?: string;
 	target?: string;
+	/** The run whose failed tests it runs again. */
+	repeats?: string;
 	/** Who started it, with sign-in on. */
 	by?: string;
 	/** Its place in the queue, 1 for the next; none once it has a problem. */
