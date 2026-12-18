@@ -15,7 +15,7 @@
 // holds. A check only reads, and says what is wrong as a code (preflight-problems.ts), never with
 // a value of the system.
 import { createHash, createHmac } from 'node:crypto';
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { HttpDestination } from '@sap-cloud-sdk/connectivity';
@@ -30,6 +30,7 @@ import {
 	type PreflightCheck,
 	type PreflightGroup,
 	type PreflightProblem,
+	MOCK_VALUES_SETTING,
 	RUN_DIR_SETTING
 } from './preflight-problems';
 import { sapApiDestination } from './sap-api';
@@ -409,7 +410,11 @@ export async function preflight(env: NodeJS.ProcessEnv = process.env): Promise<P
 			if (!ready) return { id: API_GROUP, checks: answered };
 			const [order, values] = await Promise.all([
 				checkOrderToCopy(destination),
-				checkValues(destination, testDataSetting(undefined, env.SAP_TEST_DATA) ?? undefined)
+				// Against the OData mock, the values it knows: those of another file it does not have.
+				checkValues(
+					destination,
+					env[MOCK_VALUES_SETTING] || (testDataSetting(undefined, env.SAP_TEST_DATA) ?? undefined)
+				)
 			]);
 			return { id: API_GROUP, checks: [...answered, order, ...values] };
 		})()
@@ -453,17 +458,42 @@ async function askSignIn(destination: HttpDestination, system: string): Promise<
 		return first ? (await checkService(destination, first)).problem : undefined;
 	};
 	const dir = process.env[RUN_DIR_SETTING];
-	let problem: PreflightProblem | undefined;
-	if (dir) {
-		// The system's address and client, not its user or password.
-		const base = join(dir, createHash('sha256').update(system).digest('hex').slice(0, 32));
-		if (claim(`${base}.claim`)) {
+	// The file's name: the system's address and client, not its user or password.
+	const problem = dir
+		? await signInOfRun(
+				join(dir, createHash('sha256').update(system).digest('hex').slice(0, 32)),
+				ask
+			)
+		: await ask();
+	if (problem === 'refused' || problem === 'noAnswer') throw new CheckNotRun(problem);
+}
+
+/**
+ * The run's answer to the API sign-in, in the files at `base`: asked here when this worker claims
+ * the question first, else the answer of the worker that did. That one writes its answer also when
+ * asking failed (`unexpected`, which stops no check). When a claim has no answer once a request
+ * could have had one (its worker ended first), this worker claims the question anew, once.
+ */
+export async function signInOfRun(
+	base: string,
+	ask: () => Promise<PreflightProblem | undefined>,
+	{ waitMs = REQUEST_MS + 5000, again = true }: { waitMs?: number; again?: boolean } = {}
+): Promise<PreflightProblem | undefined> {
+	if (claim(`${base}.claim`)) {
+		let problem: PreflightProblem | undefined = 'unexpected';
+		try {
 			problem = await ask();
+			return problem;
+		} finally {
 			writeFileSync(`${base}.tmp`, problem ?? '');
 			renameSync(`${base}.tmp`, `${base}.answer`);
-		} else problem = await answerIn(`${base}.answer`);
-	} else problem = await ask();
-	if (problem === 'refused' || problem === 'noAnswer') throw new CheckNotRun(problem);
+		}
+	}
+	const answer = await answerIn(`${base}.answer`, waitMs);
+	if (answer !== late) return answer;
+	if (!again) return 'noAnswer';
+	rmSync(`${base}.claim`, { force: true });
+	return signInOfRun(base, ask, { waitMs, again: false });
 }
 
 /** Whether this worker is the first to create `file`. */
@@ -476,12 +506,18 @@ function claim(file: string): boolean {
 	}
 }
 
-/** The answer another worker leaves in `file`; no answer when it has none by the time it could. */
-async function answerIn(file: string): Promise<PreflightProblem | undefined> {
-	const until = Date.now() + REQUEST_MS + 5000;
+/** No answer in the file by the time there could have been one. */
+const late = Symbol('late');
+
+/** The answer another worker leaves in `file`, or `late`. */
+async function answerIn(
+	file: string,
+	waitMs: number
+): Promise<PreflightProblem | undefined | typeof late> {
+	const until = Date.now() + waitMs;
 	while (!existsSync(file)) {
-		if (Date.now() > until) return 'noAnswer';
-		await sleep(200);
+		if (Date.now() > until) return late;
+		await sleep(Math.min(200, waitMs));
 	}
 	const text = readFileSync(file, 'utf8');
 	return isProblem(text) ? text : undefined;
@@ -500,9 +536,14 @@ const isProblem = (text: string): text is PreflightProblem =>
  */
 export async function testDataProblem<K extends TestDataKey>(
 	key: K,
-	value: TestDataValue<K>
+	value: TestDataValue<K>,
+	source?: string
 ): Promise<PreflightProblem | undefined> {
 	if (!checks[key]) return undefined;
+	// The API calls the OData mock, which knows only the values of its own file.
+	const mock = process.env[MOCK_VALUES_SETTING];
+	if (mock && (!source || resolve(source) !== resolve(mock)))
+		throw new CheckNotRun('mockOtherFile');
 	let destination: HttpDestination | undefined;
 	try {
 		({ destination } = sapApiDestination());

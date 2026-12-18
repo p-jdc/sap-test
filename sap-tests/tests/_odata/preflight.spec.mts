@@ -98,6 +98,27 @@ test('values that no longer hold are named by key and code', async () => {
 	}
 });
 
+test("against the mock in place of the system, the values it knows are checked, not the settings' file", async () => {
+	const dir = mkdtempSync(join(tmpdir(), 'preflight-'));
+	try {
+		// The company's file, which the mock does not know.
+		const file = join(dir, 'company.json');
+		writeFileSync(
+			file,
+			JSON.stringify({ 'material-no-stock': { material: 'NOT-IN-MOCK', plant: '1010' } })
+		);
+		const [api] = await preflight({
+			...(await mockEnv(file)),
+			SAP_API_MOCK_VALUES: MOCK_TEST_DATA
+		});
+		const data = (api?.checks ?? []).filter((c) => c.kind === 'testData');
+		expect(data.length).toBeGreaterThan(0);
+		expect(data.filter((c) => c.problem)).toEqual([]);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
 test('a service that fails is named, and the data checks are left out', async () => {
 	const env = await mockEnv();
 	const response = await fetch(`${running?.controlUrl}/answers/API_PRODUCT_SRV`, {

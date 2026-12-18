@@ -437,7 +437,7 @@ export const test = base.extend<
 			// user) stops no test: the value goes out unchecked, with a note why.
 			if ('value' in chosen && chosen.from === 'file' && !own) {
 				const { testDataProblem, uncheckedNote } = await import('./preflight');
-				const problem = await testDataProblem(key, chosen.value).catch((error: unknown) => {
+				const problem = await testDataProblem(key, chosen.value, source).catch((error: unknown) => {
 					testInfo.annotations.push({ type: 'test-data', description: uncheckedNote(key, error) });
 					return undefined;
 				});

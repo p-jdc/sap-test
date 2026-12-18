@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { isAdmin, recordActivity } from '#lib/server/auth/access.js';
 import { authMode } from '#lib/server/auth/policy.js';
 import { odataTestProblem } from '#lib/server/odata.js';
-import { checkSystems, lastPreflight } from '#lib/server/preflight.js';
+import { checkRefusal, checkSystems, lastPreflight } from '#lib/server/preflight.js';
 import { requestLang } from '#lib/server/request-lang.js';
 import { landscapes } from '#lib/server/systems.js';
 import { texts } from '#lib/shared/i18n/catalogue.js';
@@ -23,15 +23,15 @@ export const getPreflight = query(target, (id) => lastPreflight(id) ?? null);
 
 export const runPreflight = command(target, async (id) => {
 	const say = texts(requestLang()).server.run;
-	const landscape = id === undefined ? undefined : landscapes().find((l) => l.id === id);
-	if (id !== undefined && !landscape) error(400, say.targetUnknown(id));
-	// Pre-production: the check signs in there as every test user, which only an admin may do.
-	if (landscape?.protected && authMode() !== 'off' && !isAdmin())
-		error(403, say.checkProtectedAdmin);
-	// The mock stopped or was switched off for tests: the API settings would reach the SAP system
-	// the person chose not to call, until an admin agrees, as for a run.
-	const blocked = odataTestProblem();
-	if (blocked) error(409, blocked);
+	const refusal = checkRefusal(id, {
+		landscapes: landscapes(),
+		signInOn: authMode() !== 'off',
+		admin: isAdmin(),
+		blocked: odataTestProblem()
+	});
+	if (refusal?.kind === 'unknown') error(400, say.targetUnknown(id ?? ''));
+	if (refusal?.kind === 'admin') error(403, say.checkProtectedAdmin);
+	if (refusal?.kind === 'blocked') error(409, refusal.text);
 	await recordActivity({ key: 'systemsChecked', ...(id === undefined ? {} : { target: id }) });
 	const result = await checkSystems(id);
 	await getPreflight(id).refresh();

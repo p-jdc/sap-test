@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { REPORT_MARKER } from '../../../sap-tests/sap-plugin/preflight-problems.ts';
-import { checkSystems, lastPreflight, readReport } from './preflight.js';
+import { checkRefusal, checkSystems, lastPreflight, readReport } from './preflight.js';
 
 /** What the program writes: its answer on a line after the marker. */
 const out = (answer: unknown) => `\n${REPORT_MARKER}${JSON.stringify(answer)}\n`;
@@ -181,5 +181,34 @@ describe('checking the systems', () => {
 		});
 		expect(result).toMatchObject({ failed: 'broken' });
 		expect(lastPreflight('dev')).toMatchObject({ failed: 'broken' });
+	});
+});
+
+describe('who may check the systems, and when', () => {
+	const landscapes = [
+		{ id: 'dev', protected: false },
+		{ id: 'preprod', protected: true }
+	];
+	const member = { landscapes, signInOn: true, admin: false, blocked: undefined };
+
+	test('anyone signed in on a landscape that is not protected, and on each system’s first target', () => {
+		expect(checkRefusal('dev', member)).toBeUndefined();
+		expect(checkRefusal(undefined, member)).toBeUndefined();
+	});
+
+	test('a protected landscape only an admin, unless sign-in is off', () => {
+		expect(checkRefusal('preprod', member)).toEqual({ kind: 'admin' });
+		expect(checkRefusal('preprod', { ...member, admin: true })).toBeUndefined();
+		expect(checkRefusal('preprod', { ...member, signInOn: false })).toBeUndefined();
+	});
+
+	test('no landscape systems.json does not have, and nothing while the mock holds runs back', () => {
+		expect(checkRefusal('qas', { ...member, admin: true })).toEqual({ kind: 'unknown' });
+		const blocked = { ...member, admin: true, blocked: 'The OData mock stopped.' };
+		expect(checkRefusal('dev', blocked)).toEqual({
+			kind: 'blocked',
+			text: 'The OData mock stopped.'
+		});
+		expect(checkRefusal(undefined, blocked)).toMatchObject({ kind: 'blocked' });
 	});
 });

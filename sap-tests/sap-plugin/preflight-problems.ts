@@ -21,6 +21,8 @@ export const PREFLIGHT_PROBLEMS = {
 		'its address is not one systems.json allows for this system (target), so nothing was sent',
 	insecure:
 		'its address starts with http://, so the password would cross the network unencrypted; nothing was sent',
+	mockOtherFile:
+		'the API calls the OData mock, which knows only the values of odata/mock/test-data.json, not those of this file',
 	// The order the sales order tests copy their codes from (helpers/sales-order.ts).
 	noOrderToCopy:
 		'there is no unblocked standard sales order with a material that a test did not create, to copy the codes from',
@@ -72,6 +74,13 @@ export const API_GROUP = '@api';
 export type PreflightGroup = { id: string; checks: PreflightCheck[] };
 
 export type PreflightReport = { checkedAt: string; groups: PreflightGroup[] };
+
+/**
+ * The values file of the OData mock the API calls, when it stands in for the SAP system (the test
+ * app's Mock OData page, `bun run test:api:mock`): the preflight checks those values, and the
+ * testData fixture checks no value of another file against the mock, which does not have them.
+ */
+export const MOCK_VALUES_SETTING = 'SAP_API_MOCK_VALUES';
 
 /**
  * The directory global-setup.ts makes for a run, where its workers leave whether the API user

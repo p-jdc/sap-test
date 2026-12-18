@@ -1,8 +1,9 @@
+// KI-generiert, geprüft von: <Name>
 // Checks the environment preflight's own rules (sap-plugin/preflight.ts) without a system: what an
 // answer's status says, where a sign-in or service check sends its request and when it sends
 // none. tests/_odata/preflight.spec.mts runs the checks against the OData mock.
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
@@ -16,6 +17,7 @@ import {
 	preflight,
 	REFUSED_SETTING,
 	services,
+	signInOfRun,
 	statusProblem,
 	testDataProblem,
 	uncheckedNote
@@ -26,6 +28,7 @@ import {
 	NOT_READY,
 	notReadyReason,
 	PREFLIGHT_PROBLEMS,
+	MOCK_VALUES_SETTING,
 	RUN_DIR_SETTING
 } from '../../sap-plugin/preflight-problems';
 import { catalog } from '../../test-data/catalog';
@@ -338,6 +341,56 @@ test('a worker that comes later takes the API sign-in another worker of the run 
 	} finally {
 		server.close();
 		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+/** Asking that fails before any request. */
+const failing = () => Promise.reject(new Error('cannot read options-per-service.json'));
+
+test('a claim of the API sign-in without an answer is taken over, and an answer is left also when asking failed', async () => {
+	const dir = mkdtempSync(join(tmpdir(), 'sap-run-'));
+	try {
+		// A worker claimed the question and ended before it answered.
+		const stale = join(dir, 'stale');
+		writeFileSync(`${stale}.claim`, '');
+		let asked = 0;
+		const refusedAsk = () => {
+			asked += 1;
+			return Promise.resolve('refused' as const);
+		};
+		expect(await signInOfRun(stale, refusedAsk, { waitMs: 50 })).toBe('refused');
+		expect(asked).toBe(1);
+		expect(readFileSync(`${stale}.answer`, 'utf8')).toBe('refused');
+		// The next worker takes that answer without asking.
+		expect(await signInOfRun(stale, refusedAsk, { waitMs: 50 })).toBe('refused');
+		expect(asked).toBe(1);
+
+		const broken = join(dir, 'broken');
+		await expect(signInOfRun(broken, failing)).rejects.toThrow('options-per-service.json');
+		// Other workers go on checking: "unexpected" stops no check.
+		expect(readFileSync(`${broken}.answer`, 'utf8')).toBe('unexpected');
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("against the OData mock, a value of another file than the mock's is not checked", async () => {
+	const server = await refusing();
+	try {
+		const mock = join(import.meta.dirname, '..', '..', 'odata', 'mock', 'test-data.json');
+		const said = await withApi(
+			server.url,
+			() =>
+				note(
+					'customer-blocked',
+					testDataProblem('customer-blocked', { customer: '1', ...area }, '/company/values.json')
+				),
+			{ [MOCK_VALUES_SETTING]: mock }
+		);
+		expect(said).toBe(`customer-blocked: not checked in SAP, ${PREFLIGHT_PROBLEMS.mockOtherFile}`);
+		expect(server.requests()).toBe(0);
+	} finally {
+		server.close();
 	}
 });
 

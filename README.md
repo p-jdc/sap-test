@@ -742,7 +742,10 @@ is not active or not allowed for the API user, no answer within 30 s) stops no t
 out unchecked, and the report notes why (`test-data`). Before the first check of a run, the API user's
 sign-in is tried once at the first service, by whichever worker needs it first; the others take its
 answer. When the user was refused or the system did not answer, no value is checked in that run,
-so a wrong API password costs one try per run, not one per test or worker.
+so a wrong API password costs one try per run, not one per test or worker. While the Mock OData
+page serves the API tests, a value of the settings' file is not checked against the mock, which
+knows only `odata/mock/test-data.json`: the note says so, and **Check the systems** checks the
+mock's own values.
 
 The stock check reads `API_MATERIAL_STOCK_SRV`. Its metadata in the repository is a part written by
 hand from SAP's description of the service; `bun run odata:fetch` replaces it with the system's own.

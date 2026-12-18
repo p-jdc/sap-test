@@ -582,6 +582,8 @@ export const de: Translation<Catalogue> = {
 		noAnswer: 'keine Antwort: Das System ist von hier nicht erreichbar oder hat zu lange gebraucht',
 		unexpected:
 			'die Prüfung ist an etwas Unerwartetem gescheitert: an einer Antwort, die sie nicht lesen kann, oder an einem Fehler der Prüfung selbst',
+		mockOtherFile:
+			'die API ruft den OData-Mock auf, der nur die Werte seiner eigenen Datei kennt, nicht die dieser',
 		notAllowed:
 			'seine Adresse gehört nicht zu denen, auf denen die Tests laufen dürfen, deshalb wurde nichts gesendet',
 		insecure:

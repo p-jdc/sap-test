@@ -506,6 +506,8 @@ export const en = {
 		noAnswer: 'no answer: the system is not reachable from here, or took too long',
 		unexpected:
 			'the check failed on something it did not expect: an answer it cannot read, or a fault of the check itself',
+		mockOtherFile:
+			'the API calls the OData mock, which knows only the values of its own file, not those of this one',
 		notAllowed: 'its address is not one the tests may run on, so nothing was sent',
 		insecure:
 			'its address starts with http://, so the password would cross the network unencrypted; nothing was sent',

@@ -21,7 +21,7 @@ import {
 	REPORT_MARKER,
 	type PreflightReport
 } from '../../../sap-tests/sap-plugin/preflight-problems.ts';
-import type { PreflightResult } from '#lib/shared/types.js';
+import type { LandscapeInfo, PreflightResult } from '#lib/shared/types.js';
 import { runSettings } from './env-file.js';
 import { childEnv } from './node-cli.js';
 import { odataTestEnv } from './odata.js';
@@ -146,6 +146,30 @@ const withoutMarks = (report: PreflightReport): PreflightReport => ({
 	}))
 });
 const going = new Map<string, Promise<PreflightResult>>();
+
+/**
+ * Why a check of the landscape `target` (none: each system's first target) may not start now, or
+ * undefined. It follows a run's rules: an unknown landscape; a protected one, which only an admin
+ * may check while sign-in is on (the check signs in there as every test user); the Mock OData page
+ * holding runs back (`blocked`, its text), as the API settings would reach the system the person
+ * chose not to call.
+ */
+export function checkRefusal(
+	target: string | undefined,
+	asker: {
+		landscapes: Pick<LandscapeInfo, 'id' | 'protected'>[];
+		signInOn: boolean;
+		admin: boolean;
+		blocked: string | undefined;
+	}
+): { kind: 'unknown' } | { kind: 'admin' } | { kind: 'blocked'; text: string } | undefined {
+	const landscape =
+		target === undefined ? undefined : asker.landscapes.find((l) => l.id === target);
+	if (target !== undefined && !landscape) return { kind: 'unknown' };
+	if (landscape?.protected && asker.signInOn && !asker.admin) return { kind: 'admin' };
+	if (asker.blocked) return { kind: 'blocked', text: asker.blocked };
+	return undefined;
+}
 
 /** The last answer for the landscape `target` (none: each system's first target), if any. */
 export const lastPreflight = (target?: string): PreflightResult | undefined =>
