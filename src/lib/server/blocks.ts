@@ -3,15 +3,16 @@
 // (sap-tests/sap-plugin/blocks-report.ts): it loads the block files and runs no block, in its own
 // process with none of the app's settings. The answer is kept until a file of the blocks, the
 // helpers or the program changes. Which tests use a block comes from the imports of the spec files.
-// Loading a block runs its file and what it imports, so like a run it waits while code an AI role
-// wrote there has not been read by a person (healer-review.ts).
+// Loading a block runs its file and what it imports, so it waits as a run does (runGate in
+// healer.ts): while the healer or the planner is working, which may be writing there, and while
+// code an AI role wrote has not been read by a person (healer-review.ts).
 import { execFile } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import ts from 'typescript';
 import { z } from 'zod';
 import { fieldsOf, type BlocksView } from '#lib/shared/blocks.js';
-import { reviewBlock } from './healer-review.js';
+import { runGate } from './healer.js';
 import { BLOCKS_DIR, HELPERS_DIR, TESTS_DIR, TESTS_ROOT, toPosix, within } from './paths.js';
 
 const PROGRAM = resolve(TESTS_ROOT, 'sap-plugin', 'blocks-report.ts');
@@ -143,7 +144,7 @@ export interface BlocksSource {
 	testsDir: string;
 	/** Folders whose files, when changed, mean the blocks are read again. */
 	watched: string[];
-	/** Why no test code may be loaded now (code waiting for review), or null. */
+	/** Why no test code may be loaded now (an AI role at work, code waiting for review), or null. */
 	unread: () => string | null;
 }
 
@@ -153,7 +154,7 @@ const DEFAULT_SOURCE: BlocksSource = {
 	blocksDir: BLOCKS_DIR,
 	testsDir: TESTS_DIR,
 	watched: [BLOCKS_DIR, HELPERS_DIR, resolve(TESTS_ROOT, 'sap-plugin')],
-	unread: () => reviewBlock() ?? null
+	unread: () => runGate().block ?? null
 };
 
 let cached: { key: string; report: Promise<Report | Failed> } | undefined;

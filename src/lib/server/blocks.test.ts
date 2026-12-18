@@ -112,11 +112,14 @@ describe('the blocks of the test project', () => {
 		expect(existsSync(mark)).toBe(false);
 	});
 
-	test('wait for the reviews of the healer and the generator by default', async () => {
-		const review = await import('./healer-review.js');
-		const spy = vi.spyOn(review, 'reviewBlock').mockReturnValue('waits');
+	test('wait as a run does by default: for the healer, the planner and the reviews', async () => {
+		const healer = await import('./healer.js');
+		const spy = vi.spyOn(healer, 'runGate').mockReturnValue({ block: 'The healer is working.' });
 		try {
-			expect(await listBlocks()).toMatchObject({ state: 'waiting', reason: 'waits' });
+			expect(await listBlocks()).toMatchObject({
+				state: 'waiting',
+				reason: 'The healer is working.'
+			});
 		} finally {
 			spy.mockRestore();
 		}

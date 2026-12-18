@@ -11,6 +11,7 @@
 // fails at the block that got it and says which field. The declaration is plain data: the test app
 // reads it (sap-plugin/blocks-report.ts) to list the blocks with their inputs and outputs, without
 // running one.
+import type { Location } from '@playwright/test';
 import { z } from 'zod';
 import { test } from './index';
 
@@ -66,6 +67,24 @@ export type Block<F, I extends Fields = Fields, O extends Fields = Fields> = ((
 /** The issues of a failed check, one line each: the field and what is wrong with it. */
 const issuesOf = (error: z.ZodError) => z.prettifyError(error);
 
+/** A frame of a stack: `at fn (/path/file.ts:12:5)` or `at /path/file.ts:12:5`, maybe as a file URL. */
+const FRAME = /\(?(?:file:\/\/)?((?:[A-Za-z]:)?[\\/][^():]+):(\d+):(\d+)\)?$/;
+const THIS_FILE = /[\\/]sap-plugin[\\/]block\.[cm]?[jt]s$/;
+
+/**
+ * Where the block was called: the first line of the stack outside this file. The report step gets
+ * it, so the step stands on the line of the test (or of the block) that called it, as a step a
+ * test writes itself does; without it Playwright would put every block step on this file.
+ */
+function callerLocation(): Location | undefined {
+	for (const line of (new Error().stack ?? '').split('\n').slice(1)) {
+		const frame = FRAME.exec(line.trim());
+		if (!frame?.[1] || THIS_FILE.test(frame[1]) || frame[1].includes('node_modules')) continue;
+		return { file: frame[1], line: Number(frame[2]), column: Number(frame[3]) };
+	}
+	return undefined;
+}
+
 /**
  * Declares a block. `run` gets the fixtures the test passes and the inputs as the declaration
  * makes them (with its defaults), and returns the outputs. Unknown inputs are refused, so a
@@ -75,26 +94,34 @@ export function block<F, I extends Fields, O extends Fields>(
 	info: BlockInfo<I, O>,
 	run: (fixtures: F, input: z.output<I>) => Promise<z.input<O>>
 ): Block<F, I, O> {
-	const call = (fixtures: F, input: unknown = {}) =>
-		test.step(info.name, async () => {
-			const unknown =
-				typeof input === 'object' && input !== null
-					? Object.keys(input).filter((key) => !Object.hasOwn(info.inputs.shape, key))
-					: [];
-			if (unknown.length > 0)
-				throw new Error(
-					`${info.name}: the block has no input ${unknown.map((key) => `"${key}"`).join(', ')}.`
-				);
-			const given = info.inputs.safeParse(input);
-			if (!given.success)
-				throw new Error(`${info.name}: the inputs do not fit the block.\n${issuesOf(given.error)}`);
-			const result = info.outputs.safeParse(await run(fixtures, given.data));
-			if (!result.success)
-				throw new Error(
-					`${info.name}: the block returned outputs that do not fit its declaration.\n${issuesOf(result.error)}`
-				);
-			return result.data;
-		});
+	const call = (fixtures: F, input: unknown = {}) => {
+		const location = callerLocation();
+		return test.step(
+			info.name,
+			async () => {
+				const unknown =
+					typeof input === 'object' && input !== null
+						? Object.keys(input).filter((key) => !Object.hasOwn(info.inputs.shape, key))
+						: [];
+				if (unknown.length > 0)
+					throw new Error(
+						`${info.name}: the block has no input ${unknown.map((key) => `"${key}"`).join(', ')}.`
+					);
+				const given = info.inputs.safeParse(input);
+				if (!given.success)
+					throw new Error(
+						`${info.name}: the inputs do not fit the block.\n${issuesOf(given.error)}`
+					);
+				const result = info.outputs.safeParse(await run(fixtures, given.data));
+				if (!result.success)
+					throw new Error(
+						`${info.name}: the block returned outputs that do not fit its declaration.\n${issuesOf(result.error)}`
+					);
+				return result.data;
+			},
+			location ? { location } : {}
+		);
+	};
 	return Object.assign(call, { [BLOCK]: info }) as Block<F, I, O>;
 }
 
