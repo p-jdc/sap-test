@@ -546,11 +546,23 @@ describe('run failed again', () => {
 
 	test('the failed tests of a stored run, by file and line', async () => {
 		const store = await freshStore();
-		const id = writeRun(
-			{ ok: 'passed', broken: 'failed', slow: 'timedOut', later: 'skipped' },
+		const state = runState(
+			{
+				signIn: 'failed',
+				ok: 'passed',
+				slow: 'timedOut',
+				cut: 'interrupted',
+				later: 'skipped',
+				broken: 'failed'
+			},
 			'failed'
 		);
-		expect(store.failedOfRun(id)).toEqual(['a.spec.ts:1']);
+		// Each test on its own line, so a passed or skipped one would show as an entry of its own.
+		state.tests = state.tests.map((t, i) => ({ ...t, line: i + 1, setup: i === 0 }));
+		mkdirSync(join(dataDir, 'runs', state.id), { recursive: true });
+		store.saveRun(state);
+		const id = state.id;
+		expect(store.failedOfRun(id)).toEqual(['a.spec.ts:3', 'a.spec.ts:6']);
 		expect(store.failedOfRun('20990101-000000-none')).toEqual([]);
 	});
 });
