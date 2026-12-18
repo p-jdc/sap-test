@@ -113,10 +113,10 @@ Die beiden Passwortregeln erkennen Passwörter am Namen (Beschriftung des Felds,
 
 Die Seite Tests zeigt je Test, was die Qualitätsprüfung der Test-App (src/lib/server/spec-parser.ts) im Code findet; ein Lauf scheitert daran nicht. Zu den Regeln oben gehören diese Befunde:
 
-- auf SAP-Bildschirmen (tests/fiori, tests/webgui) eine SAP-Nummer im Code, die eingetippt, in einer Adresse geöffnet oder in einem Locator gesucht wird (mit führenden Nullen ab sieben Stellen oder zehnstellig) (`literal-number`);
-- auf SAP-Bildschirmen eine Zeile einer Liste, die nach ihrer Stelle geöffnet wird (`.first()`, `.last()`, `rows[0]` ohne `.filter`) (`latest-row`);
-- auf SAP-Bildschirmen ein Sichern, nach dem weder die API noch eine Adresse oder Transaktion das Gespeicherte nachliest (`read-back`); Tests einer öffentlichen Seite, die sie mit ihrer Adresse öffnen (UI5-Demos), sind ausgenommen;
-- in jedem Test eine Belegnummer, die mit `Number()`, `parseInt` oder `parseFloat` umgewandelt wird (`number-as-number`).
+- auf SAP-Bildschirmen (tests/fiori, tests/webgui) eine SAP-Nummer (mit führenden Nullen ab sieben Stellen oder zehnstellig), die der Test eintippt, in einer Adresse öffnet oder in einem Locator sucht, auch im Locator einer Prüfung; der erwartete Wert einer Prüfung zählt nicht (`literal-number`);
+- auf SAP-Bildschirmen eine Zeile einer Liste, die nach ihrer Stelle geöffnet wird: `.first()` oder `.last()` auf allen Zeilen (`getByRoleUI5('ColumnListItem')`, `getByRole('row')` ohne `.filter`, Text oder Namen) oder `rows[0]` (`latest-row`);
+- auf SAP-Bildschirmen ein Sichern (Klick auf Save, Post, Submit, Sichern, Speichern, Buchen), nach dem weder die API noch eine Adresse oder Transaktion das Gespeicherte nachliest (`read-back`); Tests einer öffentlichen Seite, die sie mit ihrer Adresse öffnen (UI5-Demos), sind ausgenommen;
+- in jedem Test eine Belegnummer, die mit `Number()`, `parseInt` oder `parseFloat` (auch `Number.parseInt`) umgewandelt wird (`number-as-number`).
 
 ## KI-Rollen (Planner, Generator, Healer)
 

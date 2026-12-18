@@ -79,12 +79,17 @@ const SAP_SURFACES = new Set<Surface>(['fiori', 'webgui']);
  * seven digits), or ten digits. Dates (eight digits), quantities and prices do not match.
  */
 const SAP_NUMBER = /(?<![\d.,'])(?:0\d{6,}|[1-9]\d{9})(?![\d.,'])/;
-/** A row of a list or table, which `.first()` or `.last()` would pick by its place. */
-const LIST_ROW =
-	/\b(?:ColumnListItem|StandardListItem|ObjectListItem|CustomListItem|DisplayListItem|InputListItem|TreeItem|GridListItem|row|rows)\b/;
-/** A name that says it holds a document number. */
-const DOCUMENT_NAME =
-	/(?:vbeln|belnr|order|beleg|auftrag|delivery|lieferung|invoice|rechnung|billing|faktura|document|idoc|docnum|\bhu\b|handlingunit)/i;
+/** The control type (or role) of a row of a list or table. */
+const ROW_TYPE =
+	/^(?:ColumnListItem|StandardListItem|ObjectListItem|CustomListItem|DisplayListItem|InputListItem|TreeItem|GridListItem|row)$/;
+/** A word of a name that says the value is a document number (`salesOrder`, `VBELN`, `idocNumber`). */
+const DOCUMENT_WORD =
+	/^(?:vbeln|belnr|docnum|order|beleg\w*|auftrag\w*|delivery|liefer\w*|invoice|rechnung\w*|billing|faktura\w*|document|idoc|hu|handlingunit)$/;
+/** A word of a name that says the value is an amount, not a number of a document (`orderQuantity`). */
+const AMOUNT_WORD =
+	/^(?:quantity|qty|amount|count|price|value|total|sum|weight|size|length|index|menge|betrag|preis|anzahl|wert|summe)$/;
+/** Clicks that store what the test entered; a delete or an approval stores nothing to read back. */
+const SAVING = /\b(save|post|submit|sichern|speichern|buchen)\b/i;
 /** Steps after a save that look at what was stored: an API call, an address or a transaction. */
 const REOPENS = new Set(['goto', 'runTransaction', 'SAPLogin']);
 
@@ -199,19 +204,34 @@ function literalNumber(ctx: Ctx, node: ts.Node): string | undefined {
 }
 
 /**
- * Whether a statement picks a list row by its place: `.first()` or `.last()` on a row with no
- * `.filter()` in the chain, or the first or last of `rows`. The test's own document is then
- * whichever came first or last, not the one it created.
+ * Whether `node` stands for all rows of a list, none picked out: `getByRoleUI5('ColumnListItem')`
+ * or `getByRole('row')` without a name, text or other property. A variable is not followed.
+ */
+function allRows(node: ts.Expression): boolean {
+	if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) return false;
+	const [role, properties] = node.arguments;
+	return (
+		['getByRoleUI5', 'getByRole'].includes(node.expression.name.text) &&
+		role !== undefined &&
+		ts.isStringLiteralLike(role) &&
+		ROW_TYPE.test(role.text) &&
+		properties === undefined
+	);
+}
+
+/**
+ * Whether a statement picks a list row by its place: `.first()` or `.last()` on all rows of a list
+ * (`allRows`), or the first or last of a table's `rows`. The test's own document is then whichever
+ * came first or last, not the one it created.
  */
 function rowByPlace(ctx: Ctx, node: ts.Node): boolean {
-	const text = node.getText(ctx.sf);
-	if (!LIST_ROW.test(text) || text.includes('.filter(')) return false;
 	const visit = (child: ts.Node): boolean => {
 		if (
 			ts.isCallExpression(child) &&
 			ts.isPropertyAccessExpression(child.expression) &&
 			['first', 'last'].includes(child.expression.name.text) &&
-			child.arguments.length === 0
+			child.arguments.length === 0 &&
+			allRows(child.expression.expression)
 		)
 			return true;
 		// rows[0], rows.at(0), rows.at(-1)
@@ -236,6 +256,20 @@ function rowByPlace(ctx: Ctx, node: ts.Node): boolean {
 	return visit(node);
 }
 
+/** The value an assertion looks at: the argument of `expect(…)`, `expect.soft(…)` or `expect.poll(…)`. */
+function expectTarget(node: ts.Node): ts.Expression | undefined {
+	if (ts.isCallExpression(node)) {
+		const callee = node.expression;
+		const expects =
+			(ts.isIdentifier(callee) && callee.text === 'expect') ||
+			(ts.isPropertyAccessExpression(callee) &&
+				ts.isIdentifier(callee.expression) &&
+				callee.expression.text === 'expect');
+		if (expects) return node.arguments[0];
+	}
+	return ts.forEachChild(node, expectTarget);
+}
+
 /** The name a value is read by: `orderNumber`, `result.vbeln`, `numbers['delivery']`; none for a call or a sum. */
 function nameOf(node: ts.Expression): string | undefined {
 	if (ts.isParenthesizedExpression(node) || ts.isNonNullExpression(node) || ts.isAsExpression(node))
@@ -245,6 +279,28 @@ function nameOf(node: ts.Expression): string | undefined {
 	if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression))
 		return node.argumentExpression.text;
 	return undefined;
+}
+
+/** Whether a name says it holds a document number, by its words (`salesOrder`, `VBELN`). */
+function documentName(name: string): boolean {
+	const words = name
+		.split(/(?<=[a-z\d])(?=[A-Z])|[^A-Za-z\d]+/)
+		.filter(Boolean)
+		.map((word) => word.toLowerCase());
+	return (
+		words.some((word) => DOCUMENT_WORD.test(word)) && !words.some((word) => AMOUNT_WORD.test(word))
+	);
+}
+
+/** `Number`, `parseInt`, `parseFloat`, `Number.parseInt` or `Number.parseFloat`. */
+function convertsToNumber(callee: ts.Expression): boolean {
+	if (ts.isIdentifier(callee)) return ['Number', 'parseInt', 'parseFloat'].includes(callee.text);
+	return (
+		ts.isPropertyAccessExpression(callee) &&
+		ts.isIdentifier(callee.expression) &&
+		callee.expression.text === 'Number' &&
+		['parseInt', 'parseFloat'].includes(callee.name.text)
+	);
 }
 
 /**
@@ -258,10 +314,9 @@ function numbersAsNumbers(ctx: Ctx, body: ts.Node | undefined): number[] {
 		const [value] = ts.isCallExpression(node) ? node.arguments : [];
 		if (
 			ts.isCallExpression(node) &&
-			ts.isIdentifier(node.expression) &&
-			['Number', 'parseInt', 'parseFloat'].includes(node.expression.text) &&
+			convertsToNumber(node.expression) &&
 			value &&
-			DOCUMENT_NAME.test(nameOf(value) ?? '')
+			documentName(nameOf(value) ?? '')
 		)
 			lines.push(lineOf(ctx, node.getStart(ctx.sf)));
 		ts.forEachChild(node, visit);
@@ -404,6 +459,14 @@ function shownAbove(ctx: Ctx, stmt: ts.Node): string | undefined {
 	return SHOWN_COMMENT.exec(ctx.sf.text.slice(comment.pos, comment.end))?.[1];
 }
 
+/** The SAP number a step types, opens or looks for (`literalNumber`): in an assertion, in what it looks at. */
+function lookedFor(ctx: Ctx, stmt: ts.Node, kind: FlowStep['kind']): string | undefined {
+	if (['action', 'navigate', 'helper'].includes(kind)) return literalNumber(ctx, stmt);
+	if (kind !== 'assert') return undefined;
+	const target = expectTarget(stmt);
+	return target && literalNumber(ctx, target);
+}
+
 function makeStep(
 	ctx: Ctx,
 	stmt: ts.Node,
@@ -421,10 +484,9 @@ function makeStep(
 		locateUI5: !container && usesLocateUI5(stmt, ctx.locateUI5Names),
 		// Opening a row: an assertion on the first row (the order of a list) picks nothing.
 		rowByPlace: !container && ['action', 'helper'].includes(partial.kind) && rowByPlace(ctx, stmt),
-		// What a step types, opens or looks for; an assertion's expected value is no input.
-		...(!container && ['action', 'navigate', 'helper'].includes(partial.kind)
-			? { literalNumber: literalNumber(ctx, stmt) }
-			: {})
+		// What a step types, opens or looks for; an assertion's expected value is no input, but what
+		// it looks at is.
+		...(container ? {} : { literalNumber: lookedFor(ctx, stmt, partial.kind) })
 	});
 	const display = partial.locator?.display;
 	const above = partial.locator && shownAbove(ctx, stmt);
@@ -830,11 +892,9 @@ function checkRules(ctx: Ctx, test: Pick<SpecTest, 'surface' | 'steps'>): Issue[
 	return issues;
 }
 
-/** A click that saves, posts or deletes (DATA_CHANGING). */
+/** A click that saves, posts or submits (SAVING). */
 const saves = (step: FlowStep) =>
-	step.kind === 'action' &&
-	step.action === 'click' &&
-	DATA_CHANGING.test(step.locator?.display ?? '');
+	step.kind === 'action' && step.action === 'click' && SAVING.test(step.locator?.display ?? '');
 
 /**
  * On an SAP screen, a test that saves must look at what was stored: through the API, or by opening

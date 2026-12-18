@@ -702,6 +702,13 @@ describe('rules for tests that pass once, or pass without proving anything', () 
 		expect(found(`await page.getByRoleUI5('Link', { text: '4500001234' }).click();`)).toEqual([
 			'literal-number'
 		]);
+		// What an assertion looks at.
+		expect(
+			found(`await expect(page.getByRoleUI5('Link', { text: '4500001234' })).toBeVisible();`)
+		).toEqual(['literal-number']);
+		expect(found(`await expect.soft(page.getByText('0000012345')).toBeVisible();`)).toEqual([
+			'literal-number'
+		]);
 		// Through a constant of the file.
 		expect(
 			must(
@@ -741,6 +748,7 @@ describe('rules for tests that pass once, or pass without proving anything', () 
 		expect(found(`await grid.rows[0].cell('VBELN').click();`, 'webgui/t.spec.ts')).toEqual([
 			'latest-row'
 		]);
+		expect(found(`await page.getByRole('row').last().click();`)).toEqual(['latest-row']);
 	});
 
 	test('latest-row: no finding for a filtered row, a check of the order, or a button', () => {
@@ -749,7 +757,13 @@ describe('rules for tests that pass once, or pass without proving anything', () 
 				[
 					`await page.getByRoleUI5('ColumnListItem').filter({ hasText: reference }).first().click();`,
 					`await expect(page.getByRoleUI5('ColumnListItem').first()).toContainText('Vanilla');`,
-					`await page.getByRoleUI5('Button', { text: 'Go' }).first().click();`
+					`await page.getByRoleUI5('Button', { text: 'Go' }).first().click();`,
+					// A control in the test's own row, a button about rows, a row by its text or name.
+					`const row = page.getByRoleUI5('ColumnListItem').filter({ hasText: reference });`,
+					`await row.getByRoleUI5('Link').first().click();`,
+					`await page.getByRoleUI5('Button', { text: 'Add row' }).first().click();`,
+					`await page.getByRoleUI5('ColumnListItem', { text: reference }).first().click();`,
+					`await page.getByRole('row', { name: orderNumber }).first().click();`
 				].join('\n')
 			)
 		).toEqual([]);
@@ -784,6 +798,18 @@ await expect(page.getByText('Posted')).toBeVisible();
 			expect(found(`${save}\n${after}`)).toEqual([]);
 		// Before the save it reads nothing back.
 		expect(found(`await runTransaction(page, 'VA01');\n${save}`)).toEqual(['read-back']);
+		// A delete or an approval after the read-back stores nothing more to read.
+		expect(
+			found(
+				[
+					save,
+					`const saved = await findSalesOrderByReference(salesOrder, sapApi, reference);`,
+					`await page.getByRoleUI5('Button', { text: 'Delete' }).click();`,
+					`await expect(page.getByText('Deleted')).toBeVisible();`,
+					`await page.getByRoleUI5('Button', { text: 'Approve' }).click();`
+				].join('\n')
+			)
+		).toEqual([]);
 	});
 
 	test('read-back: no finding for a public page opened by its address, or outside SAP screens', () => {
@@ -802,10 +828,12 @@ await expect(page.getByText('Posted')).toBeVisible();
 				[
 					`const n = Number(orderNumber);`,
 					`const m = parseInt(result.vbeln, 10);`,
-					`await page.getByRoleUI5('Input').fill(String(n + m));`
+					`const o = Number.parseInt(salesOrder, 10);`,
+					`const p = Number.parseFloat(response.BillingDocument);`,
+					`await page.getByRoleUI5('Input').fill(String(n + m + o + p));`
 				].join('\n')
 			)
-		).toEqual(['number-as-number', 'number-as-number']);
+		).toEqual(['number-as-number', 'number-as-number', 'number-as-number', 'number-as-number']);
 		// On any surface: the API tests read numbers too.
 		expect(found(`const n = Number(delivery);`, 'api/t.spec.ts')).toEqual(['number-as-number']);
 	});
@@ -816,7 +844,13 @@ await expect(page.getByText('Posted')).toBeVisible();
 				[
 					`const a = Number(count);`,
 					`const b = parseInt(quantity, 10);`,
-					`const c = Number(await (await call(DELIVERY_BASE, '/$count')).text());`
+					`const c = Number(await (await call(DELIVERY_BASE, '/$count')).text());`,
+					// Amounts of a document, and names that only contain a document word.
+					`const d = Number(orderQuantity);`,
+					`const e = parseFloat(invoiceAmount);`,
+					`const f = Number.parseInt(deliveryQuantity, 10);`,
+					`const g = Number(recorder);`,
+					`const h = Number(bordered);`
 				].join('\n'),
 				'api/t.spec.ts'
 			)
