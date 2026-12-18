@@ -36,6 +36,7 @@ import {
 	type TestDataKey,
 	type TestDataValue
 } from './test-data';
+import { notReadyReason } from './preflight-problems';
 import { chooseTestData, noLookUpForOwnFile } from './test-data-lookup';
 import {
 	chooseUser,
@@ -429,6 +430,18 @@ export const test = base.extend<
 				lookup(data, source, key, system),
 				own ? noLookUpForOwnFile(ofSystem.id) : undefined
 			);
+			// A value from the file may no longer hold in the system (test-data/checks.ts): the test
+			// is skipped as "system not ready" then. Only where a lookup would search, for the same
+			// reason: the system of SAP_API_URL. Loaded only here, as the lookups are.
+			if ('value' in chosen && chosen.from === 'file' && !own) {
+				const { testDataProblem } = await import('./preflight');
+				const problem = await testDataProblem(key, chosen.value);
+				if (problem) {
+					const skip = notReadyReason(key, problem);
+					testInfo.skip(true, skip);
+					throw new Error(skip);
+				}
+			}
 			if ('value' in chosen) {
 				// Which data it is shows in the test's steps; the note only says where it came from.
 				if (chosen.from === 'lookup')

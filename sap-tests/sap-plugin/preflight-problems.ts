@@ -1,0 +1,70 @@
+// What the environment preflight (preflight.ts) can find wrong with a test system, as codes. The
+// test project says them in English (a skipped test's reason, the report program's log); the test
+// app has its own words for each, in each of its languages. A code never carries a value of the
+// system: which customer or material it is are company master data, and the catalog key names
+// the entry instead.
+
+export const PREFLIGHT_PROBLEMS = {
+	// A service or a sign-in.
+	refused: 'the user was refused: wrong password, locked, or its password expired',
+	forbidden: 'the user signed in but may not use it',
+	inactive: 'it is not there: the service is not active (/IWFND/MAINT_SERVICE)',
+	answered: 'it answered with an unexpected status',
+	redirected:
+		'it sends the sign-in on to another page (single sign-on), which this check cannot follow',
+	noAnswer: 'no answer: the system is not reachable from here, or took too long',
+	notAllowed:
+		'its address is not one systems.json allows for this system (target), so nothing was sent',
+	insecure:
+		'its address starts with http://, so the password would cross the network unencrypted; nothing was sent',
+	// The order the sales order tests copy their codes from (helpers/sales-order.ts).
+	noOrderToCopy:
+		'there is no unblocked standard sales order with a material that a test did not create, to copy the codes from',
+	templateNoStock:
+		'the material of the order the tests copy their codes from has no unrestricted-use stock in its plant',
+	// A value of the test data catalog (test-data/checks.ts).
+	valuesFile:
+		'the values file cannot be read or does not match test-data/catalog.ts, so no value was checked',
+	customerMissing:
+		'the customer is not in its sales area, or is marked for deletion there or as a whole',
+	customerBlocked: 'the customer has an order block, in its sales area or as a whole',
+	customerNotBlocked: 'the customer no longer has an order block in its sales area',
+	materialMissing: 'the material does not exist, is blocked as a whole, or is marked for deletion',
+	materialNotSold:
+		'the material is not sold in the sales area, or is blocked or marked for deletion there',
+	materialNotInPlant: 'the material has no plant data in its plant',
+	materialInPlant: 'the material now has plant data in the plant',
+	materialHasStock: 'the material now has unrestricted-use stock in its plant',
+	materialLowStock:
+		'the material has less unrestricted-use stock than the test orders in any of its plants'
+} as const;
+
+export type PreflightProblem = keyof typeof PREFLIGHT_PROBLEMS;
+
+/** What one check looked at, and what was wrong with it, if anything. */
+export type PreflightCheck = {
+	kind: 'service' | 'user' | 'order' | 'testData';
+	/** The service, the test user's id, the catalog key; for `order`, "sales-order". */
+	name: string;
+	problem?: PreflightProblem;
+	/** The HTTP status, for `answered`. */
+	status?: number;
+};
+
+/**
+ * The checks of one system: a system of systems.json by its id (its test users), or `api` for the
+ * system the OData clients call (its services, the order to copy, the test data).
+ */
+export type PreflightGroup = { id: string; checks: PreflightCheck[] };
+
+export type PreflightReport = { checkedAt: string; groups: PreflightGroup[] };
+
+/**
+ * The start of the reason a test is skipped with when its test data no longer holds in the system:
+ * `system not ready: test data "customer-blocked" (customerNotBlocked): …`. The test app reads the
+ * key and the code from it (src/lib/shared/skip-reason.ts).
+ */
+export const NOT_READY = 'system not ready';
+
+export const notReadyReason = (key: string, problem: PreflightProblem) =>
+	`${NOT_READY}: test data "${key}" (${problem}): ${PREFLIGHT_PROBLEMS[problem]}`;

@@ -1,0 +1,108 @@
+// Checks the environment preflight's own rules (sap-plugin/preflight.ts) without a system: what an
+// answer's status says, where a sign-in or service check sends its request and when it sends
+// none. tests/_odata/preflight.spec.mts runs the checks against the OData mock.
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { test, expect } from '../../sap-plugin';
+import { checkService, checkSignIn, services, statusProblem } from '../../sap-plugin/preflight';
+import { NOT_READY, notReadyReason, PREFLIGHT_PROBLEMS } from '../../sap-plugin/preflight-problems';
+import { catalog } from '../../test-data/catalog';
+import { checks } from '../../test-data/checks';
+
+const system = {
+	id: 'sap',
+	env: { url: 'SAP_URL', user: 'SAP_USERNAME', password: 'SAP_PASSWORD' },
+	target: { hosts: ['s4.example.com'], client: '100', role: 'test' as const }
+};
+const login = { name: 'sales-1', user: 'TESTER', password: 'secret' };
+
+/** A fetch that records its requests and answers with `status`, or fails without one. */
+function fakeFetch(status: number | Error) {
+	const calls: { url: string; init: RequestInit }[] = [];
+	const fetchFn = (url: string, init: RequestInit) => {
+		calls.push({ url, init });
+		return status instanceof Error ? Promise.reject(status) : Promise.resolve({ status });
+	};
+	return { calls, fetchFn };
+}
+
+const authorization = (init: RequestInit) => new Headers(init.headers).get('authorization');
+
+test('an answer status says what is wrong', () => {
+	expect(statusProblem(200)).toEqual({});
+	expect(statusProblem(401)).toEqual({ problem: 'refused' });
+	expect(statusProblem(403)).toEqual({ problem: 'forbidden' });
+	expect(statusProblem(404)).toEqual({ problem: 'inactive' });
+	expect(statusProblem(302)).toEqual({ problem: 'redirected', status: 302 });
+	expect(statusProblem(500)).toEqual({ problem: 'answered', status: 500 });
+});
+
+test('a sign-in check asks the start-up service in the target client with the user', async () => {
+	const { calls, fetchFn } = fakeFetch(200);
+	const env = { SAP_URL: 'https://s4.example.com/sap/bc/ui2/flp' };
+	expect(await checkSignIn(system, login, env, fetchFn)).toEqual({ kind: 'user', name: 'sales-1' });
+	expect(calls).toHaveLength(1);
+	const url = new URL(calls[0]?.url ?? '');
+	expect(url.origin + url.pathname).toBe('https://s4.example.com/sap/bc/ui2/start_up');
+	expect(url.searchParams.get('sap-client')).toBe('100');
+	expect(authorization(calls[0]?.init ?? {})).toBe(
+		`Basic ${Buffer.from('TESTER:secret').toString('base64')}`
+	);
+	// A redirect is an answer to read, not one to follow: it may lead to an identity service.
+	expect(calls[0]?.init.redirect).toBe('manual');
+});
+
+test('a refused sign-in and no answer are told apart', async () => {
+	const env = { SAP_URL: 'https://s4.example.com' };
+	expect(await checkSignIn(system, login, env, fakeFetch(401).fetchFn)).toMatchObject({
+		problem: 'refused'
+	});
+	expect(
+		await checkSignIn(system, login, env, fakeFetch(new TypeError('fetch failed')).fetchFn)
+	).toMatchObject({ problem: 'noAnswer' });
+});
+
+test('no password is sent to an address the target does not allow, or over http', async () => {
+	const other = fakeFetch(200);
+	expect(
+		await checkSignIn(system, login, { SAP_URL: 'https://prod.example.com' }, other.fetchFn)
+	).toMatchObject({ problem: 'notAllowed' });
+	expect(other.calls).toHaveLength(0);
+	const plain = fakeFetch(200);
+	const open = { ...system, target: { hosts: ['s4.example.com'], role: 'test' as const } };
+	expect(
+		await checkSignIn(open, login, { SAP_URL: 'http://s4.example.com' }, plain.fetchFn)
+	).toMatchObject({ problem: 'insecure' });
+	expect(plain.calls).toHaveLength(0);
+});
+
+test('a service check asks $metadata after the whole address, in the client', async () => {
+	const { calls, fetchFn } = fakeFetch(404);
+	const check = await checkService(
+		{ url: 'https://gw.example.com/proxy/', username: 'API', password: 'x', sapClient: '100' },
+		{ name: 'API_SALES_ORDER_SRV', basePath: '/sap/opu/odata/sap/API_SALES_ORDER_SRV' },
+		fetchFn
+	);
+	expect(check).toEqual({ kind: 'service', name: 'API_SALES_ORDER_SRV', problem: 'inactive' });
+	expect(calls[0]?.url).toBe(
+		'https://gw.example.com/proxy/sap/opu/odata/sap/API_SALES_ORDER_SRV/$metadata?sap-client=100'
+	);
+});
+
+test('every service of odata/metadata is checked', () => {
+	const files = readdirSync(join(import.meta.dirname, '..', '..', 'odata', 'metadata'))
+		.filter((name) => name.endsWith('.edmx'))
+		.map((name) => name.replace(/\.edmx$/, ''));
+	expect(new Set(services().map((s) => s.name))).toEqual(new Set(files));
+});
+
+test('a check exists only for a key of the catalog', () => {
+	for (const key of Object.keys(checks)) expect(Object.keys(catalog)).toContain(key);
+});
+
+test('the reason of a skip names the key and the code, as the test app reads it', () => {
+	const reason = notReadyReason('customer-blocked', 'customerNotBlocked');
+	expect(reason).toBe(
+		`${NOT_READY}: test data "customer-blocked" (customerNotBlocked): ${PREFLIGHT_PROBLEMS.customerNotBlocked}`
+	);
+});

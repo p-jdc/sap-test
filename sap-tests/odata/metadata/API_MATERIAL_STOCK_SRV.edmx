@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+	A part of SAP's API_MATERIAL_STOCK_SRV (Material Stock - Read), written by hand from the service's
+	published description: only the stock per account assignment, which the environment preflight
+	reads (sap-plugin/preflight.ts, test-data/checks.ts). `bun run odata:fetch` replaces it with the
+	system's own $metadata, which has more.
+-->
+<edmx:Edmx Version="1.0" xmlns:edmx="http://schemas.microsoft.com/ado/2007/06/edmx" xmlns:m="http://schemas.microsoft.com/ado/2007/08/dataservices/metadata" xmlns:sap="http://www.sap.com/Protocols/SAPData">
+	<edmx:DataServices m:DataServiceVersion="2.0">
+		<Schema Namespace="API_MATERIAL_STOCK_SRV" xml:lang="en" sap:schema-version="1" xmlns="http://schemas.microsoft.com/ado/2008/09/edm">
+			<EntityType Name="A_MatlStkInAcctModType" sap:label="Material Stock" sap:content-version="1">
+				<Key>
+					<PropertyRef Name="Material"/>
+					<PropertyRef Name="Plant"/>
+					<PropertyRef Name="StorageLocation"/>
+					<PropertyRef Name="Batch"/>
+					<PropertyRef Name="Supplier"/>
+					<PropertyRef Name="Customer"/>
+					<PropertyRef Name="WBSElementInternalID"/>
+					<PropertyRef Name="SDDocument"/>
+					<PropertyRef Name="SDDocumentItem"/>
+					<PropertyRef Name="InventorySpecialStockType"/>
+					<PropertyRef Name="InventoryStockType"/>
+				</Key>
+				<Property Name="Material" Type="Edm.String" Nullable="false" MaxLength="40" sap:display-format="UpperCase" sap:label="Material"/>
+				<Property Name="Plant" Type="Edm.String" Nullable="false" MaxLength="4" sap:display-format="UpperCase" sap:label="Plant"/>
+				<Property Name="StorageLocation" Type="Edm.String" Nullable="false" MaxLength="4" sap:display-format="UpperCase" sap:label="Storage Location"/>
+				<Property Name="Batch" Type="Edm.String" Nullable="false" MaxLength="10" sap:display-format="UpperCase" sap:label="Batch"/>
+				<Property Name="Supplier" Type="Edm.String" Nullable="false" MaxLength="10" sap:display-format="UpperCase" sap:label="Supplier"/>
+				<Property Name="Customer" Type="Edm.String" Nullable="false" MaxLength="10" sap:display-format="UpperCase" sap:label="Customer"/>
+				<Property Name="WBSElementInternalID" Type="Edm.String" Nullable="false" MaxLength="24" sap:display-format="NonNegative" sap:label="WBS Element"/>
+				<Property Name="SDDocument" Type="Edm.String" Nullable="false" MaxLength="10" sap:display-format="UpperCase" sap:label="Sales Order"/>
+				<Property Name="SDDocumentItem" Type="Edm.String" Nullable="false" MaxLength="6" sap:display-format="NonNegative" sap:label="Sales Order Item"/>
+				<Property Name="InventorySpecialStockType" Type="Edm.String" Nullable="false" MaxLength="1" sap:display-format="UpperCase" sap:label="Special Stock Type"/>
+				<Property Name="InventoryStockType" Type="Edm.String" Nullable="false" MaxLength="2" sap:display-format="UpperCase" sap:label="Stock Type"/>
+				<Property Name="WBSElementExternalID" Type="Edm.String" MaxLength="24" sap:display-format="UpperCase" sap:label="WBS Element"/>
+				<Property Name="MaterialBaseUnit" Type="Edm.String" MaxLength="3" sap:label="Base Unit of Measure" sap:semantics="unit-of-measure"/>
+				<Property Name="MatlWrhsStkQtyInMatlBaseUnit" Type="Edm.Decimal" Precision="31" Scale="14" sap:unit="MaterialBaseUnit" sap:label="Stock Quantity"/>
+			</EntityType>
+			<EntityContainer Name="API_MATERIAL_STOCK_SRV_Entities" m:IsDefaultEntityContainer="true" sap:supported-formats="atom json xlsx">
+				<EntitySet Name="A_MatlStkInAcctMod" EntityType="API_MATERIAL_STOCK_SRV.A_MatlStkInAcctModType" sap:creatable="false" sap:updatable="false" sap:deletable="false" sap:content-version="1"/>
+			</EntityContainer>
+		</Schema>
+	</edmx:DataServices>
+</edmx:Edmx>

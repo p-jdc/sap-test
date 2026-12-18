@@ -255,6 +255,28 @@ export const de: Translation<Catalogue> = {
 		changeConnection: 'Verbindung ändern',
 		setUpConnection: 'Verbindung einrichten',
 		askConnection: 'Bitte einen Admin, die Verbindung einzurichten.',
+		checkSystems: 'Systeme prüfen',
+		checking: 'Wird geprüft…',
+		checkHint:
+			'Meldet sich als jeder Testbenutzer an, fragt die SAP-Services ab und prüft, ob die Testdaten noch stimmen, ohne etwas zu ändern.',
+		checkedAt: (when) => `Geprüft ${when}`,
+		checkReady: 'Bereit für die Tests',
+		checkProblems: (n) => (n === 1 ? '1 Problem' : `${n} Probleme`),
+		checkNothing:
+			'Nichts zu prüfen: Weder ein System mit der SAP-eigenen Anmeldung noch die SAP-Services sind eingerichtet.',
+		checkFailed: {
+			broken:
+				'Die Prüfung konnte nicht laufen: Das Testprojekt meldet einen Fehler. Starte einen Lauf, um ihn im Protokoll zu sehen.',
+			unavailable:
+				'Die Prüfung hat nicht geantwortet. Versuch es noch einmal oder frag die Person, die diese App installiert hat.'
+		},
+		checkWhat: {
+			service: (name) => `Service ${name}`,
+			user: (name) => (name ? `Testbenutzer ${name}` : 'Sein eigener Benutzer'),
+			order: 'Ein Kundenauftrag, von dem die Tests ihre Schlüssel übernehmen',
+			testData: (name) => (name ? `Testdaten „${name}“` : 'Die Datei mit den Testdaten')
+		},
+		checkStatus: (status) => `(HTTP ${status})`,
 		playwright: (version, plugin) =>
 			`Playwright ${version}${plugin ? ' mit SAP-Plugin' : ', SAP-Plugin fehlt'}`,
 		playwrightMissing: 'Playwright nicht installiert',
@@ -545,6 +567,39 @@ export const de: Translation<Catalogue> = {
 		}
 	},
 
+	preflight: {
+		refused:
+			'der Benutzer wurde abgewiesen: falsches Passwort, gesperrt oder sein Passwort ist abgelaufen',
+		forbidden: 'der Benutzer ist angemeldet, darf ihn aber nicht nutzen',
+		inactive: 'er ist nicht da: Der Service ist in SAP Gateway nicht aktiviert',
+		answered: 'er hat mit einem unerwarteten Status geantwortet',
+		redirected:
+			'er leitet die Anmeldung auf eine andere Seite weiter (Single Sign-on), der diese Prüfung nicht folgen kann',
+		noAnswer: 'keine Antwort: Das System ist von hier nicht erreichbar oder hat zu lange gebraucht',
+		notAllowed:
+			'seine Adresse gehört nicht zu denen, auf denen die Tests laufen dürfen, deshalb wurde nichts gesendet',
+		insecure:
+			'seine Adresse beginnt mit http://, das Passwort ginge also unverschlüsselt durchs Netz; es wurde nichts gesendet',
+		noOrderToCopy:
+			'es gibt keinen ungesperrten Standardauftrag mit Material, den nicht ein Test angelegt hat',
+		templateNoStock: 'sein Material hat in seinem Werk keinen frei verwendbaren Bestand',
+		valuesFile:
+			'die Datei mit den Werten ist nicht lesbar oder passt nicht zum Katalog, deshalb wurde kein Wert geprüft',
+		customerMissing:
+			'der Kunde ist nicht in seinem Vertriebsbereich angelegt oder dort oder insgesamt zum Löschen vorgemerkt',
+		customerBlocked: 'der Kunde hat eine Auftragssperre, in seinem Vertriebsbereich oder insgesamt',
+		customerNotBlocked: 'der Kunde hat in seinem Vertriebsbereich keine Auftragssperre mehr',
+		materialMissing:
+			'das Material gibt es nicht, es ist insgesamt gesperrt oder zum Löschen vorgemerkt',
+		materialNotSold:
+			'das Material wird im Vertriebsbereich nicht verkauft oder ist dort gesperrt oder zum Löschen vorgemerkt',
+		materialNotInPlant: 'das Material hat in seinem Werk keine Werksdaten',
+		materialInPlant: 'das Material hat jetzt Werksdaten im Werk',
+		materialHasStock: 'das Material hat jetzt frei verwendbaren Bestand in seinem Werk',
+		materialLowStock:
+			'das Material hat in keinem seiner Werke so viel frei verwendbaren Bestand, wie der Test bestellt'
+	},
+
 	skip: {
 		system: (system) =>
 			`Dieser Test lief nicht, weil die Verbindung zu ${system} nicht eingerichtet ist.`,
@@ -560,6 +615,8 @@ export const de: Translation<Catalogue> = {
 			`Dieser Test lief nicht, weil in den Testdaten für dieses System ${entry ? `„${entry}“ fehlt` : 'ein Wert fehlt, den er braucht'}. Gib das an die Person weiter, die die Tests pflegt.`,
 		mockPlc: 'Dieser Test lief nicht, weil für ihn keine Mock PLC lief.',
 		other: (reason) => `Dieser Test wurde übersprungen. Der Grund, den der Test angibt: ${reason}`,
+		environment: (entry, problem) =>
+			`Dieser Test lief nicht, weil seine Testdaten im System nicht mehr stimmen: „${entry}“, ${problem}. Gib das an die Person weiter, die die Testdaten pflegt.`,
 		likelySystem: (system) =>
 			`Dieser Test wurde übersprungen. Der Lauf hat nicht festgehalten, warum; die Verbindung zu ${system} ist gerade nicht eingerichtet, das ist wahrscheinlich der Grund.`,
 		unknown: 'Dieser Test wurde übersprungen, und der Lauf hat nicht festgehalten, warum.'
