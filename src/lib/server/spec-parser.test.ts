@@ -304,6 +304,36 @@ test('b', async ({ page }) => { await expect(page.locateSID('wnd[0]')).toBeVisib
 		expect(step.locator?.kind).toBe('sid');
 	});
 
+	test('a call of a block is a helper step named as the block declares, with its inputs', () => {
+		const withBlock = parseHelpers([
+			{
+				file: 'blocks/o2c/sales-order.ts',
+				source: `export const openSalesOrder = block({ name: 'Open sales order in WebGUI', description: 'd', inputs: z.object({}), outputs: z.object({}) }, async ({ page }, { salesOrder }) => { await page.getByRoleSID('okCode').fill(salesOrder); });`
+			}
+		]);
+		const spec = parseSpec(
+			'webgui/t.spec.ts',
+			`const MODE = 'change';
+test('t', async ({ page, cleanup }) => {
+	const order = await openSalesOrder({ page, cleanup }, { salesOrder, mode: MODE });
+	await openSalesOrder({ page, cleanup });
+});`,
+			withBlock
+		);
+		const [withInputs, without] = must(spec.tests[0]).steps;
+		expect(withInputs).toMatchObject({
+			kind: 'helper',
+			action: 'openSalesOrder',
+			block: 'Open sales order in WebGUI',
+			value: 'salesOrder, mode change'
+		});
+		expect(describeStep(must(withInputs))).toBe(
+			'Open sales order in WebGUI: salesOrder, mode change'
+		);
+		expect(without).toMatchObject({ block: 'Open sales order in WebGUI' });
+		expect(without?.value).toBeUndefined();
+	});
+
 	test.each([
 		['a value assertion that is not awaited', `expect(await page.title()).toBe('Orders');`, 'toBe'],
 		['expect.soft', `await expect.soft(page.getByText('Saved')).toBeVisible();`, 'toBeVisible'],

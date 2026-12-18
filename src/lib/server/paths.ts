@@ -24,6 +24,8 @@ export const PACKAGES_DIR = resolve(
 );
 export const TESTS_DIR = resolve(TESTS_ROOT, 'tests');
 export const HELPERS_DIR = resolve(TESTS_ROOT, 'helpers');
+/** The business blocks (sap-tests/blocks): named steps with declared inputs and outputs. */
+export const BLOCKS_DIR = resolve(TESTS_ROOT, 'blocks');
 /** The sign-in setup projects (sap-tests/setup/*.setup.ts), which run before the tests that need them. */
 export const SETUP_DIR = resolve(TESTS_ROOT, 'setup');
 

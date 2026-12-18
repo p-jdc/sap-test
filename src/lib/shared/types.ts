@@ -67,6 +67,8 @@ export interface FlowStep {
 	kind: StepKind;
 	/** click, fill, toBeVisible, goto, SAPLogin, runTransaction … */
 	action: string;
+	/** For a call of a business block (sap-tests/blocks): the name it declares. */
+	block?: string;
 	locator?: LocatorInfo;
 	value?: string;
 	code: string;
@@ -434,12 +436,13 @@ export type ReviewAsk = {
 };
 
 /** What a step's sentence is made of (step-text.ts): the page writes it in the person's language. */
-export type StepWords = Pick<FlowStep, 'kind' | 'action' | 'locator' | 'value'>;
+export type StepWords = Pick<FlowStep, 'kind' | 'action' | 'block' | 'locator' | 'value'>;
 
 /** The parts of a step a sentence needs, and nothing else of it. */
-export const stepWords = ({ kind, action, locator, value }: StepWords): StepWords => ({
+export const stepWords = ({ kind, action, block, locator, value }: StepWords): StepWords => ({
 	kind,
 	action,
+	...(block ? { block } : {}),
 	...(locator ? { locator } : {}),
 	...(value === undefined ? {} : { value })
 });

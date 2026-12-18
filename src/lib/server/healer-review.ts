@@ -153,7 +153,7 @@ export function openReview(key: ReviewKey): Unreviewed | null {
 /** A file Playwright loads as a test of its own (its default `testMatch`), under sap-tests/tests. */
 const TEST_FILE = /\.(spec|test)\.[cm]?[jt]sx?$/;
 /** Where code that tests load lives, to look for a test file named by another file. */
-const CODE_DIRS = ['tests', 'helpers', 'setup', 'sap-plugin'];
+const CODE_DIRS = ['tests', 'helpers', 'blocks', 'setup', 'sap-plugin'];
 
 function codeFiles(dir: string): string[] {
 	if (!existsSync(dir)) return [];

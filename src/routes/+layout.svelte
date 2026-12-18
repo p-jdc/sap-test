@@ -30,6 +30,7 @@
 	const TEST: Item[] = [
 		{ href: '/', link: resolve('/'), text: 'home', icon: 'home' },
 		{ href: '/tests', link: resolve('/tests'), text: 'tests', icon: 'process' },
+		{ href: '/blocks', link: resolve('/blocks'), text: 'blocks', icon: 'puzzle' },
 		{ href: '/runs', link: resolve('/runs'), text: 'runs', icon: 'history' },
 		{ href: '/processes', link: resolve('/processes'), text: 'processes', icon: 'org-chart' },
 		{ href: '/recorder', link: resolve('/recorder'), text: 'recorder', icon: 'record' },

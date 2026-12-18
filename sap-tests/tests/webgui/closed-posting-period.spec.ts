@@ -8,41 +8,13 @@
 // posts: it leaves F-02 on the line item, before an amount is entered. The user of SAP_USERNAME
 // needs authorization for G/L postings in the company code. Written after F-02's standard screens
 // and not yet run on SAP: record the steps again if a field does not fit.
-import type { Page } from '@playwright/test';
 import { test, expect } from '../../sap-plugin';
-import type { TestDataValue } from '../../test-data/catalog';
-import {
-	expectStatusBar,
-	field,
-	pressKey,
-	readStatusBar,
-	runTransaction
-} from '../../helpers/webgui';
+import { expectStatusBar, field, readStatusBar } from '../../helpers/webgui';
 import { requireEnv } from '../../helpers/env';
-
-/** Posting key of a debit line on a G/L account, the same in every SAP system. */
-const DEBIT_GL_ACCOUNT = '40';
+import { enterGlPostingHeader } from '../../blocks/r2r/gl-document';
 
 /** The amount of F-02's line item screen, which follows an accepted header. */
 const LINE_ITEM_AMOUNT = 'BSEG-WRBTR';
-
-/** F-02's first screen filled for a posting dated `postingDate` (YYYY-MM-DD), sent with Enter. */
-async function enterHeader(
-	page: Page,
-	data: TestDataValue<'posting-period-closed'>,
-	postingDate: string
-) {
-	const date = (await page.userFormats()).date(postingDate);
-	await runTransaction(page, 'F-02');
-	await field(page, 'BKPF-BLDAT').fill(date);
-	await field(page, 'BKPF-BUDAT').fill(date);
-	await field(page, 'BKPF-BLART').fill(data.documentType);
-	await field(page, 'BKPF-BUKRS').fill(data.companyCode);
-	await field(page, 'BKPF-WAERS').fill(data.currency);
-	await field(page, 'RF05A-NEWBS').fill(DEBIT_GL_ACCOUNT);
-	await field(page, 'RF05A-NEWKO').fill(data.glAccount);
-	await pressKey(page, 'Enter');
-}
 
 test('F-02 refuses a G/L posting dated in a closed posting period, and takes one in an open period', async ({
 	page,
@@ -51,9 +23,17 @@ test('F-02 refuses a G/L posting dated in a closed posting period, and takes one
 	requireEnv('SAP_URL', 'SAP_USERNAME', 'SAP_PASSWORD');
 	const data = await testData('posting-period-closed');
 	await page.SAPLogin(process.env.SAP_USERNAME!, process.env.SAP_PASSWORD!, process.env.SAP_URL);
+	/** F-02's first screen for a posting dated `postingDay`: only the date differs. */
+	const header = (postingDay: string) => ({
+		companyCode: data.companyCode,
+		documentType: data.documentType,
+		currency: data.currency,
+		glAccount: data.glAccount,
+		postingDay
+	});
 
 	await test.step(`dated ${data.closedDate}: an error naming fiscal year ${data.closedFiscalYear}`, async () => {
-		await enterHeader(page, data, data.closedDate);
+		await enterGlPostingHeader({ page }, header(data.closedDate));
 		// The type holds in every logon language; of the text only the fiscal year SAP refuses.
 		await expectStatusBar(page, 'E', new RegExp(`\\b${data.closedFiscalYear}\\b`));
 		// Still the first screen: the posting cannot go on to a line item, let alone be posted.
@@ -62,7 +42,7 @@ test('F-02 refuses a G/L posting dated in a closed posting period, and takes one
 	});
 
 	await test.step(`dated ${data.openDate}: the same header goes on to the line item`, async () => {
-		await enterHeader(page, data, data.openDate);
+		await enterGlPostingHeader({ page }, header(data.openDate));
 		await expect(field(page, LINE_ITEM_AMOUNT)).toBeVisible();
 		expect((await readStatusBar(page)).type, 'no error for the open period').not.toBe('E');
 	});

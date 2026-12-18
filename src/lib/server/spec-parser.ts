@@ -11,8 +11,14 @@ import type {
 	Surface
 } from '#lib/shared/types.js';
 
-/** helper name → locator kind it wraps, built from sap-tests/helpers (e.g. `button` → ui5). */
-export type HelperMap = Record<string, { locator?: LocatorKind; isAction: boolean }>;
+/**
+ * helper name → locator kind it wraps, built from sap-tests/helpers (e.g. `button` → ui5), and
+ * for a business block of sap-tests/blocks the name it declares.
+ */
+export type HelperMap = Record<
+	string,
+	{ locator?: LocatorKind; isAction: boolean; block?: string }
+>;
 
 const LOCATOR_METHODS: Record<string, LocatorKind> = {
 	getByRoleUI5: 'ui5',
@@ -163,6 +169,22 @@ function argText(ctx: Ctx, node: ts.Expression): string {
 		return argText(ctx, node.left) + argText(ctx, node.right);
 	}
 	return node.getText(ctx.sf);
+}
+
+/**
+ * A block's inputs as a person reads them: `{ salesOrder: order, mode: 'change' }` as
+ * "salesOrder order, mode change", a shorthand `{ soldToParty }` as its name.
+ */
+function blockInputsText(ctx: Ctx, node: ts.Expression): string {
+	if (!ts.isObjectLiteralExpression(node)) return argText(ctx, node);
+	return node.properties
+		.map((p) => {
+			if (ts.isShorthandPropertyAssignment(p)) return p.name.text;
+			if (ts.isPropertyAssignment(p) && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)))
+				return `${p.name.text} ${argText(ctx, p.initializer)}`;
+			return p.getText(ctx.sf);
+		})
+		.join(', ');
 }
 
 /** True when the value is written into the spec: a literal, or a constant holding one. */
@@ -579,14 +601,21 @@ function analyzeAwait(ctx: Ctx, stmt: ts.Node, expr: ts.Expression): FlowStep | 
 		);
 	}
 
-	// Bare helper call: runTransaction(page, 'VA03')
+	// Bare helper call: runTransaction(page, 'VA03'), or a block: openSalesOrder({ page }, { … })
 	if (segments.length === 0 && ts.isCallExpression(root) && ts.isIdentifier(root.expression)) {
 		const name = root.expression.text;
-		const args = root.arguments.slice(1).map((a) => argText(ctx, a));
-		const helperLocator = own(ctx.helpers, name)?.locator;
+		const helper = own(ctx.helpers, name);
+		const [inputs] = root.arguments.slice(1);
+		const args = helper?.block
+			? inputs
+				? [blockInputsText(ctx, inputs)]
+				: []
+			: root.arguments.slice(1).map((a) => argText(ctx, a));
+		const helperLocator = helper?.locator;
 		return makeStep(ctx, stmt, {
 			kind: 'helper',
 			action: name,
+			...(helper?.block ? { block: helper.block } : {}),
 			value: args.join(', ') || undefined,
 			locator: helperLocator ? { kind: helperLocator, display: name, helper: name } : undefined
 		});
@@ -1340,7 +1369,27 @@ export function parseSpec(file: string, source: string, helpers: HelperMap = {})
 	return { file, surface, tests, issues };
 }
 
-/** Reads helpers/*.ts and records, per exported function, which locator it wraps. */
+/** The name a block declares: `block({ name: 'Create sales order in Fiori', … }, …)`. */
+function blockName(node: ts.Node): string | undefined {
+	if (!ts.isCallExpression(node) || !ts.isIdentifier(node.expression)) return undefined;
+	const [info] = node.arguments;
+	if (node.expression.text !== 'block' || !info || !ts.isObjectLiteralExpression(info))
+		return undefined;
+	for (const p of info.properties)
+		if (
+			ts.isPropertyAssignment(p) &&
+			ts.isIdentifier(p.name) &&
+			p.name.text === 'name' &&
+			ts.isStringLiteralLike(p.initializer)
+		)
+			return p.initializer.text;
+	return undefined;
+}
+
+/**
+ * Reads the files of sap-tests/helpers and sap-tests/blocks and records, per exported function,
+ * which locator it wraps, and per block the name it declares.
+ */
 export function parseHelpers(files: { file: string; source: string }[]): HelperMap {
 	const map: HelperMap = {};
 	for (const { file, source } of files) {
@@ -1358,8 +1407,9 @@ export function parseHelpers(files: { file: string; source: string }[]): HelperM
 				ts.forEachChild(n, visit);
 			};
 			visit(body);
+			const block = blockName(body);
 			// oxlint-disable-next-line secure-coding/detect-object-injection -- the key is a function or variable name from the helpers in this repository
-			map[name] = { locator, isAction };
+			map[name] = { locator, isAction, ...(block ? { block } : {}) };
 		};
 		for (const stmt of sf.statements) {
 			if (ts.isFunctionDeclaration(stmt) && stmt.name && stmt.body)

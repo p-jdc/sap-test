@@ -9,7 +9,7 @@
 // does not fit.
 import moment from 'moment';
 import { test, expect } from '../../sap-plugin/odata';
-import { expectStatusBar, field, pressKey, runTransaction } from '../../helpers/webgui';
+import { expectStatusBar, pressKey, SALES_ORDER_HEADER as HEADER } from '../../helpers/webgui';
 import { requireEnv } from '../../helpers/env';
 import {
 	deleteAfterTest,
@@ -17,9 +17,7 @@ import {
 	newReference,
 	salesOrderDraft
 } from '../../helpers/sales-order';
-
-/** The header of VA02's overview screen, as in VA03. */
-const HEADER = 'usr/subSUBSCREEN_HEADER:SAPMV45A:4021';
+import { openSalesOrder } from '../../blocks/o2c/sales-order';
 
 /** Fixed days, not the day the test runs: the order's customer reference date, then the new one. */
 const REFERENCE_DATE = '2031-03-03';
@@ -45,8 +43,6 @@ test("VA02 shows and takes a sales order's date and amount in the user's SU01 fo
 	const { salesOrder: order } = await orders.requestBuilder().create(draft).execute(sapApi);
 	expect(order).toBeTruthy();
 	deleteAfterTest(salesOrder, sapApi, cleanup, order);
-	// Registered after the order's deletion, so it runs before it: a locked order cannot be deleted.
-	cleanup('leave VA02', () => runTransaction(page, ''));
 	const created = await orders
 		.requestBuilder()
 		.getByKey(order)
@@ -57,9 +53,8 @@ test("VA02 shows and takes a sales order's date and amount in the user's SU01 fo
 	expect(transactionCurrency, `the currency of order ${order}`).toBeTruthy();
 
 	await test.step(`VA02 shows order ${order} in date format ${formats.dateFormat} and decimal notation "${formats.decimalNotation}"`, async () => {
-		await runTransaction(page, 'VA02');
-		await field(page, 'VBAK-VBELN').fill(order);
-		await pressKey(page, 'Enter');
+		// Leaves VA02 after the test, before the order is deleted: a locked order cannot be deleted.
+		await openSalesOrder({ page, cleanup }, { salesOrder: order, mode: 'change' });
 		await expect(page.getByRoleSID('text', { name: 'VBAK-VBELN', sub: HEADER })).toHaveValue(order);
 		await expect(page.getByRoleSID('textField', { name: 'VBKD-BSTDK', sub: HEADER })).toHaveValue(
 			formats.date(REFERENCE_DATE)

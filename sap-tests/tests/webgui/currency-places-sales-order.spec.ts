@@ -11,7 +11,7 @@
 import { BigNumber } from 'bignumber.js';
 import { test, expect } from '../../sap-plugin/odata';
 import { currencyDecimals } from '../../sap-plugin';
-import { field, pressKey, runTransaction } from '../../helpers/webgui';
+import { SALES_ORDER_HEADER as HEADER } from '../../helpers/webgui';
 import { requireEnv } from '../../helpers/env';
 import {
 	deleteAfterTest,
@@ -20,9 +20,7 @@ import {
 	salesOrderDraft,
 	type OrderTemplate
 } from '../../helpers/sales-order';
-
-/** The header of VA03's overview screen. */
-const HEADER = 'usr/subSUBSCREEN_HEADER:SAPMV45A:4021';
+import { openSalesOrder } from '../../blocks/o2c/sales-order';
 
 const QUANTITY = 2;
 
@@ -122,9 +120,7 @@ for (const { key, places, rate } of CASES) {
 				process.env.SAP_URL
 			);
 			const formats = await page.userFormats();
-			await runTransaction(page, 'VA03');
-			await field(page, 'VBAK-VBELN').fill(order);
-			await pressKey(page, 'Enter');
+			await openSalesOrder({ page, cleanup }, { salesOrder: order });
 			await expect(page.getByRoleSID('text', { name: 'VBAK-VBELN', sub: HEADER })).toHaveValue(
 				order
 			);

@@ -32,6 +32,22 @@ test('home page speaks plain language until technical details are switched on', 
 	await expect(page.getByText(/Playwright \d+\.\d+\.\d+ with SAP plugin/)).toBeVisible();
 });
 
+test('the blocks page lists the business blocks by process, with their fields and the tests that use them', async ({
+	page
+}) => {
+	await page.goto('/blocks');
+	await expect(page.getByText('Order to cash', { exact: true })).toBeVisible();
+	await expect(page.getByText('Record to report', { exact: true })).toBeVisible();
+	const block = page.locator('ui5-panel[header-text="Create sales order in Fiori"]');
+	await expect(block).toBeVisible();
+	await block.getByRole('button', { name: 'Expand/Collapse' }).click();
+	await expect(block.getByText('soldToParty').first()).toBeVisible();
+	await expect(block.getByRole('link', { name: 'reference: create sales order' })).toBeVisible();
+	await block.getByRole('link', { name: 'reference: create sales order' }).click();
+	// The steps view names the block's step as the block declares it.
+	await expect(page.getByText('Create sales order in Fiori: soldToParty')).toBeVisible();
+});
+
 test('a new test is recorded or planned by the AI, which is off until it is turned on', async ({
 	page
 }) => {
