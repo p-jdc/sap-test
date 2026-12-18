@@ -271,6 +271,7 @@ export const en = {
 
 	runs: {
 		title: 'Results',
+		failedAgain: 'Run failed again',
 		nothingYet: 'Nothing has run yet',
 		empty: 'Run tests from the {home} or the {tests}; every run is listed here afterwards.',
 		homePage: 'home page',
@@ -316,6 +317,14 @@ export const en = {
 		rename: (named: boolean): string => (named ? 'Change the name' : 'Name this run'),
 		stop: 'Stop',
 		again: 'Run again',
+		failedAgain: (n: number): string =>
+			n === 1 ? 'Run the failed test again' : `Run the ${n} failed tests again`,
+		repeats: 'Runs again the tests that failed in {run}.',
+		repeatsGone: 'Runs again the tests that failed in an earlier run, which is no longer kept.',
+		repeatedIn: 'Its failed tests ran again in {runs}.',
+		tooManyFailed: (n: number, max: number): string =>
+			`${n} tests failed, and one run starts at most ${max} by name. Start them by file on the Tests page.`,
+		noneFailed: 'No test failed, only the sign-in. Run the whole run again.',
 		summary: 'Summary to print',
 		playwrightReport: 'Playwright report',
 		fullReport: 'Full report',

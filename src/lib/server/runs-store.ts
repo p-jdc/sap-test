@@ -1,4 +1,17 @@
-import { and, asc, count, desc, eq, gte, isNotNull, lt, notInArray, or, sql } from 'drizzle-orm';
+import {
+	and,
+	asc,
+	count,
+	desc,
+	eq,
+	gte,
+	inArray,
+	isNotNull,
+	lt,
+	notInArray,
+	or,
+	sql
+} from 'drizzle-orm';
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { database, type AppDatabase } from './db/database.js';
@@ -17,6 +30,7 @@ import {
 	type RunTest,
 	type StabilityRow
 } from '#lib/shared/types.js';
+import { failedEntries } from '#lib/shared/failed-again.js';
 import { processState } from './process-state.js';
 
 // The run history is kept in the app's database (db/runs-schema.ts): one row per run and one per
@@ -70,7 +84,8 @@ function toMeta(row: RunRow): RunMeta {
 			: { source: { commit: row.testsCommit, changed: row.testsChanged ?? [] } }),
 		stats: { total: row.total, passed: row.passed, failed: row.failed, skipped: row.skipped },
 		...(row.name ? { name: row.name } : {}),
-		...(row.note ? { note: row.note } : {})
+		...(row.note ? { note: row.note } : {}),
+		...(row.repeats === null ? {} : { repeats: row.repeats })
 	});
 }
 
@@ -90,6 +105,7 @@ function writeRun(db: AppDatabase, state: RunState, removed: { artifacts?: Date;
 		target: state.target ?? null,
 		testsCommit: state.source?.commit ?? null,
 		testsChanged: state.source?.changed ?? null,
+		repeats: state.repeats ?? null,
 		...state.stats,
 		exitCode: state.exitCode ?? null
 	};
@@ -302,6 +318,37 @@ export function readRunState(id: string): RunState | null {
 		hasReport: existsSync(join(dir, 'report/index.html')),
 		...(row.artifactsRemovedAt ? { artifactsRemoved: true } : {})
 	};
+}
+
+/**
+ * The runs "Run failed again" links this one with: the run whose failed tests it ran again (`of`;
+ * none when it repeats none, or that run is no longer kept), and the runs that ran its failed
+ * tests again (`in`), oldest first.
+ */
+export function repeatLinks(id: string): { of?: RunMeta; in: RunMeta[] } {
+	const d = history();
+	const repeats = d.select({ repeats: run.repeats }).from(run).where(eq(run.id, id)).get()?.repeats;
+	const of = repeats ? d.select().from(run).where(eq(run.id, repeats)).get() : undefined;
+	const later = d
+		.select()
+		.from(run)
+		.where(eq(run.repeats, id))
+		.orderBy(asc(run.startedAt), asc(run.id))
+		.all()
+		.map((r) => toMeta(r));
+	return { ...(of ? { of: toMeta(of) } : {}), in: later };
+}
+
+/** What "Run failed again" starts for a finished run (failed-again.ts); empty for an unknown run. */
+export function failedOfRun(id: string): string[] {
+	const tests = history()
+		.select({ result: runTest.result })
+		.from(runTest)
+		.where(and(eq(runTest.runId, id), inArray(runTest.status, ['failed', 'timedOut'])))
+		.orderBy(asc(runTest.position))
+		.all()
+		.map((t) => t.result);
+	return failedEntries(tests);
 }
 
 /** The name and note a person gave a run; a running run's state in memory does not carry them. */

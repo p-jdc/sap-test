@@ -27,12 +27,14 @@ export const run = sqliteTable(
 		/** What a person called the run, and their note on it, to hand its result over. */
 		name: text('name'),
 		note: text('note'),
+		/** The run whose failed tests this one ran again ("Run failed again"). */
+		repeats: text('repeats'),
 		/** When the retention rules deleted the report, screenshots, videos and traces. */
 		artifactsRemovedAt: integer('artifacts_removed_at', { mode: 'timestamp_ms' }),
 		/** When the retention rules left nothing more to delete: no steps, error messages or log. */
 		detailsRemovedAt: integer('details_removed_at', { mode: 'timestamp_ms' })
 	},
-	(t) => [index('run_started_at').on(t.startedAt)]
+	(t) => [index('run_started_at').on(t.startedAt), index('run_repeats').on(t.repeats)]
 );
 
 /**
@@ -76,6 +78,7 @@ export const runQueue = sqliteTable(
 		files: text('files', { mode: 'json' }).$type<string[]>().notNull(),
 		grep: text('grep'),
 		target: text('target'),
+		repeats: text('repeats'),
 		headed: integer('headed', { mode: 'boolean' }).notNull(),
 		/** Who started it, with sign-in on: their name to show, and their id to check at its turn. */
 		by: text('by'),
