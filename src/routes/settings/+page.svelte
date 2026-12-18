@@ -119,6 +119,29 @@
 				]
 			},
 			{
+				title: words.testsRepository.title,
+				subtitle: words.testsRepository.subtitle,
+				fields: [
+					{
+						name: 'TESTS_GIT_URL',
+						label: words.testsRepository.repository,
+						hint: words.testsRepository.repositoryHint
+					},
+					{
+						name: 'TESTS_GIT_BASE',
+						label: words.testsRepository.base,
+						hint: words.testsRepository.baseHint
+					},
+					{ name: 'TESTS_GIT_USER', label: field.user, hint: words.testsRepository.userHint },
+					{
+						name: 'TESTS_GIT_TOKEN',
+						label: words.testsRepository.token,
+						secret: true,
+						hint: words.testsRepository.tokenHint
+					}
+				]
+			},
+			{
 				title: words.signavio.title,
 				subtitle: words.signavio.subtitle,
 				fields: [

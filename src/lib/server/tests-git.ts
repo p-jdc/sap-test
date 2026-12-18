@@ -50,7 +50,7 @@ export type TestsChange = {
 
 type Options = { root?: string; env?: NodeJS.ProcessEnv; now?: Date };
 
-class TestsGitError extends Error {}
+export class TestsGitError extends Error {}
 
 type GitCall = {
 	/** Added to the environment (gitEnv). */
@@ -273,6 +273,116 @@ async function newBranch(top: string, name: string, commit: string): Promise<str
 		return candidate;
 	}
 	throw new TestsGitError(`No free branch name for ${name}.`);
+}
+
+/** The prefix of every branch the app makes (branchName). */
+const CHANGE_BRANCHES = 'refs/heads/tests/';
+
+/** A branch the app made for a saved change, newest first in listChanges. */
+export type SavedChange = {
+	branch: string;
+	commit: string;
+	subject: string;
+	author: string;
+	/** Seconds since 1970, from the commit. */
+	savedAt: number;
+	/** The files it changes, relative to the test project. */
+	files: string[];
+};
+
+/**
+ * The branches the app made for saved changes (tests/…), newest first, at most `limit`. None when
+ * the test project is no git repository. Read only.
+ */
+export async function listChanges(root: string = TESTS_ROOT, limit = 50): Promise<SavedChange[]> {
+	let listed: string;
+	try {
+		listed = await git(
+			[
+				'for-each-ref',
+				'--sort=-creatordate',
+				`--count=${limit}`,
+				'--format=%(refname:strip=2)%00%(objectname)%00%(authorname)%00%(creatordate:unix)%00%(contents:subject)',
+				CHANGE_BRANCHES
+			],
+			root,
+			{ env: { GIT_OPTIONAL_LOCKS: '0' } }
+		);
+	} catch {
+		return [];
+	}
+	const changes: SavedChange[] = [];
+	for (const line of listed.split('\n')) {
+		const [branch, commit, author, at, subject] = line.split('\0');
+		if (!branch || !commit) continue;
+		// oxlint-disable-next-line no-await-in-loop -- one git at a time; the list is short
+		const files = await git(
+			['diff-tree', '--no-commit-id', '--name-only', '-r', '-z', '--relative', commit],
+			root,
+			{ env: { GIT_OPTIONAL_LOCKS: '0' } }
+		);
+		changes.push({
+			branch,
+			commit,
+			subject: subject ?? '',
+			author: author ?? '',
+			savedAt: Number(at) || 0,
+			files: files.split('\0').filter(Boolean)
+		});
+	}
+	return changes;
+}
+
+/** Whether the branch is one the app made for a saved change, and is there. */
+export async function isChange(branch: string, root: string = TESTS_ROOT): Promise<boolean> {
+	if (!`refs/heads/${branch}`.startsWith(CHANGE_BRANCHES)) return false;
+	try {
+		await git(['check-ref-format', `refs/heads/${branch}`], root);
+		return (
+			(await git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`], root, {
+				answers: [1]
+			})) !== ''
+		);
+	} catch {
+		return false;
+	}
+}
+
+/** Where a change is pushed to for a pull request: the repository's HTTPS address and the token for it. */
+export type PushTarget = { url: string; user?: string; token: string };
+
+/**
+ * Pushes the branch to the repository's address, with the token as a header for that host only
+ * (not in the arguments, which the process list shows). The computer's own credentials are not
+ * asked: the token is the app's say. A branch that is there already with this commit is no error.
+ */
+export async function pushBranch(
+	branch: string,
+	target: PushTarget,
+	o: { root?: string; allowLocal?: boolean } = {}
+): Promise<void> {
+	const url = new URL(target.url);
+	const config: [string, string][] = [['credential.helper', '']];
+	if (url.protocol === 'https:') {
+		const basic = Buffer.from(`${target.user || 'x-access-token'}:${target.token}`).toString(
+			'base64'
+		);
+		config.push([`http.${url.origin}/.extraHeader`, `Authorization: Basic ${basic}`]);
+	}
+	const ref = `refs/heads/${branch}`;
+	await git(['push', '--porcelain', target.url, `${ref}:${ref}`], o.root ?? TESTS_ROOT, {
+		timeout: 180_000,
+		env: {
+			GIT_ALLOW_PROTOCOL: o.allowLocal ? 'https:file' : 'https',
+			GIT_CONFIG_COUNT: String(config.length),
+			...Object.fromEntries(
+				config.flatMap(([k, v], i) => [
+					[`GIT_CONFIG_KEY_${i}`, k],
+					[`GIT_CONFIG_VALUE_${i}`, v]
+				])
+			)
+		}
+	});
 }
 
 /** The commit a run's tests came from, and the files of the test project that differed from it. */

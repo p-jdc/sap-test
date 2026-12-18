@@ -200,6 +200,7 @@ export const de: Translation<Catalogue> = {
 		processes: 'Prozesse',
 		recorder: 'Test aufzeichnen',
 		workflows: 'Workflows',
+		changes: 'Änderungen',
 		import: 'Tests übernehmen',
 		octane: 'Aus Octane importieren',
 		uft: 'Von UFT umziehen',
@@ -1306,6 +1307,33 @@ export const de: Translation<Catalogue> = {
 			`{name} (${r.key}): Plan ${r.plan}, Test${r.technical ? 'datei' : ''} ${r.spec}`
 	},
 
+	changes: {
+		technical:
+			'Jeder in der App gespeicherte Test ist ein Commit auf einem eigenen Branch (`tests/…`), angelegt neben dem Checkout des Testprojekts. „Vorschlagen“ pusht den Branch mit dem Token aus {settings} und öffnet einen Pull Request auf GitHub, wo die Prüfungen laufen. Eine in den Basis-Branch gemergte Änderung ist veröffentlicht; Läufe nutzen, was das Testprojekt ausgecheckt hat.',
+		plain:
+			'In der App gespeicherte Tests warten hier, bis jemand sie vorschlägt. Eine vorgeschlagene Änderung wird geprüft und begutachtet; ist sie angenommen, ist sie für alle veröffentlicht.',
+		off: 'Die App legt gespeicherte Tests nicht in Git ab: TEST_APP_TESTS_GIT ist nicht gesetzt. Gespeicherte Tests sind Dateien im Testprojekt, und wer daran arbeitet, committet sie.',
+		notSetUp: (missing) =>
+			`Das Vorschlagen ist noch nicht eingerichtet${missing ? `: ${missing}` : ''}.`,
+		on: (repository) => `Pull Requests gehen an ${repository}`,
+		none: 'Noch nichts gespeichert. Jeder in der App gespeicherte Test erscheint hier.',
+		change: 'Änderung',
+		savedBy: 'Gespeichert von',
+		state: 'Stand',
+		states: {
+			saved: 'Gespeichert',
+			proposed: 'Vorgeschlagen',
+			published: 'Veröffentlicht',
+			closed: 'Geschlossen'
+		},
+		files: (n) => (n === 1 ? '1 Datei' : `${n} Dateien`),
+		propose: 'Vorschlagen',
+		pullRequest: (n) => `Pull Request #${n}`,
+		proposedLine: (n) => `Als Pull Request #${n} vorgeschlagen.`,
+		stale: (problem) =>
+			`Der Stand einiger Pull Requests ließ sich nicht lesen; sie zeigen den zuletzt gelesenen: ${problem}`
+	},
+
 	process: {
 		kind: PROCESS_KIND,
 		unnamed: (kind) => `(${PROCESS_KIND[kind]} ohne Bezeichnung)`,
@@ -1585,6 +1613,19 @@ export const de: Translation<Catalogue> = {
 			token: 'Zugriffstoken',
 			tokenHint: 'Ein Token, das das Repository lesen darf'
 		},
+		testsRepository: {
+			title: 'Test-Repository auf GitHub',
+			subtitle:
+				'Optional: nur um in der App gespeicherte Tests als Pull Requests vorzuschlagen (Änderungen, mit TEST_APP_TESTS_GIT). Nur diese App nutzt sie, nie ein Testlauf',
+			repository: 'Repository',
+			repositoryHint: 'https://github.com/org/sap-tests',
+			base: 'Basis-Branch',
+			baseHint: 'Leer: der Standard-Branch des Repositorys',
+			userHint: 'Für das Token; leer: x-access-token',
+			token: 'Zugriffstoken',
+			tokenHint:
+				'Ein Token, das Branches pushen und Pull Requests öffnen darf (Contents und Pull requests: Lesen und Schreiben)'
+		},
 		signavio: {
 			title: 'SAP Signavio',
 			subtitle:
@@ -1817,6 +1858,12 @@ export const de: Translation<Catalogue> = {
 			foundry: (resource) => `Microsoft Foundry, Ressource ${resource}`,
 			anthropic: 'Anthropic API, nur für lokale Tests'
 		},
+		changes: {
+			off: 'Die App legt gespeicherte Tests nicht in Git ab (TEST_APP_TESTS_GIT): Es gibt nichts vorzuschlagen.',
+			notAChange: (branch) => `${branch} ist keine in der App gespeicherte Änderung.`,
+			notSetUp: (missing) =>
+				`Das Vorschlagen ist nicht eingerichtet: ${missing || 'TESTS_GIT_URL'} auf der Seite Einstellungen.`
+		},
 		setup: {
 			octaneUrl: 'OCTANE_URL ist keine Webadresse wie https://octane.example.com.',
 			octaneHttps:
@@ -1834,6 +1881,12 @@ export const de: Translation<Catalogue> = {
 				'UFT_GIT_URL muss mit https:// beginnen: Das Zugriffstoken ginge sonst unverschlüsselt durchs Netz.',
 			gitCredentials:
 				'UFT_GIT_URL darf keinen Benutzer und kein Token enthalten: Trag sie in UFT_GIT_USER und UFT_GIT_TOKEN ein.',
+			testsGitUrl:
+				'TESTS_GIT_URL muss die HTTPS-Adresse eines GitHub-Repositorys sein, z. B. https://github.com/org/sap-tests.',
+			testsGitHttps:
+				'TESTS_GIT_URL muss mit https:// beginnen: Das Zugriffstoken ginge sonst unverschlüsselt durchs Netz.',
+			testsGitCredentials:
+				'TESTS_GIT_URL darf keinen Benutzer und kein Token enthalten: Trag sie in TESTS_GIT_USER und TESTS_GIT_TOKEN ein.',
 			correctIt: (problem) => `${problem} Korrigiere es auf der Seite Einstellungen.`,
 			octaneNotSetUp: (names) =>
 				`Octane ist noch nicht eingerichtet. Setz ${names} auf der Seite Einstellungen.`,
@@ -2235,7 +2288,9 @@ export const de: Translation<Catalogue> = {
 			testsNotCommitted: (e) =>
 				e.branch
 					? `Gespeicherte Tests auf Branch ${e.branch} committet, aber nicht gepusht`
-					: 'Tests gespeichert, aber nicht committet'
+					: 'Tests gespeichert, aber nicht committet',
+			testsProposed: (e) => `Branch ${e.branch} als Pull Request #${e.number} vorgeschlagen`,
+			testsNotProposed: (e) => `Branch ${e.branch} konnte nicht vorgeschlagen werden`
 		},
 		recorder: {
 			noSystem: (folder) => `Kein System in systems.json zeichnet nach tests/${folder} auf.`,

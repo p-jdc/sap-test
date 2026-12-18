@@ -4,6 +4,7 @@ import { delimiter, join, resolve } from 'node:path';
 import { IDOC_SAP_SETTINGS } from '#lib/shared/idoc.js';
 import { OCTANE_SETTINGS } from '#lib/shared/octane.js';
 import { SIGNAVIO_SETTINGS } from '#lib/shared/signavio.js';
+import { TESTS_REPOSITORY_SETTINGS } from '#lib/shared/changes.js';
 import { UFT_SETTINGS } from '#lib/shared/uft.js';
 import { PACKAGES_DIR, TESTS_ROOT } from './paths.js';
 import { settingNames } from './systems.js';
@@ -159,9 +160,13 @@ export function childEnv(
 		)
 	);
 	const noSapSystems = Object.fromEntries(
-		[...IDOC_SAP_SETTINGS, ...OCTANE_SETTINGS, ...UFT_SETTINGS, ...SIGNAVIO_SETTINGS].map(
-			(name) => [name, '']
-		)
+		[
+			...IDOC_SAP_SETTINGS,
+			...OCTANE_SETTINGS,
+			...UFT_SETTINGS,
+			...TESTS_REPOSITORY_SETTINGS,
+			...SIGNAVIO_SETTINGS
+		].map((name) => [name, ''])
 	);
 	// The landscape a run goes to, and the test project's note that its processes have that
 	// target's settings (sap-tests/sap-plugin/landscape.ts): a test run gets them from the runner,
