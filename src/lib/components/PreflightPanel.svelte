@@ -2,6 +2,7 @@
 	// The environment preflight on the home page (#148): whether each system is ready for the tests
 	// on the landscape chosen in the top bar, and what is missing, in the page's language.
 	import StatusTag from '#lib/components/StatusTag.svelte';
+	import { errorMessage } from '#lib/client/run-actions.js';
 	import { chosenLandscape } from '#lib/client/run-target.svelte.js';
 	import { lang, t } from '#lib/client/view.svelte.js';
 	import { getPreflight, runPreflight } from '#lib/remote/preflight.remote.js';
@@ -53,7 +54,7 @@
 		try {
 			await runPreflight(target);
 		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
+			error = errorMessage(e);
 		} finally {
 			checking = false;
 		}

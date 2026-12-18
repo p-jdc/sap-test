@@ -328,13 +328,14 @@ test('a worker that comes later takes the API sign-in another worker of the run 
 			dir,
 			createHash('sha256').update(`${server.url}|`).digest('hex').slice(0, 32)
 		);
-		writeFileSync(`${base}.claim`, '');
+		writeFileSync(`${base}.claim0`, '');
 		writeFileSync(`${base}.answer`, 'refused');
 		const said = await withApi(
 			server.url,
 			() =>
 				note('customer-blocked', testDataProblem('customer-blocked', { customer: '1', ...area })),
-			{ [RUN_DIR_SETTING]: dir }
+			// The answer's file is named by the address and the client: none here.
+			{ [RUN_DIR_SETTING]: dir, SAP_CLIENT: '' }
 		);
 		expect(said).toBe(`customer-blocked: not checked in SAP, ${PREFLIGHT_PROBLEMS.refused}`);
 		expect(server.requests()).toBe(0);
@@ -352,7 +353,7 @@ test('a claim of the API sign-in without an answer is taken over, and an answer 
 	try {
 		// A worker claimed the question and ended before it answered.
 		const stale = join(dir, 'stale');
-		writeFileSync(`${stale}.claim`, '');
+		writeFileSync(`${stale}.claim0`, '');
 		let asked = 0;
 		const refusedAsk = () => {
 			asked += 1;
@@ -364,6 +365,16 @@ test('a claim of the API sign-in without an answer is taken over, and an answer 
 		// The next worker takes that answer without asking.
 		expect(await signInOfRun(stale, refusedAsk, { waitMs: 50 })).toBe('refused');
 		expect(asked).toBe(1);
+
+		// Two workers waiting on a claim without an answer: one of them asks.
+		const twice = join(dir, 'twice');
+		writeFileSync(`${twice}.claim0`, '');
+		const both = await Promise.all([
+			signInOfRun(twice, refusedAsk, { waitMs: 50 }),
+			signInOfRun(twice, refusedAsk, { waitMs: 50 })
+		]);
+		expect(both).toEqual(['refused', 'refused']);
+		expect(asked).toBe(2);
 
 		const broken = join(dir, 'broken');
 		await expect(signInOfRun(broken, failing)).rejects.toThrow('options-per-service.json');

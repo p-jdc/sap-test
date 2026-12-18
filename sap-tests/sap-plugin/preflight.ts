@@ -14,8 +14,8 @@
 // checks a value before a test gets it (`testDataProblem`), and skips the test when it no longer
 // holds. A check only reads, and says what is wrong as a code (preflight-problems.ts), never with
 // a value of the system.
-import { createHash, createHmac } from 'node:crypto';
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { HttpDestination } from '@sap-cloud-sdk/connectivity';
@@ -328,7 +328,8 @@ export async function checkOrderToCopy(sapApi: HttpDestination): Promise<Preflig
 	}
 	try {
 		const stock = await withinTime(
-			unrestrictedStock(sapApi, template.material, template.plant),
+			// An item without a plant: stock in any plant, not in plant "".
+			unrestrictedStock(sapApi, template.material, template.plant || undefined),
 			CHECK_MS
 		);
 		const any = [...stock.values()].some((quantity) => quantity.isGreaterThan(0));
@@ -472,28 +473,30 @@ async function askSignIn(destination: HttpDestination, system: string): Promise<
  * The run's answer to the API sign-in, in the files at `base`: asked here when this worker claims
  * the question first, else the answer of the worker that did. That one writes its answer also when
  * asking failed (`unexpected`, which stops no check). When a claim has no answer once a request
- * could have had one (its worker ended first), this worker claims the question anew, once.
+ * could have had one (its worker ended first), the question is claimed anew, once: a second claim
+ * file, which only one of the workers waiting can create.
  */
 export async function signInOfRun(
 	base: string,
 	ask: () => Promise<PreflightProblem | undefined>,
-	{ waitMs = REQUEST_MS + 5000, again = true }: { waitMs?: number; again?: boolean } = {}
+	{ waitMs = REQUEST_MS + 5000, round = 0 }: { waitMs?: number; round?: number } = {}
 ): Promise<PreflightProblem | undefined> {
-	if (claim(`${base}.claim`)) {
+	if (claim(`${base}.claim${round}`)) {
 		let problem: PreflightProblem | undefined = 'unexpected';
 		try {
 			problem = await ask();
 			return problem;
 		} finally {
-			writeFileSync(`${base}.tmp`, problem ?? '');
-			renameSync(`${base}.tmp`, `${base}.answer`);
+			// Of this worker alone, so that two answers cannot mix.
+			const own = `${base}.${randomUUID()}.tmp`;
+			writeFileSync(own, problem ?? '');
+			renameSync(own, `${base}.answer`);
 		}
 	}
 	const answer = await answerIn(`${base}.answer`, waitMs);
 	if (answer !== late) return answer;
-	if (!again) return 'noAnswer';
-	rmSync(`${base}.claim`, { force: true });
-	return signInOfRun(base, ask, { waitMs, again: false });
+	if (round > 0) return 'noAnswer';
+	return signInOfRun(base, ask, { waitMs, round: 1 });
 }
 
 /** Whether this worker is the first to create `file`. */
