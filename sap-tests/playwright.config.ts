@@ -251,7 +251,12 @@ export default defineConfig<SapOptions>({
 		{
 			name: 'chromium',
 			testIgnore: [...systems.map((s) => testFiles(s)), SIGNED_IN_SEED, ...unread],
-			use: browser
+			// One language for the tests without sign-in, whatever the computer's: UI5 writes its own
+			// texts (the buttons of a confirmation, "Ja"/"Nein" under German) in the browser's language,
+			// which without a locale here is whatever Chromium takes from the computer it runs on. An SAP
+			// system's tests keep theirs: there the language comes from the test user's logon language
+			// (systems.json).
+			use: { ...browser, locale: 'en-US' }
 		},
 		...systems.map((system) => ({
 			name: system.id,
