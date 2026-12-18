@@ -2174,6 +2174,14 @@ export const en = {
 		'no-secret-fill':
 			'fill writes the password into the report and the step list. Use fillSecret from sap-plugin.',
 		'assert-after-change': 'Data-changing step without an assertion right after it.',
+		'literal-number':
+			'SAP number written into the test (document, customer or material). Use the number the test created or read, or testData() for master data.',
+		'latest-row':
+			"Picks a list row by its place (first or last). Find the test's own document by the reference it created (newReference) or its number.",
+		'read-back':
+			'Saves without reading back what was stored. Check it through the API, or open the document again with the number the test read.',
+		'number-as-number':
+			'Document number turned into a number, which drops its leading zeros. SAP numbers are text: keep them as strings.',
 		'has-assertion': 'Test has no assertion.',
 		'process-link':
 			'This link to a Signavio process cannot be read. Write the description as text in the file: the model ID, "#" and the BPMN ID of the step, as the Processes from Signavio page copies it.',

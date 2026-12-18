@@ -2196,6 +2196,14 @@ export const de: Translation<Catalogue> = {
 		'no-secret-fill':
 			'fill schreibt das Passwort in den Bericht und die Schrittliste. Verwende fillSecret aus sap-plugin.',
 		'assert-after-change': 'Schritt, der Daten ändert, ohne Prüfung direkt danach.',
+		'literal-number':
+			'SAP-Nummer als Text im Test (Beleg, Kunde oder Material). Nimm die Nummer, die der Test angelegt oder gelesen hat, oder testData() für Stammdaten.',
+		'latest-row':
+			'Wählt eine Zeile einer Liste nach ihrer Stelle (erste oder letzte). Finde den eigenen Beleg des Tests über die Referenz, die er angelegt hat (newReference), oder über seine Nummer.',
+		'read-back':
+			'Sichert, ohne das Gespeicherte nachzulesen. Prüfe es über die API, oder öffne den Beleg erneut mit der Nummer, die der Test gelesen hat.',
+		'number-as-number':
+			'Belegnummer in eine Zahl umgewandelt, wodurch die führenden Nullen verloren gehen. SAP-Nummern sind Text: Lass sie als Zeichenkette.',
 		'has-assertion': 'Der Test hat keine Prüfung.',
 		'process-link':
 			'Dieser Link zu einem Signavio-Prozess lässt sich nicht lesen. Schreib die Beschreibung als Text in die Datei: die Modell-ID, „#“ und die BPMN-ID des Schritts, so wie die Seite Prozesse aus Signavio sie kopiert.',
