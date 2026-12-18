@@ -334,6 +334,39 @@ test('t', async ({ page, cleanup }) => {
 		expect(without?.value).toBeUndefined();
 	});
 
+	test('a test made only of blocks has the surface of their channel, not of their first locator', () => {
+		const blocks = parseHelpers([
+			{
+				file: 'blocks/o2c/sales-order.ts',
+				source: `export const findCodes = block({ name: 'Find codes', channel: 'odata', description: 'd', inputs: z.object({}), outputs: z.object({}) }, async () => ({}));
+export const createInFiori = block({ name: 'Create in Fiori', channel: 'fiori', description: 'd', inputs: z.object({}), outputs: z.object({}) }, async ({ page }) => { await expect(page.getByText('Sales order')).toBeVisible(); return {}; });
+export const openInWebGui = block({ name: 'Open in WebGUI', channel: 'webgui', description: 'd', inputs: z.object({}), outputs: z.object({}) }, async ({ page }) => { await page.getByText('x').click(); return {}; });`
+			}
+		]);
+		expect(blocks).toMatchObject({
+			findCodes: { locator: undefined },
+			createInFiori: { locator: 'ui5' },
+			openInWebGui: { locator: 'sid' }
+		});
+		const fiori = parseSpec(
+			'_reference/t.spec.ts',
+			`test('t', async ({ page, sapApi }) => {
+	const codes = await findCodes({ sapApi }, {});
+	await createInFiori({ page }, {});
+});`,
+			blocks
+		);
+		expect(fiori.surface).toBe('fiori');
+		const webgui = parseSpec(
+			'_reference/t.spec.ts',
+			`test('t', async ({ page }) => {
+	await openInWebGui({ page }, {});
+});`,
+			blocks
+		);
+		expect(webgui.surface).toBe('webgui');
+	});
+
 	test.each([
 		['a value assertion that is not awaited', `expect(await page.title()).toBe('Orders');`, 'toBe'],
 		['expect.soft', `await expect.soft(page.getByText('Saved')).toBeVisible();`, 'toBeVisible'],

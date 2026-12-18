@@ -1369,21 +1369,29 @@ export function parseSpec(file: string, source: string, helpers: HelperMap = {})
 	return { file, surface, tests, issues };
 }
 
-/** The name a block declares: `block({ name: 'Create sales order in Fiori', … }, …)`. */
-function blockName(node: ts.Node): string | undefined {
+/** The locators a block of a channel stands for, so a test made of blocks keeps its surface. */
+const CHANNEL_LOCATOR: Record<string, LocatorKind> = { fiori: 'ui5', webgui: 'sid' };
+
+/**
+ * The name and channel a block declares: `block({ name: 'Create sales order in Fiori', channel:
+ * 'fiori', … }, …)`.
+ */
+function blockDeclaration(node: ts.Node): { name: string; channel?: string } | undefined {
 	if (!ts.isCallExpression(node) || !ts.isIdentifier(node.expression)) return undefined;
 	const [info] = node.arguments;
 	if (node.expression.text !== 'block' || !info || !ts.isObjectLiteralExpression(info))
 		return undefined;
-	for (const p of info.properties)
-		if (
-			ts.isPropertyAssignment(p) &&
-			ts.isIdentifier(p.name) &&
-			p.name.text === 'name' &&
-			ts.isStringLiteralLike(p.initializer)
-		)
-			return p.initializer.text;
-	return undefined;
+	const text = (key: string) => {
+		const found = info.properties.find(
+			(p): p is ts.PropertyAssignment =>
+				ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && p.name.text === key
+		);
+		return found && ts.isStringLiteralLike(found.initializer) ? found.initializer.text : undefined;
+	};
+	const name = text('name');
+	if (name === undefined) return undefined;
+	const channel = text('channel');
+	return channel === undefined ? { name } : { name, channel };
 }
 
 /**
@@ -1407,9 +1415,13 @@ export function parseHelpers(files: { file: string; source: string }[]): HelperM
 				ts.forEachChild(n, visit);
 			};
 			visit(body);
-			const block = blockName(body);
+			const block = blockDeclaration(body);
+			// A block stands for the screens of its channel, not for the first locator in its body
+			// (a Fiori block may look for a text, an OData block for none).
+			if (block)
+				locator = block.channel === undefined ? undefined : own(CHANNEL_LOCATOR, block.channel);
 			// oxlint-disable-next-line secure-coding/detect-object-injection -- the key is a function or variable name from the helpers in this repository
-			map[name] = { locator, isAction, ...(block ? { block } : {}) };
+			map[name] = { locator, isAction, ...(block ? { block: block.name } : {}) };
 		};
 		for (const stmt of sf.statements) {
 			if (ts.isFunctionDeclaration(stmt) && stmt.name && stmt.body)

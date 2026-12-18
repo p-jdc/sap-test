@@ -3,12 +3,15 @@
 // (sap-tests/sap-plugin/blocks-report.ts): it loads the block files and runs no block, in its own
 // process with none of the app's settings. The answer is kept until a file of the blocks, the
 // helpers or the program changes. Which tests use a block comes from the imports of the spec files.
+// Loading a block runs its file and what it imports, so like a run it waits while code an AI role
+// wrote there has not been read by a person (healer-review.ts).
 import { execFile } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import ts from 'typescript';
 import { z } from 'zod';
 import { fieldsOf, type BlocksView } from '#lib/shared/blocks.js';
+import { reviewBlock } from './healer-review.js';
 import { BLOCKS_DIR, HELPERS_DIR, TESTS_DIR, TESTS_ROOT, toPosix, within } from './paths.js';
 
 const PROGRAM = resolve(TESTS_ROOT, 'sap-plugin', 'blocks-report.ts');
@@ -140,6 +143,8 @@ export interface BlocksSource {
 	testsDir: string;
 	/** Folders whose files, when changed, mean the blocks are read again. */
 	watched: string[];
+	/** Why no test code may be loaded now (code waiting for review), or null. */
+	unread: () => string | null;
 }
 
 const DEFAULT_SOURCE: BlocksSource = {
@@ -147,7 +152,8 @@ const DEFAULT_SOURCE: BlocksSource = {
 	root: TESTS_ROOT,
 	blocksDir: BLOCKS_DIR,
 	testsDir: TESTS_DIR,
-	watched: [BLOCKS_DIR, HELPERS_DIR, resolve(TESTS_ROOT, 'sap-plugin')]
+	watched: [BLOCKS_DIR, HELPERS_DIR, resolve(TESTS_ROOT, 'sap-plugin')],
+	unread: () => reviewBlock() ?? null
 };
 
 let cached: { key: string; report: Promise<Report | Failed> } | undefined;
@@ -167,6 +173,9 @@ function stamp(source: BlocksSource) {
 
 /** The blocks as they are on disk now, with the test files that use each. */
 export async function listBlocks(source: BlocksSource = DEFAULT_SOURCE): Promise<BlocksView> {
+	const waiting = source.unread();
+	if (waiting !== null)
+		return { state: 'waiting', reason: waiting, processes: {}, blocks: [], problems: [] };
 	const key = stamp(source);
 	if (cached?.key !== key) {
 		const report = run(source.program, source.root);

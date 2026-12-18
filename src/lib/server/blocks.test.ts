@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { blockImports, listBlocks, type BlocksSource } from './blocks.js';
 
 const TESTS_ROOT = resolve('sap-tests');
@@ -10,7 +10,8 @@ const REAL: BlocksSource = {
 	root: TESTS_ROOT,
 	blocksDir: join(TESTS_ROOT, 'blocks'),
 	testsDir: join(TESTS_ROOT, 'tests'),
-	watched: [join(TESTS_ROOT, 'blocks')]
+	watched: [join(TESTS_ROOT, 'blocks')],
+	unread: () => null
 };
 
 describe('the imports of a spec', () => {
@@ -79,9 +80,45 @@ describe('the blocks of the test project', () => {
 			root: dir,
 			blocksDir: join(dir, 'blocks'),
 			testsDir: join(dir, 'tests'),
-			watched: []
+			watched: [],
+			unread: () => null
 		});
 		expect((await listBlocks(source(failing))).state).toBe('broken');
 		expect((await listBlocks(source(join(dir, 'missing.ts')))).state).toBe('unavailable');
+	});
+
+	test('are not loaded while code that waits for review would run', async () => {
+		const dir = mkdtempSync(join(tmpdir(), 'blocks-'));
+		mkdirSync(join(dir, 'blocks'));
+		// The program leaves a mark when it runs.
+		const mark = join(dir, 'ran');
+		const program = join(dir, 'report.ts');
+		writeFileSync(program, `require('node:fs').writeFileSync(${JSON.stringify(mark)}, '');`);
+		const view = await listBlocks({
+			program,
+			root: dir,
+			blocksDir: join(dir, 'blocks'),
+			testsDir: join(dir, 'tests'),
+			watched: [join(dir, 'blocks')],
+			unread: () => 'A repair of blocks/o2c/sales-order.ts waits for review.'
+		});
+		expect(view).toEqual({
+			state: 'waiting',
+			reason: 'A repair of blocks/o2c/sales-order.ts waits for review.',
+			processes: {},
+			blocks: [],
+			problems: []
+		});
+		expect(existsSync(mark)).toBe(false);
+	});
+
+	test('wait for the reviews of the healer and the generator by default', async () => {
+		const review = await import('./healer-review.js');
+		const spy = vi.spyOn(review, 'reviewBlock').mockReturnValue('waits');
+		try {
+			expect(await listBlocks()).toMatchObject({ state: 'waiting', reason: 'waits' });
+		} finally {
+			spy.mockRestore();
+		}
 	});
 });

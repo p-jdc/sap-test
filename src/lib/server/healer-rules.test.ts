@@ -83,6 +83,8 @@ describe('toolDecision', () => {
 		mkdirSync(join(root, 'sap-tests/tests/fiori'), { recursive: true });
 		mkdirSync(join(root, 'sap-tests/tests/_demo'), { recursive: true });
 		mkdirSync(join(root, 'sap-tests/helpers'), { recursive: true });
+		mkdirSync(join(root, 'sap-tests/blocks/o2c'), { recursive: true });
+		mkdirSync(join(root, 'sap-tests/blocks-old'), { recursive: true });
 		// Where idoc/certs.mts writes the IDoc receiver's test keys.
 		mkdirSync(join(root, 'sap-tests/idoc/certs'), { recursive: true });
 		writeFileSync(join(root, 'sap-tests/tests/fiori/a.spec.ts'), '');
@@ -220,11 +222,16 @@ describe('toolDecision', () => {
 		expect(decide('Write', { file_path: 'sap-tests/helpers/new.ts', content: '' }).allow).toBe(
 			true
 		);
+		expect(decide('Edit', { file_path: 'sap-tests/blocks/o2c/sales-order.ts' })).toEqual({
+			allow: true,
+			writes: join(root, 'sap-tests/blocks/o2c/sales-order.ts')
+		});
 	});
 
 	test.each([
 		['a test of the demo folder', 'sap-tests/tests/_demo/fails.spec.ts'],
 		['the plugin', 'sap-tests/sap-plugin/index.ts'],
+		['a folder that only starts like the blocks', 'sap-tests/blocks-old/x.ts'],
 		['a file that is not code', 'sap-tests/tests/fiori/notes.md'],
 		['the settings file', 'sap-tests/.env'],
 		['a link to the settings file', 'sap-tests/tests/fiori/link.ts'],

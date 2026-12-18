@@ -283,6 +283,8 @@ export const en = {
 			'The blocks cannot be read: the part of the test project that declares them does not load. Someone who writes the tests needs to fix it.',
 		unavailable:
 			'The blocks could not be read just now. Try again; if it stays, the app log says why.',
+		waiting: (reason: string) =>
+			`The blocks are not read now: reading them loads their code, and code there waits for a person to read it. ${reason}`,
 		problems: (n: number) =>
 			n === 1
 				? 'One block file has a problem and is left out or incomplete. Someone who writes the tests needs to fix it.'

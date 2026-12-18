@@ -346,6 +346,8 @@ export const de: Translation<Catalogue> = {
 			'Die Bausteine lassen sich nicht lesen: Der Teil des Testprojekts, der sie deklariert, lädt nicht. Wer die Tests schreibt, muss das beheben.',
 		unavailable:
 			'Die Bausteine ließen sich gerade nicht lesen. Bitte erneut versuchen; bleibt es so, steht der Grund im Log der App.',
+		waiting: (reason: string) =>
+			`Die Bausteine werden gerade nicht gelesen: Dabei läuft ihr Code, und dort wartet Code darauf, dass eine Person ihn liest. ${reason}`,
 		problems: (n: number) =>
 			n === 1
 				? 'Eine Baustein-Datei hat ein Problem und fehlt oder ist unvollständig. Wer die Tests schreibt, muss es beheben.'

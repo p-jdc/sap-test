@@ -40,9 +40,12 @@ export interface BlockView {
 export interface BlocksView {
 	/**
 	 * `ok`: read. `broken`: the program that reads them failed, which a broken block.ts does.
-	 * `unavailable`: the program could not run or answer; the blocks may be fine.
+	 * `unavailable`: the program could not run or answer; the blocks may be fine. `waiting`: not
+	 * read, because reading loads code that waits for a person's review (`reason` says whose).
 	 */
-	state: 'ok' | 'broken' | 'unavailable';
+	state: 'ok' | 'broken' | 'unavailable' | 'waiting';
+	/** For `waiting`: which review it waits for, in the language of the request. */
+	reason?: string;
 	processes: Record<string, { en: string; de: string }>;
 	blocks: BlockView[];
 	/** Files that could not be loaded, and declarations that break a rule. */

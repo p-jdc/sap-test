@@ -300,10 +300,11 @@ describe('unfitToRun', () => {
 	const at = 'sap-tests/tests/fiori/demokit/x.spec.ts';
 	const plugin = "import { test, expect } from '../../../sap-plugin';\n";
 
-	test('takes a test that imports the plugin, the helpers and the test data', () => {
+	test('takes a test that imports the plugin, the helpers, the blocks and the test data', () => {
 		const code = [
 			plugin,
 			"import { button } from '../../../helpers/fiori';",
+			"import { createSalesOrderInFiori } from '../../../blocks/o2c/sales-order';",
 			"import { testData } from '../../../test-data/catalog';",
 			'// 3. Process the order and require a text',
 			"test('x', async ({ page }) => { await expect(page).toHaveTitle('The process', { timeout: 20_000 }); });"
@@ -318,6 +319,7 @@ describe('unfitToRun', () => {
 		["import fs from 'node:fs';", /imports from 'node:fs'/],
 		["import '../../../../src/lib/server/paths';", /imports from/],
 		["import { x } from '../../_agents/seed.spec';", /imports from/],
+		["import { x } from '../../../blocks-old/x';", /imports from/],
 		["export * from 'child_process';", /imports from/],
 		["import {readFileSync}from 'node:fs';", /imports from 'node:fs'/],
 		[

@@ -75,6 +75,10 @@
 {:else if data.state === 'unavailable'}
 	<ui5-message-strip design="Critical" hide-close-button>{t().blocks.unavailable}</ui5-message-strip
 	>
+{:else if data.state === 'waiting'}
+	<ui5-message-strip design="Critical" hide-close-button
+		>{t().blocks.waiting(data.reason ?? '')}</ui5-message-strip
+	>
 {:else}
 	{#if data.problems.length}
 		<ui5-message-strip design="Critical" hide-close-button>
