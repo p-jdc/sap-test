@@ -4,8 +4,11 @@ declare global {
 	namespace App {
 		// interface Error {}
 		interface Locals {
-			/** The signed-in person (sign-in on, see lib/server/auth), or undefined. */
-			user?: { id: string; name: string; role: 'admin' | 'member' };
+			/**
+			 * The signed-in person (sign-in on, see lib/server/auth), or undefined. The email is the
+			 * author of what they save in git (lib/server/tests-git.ts).
+			 */
+			user?: { id: string; name: string; email: string; role: 'admin' | 'member' };
 		}
 		// interface PageData {}
 		// interface PageState {}

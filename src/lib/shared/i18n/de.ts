@@ -396,6 +396,8 @@ export const de: Translation<Catalogue> = {
 
 	run: {
 		from: (when) => `Lauf vom ${when}`,
+		testsAt: (commit, changed) =>
+			`Tests auf Stand ${commit}${changed === 0 ? '' : `, ${changed} ${changed === 1 ? 'Datei' : 'Dateien'} geändert`}`,
 		rename: (named) => (named ? 'Namen ändern' : 'Diesen Lauf benennen'),
 		stop: 'Stoppen',
 		again: 'Erneut ausführen',
@@ -2050,7 +2052,6 @@ export const de: Translation<Catalogue> = {
 				`Nicht das, was diese Seite gezeigt hat: ${files}. Lies die Tests erneut.`,
 			noTestLeft: 'Von dieser Sitzung ist kein Test mehr übrig.',
 			notRemoved: (reason) => `Ein Test konnte nicht entfernt werden: ${reason}`,
-			notKept: 'Die Tests konnten nicht behalten werden.',
 			badAddress:
 				'Die Adresse muss mit http:// oder https:// beginnen und darf keinen Benutzernamen und kein Passwort enthalten.',
 			giveAddress: 'Gib die Adresse der Anwendung an.',
@@ -2216,7 +2217,13 @@ export const de: Translation<Catalogue> = {
 			settingChanged: (e) => `Eine Einstellung geändert: ${e.name}`,
 			settingRemoved: (e) => `Eine Einstellung entfernt: ${e.name}`,
 			recordingStarted: (e) => `Eine Aufzeichnung gestartet: ${e.file}`,
-			recordingStopped: (e) => `Eine Aufzeichnung gestoppt${e.file ? `: ${e.file}` : ''}`
+			recordingStopped: (e) => `Eine Aufzeichnung gestoppt${e.file ? `: ${e.file}` : ''}`,
+			testsCommitted: (e) =>
+				`Gespeicherte Tests auf Branch ${e.branch} committet${e.pushed ? ' und gepusht' : ''}`,
+			testsNotCommitted: (e) =>
+				e.branch
+					? `Gespeicherte Tests auf Branch ${e.branch} committet, aber nicht gepusht`
+					: 'Tests gespeichert, aber nicht committet'
 		},
 		recorder: {
 			noSystem: (folder) => `Kein System in systems.json zeichnet nach tests/${folder} auf.`,
@@ -2259,6 +2266,14 @@ export const de: Translation<Catalogue> = {
 		'no-secret-fill':
 			'fill schreibt das Passwort in den Bericht und die Schrittliste. Verwende fillSecret aus sap-plugin.',
 		'assert-after-change': 'Schritt, der Daten ändert, ohne Prüfung direkt danach.',
+		'literal-number':
+			'SAP-Nummer als Text im Test (Beleg, Kunde oder Material). Nimm die Nummer, die der Test angelegt oder gelesen hat, oder testData() für Stammdaten.',
+		'latest-row':
+			'Wählt eine Zeile einer Liste nach ihrer Stelle (erste oder letzte). Finde den eigenen Beleg des Tests über die Referenz, die er angelegt hat (newReference), oder über seine Nummer.',
+		'read-back':
+			'Sichert, ohne das Gespeicherte nachzulesen. Prüfe es über die API, oder öffne den Beleg erneut mit der Nummer, die der Test gelesen hat.',
+		'number-as-number':
+			'Belegnummer in eine Zahl umgewandelt, wodurch die führenden Nullen verloren gehen. SAP-Nummern sind Text: Lass sie als Zeichenkette.',
 		'has-assertion': 'Der Test hat keine Prüfung.',
 		'process-link':
 			'Dieser Link zu einem Signavio-Prozess lässt sich nicht lesen. Schreib die Beschreibung als Text in die Datei: die Modell-ID, „#“ und die BPMN-ID des Schritts, so wie die Seite Prozesse aus Signavio sie kopiert.',

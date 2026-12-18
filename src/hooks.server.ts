@@ -125,8 +125,8 @@ const requireSession: Handle = async ({ event, resolve }) => {
 	const { auth, store } = await signIn();
 	const session = await auth.api.getSession({ headers: event.request.headers });
 	if (session) {
-		const { id, name, role } = session.user;
-		event.locals.user = { id, name, role: role === 'admin' ? 'admin' : 'member' };
+		const { id, name, email, role } = session.user;
+		event.locals.user = { id, name, email, role: role === 'admin' ? 'admin' : 'member' };
 		if (event.url.pathname === '/api/auth/sign-out')
 			store.record({ id, name }, { key: 'signedOut' });
 	} else if (!isPublicPath(event.url.pathname)) {

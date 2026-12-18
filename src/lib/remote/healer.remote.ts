@@ -2,6 +2,7 @@ import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
 import { currentUser, isAdmin, recordActivity, requireAdmin } from '#lib/server/auth/access.js';
+import { commitRepair } from '#lib/server/tests-commit.js';
 import { requestLang } from '#lib/server/request-lang.js';
 import { texts } from '#lib/shared/i18n/catalogue.js';
 import { markdownHtml } from '#lib/server/markdown.js';
@@ -93,6 +94,7 @@ export const runRepairedTest = command(target, async ({ id, testId }) => {
 	settleRepair(id, testId);
 	repairReviewed(id, testId, repair.files, currentUser()?.name);
 	await recordActivity({ key: 'repairRan', runId: id, testId });
+	await commitRepair(repair.file, repair.files);
 	await Promise.all([getHealing({ id, testId }).refresh(), getOpenReviews().refresh()]);
 	// As startTestRun does: the run page watches the run live once the list names it as running.
 	await Promise.all([getRuns().refresh(), getHealer().refresh()]);

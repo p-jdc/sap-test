@@ -197,7 +197,8 @@ describe('the tests a generator session wrote', () => {
 			files: ['fiori/add-to-cart.spec.ts', 'fiori/check-out.spec.ts']
 		});
 		expect(unreadNow()).toHaveLength(2);
-		expect(planner.settleGenerated(ID, 'run', read(A, B))).toEqual({ ok: true });
+		// The files it settled: the ones a commit takes (tests-commit.ts).
+		expect(planner.settleGenerated(ID, 'run', read(A, B))).toEqual({ ok: true, files: [A, B] });
 		expect(unreadNow()).toEqual([]);
 		expect(planner.planningState(ID)?.review).toBe('run');
 		expect(planner.generatedTests(ID).map((t) => t.unread)).toEqual([false, false]);
@@ -223,9 +224,10 @@ describe('the tests a generator session wrote', () => {
 			expect.stringMatching(/^Öffne .*cart/)
 		]);
 		expect(steps?.[0]?.steps[0]).not.toHaveProperty('code');
-		expect(planner.settleGenerated(ID, 'kept', { [A]: sha(code) }, 'Ana Muster')).toEqual({
-			ok: true
-		});
+		expect(planner.settleGenerated(ID, 'kept', { [A]: sha(code) }, 'Ana Muster')).toHaveProperty(
+			'ok',
+			true
+		);
 		expect(readFileSync(join(root, A), 'utf8')).toMatch(
 			/^\/\/ KI-generiert, geprüft von: Ana Muster\n/
 		);
@@ -234,7 +236,7 @@ describe('the tests a generator session wrote', () => {
 
 	test('can be kept after reading, without a run', () => {
 		generated(A);
-		expect(planner.settleGenerated(ID, 'kept', read(A))).toEqual({ ok: true });
+		expect(planner.settleGenerated(ID, 'kept', read(A))).toHaveProperty('ok', true);
 		expect(review.reviewBlock()).toBeUndefined();
 		expect(existsSync(join(root, A))).toBe(true);
 		expect(planner.planningState(ID)?.review).toBe('kept');
@@ -252,7 +254,7 @@ describe('the tests a generator session wrote', () => {
 			false
 		);
 		expect(unreadNow()).toHaveLength(2);
-		expect(planner.settleGenerated(ID, 'kept', read(A, B))).toEqual({ ok: true });
+		expect(planner.settleGenerated(ID, 'kept', read(A, B))).toHaveProperty('ok', true);
 	});
 
 	test('cannot be reviewed while a write may still land, and then count as they are', () => {
@@ -334,7 +336,7 @@ describe('the tests a generator session wrote', () => {
 		};
 		left();
 		expect(planner.generatedTests(ID).map((t) => t.file)).toEqual([A]);
-		expect(planner.settleGenerated(ID, 'kept', read(A))).toEqual({ ok: true });
+		expect(planner.settleGenerated(ID, 'kept', read(A))).toHaveProperty('ok', true);
 		expect(existsSync(join(root, copy))).toBe(false);
 		expect(existsSync(join(root, A))).toBe(true);
 		expect(review.reviewBlock()).toBeUndefined();

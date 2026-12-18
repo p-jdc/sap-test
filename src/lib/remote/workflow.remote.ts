@@ -2,6 +2,7 @@ import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
 import { currentUser, isAdmin, recordActivity, requireAdmin } from '#lib/server/auth/access.js';
+import { commitGenerated, commitRepair } from '#lib/server/tests-commit.js';
 import { repairReviewed, repairToRun, runGate } from '#lib/server/healer.js';
 import { GENERATED, settleRepair } from '#lib/server/healer-review.js';
 import { generatedToRun, settleGenerated } from '#lib/server/planner.js';
@@ -222,9 +223,10 @@ export const runWorkflowTests = command(
 		);
 		// Only a run that starts settles the review: a refused one leaves the tests unread.
 		if (!result.ok) error(409, result.error);
-		settleGenerated(session, 'run', read, currentUser()?.name);
+		const settled = settleGenerated(session, 'run', read, currentUser()?.name);
 		noteRun(id, result.id);
 		await recordActivity({ key: 'generatedRan', id: session, files: tests.files.join(', ') });
+		if (settled.ok) await commitGenerated(settled.files);
 		await Promise.all([
 			changed(id),
 			getPlanning(session).refresh(),
@@ -259,6 +261,7 @@ export const runWorkflowRepair = command(
 		repairReviewed(at.runId, at.testId, repair.files, currentUser()?.name);
 		noteRepair(id, testId, result.id);
 		await recordActivity({ key: 'repairRan', ...at });
+		await commitRepair(repair.file, repair.files);
 		await Promise.all([
 			changed(id),
 			getHealing({ id: at.runId, testId: at.testId }).refresh(),

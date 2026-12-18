@@ -1245,7 +1245,7 @@ export function settleGenerated(
 	review: 'run' | 'kept',
 	read: ReadTests,
 	reviewedBy?: string
-): { ok: boolean; error?: string } {
+): { ok: true; files: string[] } | { ok: false; error: string } {
 	const session = reviewable(id);
 	if (!session.ok) return session;
 	// For a run this was checked before it started; kept tests run in every later run.
@@ -1257,7 +1257,7 @@ export function settleGenerated(
 	save({ ...session.state, review, ...(reviewedBy ? { reviewedBy } : {}) });
 	// Read: the reviewer's name goes into the comment the tests carry for it.
 	if (reviewedBy) signReviewed(files, reviewedBy);
-	return { ok: true };
+	return { ok: true, files };
 }
 
 /**
