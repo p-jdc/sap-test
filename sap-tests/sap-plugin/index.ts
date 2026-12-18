@@ -563,6 +563,7 @@ export {
 } from './systems';
 export type { Locator, Page } from '@playwright/test';
 export type { TestDataKey, TestDataValue } from './test-data';
+export { testDataInFile } from './test-data';
 export type { TestUser, UserChoice } from './users';
 export type { WaitForUI5Options } from './ui5';
 export type { DateFormat, DecimalNotation, DecimalValue, UserFormats } from './user-formats';

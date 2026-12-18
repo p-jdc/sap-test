@@ -3,8 +3,9 @@
 // Each entry names something of its first screen, so the test knows it opened: for a transaction a
 // field (its technical name, as in `field(page, …)` of helpers/webgui.ts), for an app a UI5 control
 // type (as in `page.getByRoleUI5`). Add a transaction or app here when a business process depends
-// on it. Nothing here is test data: transaction codes and launchpad intents are SAP's standard
-// names, the same in every system.
+// on it. Nothing here is test data: transaction codes and app intents are SAP's names, not values
+// of one system. Which apps a release has, and their intents, can differ between releases (Manage
+// Sales Orders and its Version 2): change the list here when the landscape's release differs.
 
 /** A transaction and a field of its first screen, a text field with input help (ctxt). */
 export type SmokeTransaction = { tcode: string; field: string };
@@ -15,8 +16,11 @@ export type SmokeTransaction = { tcode: string; field: string };
  */
 export type SmokeApp = { name: string; intent: string; control: string };
 
-/** The Fiori launchpad's path on the host of SAP_URL. */
-export const launchpad = '/sap/bc/ui2/flp';
+/**
+ * The Fiori launchpad's path on the host of SAP_URL when the test data names no other: a system's
+ * values file sets its own as `launchpad` of 'fiori-draft-app-sales-order' (test-data/catalog.ts).
+ */
+export const defaultLaunchpad = '/sap/bc/ui2/flp';
 
 /** The transactions the tests in tests/webgui go through. */
 export const transactions: SmokeTransaction[] = [

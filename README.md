@@ -376,9 +376,12 @@ it opens its first screen without an error and shows a field of it.
 header), and each critical app shows a control of its first screen. The transactions and apps
 open as the system's own user. What is critical is listed in `sap-tests/smoke.ts`: each
 transaction with the technical name of a field of its first screen (VA01 with `VBAK-AUART`), each
-app with its launchpad intent and a UI5 control type (a list report's `FilterBar`), and the
-launchpad's path on the host of `SAP_URL`. The list starts with the transactions and apps the tests
-use; add one there when a process depends on it. A user that is not set up is skipped, and one
+app with its launchpad intent and a UI5 control type (a list report's `FilterBar`). The list
+starts with the transactions and apps the tests use; add one there when a process depends on it,
+and change an app when the landscape's release names it differently. The launchpad is on the host
+of `SAP_URL`, at the path `launchpad` of the test data `fiori-draft-app-sales-order` names, else
+at `/sap/bc/ui2/flp`; without that entry the smoke tests run with the default and are not
+skipped. A user that is not set up is skipped, and one
 whose sign-in failed fails, as in any test that picks users. They have not run on an SAP system
 yet.
 

@@ -20,6 +20,7 @@ import {
 	parseTestData,
 	TEST_DATA_DIR,
 	testDataFile,
+	testDataInFile,
 	testDataSetting
 } from '../../sap-plugin/test-data';
 
@@ -301,6 +302,24 @@ test('without the API settings a lookup skips and names them', async () => {
 			if (saved[index] === undefined) delete process.env[name];
 			else process.env[name] = saved[index];
 		});
+	}
+});
+
+test('testDataInFile: the value of the file, or nothing without the file or the entry', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'test-data-in-file-'));
+	try {
+		const file = join(dir, 'values.json');
+		const app = { intent: 'SalesOrder-manageV2', parameter: 'SalesOrder', launchpad: '/fiori' };
+		writeFileSync(file, JSON.stringify({ 'fiori-draft-app-sales-order': app }));
+		expect(testDataInFile(undefined, 'fiori-draft-app-sales-order', file)).toEqual(app);
+		expect(testDataInFile({ testData: file }, 'fiori-draft-app-sales-order', 'other')).toEqual(app);
+		// Neither skipped nor looked up: a test with a default of its own goes on with it.
+		expect(testDataInFile(undefined, 'customer-blocked', file)).toBeUndefined();
+		expect(testDataInFile(undefined, 'fiori-draft-app-sales-order', undefined)).toBeUndefined();
+		// A system with targets whose target names no file reads none, also with SAP_TEST_DATA set.
+		expect(testDataInFile({ targets: [] }, 'fiori-draft-app-sales-order', file)).toBeUndefined();
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
 	}
 });
 
