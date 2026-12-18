@@ -527,3 +527,30 @@ describe('runs kept in files before the database', () => {
 		expect(restarted.listRuns()).toHaveLength(3);
 	});
 });
+
+describe('run failed again', () => {
+	test('a run notes the run it repeats, and that run lists it', async () => {
+		const store = await freshStore();
+		const first = writeRun({ ok: 'passed', broken: 'failed', slow: 'timedOut' }, 'failed');
+		const other = writeRun({ ok: 'passed' });
+		const again = runState({ broken: 'passed', slow: 'passed' }, 'passed');
+		mkdirSync(join(dataDir, 'runs', again.id), { recursive: true });
+		store.saveRun({ ...again, repeats: first });
+		expect(store.readRunState(again.id)?.repeats).toBe(first);
+		expect(store.readRunState(other)?.repeats).toBeUndefined();
+		expect(store.repeatLinks(first)).toMatchObject({ in: [{ id: again.id }] });
+		expect(store.repeatLinks(first).of).toBeUndefined();
+		expect(store.repeatLinks(again.id)).toMatchObject({ of: { id: first }, in: [] });
+		expect(store.repeatLinks(other)).toEqual({ in: [] });
+	});
+
+	test('the failed tests of a stored run, by file and line', async () => {
+		const store = await freshStore();
+		const id = writeRun(
+			{ ok: 'passed', broken: 'failed', slow: 'timedOut', later: 'skipped' },
+			'failed'
+		);
+		expect(store.failedOfRun(id)).toEqual(['a.spec.ts:1']);
+		expect(store.failedOfRun('20990101-000000-none')).toEqual([]);
+	});
+});

@@ -930,6 +930,42 @@ test('running a demo test streams to a finished, passed run', async ({ page }) =
 	await expect(page.locator('.svelte-flow__node .node.passed')).toHaveCount(5);
 });
 
+test('"Run failed again" runs only the tests that failed, and the two runs link to each other', async ({
+	page
+}) => {
+	await page.goto('/');
+	await page.locator('ui5-button[icon="lab"]', { hasText: 'Try the demo' }).click();
+	await expect(page).toHaveURL(/\/runs\/\d{8}-/);
+	// Three tests, one of which fails on purpose.
+	await expect(page.getByText('3 of 3 tests')).toBeVisible({ timeout: 60_000 });
+	const first = new URL(page.url()).pathname;
+	await page.locator('ui5-button', { hasText: 'Run the failed test again' }).click();
+	await expect(page).not.toHaveURL(new RegExp(`${first}$`));
+	await expect(page).toHaveURL(/\/runs\/\d{8}-/);
+	await expect(page.getByText('1 of 1 tests')).toBeVisible({ timeout: 60_000 });
+	await expect(page.getByText('demo: intentional failure (shows trace)').first()).toBeVisible();
+	const again = new URL(page.url()).pathname;
+	// The new run says which run it repeats, and that run links to it.
+	const repeats = page.locator('.page-head .muted', {
+		hasText: 'Runs again the tests that failed in'
+	});
+	await repeats.getByRole('link').click();
+	await expect(page).toHaveURL(new RegExp(`${first}$`));
+	const repeatedIn = page.locator('.page-head .muted', {
+		hasText: 'Its failed tests ran again in'
+	});
+	await expect(repeatedIn.locator(`a[href="${again}"]`)).toBeVisible();
+	// Results offers it for every finished run with a failure.
+	await page.goto('/runs');
+	await expect(
+		page
+			.locator('ui5-table-row', { has: page.locator(`a[href="${first}"]`) })
+			.locator('ui5-button', {
+				hasText: 'Run failed again'
+			})
+	).toBeVisible();
+});
+
 test('a failed test says what was expected and what the screen showed instead', async ({
 	page
 }) => {

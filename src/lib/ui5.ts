@@ -81,6 +81,7 @@ import '@ui5/webcomponents-icons/dist/process.js';
 import '@ui5/webcomponents-icons/dist/workflow-tasks.js';
 import '@ui5/webcomponents-icons/dist/record.js';
 import '@ui5/webcomponents-icons/dist/refresh.js';
+import '@ui5/webcomponents-icons/dist/restart.js';
 import '@ui5/webcomponents-icons/dist/stop.js';
 import '@ui5/webcomponents-icons/dist/picture.js';
 import '@ui5/webcomponents-icons/dist/video.js';
