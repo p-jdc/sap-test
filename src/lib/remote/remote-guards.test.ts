@@ -82,6 +82,24 @@ const WORKFLOW = '0123456789ab';
 const MODEL = 'a0000000000000000000000000000001';
 const FAILED_TEST = { id: RUN, testId: 'abc-123' };
 
+/** A SAP Best Practices test script as the browser reads it, with one procedure. */
+const BEST_PRACTICES = {
+	fileName: 'BD9_Test_Script.docx',
+	scopeItem: 'BD9',
+	title: 'Sell from Stock',
+	purpose: 'Sales order to invoice.',
+	roles: [{ name: 'Internal Sales Representative' }],
+	data: [],
+	procedures: [
+		{
+			number: 1,
+			name: 'Create Sales Order',
+			intro: '',
+			steps: [{ name: 'Log on', instruction: 'Open the app.', expected: 'The app opens.' }]
+		}
+	]
+};
+
 /**
  * Every remote function that calls requireAdmin(), with an input its schema takes. A function
  * that calls it only for some inputs (replacing plans) is given one of those.
@@ -89,6 +107,10 @@ const FAILED_TEST = { id: RUN, testId: 'abc-123' };
 const GUARDED: { label: string; input?: unknown }[] = [
 	{ label: 'ai.checkAiConnection' },
 	{ label: 'ai.switchAi', input: { name: 'planner', on: true } },
+	{
+		label: 'best-practices.importBestPracticesScript',
+		input: { script: BEST_PRACTICES, numbers: [1], folder: 'fiori', replacePlans: true }
+	},
 	{ label: 'healer.startHealer', input: FAILED_TEST },
 	{ label: 'healer.stopHealer', input: FAILED_TEST },
 	{ label: 'healer.runRepairedTest', input: FAILED_TEST },
@@ -165,6 +187,10 @@ describe('the admin guard of each remote function', () => {
 	// leads nowhere (a folder no system has, an upload nobody made, a process not imported), so the
 	// call stops before it reaches Octane or writes a file, after the guard it did not need.
 	test.each([
+		{
+			label: 'best-practices.importBestPracticesScript',
+			input: { script: BEST_PRACTICES, numbers: [1], folder: 'nowhere', replacePlans: false }
+		},
 		{
 			label: 'octane.importOctaneTests',
 			input: { ids: ['1001'], folder: 'nowhere', replacePlans: false }
