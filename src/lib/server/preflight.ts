@@ -7,9 +7,10 @@
 //
 // One check at a time per landscape; a second request while one goes gets the same answer. The
 // last answer per landscape is kept in memory until the app stops: the next check replaces it.
-// A sign-in that was refused is not tried again while its settings stay the same (each try counts
-// towards a lock in SAP): the program marks it with a key only this process holds, and gets the
-// marks back next time. The marks stay here; the page gets the answer without them.
+// A sign-in that was refused is not tried again for half an hour while its settings stay the same
+// (each try counts towards a lock in SAP; an admin may unlock the user meanwhile): the program
+// marks it with a key only this process holds, and gets the marks back next time. The marks stay
+// here; the page gets the answer without them.
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -115,8 +116,13 @@ export function readReport(stdout: string): PreflightResult {
 }
 
 const last = new Map<string, PreflightResult>();
-/** The marks of the sign-ins the last check per landscape found refused. */
-const refused = new Map<string, string[]>();
+/** How long a refused sign-in is not tried again: after it, the next check tries once more. */
+const RETRY_MS = 30 * 60_000;
+/**
+ * The marks of the sign-ins the last check per landscape found refused, each with when it was
+ * last tried.
+ */
+const refused = new Map<string, Map<string, number>>();
 
 /** The answer as the page gets it: without the marks of refused sign-ins. */
 const withoutMarks = (report: PreflightReport): PreflightReport => ({
@@ -140,13 +146,23 @@ export function checkSystems(
 	target?: string,
 	{
 		program = runProgram,
-		settings = async () => (await runSettings()).env
-	}: { program?: Program; settings?: () => Promise<Record<string, string>> } = {}
+		settings = async () => (await runSettings()).env,
+		clock = Date.now
+	}: {
+		program?: Program;
+		settings?: () => Promise<Record<string, string>>;
+		clock?: () => number;
+	} = {}
 ): Promise<PreflightResult> {
 	const key = target ?? '';
 	const already = going.get(key);
 	if (already) return already;
 	const check = (async (): Promise<PreflightResult> => {
+		const now = clock();
+		const marks = refused.get(key) ?? new Map<string, number>();
+		const handedBack = [...marks].filter(([, at]) => now - at < RETRY_MS).map(([mark]) => mark);
+		// A mark handed back was not tried this time: it keeps the time it was.
+		const triedAt = (mark: string) => (handedBack.includes(mark) ? (marks.get(mark) ?? now) : now);
 		const answer = await program(
 			childEnv({
 				...(await settings()),
@@ -154,7 +170,7 @@ export function checkSystems(
 				...odataTestEnv(),
 				[TARGET_SETTING]: key,
 				[KEY_SETTING]: KEY,
-				[REFUSED_SETTING]: (refused.get(key) ?? []).join(',')
+				[REFUSED_SETTING]: handedBack.join(',')
 			})
 		);
 		const read: PreflightResult =
@@ -164,8 +180,12 @@ export function checkSystems(
 		if ('report' in read)
 			refused.set(
 				key,
-				read.report.groups.flatMap((group) =>
-					group.checks.flatMap((item) => (item.fingerprint ? [item.fingerprint] : []))
+				new Map(
+					read.report.groups.flatMap((group) =>
+						group.checks.flatMap((item) =>
+							item.fingerprint ? [[item.fingerprint, triedAt(item.fingerprint)] as const] : []
+						)
+					)
 				)
 			);
 		const result = 'report' in read ? { report: withoutMarks(read.report) } : read;

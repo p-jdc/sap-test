@@ -92,6 +92,36 @@ describe('checking the systems', () => {
 		expect(seen[1]?.SAP_PREFLIGHT_KEY).toBe(seen[0]?.SAP_PREFLIGHT_KEY);
 	});
 
+	test('a refused sign-in is tried again half an hour after its last try', async () => {
+		const mark = 'b'.repeat(32);
+		const answer = {
+			checkedAt: report.checkedAt,
+			groups: [
+				{
+					id: 'api',
+					checks: [{ kind: 'service', name: '', problem: 'refused', fingerprint: mark }]
+				}
+			]
+		};
+		const handed: (string | undefined)[] = [];
+		const program = (env: NodeJS.ProcessEnv) => {
+			handed.push(env.SAP_PREFLIGHT_REFUSED);
+			return Promise.resolve({ stdout: JSON.stringify(answer) });
+		};
+		const at = (minutes: number) => ({
+			program,
+			settings: noSettings,
+			clock: () => minutes * 60_000
+		});
+		await checkSystems('retry', at(0));
+		// Handed back, so not tried: it keeps the time of its try.
+		await checkSystems('retry', at(20));
+		// Half an hour after the try: tried again, and refused again from now.
+		await checkSystems('retry', at(31));
+		await checkSystems('retry', at(40));
+		expect(handed).toEqual(['', mark, '', mark]);
+	});
+
 	test('a program that failed is kept as such', async () => {
 		const result = await checkSystems('dev', {
 			settings: noSettings,

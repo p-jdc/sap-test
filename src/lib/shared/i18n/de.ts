@@ -571,7 +571,7 @@ export const de: Translation<Catalogue> = {
 		refused:
 			'der Benutzer wurde abgewiesen: falsches Passwort, gesperrt oder sein Passwort ist abgelaufen',
 		refusedBefore:
-			'der Benutzer wurde bei der letzten Prüfung abgewiesen, und seine Einstellungen haben sich seitdem nicht geändert, deshalb wurde er nicht noch einmal versucht: Jeder Versuch zählt in SAP bis zur Sperre',
+			'der Benutzer wurde bei einer früheren Prüfung abgewiesen, und seine Einstellungen haben sich seitdem nicht geändert, deshalb wird er eine halbe Stunde lang nicht noch einmal versucht: Jeder Versuch zählt in SAP bis zur Sperre',
 		forbidden: 'der Benutzer ist angemeldet, darf ihn aber nicht nutzen',
 		inactive: 'er ist nicht da: Der Service ist in SAP Gateway nicht aktiviert',
 		answered: 'er hat mit einem unerwarteten Status geantwortet',

@@ -3,7 +3,7 @@
 // it is, not as a run full of failed tests. It checks
 //
 // - every OData service of odata/metadata answers its $metadata (with the API user, so also that
-//   this user can sign in);
+//   this user can sign in: at the first service alone, the others only when it was not refused);
 // - each test user of a system that signs in with SAP's own login can sign in (HTTP basic
 //   authentication at the launchpad's start-up service, which page.userFormats reads too, after the address passed the target check);
 // - there is a sales order the sales order tests can copy their codes from, and its material has
@@ -173,26 +173,69 @@ export async function checkSignIn(
 	}
 }
 
+/** The mark of `parts` with the test app's key, or undefined without one: see `fingerprint`. */
+function mark(parts: string[], env: NodeJS.ProcessEnv): string | undefined {
+	const key = env[KEY_SETTING];
+	if (!key) return undefined;
+	return createHmac('sha256', key).update(parts.join('\0')).digest('hex').slice(0, 32);
+}
+
 /**
  * A mark of one sign-in's settings, made with the key the test app holds for as long as it runs:
  * the same settings give the same mark, other ones another, and without the key the mark tells
- * nothing about them. A sign-in that was refused is not tried again while its mark is the same,
- * so pressing "Check the systems" again and again cannot lock the user in SAP. Undefined without
- * a key (the program started by hand).
+ * nothing about them. A sign-in that was refused is not tried again while its mark is the same
+ * (the test app hands a mark back for half an hour), so pressing "Check the systems" again and
+ * again cannot lock the user in SAP. Undefined without a key (the program started by hand).
  */
 export function fingerprint(
 	system: Pick<SignInSystem, 'id' | 'env'>,
 	login: { name: string; user: string; password: string },
 	env: NodeJS.ProcessEnv = process.env
 ): string | undefined {
-	const key = env[KEY_SETTING];
-	if (!key) return undefined;
-	return createHmac('sha256', key)
-		.update(
-			[system.id, login.name, env[system.env.url] ?? '', login.user, login.password].join('\0')
-		)
-		.digest('hex')
-		.slice(0, 32);
+	return mark([system.id, login.name, env[system.env.url] ?? '', login.user, login.password], env);
+}
+
+/** The mark of the API user's sign-in (SAP_API_*, SAP_CLIENT), as `fingerprint` for a system's. */
+const apiFingerprint = (destination: HttpDestination, env: NodeJS.ProcessEnv = process.env) =>
+	mark(
+		[
+			'api',
+			destination.url,
+			destination.sapClient ?? '',
+			destination.username ?? '',
+			destination.password ?? ''
+		],
+		env
+	);
+
+/** The marks of the sign-ins the test app says were refused at the last check. */
+const refusedMarks = (env: NodeJS.ProcessEnv) =>
+	new Set((env[REFUSED_SETTING] ?? '').split(',').filter(Boolean));
+
+/**
+ * Every service's $metadata to the API user. The user signs in at the first service alone: when
+ * it is refused there, the others are not asked (each refused request counts towards a lock in
+ * SAP, and there are more services than tries before it), and the refusal gets a mark. While
+ * the mark stays the same, nothing is sent.
+ */
+async function checkServices(
+	destination: HttpDestination,
+	env: NodeJS.ProcessEnv
+): Promise<PreflightCheck[]> {
+	const own = apiFingerprint(destination, env);
+	if (own && refusedMarks(env).has(own))
+		return [{ kind: 'service', name: '', problem: 'refusedBefore', fingerprint: own }];
+	const [first, ...rest] = services();
+	if (!first) return [];
+	const signedIn = await checkService(destination, first);
+	if (signedIn.problem === 'refused')
+		return [
+			{ kind: 'service', name: '', problem: 'refused', ...(own ? { fingerprint: own } : {}) }
+		];
+	return [
+		signedIn,
+		...(await Promise.all(rest.map((service) => checkService(destination, service))))
+	];
 }
 
 /**
@@ -204,12 +247,11 @@ async function checkLogin(
 	login: { name: string; user: string; password: string },
 	env: NodeJS.ProcessEnv
 ): Promise<PreflightCheck> {
-	const mark = fingerprint(system, login, env);
-	const refused = new Set((env[REFUSED_SETTING] ?? '').split(',').filter(Boolean));
-	if (mark && refused.has(mark))
-		return { kind: 'user', name: login.name, problem: 'refusedBefore', fingerprint: mark };
+	const own = fingerprint(system, login, env);
+	if (own && refusedMarks(env).has(own))
+		return { kind: 'user', name: login.name, problem: 'refusedBefore', fingerprint: own };
 	const check = await checkSignIn(system, login, env);
-	return check.problem === 'refused' && mark ? { ...check, fingerprint: mark } : check;
+	return check.problem === 'refused' && own ? { ...check, fingerprint: own } : check;
 }
 
 /** The sign-ins to check of a system: its own user and the test users that are set up. */
@@ -321,15 +363,14 @@ export async function preflight(env: NodeJS.ProcessEnv = process.env): Promise<P
 			try {
 				({ destination } = sapApiDestination(env));
 			} catch {
-				// An address the targets do not allow, or http://: the API tests refuse it too.
-				return { id: 'api', checks: [{ kind: 'service', name: '', problem: 'notAllowed' }] };
+				// http://, or an address the targets do not allow: the API tests refuse it too.
+				const problem = isInsecureHttp(env.SAP_API_URL ?? '') ? 'insecure' : 'notAllowed';
+				return { id: 'api', checks: [{ kind: 'service', name: '', problem }] };
 			}
 			if (!destination) return undefined;
-			const answered = await Promise.all(
-				services().map((service) => checkService(destination, service))
-			);
-			const ready = DATA_SERVICES.every(
-				(name) => !answered.some((check) => check.name === name && check.problem)
+			const answered = await checkServices(destination, env);
+			const ready = DATA_SERVICES.every((name) =>
+				answered.some((check) => check.name === name && !check.problem)
 			);
 			if (!ready) return { id: 'api', checks: answered };
 			const [order, values] = await Promise.all([
@@ -342,8 +383,15 @@ export async function preflight(env: NodeJS.ProcessEnv = process.env): Promise<P
 	return (await Promise.all(groups)).filter((group) => group !== undefined);
 }
 
-/** The answers so far in this worker, per system and key. */
+/** The answers so far in this worker, per system and key; a check that could not run, too. */
 const checked = new Map<string, Promise<PreflightProblem | undefined>>();
+
+/**
+ * Per system, the error of a check in this worker whose user was refused or that got no answer:
+ * no later check there is tried. Each try would count towards a lock of the API user, or hold up
+ * the test that asks for up to CHECK_MS.
+ */
+const unusable = new Map<string, unknown>();
 
 /**
  * What is wrong with `value` of `key` from the values file in the system the OData clients call,
@@ -360,13 +408,17 @@ export async function testDataProblem<K extends TestDataKey>(
 	// Throws for an address the targets do not allow: a rejection, as for any check that cannot run.
 	const { destination } = sapApiDestination();
 	if (!destination) return undefined;
-	const id = `${destination.url}|${destination.sapClient ?? ''}|${key}`;
+	const system = `${destination.url}|${destination.sapClient ?? ''}`;
+	if (unusable.has(system)) throw unusable.get(system);
+	const id = `${system}|${key}`;
 	let answer = checked.get(id);
 	if (!answer) {
 		answer = runCheck(destination, key, value);
 		checked.set(id, answer);
-		// A failure is not kept: the next test asks again.
-		answer.catch(() => checked.delete(id));
+		answer.catch((error: unknown) => {
+			const { problem } = failed(error);
+			if (problem === 'refused' || problem === 'noAnswer') unusable.set(system, error);
+		});
 	}
 	return await answer;
 }

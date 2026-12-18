@@ -713,7 +713,7 @@ activated. The environment preflight (`sap-tests/sap-plugin/preflight.ts`) check
 the APIs, reading only:
 
 - every service in `odata/metadata` answers its `$metadata` to the API user (so that user can sign
-  in too);
+  in too: at the first service alone, the others only when it was not refused there);
 - each test user of a system with SAP's own login can sign in (HTTP basic authentication at the
   launchpad's start-up service, after the address passed the target check; a system that sends the
   sign-in to an identity service is reported as such);
@@ -729,16 +729,19 @@ On the home page, **Check the systems** (in Setup) runs every check on the lands
 top bar, with the settings a run there gets, and lists what is missing per system. It names the
 service, the test user's id or the catalog key, never a value of the system. It follows a run's
 rules: on a protected landscape only an admin may start it, it does not start while the Mock OData
-page holds runs back, and each check is in the activity list. A sign-in that was refused is not
-tried again while its settings stay the same, as each try counts towards a lock in SAP: the next
-check says so instead, until the password or user changes (or the app is started again).
+page holds runs back, and each check is in the activity list. A sign-in that was refused (a test
+user's or the API user's) is not tried again for half an hour while its settings stay the same, as
+each try counts towards a lock in SAP: the checks meanwhile say so instead. A new password or user
+is tried at once.
 
 In a run, the `testData` fixture checks a value from the file before the test gets it, once per
 worker; when the value no longer holds, the test is skipped as "system not ready", and the run page
 says which entry and why. Like a lookup, this happens only for a test without values of its own,
 against the system `SAP_API_URL` names. A check that cannot run (a service the test does not need
 is not active or not allowed for the API user, no answer within 30 s) stops no test: the value goes
-out unchecked, and the report notes why (`test-data`).
+out unchecked, and the report notes why (`test-data`). When the API user was refused or the system
+did not answer, the worker checks no further value there, so a wrong API password costs one try
+per worker, not one per test.
 
 The stock check reads `API_MATERIAL_STOCK_SRV`. Its metadata in the repository is a part written by
 hand from SAP's description of the service; `bun run odata:fetch` replaces it with the system's own.

@@ -124,8 +124,12 @@
 
 	async function signOut() {
 		signingOut = true;
-		await authClient.signOut();
-		location.replace('/signin');
+		try {
+			await authClient.signOut();
+		} finally {
+			// Also when signing out failed, rather than stay on a page that now ignores a 401.
+			location.replace('/signin');
+		}
 	}
 
 	function onSelect(e: CustomEvent<{ item: HTMLElement }>) {

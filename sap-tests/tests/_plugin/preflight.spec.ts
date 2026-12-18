@@ -14,6 +14,7 @@ import {
 	REFUSED_SETTING,
 	services,
 	statusProblem,
+	testDataProblem,
 	uncheckedNote
 } from '../../sap-plugin/preflight';
 import { signInSystems } from '../../sap-plugin/systems';
@@ -170,6 +171,110 @@ test('a refused sign-in is not tried again while its settings stay the same', as
 		expect(own(await preflight(changed))).toMatchObject({ problem: 'refused' });
 		expect(requests).toBe(2);
 	} finally {
+		server.close();
+	}
+});
+
+/** A server that refuses every request, and how many it got. */
+async function refusing() {
+	let requests = 0;
+	const server = createServer((_, response) => {
+		requests += 1;
+		response.writeHead(401).end();
+	});
+	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+	const address = server.address();
+	if (typeof address !== 'object' || address === null) throw new Error('no port');
+	return {
+		url: `http://127.0.0.1:${address.port}`,
+		requests: () => requests,
+		close: () => server.close()
+	};
+}
+
+const apiGroup = (groups: Awaited<ReturnType<typeof preflight>>) =>
+	groups.find((g) => g.id === 'api')?.checks;
+
+test('a refused API user signs in once per check, and not again while its settings stay the same', async () => {
+	const server = await refusing();
+	try {
+		const env: NodeJS.ProcessEnv = {
+			SAP_API_URL: server.url,
+			SAP_API_USERNAME: 'API',
+			SAP_API_PASSWORD: 'wrong',
+			[KEY_SETTING]: 'k'.repeat(64)
+		};
+		const first = apiGroup(await preflight(env));
+		expect(first).toEqual([
+			{
+				kind: 'service',
+				name: '',
+				problem: 'refused',
+				fingerprint: expect.stringMatching(/^[0-9a-f]{32}$/)
+			}
+		]);
+		// More services than tries before a lock, but one request: no data check either.
+		expect(server.requests()).toBe(1);
+
+		const mark = first?.[0]?.fingerprint;
+		const again = apiGroup(await preflight({ ...env, [REFUSED_SETTING]: mark }));
+		expect(again).toEqual([
+			{ kind: 'service', name: '', problem: 'refusedBefore', fingerprint: mark }
+		]);
+		expect(server.requests()).toBe(1);
+
+		const changed = { ...env, SAP_API_PASSWORD: 'new', [REFUSED_SETTING]: mark };
+		expect(apiGroup(await preflight(changed))).toMatchObject([{ problem: 'refused' }]);
+		expect(server.requests()).toBe(2);
+	} finally {
+		server.close();
+	}
+});
+
+test('an API address over http:// is said to be insecure, and gets no request', async () => {
+	const env = {
+		SAP_API_URL: 'http://s4.example.com',
+		SAP_API_USERNAME: 'API',
+		SAP_API_PASSWORD: 'p'
+	};
+	expect(apiGroup(await preflight(env))).toEqual([
+		{ kind: 'service', name: '', problem: 'insecure' }
+	]);
+});
+
+test('once the API user was refused, the worker checks no further value in that system', async () => {
+	const server = await refusing();
+	const names = ['SAP_API_URL', 'SAP_API_USERNAME', 'SAP_API_PASSWORD'] as const;
+	const before = names.map((name) => process.env[name]);
+	Object.assign(process.env, {
+		SAP_API_URL: server.url,
+		SAP_API_USERNAME: 'API',
+		SAP_API_PASSWORD: 'wrong'
+	});
+	try {
+		const area = { salesOrganization: '1010', distributionChannel: '10', division: '00' };
+		const first = await testDataProblem('customer-blocked', { customer: '1', ...area }).catch(
+			(error: unknown) => error
+		);
+		expect(uncheckedNote('customer-blocked', first)).toBe(
+			`customer-blocked: not checked in SAP, ${PREFLIGHT_PROBLEMS.refused}`
+		);
+		const tried = server.requests();
+		expect(tried).toBeGreaterThan(0);
+		const second = await testDataProblem('material-no-stock', {
+			material: 'M',
+			plant: '1010'
+		}).catch((error: unknown) => error);
+		expect(uncheckedNote('material-no-stock', second)).toBe(
+			`material-no-stock: not checked in SAP, ${PREFLIGHT_PROBLEMS.refused}`
+		);
+		expect(server.requests()).toBe(tried);
+	} finally {
+		names.forEach((name, i) => {
+			const value = before[i];
+			if (value === undefined) delete process.env[name];
+			else process.env[name] = value;
+		});
 		server.close();
 	}
 });
