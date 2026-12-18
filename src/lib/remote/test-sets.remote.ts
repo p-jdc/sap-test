@@ -2,7 +2,7 @@ import { command, query } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
 import { recordActivity } from '#lib/server/auth/access.js';
-import { runsPage } from '#lib/server/runs-store.js';
+import { runsPage, setIdsOfRuns } from '#lib/server/runs-store.js';
 import { listSpecs } from '#lib/server/specs.js';
 import { commitSaved } from '#lib/server/tests-commit.js';
 import {
@@ -74,7 +74,7 @@ export const getTestSet = query(setIdSchema, (id) => {
 export const saveTestSet = command(
 	z.object({ set: testSetSchema.omit({ id: true }), replaces: setIdSchema.optional() }),
 	async ({ set, replaces }) => {
-		const saved = await act(() => storeSet(set, replaces));
+		const saved = await act(() => storeSet(set, replaces, setIdsOfRuns()));
 		await recordActivity(saved.created ? 'Saved a new test set' : 'Changed a test set', set.name);
 		await commitSaved(
 			[SETS_FILE],

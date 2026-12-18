@@ -65,15 +65,16 @@ export function makeRule(kind: RuleKind, value: string, step?: string): SetRule 
 }
 
 /**
- * Whether a rule names a test. Tags, names and processes pick from the business tests only: the
- * tests of the project's own tools (folders starting with "_", except the demo) come into a set
- * only by naming them, their file or their folder.
+ * Whether a rule names a test. To take tests in, tags, names and processes pick from the business
+ * tests only: the tests of the project's own tools (folders starting with "_", except the demo)
+ * come into a set only by naming them, their file or their folder. To leave tests out, every rule
+ * applies to every test.
  */
-function ruleMatches(rule: SetRule, test: SpecTest): boolean {
+function ruleMatches(rule: SetRule, test: SpecTest, taking: boolean): boolean {
 	if ('test' in rule) return test.key === rule.test;
 	if ('file' in rule) return test.file === rule.file;
 	if ('folder' in rule) return test.file.startsWith(`${rule.folder}/`);
-	if (isInternal(test.file)) return false;
+	if (taking && isInternal(test.file)) return false;
 	if ('tag' in rule) return test.tags?.includes(rule.tag) ?? false;
 	if ('process' in rule)
 		return (test.covers ?? []).some(
@@ -106,7 +107,9 @@ export function selectTests(
 	const all = specs.flatMap((f) => f.tests);
 	const exclude = set.exclude ?? [];
 	const tests = all.filter(
-		(t) => set.include.some((r) => ruleMatches(r, t)) && !exclude.some((r) => ruleMatches(r, t))
+		(t) =>
+			set.include.some((r) => ruleMatches(r, t, true)) &&
+			!exclude.some((r) => ruleMatches(r, t, false))
 	);
 	const chosen = new Set(tests);
 	const entries = specs.flatMap((f) => {
@@ -115,7 +118,7 @@ export function selectTests(
 		if (inSet.length === f.tests.length) return [f.file];
 		return [...new Set(inSet.map((t) => `${f.file}:${t.line}`))];
 	});
-	const unmatched = set.include.filter((r) => !all.some((t) => ruleMatches(r, t)));
+	const unmatched = set.include.filter((r) => !all.some((t) => ruleMatches(r, t, true)));
 	return { tests, entries, unmatched };
 }
 

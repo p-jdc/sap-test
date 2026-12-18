@@ -15,7 +15,7 @@ import {
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { database, type AppDatabase } from './db/database.js';
-import { run, runTest } from './db/schema.js';
+import { run, runQueue, runTest } from './db/schema.js';
 import { tailLines } from './lines.js';
 import { RUNS_DIR, within } from './paths.js';
 import { openReviews } from './healer-review.js';
@@ -299,6 +299,21 @@ export function runsPage(
 		.all()
 		.map((r) => toMeta(r));
 	return { runs, total };
+}
+
+/**
+ * The test sets runs were started from, kept or waiting: a new set never gets one of these ids,
+ * so it does not take over the runs of a set deleted before.
+ */
+export function setIdsOfRuns(): string[] {
+	const d = history();
+	const kept = d.selectDistinct({ id: run.testSet }).from(run).where(isNotNull(run.testSet)).all();
+	const queued = d
+		.selectDistinct({ id: runQueue.testSet })
+		.from(runQueue)
+		.where(isNotNull(runQueue.testSet))
+		.all();
+	return [...new Set([...kept, ...queued].flatMap((r) => (r.id === null ? [] : [r.id])))];
 }
 
 export function readRunState(id: string): RunState | null {

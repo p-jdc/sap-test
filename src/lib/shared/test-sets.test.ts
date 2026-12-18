@@ -74,6 +74,20 @@ describe('the tests a set picks', () => {
 		]);
 	});
 
+	test('a test of the tools taken in by its folder is left out by a tag like any other', () => {
+		const tools = [
+			spec('_plugin/plugin.spec.ts', [
+				{ title: 'quick', tags: ['@smoke'] },
+				{ title: 'long', tags: ['@slow'] }
+			])
+		];
+		const chosen = selectTests(
+			{ include: [{ folder: '_plugin' }], exclude: [{ tag: '@slow' }] },
+			tools
+		);
+		expect(titles(chosen)).toEqual(['quick']);
+	});
+
 	test('a process: every test linked to it; a step: the tests of that step', () => {
 		expect(titles(selectTests({ include: [{ process: 'abc' }] }, specs))).toEqual([
 			'cancel order',

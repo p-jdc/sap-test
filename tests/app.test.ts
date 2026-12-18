@@ -1028,11 +1028,18 @@ test('a test set made from picked tests runs them, lists its runs, is changed an
 		await expect(page.locator('ui5-button[icon="refresh"]', { hasText: 'Run again' })).toBeVisible({
 			timeout: 60_000
 		});
+		// Run again: the set again, so this run is of it too.
+		const first = new URL(page.url()).pathname;
+		await page.locator('ui5-button[icon="refresh"]', { hasText: 'Run again' }).click();
+		await expect(page).not.toHaveURL(new RegExp(`${first}$`));
+		await expect(page.locator('ui5-button[icon="refresh"]', { hasText: 'Run again' })).toBeVisible({
+			timeout: 60_000
+		});
 		await page.getByRole('link', { name: `Test set "${name}"` }).click();
 		await expect(page).toHaveURL(new RegExp(`/sets/${id}$`));
-		await page.getByRole('link', { name: 'Its run in Results' }).click();
+		await page.getByRole('link', { name: 'Its 2 runs in Results' }).click();
 		await expect(page).toHaveURL(new RegExp(`/runs\\?set=${id}$`));
-		await expect(page.locator('ui5-table-row', { hasText: `Test set "${name}"` })).toHaveCount(1);
+		await expect(page.locator('ui5-table-row', { hasText: `Test set "${name}"` })).toHaveCount(2);
 
 		// Changed: the rules are the person's; the id and with it the runs stay.
 		await page.goto(`/sets/${id}`);
@@ -1042,7 +1049,7 @@ test('a test set made from picked tests runs them, lists its runs, is changed an
 		await page.locator('ui5-button', { hasText: /^\s*Save\s*$/ }).click();
 		await expect(page).toHaveURL(new RegExp(`/sets/${id}$`));
 		await expect(page.getByRole('heading', { name: 'E2E nightly' })).toBeVisible();
-		await expect(page.getByRole('link', { name: 'Its run in Results' })).toBeVisible();
+		await expect(page.getByRole('link', { name: 'Its 2 runs in Results' })).toBeVisible();
 
 		// Deleted: the file is as it was.
 		await page.locator('ui5-button', { hasText: 'Delete' }).first().click();

@@ -140,7 +140,14 @@
 		}
 	}
 	async function rerun(files: string[]) {
-		error = await runAndOpen({ files, target: run?.target ?? null });
+		const target = run?.target ?? null;
+		try {
+			// A run of a test set runs the set again, as it is now; one deleted since, the same files.
+			const set = run?.testSet && (await getTestSet(run.testSet.id)) ? run.testSet.id : undefined;
+			error = await runAndOpen(set === undefined ? { files, target } : { set, target });
+		} catch (e) {
+			error = errorMessage(e);
+		}
 	}
 
 	// "Run failed again": the tests that failed or timed out, not the sign-ins (failed-again.ts).

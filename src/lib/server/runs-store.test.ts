@@ -542,6 +542,8 @@ describe('runs of a test set', () => {
 		expect(page.runs.map((r) => r.id)).toEqual([ofSet.id]);
 		expect(store.runsPage(undefined, 10, { set: 'nightly' }).total).toBe(0);
 		expect(store.runsPage().total).toBe(2);
+		// A set deleted since keeps its id: a new set does not take over these runs.
+		expect(store.setIdsOfRuns()).toEqual(['smoke']);
 	});
 });
 

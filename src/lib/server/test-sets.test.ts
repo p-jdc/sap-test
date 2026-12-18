@@ -91,6 +91,14 @@ describe('test sets', () => {
 		);
 	});
 
+	test('a new set does not get the id of a deleted set that runs still name', async () => {
+		const s = await store();
+		const saved = await s.saveTestSet({ name: 'Smoke', include: [{ tag: '@smoke' }] }, undefined, [
+			'smoke'
+		]);
+		expect(saved.id).toBe('smoke-2');
+	});
+
 	test('a delete takes the set out; one that is gone says so', async () => {
 		const s = await store();
 		await s.saveTestSet({ name: 'Smoke', include: [{ tag: '@smoke' }] });

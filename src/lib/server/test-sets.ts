@@ -127,12 +127,14 @@ function change<T>(edit: (sets: TestSet[]) => { sets: TestSet[]; result: T }): P
 }
 
 /**
- * Saves a set: a new one, or `replaces` (its id) changed. A new set's id is chosen from its name;
- * a changed one keeps its id, so its runs and links stay. Names are unique, case aside.
+ * Saves a set: a new one, or `replaces` (its id) changed. A new set's id is chosen from its name,
+ * and is none of `used` (the ids runs name, of sets deleted since); a changed one keeps its id, so
+ * its runs and links stay. Names are unique, case aside.
  */
 export function saveTestSet(
 	set: Omit<TestSet, 'id'>,
-	replaces?: string
+	replaces?: string,
+	used: readonly string[] = []
 ): Promise<{ id: string; created: boolean }> {
 	return change<{ id: string; created: boolean }>((sets) => {
 		const say = texts(requestLang()).server.testSets;
@@ -152,7 +154,7 @@ export function saveTestSet(
 			return { sets: next, result: { id: replaces, created: false } };
 		}
 		// "new" is the address of the editor of a new set (/sets/new).
-		const id = setIdFrom(name, [...sets.map((s) => s.id), 'new']);
+		const id = setIdFrom(name, [...sets.map((s) => s.id), ...used, 'new']);
 		return { sets: [...sets, { id, ...clean }], result: { id, created: true } };
 	});
 }
