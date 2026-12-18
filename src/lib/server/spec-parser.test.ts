@@ -44,7 +44,8 @@ test('create order', async ({ page }) => {
 			['assert', 'toBeVisible', 'text', undefined]
 		]);
 		expect(t.steps[2]?.locator?.helper).toBe('button');
-		expect(t.issues).toEqual([]);
+		// The only finding: the saved order is not read back (through the API or by opening it).
+		expect(t.issues.map((i) => i.rule)).toEqual(['read-back']);
 	});
 
 	test('names every object has (toString, constructor) are neither locators nor helpers', () => {
@@ -166,7 +167,9 @@ test('recorded', async ({ page }) => {
 		expect(t.issues.map((i) => [i.rule, i.severity, i.line])).toEqual([
 			['no-locate-ui5', 'error', 2],
 			['no-locate-ui5', 'error', 4],
-			['no-locate-ui5', 'error', 8]
+			['no-locate-ui5', 'error', 8],
+			// The save on line 3 is read back by nothing; this finding is per test, after the steps'.
+			['read-back', 'warning', 3]
 		]);
 	});
 
@@ -280,7 +283,8 @@ test('b', async ({ page }) => { await expect(page.locateSID('wnd[0]')).toBeVisib
 				'no-css-xpath',
 				'no-fixed-wait',
 				'no-literal-secret',
-				'prefer-sap-locator'
+				'prefer-sap-locator',
+				'read-back'
 			].toSorted()
 		);
 	});
@@ -677,5 +681,179 @@ test('a spread and a tag', { ...CLOSING, tag: '@slow' }, async () => {});`
 			parseSpec('fiori/ai.spec.ts', `// KI-generiert, geprüft von:\n${body}`).issues
 		).toHaveLength(1);
 		expect(parseSpec('fiori/own.spec.ts', body).issues).toEqual([]);
+	});
+});
+
+describe('rules for tests that pass once, or pass without proving anything', () => {
+	const NEW = new Set(['literal-number', 'latest-row', 'read-back', 'number-as-number']);
+	/** The new rules' findings in a Fiori test (or another surface) with this body. */
+	const found = (body: string, file = 'fiori/t.spec.ts') =>
+		rulesOf(file, `${body}\nawait expect(page.getByText('done')).toBeVisible();`).filter((rule) =>
+			NEW.has(rule)
+		);
+
+	test('literal-number: an SAP number typed, opened or looked for', () => {
+		expect(found(`await page.getByRoleUI5('Input').fill('0000012345');`)).toEqual([
+			'literal-number'
+		]);
+		expect(
+			found(`await page.goto('/sap/bc/gui/sap/its/webgui?~transaction=VA03 0080001234');`)
+		).toEqual(['literal-number']);
+		expect(found(`await page.getByRoleUI5('Link', { text: '4500001234' }).click();`)).toEqual([
+			'literal-number'
+		]);
+		// What an assertion looks at.
+		expect(
+			found(`await expect(page.getByRoleUI5('Link', { text: '4500001234' })).toBeVisible();`)
+		).toEqual(['literal-number']);
+		expect(found(`await expect.soft(page.getByText('0000012345')).toBeVisible();`)).toEqual([
+			'literal-number'
+		]);
+		// Through a constant of the file.
+		expect(
+			must(
+				parseSpec(
+					'webgui/t.spec.ts',
+					`const ORDER = '0000012345';\ntest('t', async ({ page }) => {\nawait page.getByRoleSID('textbox', { name: 'VBAK-VBELN' }).fill(ORDER);\nawait expect(page.getByText('x')).toBeVisible();\n});`,
+					helpers
+				).tests[0]
+			).issues.map((i) => i.rule)
+		).toContain('literal-number');
+	});
+
+	test('literal-number: no finding for dates, quantities, prices, numbers read, checks or other surfaces', () => {
+		expect(
+			found(
+				[
+					`await page.getByRoleUI5('DatePicker').fill('20260317');`,
+					`await page.getByRoleUI5('Input', { name: 'Quantity' }).fill('10');`,
+					`await page.getByRoleUI5('Input', { name: 'Price' }).fill('1249.00');`,
+					`await page.getByRoleUI5('Input').fill(orderNumber);`,
+					`await expect(page.getByRoleUI5('Text')).toHaveText('0000012345');`
+				].join('\n')
+			)
+		).toEqual([]);
+		expect(found(`await page.getByLabel('Order').fill('0000012345');`, '_demo/t.spec.ts')).toEqual(
+			[]
+		);
+	});
+
+	test('latest-row: a row opened by its place, without a filter', () => {
+		expect(found(`await page.getByRoleUI5('ColumnListItem').first().click();`)).toEqual([
+			'latest-row'
+		]);
+		expect(found(`await page.getByRoleUI5('StandardListItem').last().click();`)).toEqual([
+			'latest-row'
+		]);
+		expect(found(`await grid.rows[0].cell('VBELN').click();`, 'webgui/t.spec.ts')).toEqual([
+			'latest-row'
+		]);
+		expect(found(`await page.getByRole('row').last().click();`)).toEqual(['latest-row']);
+	});
+
+	test('latest-row: no finding for a filtered row, a check of the order, or a button', () => {
+		expect(
+			found(
+				[
+					`await page.getByRoleUI5('ColumnListItem').filter({ hasText: reference }).first().click();`,
+					`await expect(page.getByRoleUI5('ColumnListItem').first()).toContainText('Vanilla');`,
+					`await page.getByRoleUI5('Button', { text: 'Go' }).first().click();`,
+					// A control in the test's own row, a button about rows, a row by its text or name.
+					`const row = page.getByRoleUI5('ColumnListItem').filter({ hasText: reference });`,
+					`await row.getByRoleUI5('Link').first().click();`,
+					`await page.getByRoleUI5('Button', { text: 'Add row' }).first().click();`,
+					`await page.getByRoleUI5('ColumnListItem', { text: reference }).first().click();`,
+					`await page.getByRole('row', { name: orderNumber }).first().click();`
+				].join('\n')
+			)
+		).toEqual([]);
+	});
+
+	test('read-back: a save that nothing reads back, once per test at its last save', () => {
+		const t = must(
+			parseSpec(
+				'fiori/t.spec.ts',
+				`test('t', async ({ page }) => {
+await page.getByRoleUI5('Button', { text: 'Save' }).click();
+await expect(page.getByText('Saved')).toBeVisible();
+await page.getByRoleUI5('Button', { text: 'Post' }).click();
+await expect(page.getByText('Posted')).toBeVisible();
+});`,
+				helpers
+			).tests[0]
+		);
+		expect(t.issues.filter((i) => i.rule === 'read-back').map((i) => [i.severity, i.line])).toEqual(
+			[['warning', 4]]
+		);
+		expect(must(t.steps[2]).issues.map((i) => i.rule)).toContain('read-back');
+	});
+
+	test('read-back: no finding when the API, an address or a transaction reads it back', () => {
+		const save = `await page.getByRoleUI5('Button', { text: 'Save' }).click();\nawait expect(page.getByText('Saved')).toBeVisible();`;
+		for (const after of [
+			`const saved = await findSalesOrderByReference(salesOrder, sapApi, reference);`,
+			`await page.goto('/sap/bc/ui2/flp#SalesOrder-display');`,
+			`await runTransaction(page, 'VA03');`
+		])
+			expect(found(`${save}\n${after}`)).toEqual([]);
+		// Before the save it reads nothing back.
+		expect(found(`await runTransaction(page, 'VA01');\n${save}`)).toEqual(['read-back']);
+		// A delete or an approval after the read-back stores nothing more to read.
+		expect(
+			found(
+				[
+					save,
+					`const saved = await findSalesOrderByReference(salesOrder, sapApi, reference);`,
+					`await page.getByRoleUI5('Button', { text: 'Delete' }).click();`,
+					`await expect(page.getByText('Deleted')).toBeVisible();`,
+					`await page.getByRoleUI5('Button', { text: 'Approve' }).click();`
+				].join('\n')
+			)
+		).toEqual([]);
+	});
+
+	test('read-back: no finding for a public page opened by its address, or outside SAP screens', () => {
+		const save = `await page.getByRoleUI5('Button', { text: 'Submit' }).click();`;
+		expect(
+			found(`await page.goto('https://ui5.sap.com/test-resources/cart.html');\n${save}`)
+		).toEqual([]);
+		expect(
+			found(`await page.getByRole('button', { name: 'Save' }).click();`, '_demo/t.spec.ts')
+		).toEqual([]);
+	});
+
+	test('number-as-number: a document number turned into a number', () => {
+		expect(
+			found(
+				[
+					`const n = Number(orderNumber);`,
+					`const m = parseInt(result.vbeln, 10);`,
+					`const o = Number.parseInt(salesOrder, 10);`,
+					`const p = Number.parseFloat(response.BillingDocument);`,
+					`await page.getByRoleUI5('Input').fill(String(n + m + o + p));`
+				].join('\n')
+			)
+		).toEqual(['number-as-number', 'number-as-number', 'number-as-number', 'number-as-number']);
+		// On any surface: the API tests read numbers too.
+		expect(found(`const n = Number(delivery);`, 'api/t.spec.ts')).toEqual(['number-as-number']);
+	});
+
+	test('number-as-number: no finding for counts, quantities or what a call returns', () => {
+		expect(
+			found(
+				[
+					`const a = Number(count);`,
+					`const b = parseInt(quantity, 10);`,
+					`const c = Number(await (await call(DELIVERY_BASE, '/$count')).text());`,
+					// Amounts of a document, and names that only contain a document word.
+					`const d = Number(orderQuantity);`,
+					`const e = parseFloat(invoiceAmount);`,
+					`const f = Number.parseInt(deliveryQuantity, 10);`,
+					`const g = Number(recorder);`,
+					`const h = Number(bordered);`
+				].join('\n'),
+				'api/t.spec.ts'
+			)
+		).toEqual([]);
 	});
 });
