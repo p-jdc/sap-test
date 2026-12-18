@@ -12,6 +12,7 @@ import {
 	isChange,
 	listChanges,
 	pushBranch,
+	readChange,
 	testsGitMode,
 	testsVersion,
 	type Committed
@@ -297,7 +298,45 @@ describe('listChanges', () => {
 	});
 });
 
+describe('readChange', () => {
+	test('reads the one branch, and nothing for a branch the app did not make', async () => {
+		const file = join(root, 'tests/fiori/one.spec.ts');
+		writeFileSync(file, 'one\n');
+		const result = made(
+			await commitTests(
+				{ files: [file], message: 'Record one' },
+				{ root, env: on('commit'), now: at }
+			)
+		);
+		expect(await readChange(result.branch, root)).toMatchObject({
+			branch: result.branch,
+			commit: result.commit,
+			files: ['tests/fiori/one.spec.ts']
+		});
+		expect(await readChange('main', root)).toBeUndefined();
+		expect(await readChange('tests/none', root)).toBeUndefined();
+	});
+});
+
 describe('pushBranch', () => {
+	test("takes no part of the computer's git setup: no rewrite, no hook", async () => {
+		const file = join(root, 'tests/fiori/new.spec.ts');
+		writeFileSync(file, 'new\n');
+		const result = made(
+			await commitTests({ files: [file], message: 'm' }, { root, env: on('commit'), now: at })
+		);
+		const url = pathToFileURL(remote).href;
+		// A global rewrite to ssh, which the push may not use, and a hook that fails every push.
+		const global = join(repo, '..', 'global.gitconfig');
+		writeFileSync(global, `[url "ssh://nowhere/"]\n\tinsteadOf = ${url}\n`);
+		vi.stubEnv('GIT_CONFIG_GLOBAL', global);
+		mkdirSync(join(repo, '.git/hooks'), { recursive: true });
+		writeFileSync(join(repo, '.git/hooks/pre-push'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+		await pushBranch(result.branch, { url, token: 't' }, { root, allowLocal: true });
+		vi.unstubAllEnvs();
+		expect(git(remote, 'rev-parse', `refs/heads/${result.branch}`)).toBe(result.commit);
+	});
+
 	test('pushes the branch to the address, not to a remote of the checkout', async () => {
 		const file = join(root, 'tests/fiori/new.spec.ts');
 		writeFileSync(file, 'new\n');

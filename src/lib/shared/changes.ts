@@ -44,6 +44,8 @@ export interface ChangesSetup {
 
 export interface ChangesList {
 	changes: TestChange[];
+	/** Set when there are more: only this many, the newest, are listed. */
+	newest?: number;
 	/** Why the state of some pull requests could not be read now; they show as last read. */
 	problem?: string;
 }

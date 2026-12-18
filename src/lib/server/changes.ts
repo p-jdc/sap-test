@@ -4,13 +4,20 @@ import { proposalsOf, saveProposal, updateProposalState, type Proposal } from '.
 import {
 	openPullRequest,
 	pullRequestState,
+	repositoryOf,
 	repositoryUrlProblem,
 	type Fetch,
 	type GitHubConfig,
 	type PullRequest
 } from './github.js';
 import { requestLang } from './request-lang.js';
-import { isChange, listChanges, pushBranch, testsGitMode, type SavedChange } from './tests-git.js';
+import {
+	listChanges,
+	pushBranch,
+	readChange,
+	testsGitMode,
+	type SavedChange
+} from './tests-git.js';
 import { TESTS_ROOT } from './paths.js';
 import type { ChangesList, ChangesSetup, ChangeState, TestChange } from '#lib/shared/changes.js';
 import { texts } from '#lib/shared/i18n/catalogue.js';
@@ -56,28 +63,52 @@ const FRESH_MS = 60_000;
 
 type Deps = { root?: string; fetchFn?: Fetch; now?: () => Date };
 
+/** At most this many changes are listed, the newest. */
+export const LISTED = 200;
+
+/** At most this many pull requests are asked about when the list is read. */
+const ASKED = 20;
+
 /**
- * The saved changes, newest first, each with the state of its pull request. The state of an open
- * one is read from GitHub anew (at most once a minute); merged and closed ones are final. When
- * GitHub cannot be asked, the states stand as last read and `problem` says why.
+ * Whether the pull request is in the repository the settings name now: one opened on another (the
+ * settings changed since) keeps the state it was last read in.
+ */
+function inRepository(proposal: Proposal, cfg: GitHubConfig): boolean {
+	const repo = repositoryOf(cfg.url);
+	if (!repo) return false;
+	const prefix = `${new URL(cfg.url).origin}/${repo.owner}/${repo.name}/pull/`;
+	return proposal.url.toLowerCase().startsWith(prefix.toLowerCase());
+}
+
+/**
+ * The saved changes, newest first, each with the state of its pull request. The state of an open or
+ * closed one is read from GitHub anew (at most once a minute; a closed one may be reopened); a merged
+ * one is final. When GitHub cannot be asked, the states stand as last read and `problem` says why.
  */
 export async function changesList(
 	settings: RepositorySettings,
 	o: Deps = {}
 ): Promise<ChangesList> {
-	const saved = await listChanges(o.root ?? TESTS_ROOT);
+	const read = await listChanges(o.root ?? TESTS_ROOT, LISTED + 1);
+	const saved = read.slice(0, LISTED);
 	const proposals = proposalsOf(saved.map((c) => c.branch));
 	const cfg = configured(settings);
 	const now = (o.now ?? (() => new Date()))();
 	let problem: string | undefined;
 	if ('github' in cfg) {
-		const stale = [...proposals.values()].filter(
-			(p) => p.state === 'open' && now.getTime() - p.checkedAt.getTime() >= FRESH_MS
-		);
+		const { github } = cfg;
+		const stale = [...proposals.values()]
+			.filter(
+				(p) =>
+					p.state !== 'merged' &&
+					now.getTime() - p.checkedAt.getTime() >= FRESH_MS &&
+					inRepository(p, github)
+			)
+			.slice(0, ASKED);
 		for (const proposal of stale) {
 			try {
 				// oxlint-disable-next-line no-await-in-loop -- a few at a time, and one failure says it for all
-				const pr = await pullRequestState(cfg.github, proposal.number, o.fetchFn);
+				const pr = await pullRequestState(github, proposal.number, o.fetchFn);
 				updateProposalState(proposal.branch, pr.state, now);
 				proposals.set(proposal.branch, { ...proposal, state: pr.state, checkedAt: now });
 			} catch (error) {
@@ -88,6 +119,7 @@ export async function changesList(
 	}
 	return {
 		changes: saved.map((change) => shown(change, proposals.get(change.branch))),
+		...(read.length > LISTED ? { newest: LISTED } : {}),
 		...(problem ? { problem } : {})
 	};
 }
@@ -128,8 +160,8 @@ export async function proposeChange(
 	const say = texts(requestLang()).server.changes;
 	if (testsGitMode(o.env) === 'off') throw new ProposeError(say.off);
 	const root = o.root ?? TESTS_ROOT;
-	const change = (await listChanges(root, 500)).find((c) => c.branch === branch);
-	if (!change || !(await isChange(branch, root))) throw new ProposeError(say.notAChange(branch));
+	const change = await readChange(branch, root);
+	if (!change) throw new ProposeError(say.notAChange(branch));
 	const cfg = configured(settings);
 	if ('missing' in cfg) throw new ProposeError(cfg.problem ?? say.notSetUp(cfg.missing.join(', ')));
 	await pushBranch(

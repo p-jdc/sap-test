@@ -88,6 +88,20 @@ function github(...answers: { status: number; body?: unknown }[]) {
 
 const at = (iso: string) => () => new Date(iso);
 
+/** Proposes the branch at that time, GitHub answering with the pull request. */
+function propose(branch: string, when: string, answer: ReturnType<typeof pull>) {
+	return changes.proposeChange(branch, settings, undefined, {
+		root,
+		env,
+		allowLocal: true,
+		fetchFn: github(
+			{ status: 200, body: { default_branch: 'main' } },
+			{ status: 201, body: answer }
+		).fetchFn,
+		now: at(when)
+	});
+}
+
 describe('proposeChange', () => {
 	test('pushes the branch, opens a pull request and keeps it', async () => {
 		const change = await saved('new');
@@ -167,6 +181,75 @@ describe('proposeChange', () => {
 		});
 		expect(list.changes[0]?.state).toBe('proposed');
 		expect(list.problem).toMatch(/^GitHub could not be reached/);
+	});
+
+	test('a closed pull request is read again, and a reopened one shows so', async () => {
+		const change = await saved('new');
+		await propose(change.branch, '2026-12-18T10:00:00Z', pull(3, 'open'));
+		const closed = github({ status: 200, body: pull(3, 'closed') });
+		expect(
+			(
+				await changes.changesList(settings, {
+					root,
+					fetchFn: closed.fetchFn,
+					now: at('2026-12-18T11:00:00Z')
+				})
+			).changes[0]?.state
+		).toBe('closed');
+		const reopened = github({ status: 200, body: pull(3, 'open') });
+		expect(
+			(
+				await changes.changesList(settings, {
+					root,
+					fetchFn: reopened.fetchFn,
+					now: at('2026-12-18T12:00:00Z')
+				})
+			).changes[0]?.state
+		).toBe('proposed');
+	});
+
+	test('a closed change can be proposed again, as a new pull request', async () => {
+		const change = await saved('new');
+		await propose(change.branch, '2026-12-18T10:00:00Z', pull(3, 'open'));
+		await changes.changesList(settings, {
+			root,
+			fetchFn: github({ status: 200, body: pull(3, 'closed') }).fetchFn,
+			now: at('2026-12-18T11:00:00Z')
+		});
+		await propose(change.branch, '2026-12-18T11:30:00Z', pull(9, 'open'));
+		const list = await changes.changesList(settings, {
+			root,
+			fetchFn: github().fetchFn,
+			now: at('2026-12-18T11:30:10Z')
+		});
+		expect(list.changes[0]).toMatchObject({ state: 'proposed', pullRequest: { number: 9 } });
+	});
+
+	test('a pull request of another repository than the settings name now is not asked about', async () => {
+		const change = await saved('new');
+		await propose(change.branch, '2026-12-18T10:00:00Z', pull(3, 'open'));
+		const moved = { ...settings, TESTS_GIT_URL: 'https://github.com/org/other' };
+		const gh = github({ status: 200, body: pull(3, 'closed', '2026-12-18T11:00:00Z') });
+		const list = await changes.changesList(moved, {
+			root,
+			fetchFn: gh.fetchFn,
+			now: at('2026-12-18T12:00:00Z')
+		});
+		expect(gh.asked).toEqual([]);
+		expect(list).toEqual({ changes: [expect.objectContaining({ state: 'proposed' })] });
+	});
+
+	test('lists only the newest, and says so', async () => {
+		const change = await saved('new');
+		const repo = join(root, '..');
+		const refs = Array.from(
+			{ length: changes.LISTED },
+			(_, i) => `create refs/heads/tests/more-${String(i).padStart(3, '0')} ${change.commit}\n`
+		).join('');
+		execFileSync('git', ['update-ref', '--stdin'], { cwd: repo, input: refs });
+		const list = await changes.changesList(settings, { root, fetchFn: github().fetchFn });
+		expect(list.changes).toHaveLength(changes.LISTED);
+		expect(list.newest).toBe(changes.LISTED);
 	});
 
 	test('is refused with git off, for a branch that is no change, and without settings', async () => {

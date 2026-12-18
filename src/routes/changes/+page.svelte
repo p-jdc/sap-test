@@ -129,7 +129,9 @@
 									<ui5-link href={change.pullRequest.url} target="_blank">
 										{t().changes.pullRequest(change.pullRequest.number)}
 									</ui5-link>
-								{:else if ready && change.state === 'saved'}
+								{/if}
+								<!-- A closed pull request can be followed by a new one. -->
+								{#if ready && (change.state === 'saved' || change.state === 'closed')}
 									<ui5-button
 										design="Emphasized"
 										disabled={proposing !== null || undefined}
@@ -146,6 +148,9 @@
 					</ui5-table-row>
 				{/each}
 			</ui5-table>
+			{#if changes.current.newest}
+				<p class="muted">{t().changes.newest(changes.current.newest)}</p>
+			{/if}
 		{/if}
 	</div>
 </ui5-card>

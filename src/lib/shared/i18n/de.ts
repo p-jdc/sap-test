@@ -1330,6 +1330,7 @@ export const de: Translation<Catalogue> = {
 		propose: 'Vorschlagen',
 		pullRequest: (n) => `Pull Request #${n}`,
 		proposedLine: (n) => `Als Pull Request #${n} vorgeschlagen.`,
+		newest: (n) => `Nur die ${n} neuesten Änderungen stehen in der Liste.`,
 		stale: (problem) =>
 			`Der Stand einiger Pull Requests ließ sich nicht lesen; sie zeigen den zuletzt gelesenen: ${problem}`
 	},

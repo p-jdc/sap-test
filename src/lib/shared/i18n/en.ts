@@ -1252,6 +1252,7 @@ export const en = {
 		propose: 'Propose',
 		pullRequest: (n: number) => `Pull request #${n}`,
 		proposedLine: (n: number) => `Proposed as pull request #${n}.`,
+		newest: (n: number) => `Only the newest ${n} changes are listed.`,
 		stale: (problem: string) =>
 			`The state of some pull requests could not be read, so they show as last read: ${problem}`
 	},
