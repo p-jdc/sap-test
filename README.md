@@ -412,7 +412,7 @@ Mock IDoc, Mock OData, and their entries in the activity list) are still in Engl
 and plans the app writes from a process stay in English. The texts are in `src/lib/shared/i18n/` (`en.ts`, `de.ts`); a unit test fails and
 names every English text that has no German one, and the app shows the English text until then.
 
-The navigation is grouped by job: Home, Tests, Results, Processes and Record a test at the top, the
+The navigation is grouped by job: Home, Tests, Blocks, Results, Processes and Record a test at the top, the
 imports under **Bring tests in**, the mocks under **Tools**, and Settings at the foot. Tools show only with technical
 details, or while one of their pages is open; every page opens by its address either way.
 
