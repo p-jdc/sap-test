@@ -943,6 +943,10 @@ test('"Run failed again" runs only the tests that failed, and the two runs link 
 	await expect(page).not.toHaveURL(new RegExp(`${first}$`));
 	await expect(page).toHaveURL(/\/runs\/\d{8}-/);
 	await expect(page.getByText('1 of 1 tests')).toBeVisible({ timeout: 60_000 });
+	// Finished, not only counted: a run still ending would queue the next test's start.
+	await expect(page.locator('ui5-button[icon="refresh"]', { hasText: 'Run again' })).toBeVisible({
+		timeout: 60_000
+	});
 	await expect(page.getByText('demo: intentional failure (shows trace)').first()).toBeVisible();
 	const again = new URL(page.url()).pathname;
 	// The new run says which run it repeats, and that run links to it.
