@@ -469,6 +469,12 @@ export const FIXED_SETTINGS = [
 	'UFT_GIT_BRANCH',
 	'UFT_GIT_USER',
 	'UFT_GIT_TOKEN',
+	// Where the app proposes saved tests as pull requests: a GitHub repository
+	// (src/lib/shared/changes.ts). Only the app reads them; test runs and recordings never get them.
+	'TESTS_GIT_URL',
+	'TESTS_GIT_BASE',
+	'TESTS_GIT_USER',
+	'TESTS_GIT_TOKEN',
 	// Where the app reads process models from: SAP Signavio (src/lib/shared/signavio.ts). Only the
 	// app reads them; test runs and recordings never get them.
 	'SIGNAVIO_URL',

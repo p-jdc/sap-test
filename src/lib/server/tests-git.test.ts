@@ -2,12 +2,17 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, test } from 'vitest';
+import { pathToFileURL } from 'node:url';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import {
 	branchName,
 	changedFiles,
 	commitTests,
 	committedNote,
+	isChange,
+	listChanges,
+	pushBranch,
+	readChange,
 	testsGitMode,
 	testsVersion,
 	type Committed
@@ -247,5 +252,120 @@ describe('changedFiles', () => {
 	test('skips the source of a rename', () => {
 		const status = 'R  sap-tests/b.spec.ts\0sap-tests/a.spec.ts\0?? sap-tests/c.spec.ts\0';
 		expect(changedFiles(status, '/r', '/r/sap-tests')).toEqual(['b.spec.ts', 'c.spec.ts']);
+	});
+});
+
+describe('listChanges', () => {
+	test('lists the branches the app made, newest first, with their files in the test project', async () => {
+		const first = join(root, 'tests/fiori/first.spec.ts');
+		writeFileSync(first, 'first\n');
+		const a = made(
+			await commitTests(
+				{ files: [first], message: 'Record first', author: person },
+				{ root, env: on('commit'), now: at }
+			)
+		);
+		const second = join(root, 'tests/fiori/second.spec.ts');
+		writeFileSync(second, 'second\n');
+		git(repo, 'branch', 'feature/by-hand');
+		// Later: for-each-ref sorts by the commit's time.
+		vi.stubEnv('GIT_COMMITTER_DATE', '2030-01-01T00:00:00Z');
+		const b = made(
+			await commitTests(
+				{ files: [second], message: 'Record second' },
+				{ root, env: on('commit'), now: at }
+			)
+		);
+		vi.unstubAllEnvs();
+		const changes = await listChanges(root);
+		expect(changes.map((c) => c.branch)).toEqual([b.branch, a.branch]);
+		expect(changes[1]).toMatchObject({
+			commit: a.commit,
+			subject: 'Record first',
+			author: 'Ana Tester',
+			files: ['tests/fiori/first.spec.ts']
+		});
+		expect(await isChange(a.branch, root)).toBe(true);
+		expect(await isChange('feature/by-hand', root)).toBe(false);
+		expect(await isChange('tests/../main', root)).toBe(false);
+		expect(await isChange('tests/none', root)).toBe(false);
+	});
+
+	test('is empty outside a git repository', async () => {
+		const plain = mkdtempSync(join(tmpdir(), 'tests-plain-'));
+		expect(await listChanges(plain)).toEqual([]);
+		rmSync(plain, { recursive: true, force: true });
+	});
+});
+
+describe('readChange', () => {
+	test('reads the one branch, and nothing for a branch the app did not make', async () => {
+		const file = join(root, 'tests/fiori/one.spec.ts');
+		writeFileSync(file, 'one\n');
+		const result = made(
+			await commitTests(
+				{ files: [file], message: 'Record one' },
+				{ root, env: on('commit'), now: at }
+			)
+		);
+		expect(await readChange(result.branch, root)).toMatchObject({
+			branch: result.branch,
+			commit: result.commit,
+			files: ['tests/fiori/one.spec.ts']
+		});
+		expect(await readChange('main', root)).toBeUndefined();
+		expect(await readChange('tests/none', root)).toBeUndefined();
+	});
+});
+
+describe('pushBranch', () => {
+	test("takes no part of the computer's git setup: no rewrite, no hook", async () => {
+		const file = join(root, 'tests/fiori/new.spec.ts');
+		writeFileSync(file, 'new\n');
+		const result = made(
+			await commitTests({ files: [file], message: 'm' }, { root, env: on('commit'), now: at })
+		);
+		const url = pathToFileURL(remote).href;
+		// A global rewrite to ssh, which the push may not use, and a hook that fails every push.
+		const global = join(repo, '..', 'global.gitconfig');
+		writeFileSync(global, `[url "ssh://nowhere/"]\n\tinsteadOf = ${url}\n`);
+		vi.stubEnv('GIT_CONFIG_GLOBAL', global);
+		mkdirSync(join(repo, '.git/hooks'), { recursive: true });
+		writeFileSync(join(repo, '.git/hooks/pre-push'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+		await pushBranch(result.branch, { url, token: 't' }, { root, allowLocal: true });
+		vi.unstubAllEnvs();
+		expect(git(remote, 'rev-parse', `refs/heads/${result.branch}`)).toBe(result.commit);
+	});
+
+	test('pushes the branch to the address, not to a remote of the checkout', async () => {
+		const file = join(root, 'tests/fiori/new.spec.ts');
+		writeFileSync(file, 'new\n');
+		const result = made(
+			await commitTests({ files: [file], message: 'm' }, { root, env: on('commit'), now: at })
+		);
+		git(repo, 'remote', 'remove', 'origin');
+		await pushBranch(
+			result.branch,
+			{ url: pathToFileURL(remote).href, token: 't' },
+			{ root, allowLocal: true }
+		);
+		expect(git(remote, 'rev-parse', `refs/heads/${result.branch}`)).toBe(result.commit);
+		// Again: the branch is there with this commit, which is no error.
+		await pushBranch(
+			result.branch,
+			{ url: pathToFileURL(remote).href, token: 't' },
+			{ root, allowLocal: true }
+		);
+	});
+
+	test('pushes over HTTPS only, unless local repositories are allowed', async () => {
+		const file = join(root, 'tests/fiori/new.spec.ts');
+		writeFileSync(file, 'new\n');
+		const result = made(
+			await commitTests({ files: [file], message: 'm' }, { root, env: on('commit'), now: at })
+		);
+		await expect(
+			pushBranch(result.branch, { url: pathToFileURL(remote).href, token: 't' }, { root })
+		).rejects.toThrow(/git push/);
 	});
 });

@@ -3,6 +3,7 @@ import {
 	selfSignedHostProblem
 } from '../../../sap-tests/sap-plugin/self-signed.js';
 import { allowsCredentials } from './origin.js';
+import { repositoryUrlProblem } from './github.js';
 import { gitUrlProblem } from './uft-source.js';
 import type { SettingName } from '#lib/shared/types.js';
 
@@ -52,6 +53,7 @@ export function settingProblem(setting: SettingName, value: string): string | un
 		return 'SIGNAVIO_TENANT must be the workspace ID, letters and digits only: in Signavio, Help > Workspace information.';
 	}
 	if (setting === 'UFT_GIT_URL') return gitUrlProblem(value);
+	if (setting === 'TESTS_GIT_URL') return repositoryUrlProblem(value);
 	if (setting === SELF_SIGNED_SETTING) return selfSignedHostProblem(value);
 	return undefined;
 }

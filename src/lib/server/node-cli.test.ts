@@ -4,6 +4,7 @@ import { delimiter } from 'node:path';
 import { IDOC_SAP_SETTINGS } from '#lib/shared/idoc.js';
 import { OCTANE_SETTINGS } from '#lib/shared/octane.js';
 import { SIGNAVIO_SETTINGS } from '#lib/shared/signavio.js';
+import { TESTS_REPOSITORY_SETTINGS } from '#lib/shared/changes.js';
 import { UFT_SETTINGS } from '#lib/shared/uft.js';
 import {
 	APP_SECRETS,
@@ -52,7 +53,13 @@ describe('childEnv', () => {
 
 	test('a run started outside the app drops them too (sap-tests/playwright.config.ts)', () => {
 		// The settings childEnv empties, set as a terminal or the environment file would set them.
-		const names = [...IDOC_SAP_SETTINGS, ...OCTANE_SETTINGS, ...UFT_SETTINGS, ...SIGNAVIO_SETTINGS];
+		const names = [
+			...IDOC_SAP_SETTINGS,
+			...OCTANE_SETTINGS,
+			...UFT_SETTINGS,
+			...TESTS_REPOSITORY_SETTINGS,
+			...SIGNAVIO_SETTINGS
+		];
 		const script = `await import('./playwright.config.ts');
 			console.log(JSON.stringify(${JSON.stringify(names)}.filter((n) => n in process.env)));`;
 		const run = spawnSync('bun', ['-e', script], {
@@ -110,6 +117,7 @@ describe('childEnv', () => {
 				...IDOC_SAP_SETTINGS,
 				...OCTANE_SETTINGS,
 				...UFT_SETTINGS,
+				...TESTS_REPOSITORY_SETTINGS,
 				...SIGNAVIO_SETTINGS
 			].toSorted()
 		);

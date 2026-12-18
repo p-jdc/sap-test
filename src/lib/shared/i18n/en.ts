@@ -143,6 +143,7 @@ export const en = {
 		processes: 'Processes',
 		recorder: 'Record a test',
 		workflows: 'Workflows',
+		changes: 'Changes',
 		import: 'Bring tests in',
 		octane: 'Import from Octane',
 		uft: 'Move from UFT',
@@ -1229,6 +1230,33 @@ export const en = {
 			`{name} (${r.key}): plan ${r.plan}, test ${r.technical ? 'file ' : ''}${r.spec}`
 	},
 
+	changes: {
+		technical:
+			'Each test saved in the app is a commit on a branch of its own (`tests/…`), made beside the checkout of the test project. Propose pushes the branch with the token from {settings} and opens a pull request on GitHub, where the checks run. A change merged into the base branch is published; runs use what the test project has checked out.',
+		plain:
+			'Tests saved in the app wait here until someone proposes them. A proposed change is checked and reviewed; once it is accepted, it is published for everyone.',
+		off: 'The app does not keep saved tests in git: TEST_APP_TESTS_GIT is not set. Saved tests are files in the test project, and the people who work on it commit them.',
+		notSetUp: (missing: string) => `Proposing is not set up yet${missing ? `: ${missing}` : ''}.`,
+		on: (repository: string) => `Pull requests go to ${repository}`,
+		none: 'Nothing saved yet. Every test saved in the app shows here.',
+		change: 'Change',
+		savedBy: 'Saved by',
+		state: 'State',
+		states: {
+			saved: 'Saved',
+			proposed: 'Proposed',
+			published: 'Published',
+			closed: 'Closed'
+		} as Record<string, string>,
+		files: (n: number) => (n === 1 ? '1 file' : `${n} files`),
+		propose: 'Propose',
+		pullRequest: (n: number) => `Pull request #${n}`,
+		proposedLine: (n: number) => `Proposed as pull request #${n}.`,
+		newest: (n: number) => `Only the newest ${n} changes are listed.`,
+		stale: (problem: string) =>
+			`The state of some pull requests could not be read, so they show as last read: ${problem}`
+	},
+
 	/** A process from Signavio and its steps: what Processes and the Signavio page share. */
 	process: {
 		kind: PROCESS_KIND,
@@ -1515,6 +1543,19 @@ export const en = {
 			token: 'Access token',
 			tokenHint: 'A token that can read the repository'
 		},
+		testsRepository: {
+			title: 'Tests repository on GitHub',
+			subtitle:
+				'Optional: only to propose tests saved in the app as pull requests (Changes, with TEST_APP_TESTS_GIT). Only this app uses these, never a test run',
+			repository: 'Repository',
+			repositoryHint: 'https://github.com/org/sap-tests',
+			base: 'Base branch',
+			baseHint: "Empty: the repository's default branch",
+			userHint: 'For the token; empty: x-access-token',
+			token: 'Access token',
+			tokenHint:
+				'A token that may push branches and open pull requests (Contents and Pull requests: read and write)'
+		},
 		signavio: {
 			title: 'SAP Signavio',
 			subtitle:
@@ -1752,6 +1793,12 @@ export const en = {
 			foundry: (resource: string) => `Microsoft Foundry, resource ${resource}`,
 			anthropic: 'Anthropic API, for local tests only'
 		},
+		changes: {
+			off: 'The app does not keep saved tests in git (TEST_APP_TESTS_GIT): there is nothing to propose.',
+			notAChange: (branch: string) => `${branch} is no change saved in the app.`,
+			notSetUp: (missing: string) =>
+				`Proposing is not set up: ${missing || 'TESTS_GIT_URL'} on the Settings page.`
+		},
 		setup: {
 			octaneUrl: 'OCTANE_URL is not a web address such as https://octane.example.com.',
 			octaneHttps:
@@ -1769,6 +1816,12 @@ export const en = {
 				'UFT_GIT_URL must start with https://: the access token would otherwise cross the network unencrypted.',
 			gitCredentials:
 				'UFT_GIT_URL must not hold a user or token: put them into UFT_GIT_USER and UFT_GIT_TOKEN.',
+			testsGitUrl:
+				'TESTS_GIT_URL must be the HTTPS address of a GitHub repository, e.g. https://github.com/org/sap-tests.',
+			testsGitHttps:
+				'TESTS_GIT_URL must start with https://: the access token would otherwise cross the network unencrypted.',
+			testsGitCredentials:
+				'TESTS_GIT_URL must not hold a user or token: put them into TESTS_GIT_USER and TESTS_GIT_TOKEN.',
 			correctIt: (problem: string) => `${problem} Correct it on the Settings page.`,
 			octaneNotSetUp: (names: string) =>
 				`Octane is not set up yet. Set ${names} on the Settings page.`,
@@ -2210,7 +2263,10 @@ export const en = {
 			testsNotCommitted: (e: { branch?: string }) =>
 				e.branch
 					? `Committed saved tests on branch ${e.branch}, but could not push it`
-					: 'Saved tests, but could not commit them'
+					: 'Saved tests, but could not commit them',
+			testsProposed: (e: { branch: string; number: number }) =>
+				`Proposed branch ${e.branch} as pull request #${e.number}`,
+			testsNotProposed: (e: { branch: string }) => `Could not propose branch ${e.branch}`
 		},
 		/** Why a recording cannot start (recorder.ts). */
 		recorder: {

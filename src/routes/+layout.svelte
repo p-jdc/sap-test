@@ -16,6 +16,7 @@
 		view
 	} from '#lib/client/view.svelte.js';
 	import RunTargetConfirm from '#lib/components/RunTargetConfirm.svelte';
+	import { getTestsGitMode } from '#lib/remote/changes.remote.js';
 	import { getMe } from '#lib/remote/people.remote.js';
 	import { getLandscapes } from '#lib/remote/runs.remote.js';
 	import { isLang, LANGUAGE_NAMES, LANGUAGES } from '#lib/shared/i18n/lang.js';
@@ -35,6 +36,13 @@
 		{ href: '/recorder', link: resolve('/recorder'), text: 'recorder', icon: 'record' },
 		{ href: '/workflows', link: resolve('/workflows'), text: 'workflows', icon: 'workflow-tasks' }
 	];
+	/** Saved tests waiting to be proposed: only where the app keeps them in git (TEST_APP_TESTS_GIT). */
+	const CHANGES: Item = {
+		href: '/changes',
+		link: resolve('/changes'),
+		text: 'changes',
+		icon: 'outbox'
+	};
 	/**
 	 * The rest is grouped by job, each group one line until it is opened. `technical` groups are
 	 * tools for the people who build tests: they show with "Technical details", and while one of
@@ -81,7 +89,7 @@
 		text: 'settings',
 		icon: 'action-settings'
 	};
-	const NAV = [...TEST, ...GROUPS.flatMap((g) => g.items), SETTINGS];
+	const NAV = [...TEST, CHANGES, ...GROUPS.flatMap((g) => g.items), SETTINGS];
 
 	// The navigation starts as an icon rail where it would otherwise take most of the window, and
 	// follows the window across that width until the user toggles it.
@@ -111,6 +119,10 @@
 	const landscapesQuery = getLandscapes();
 	const landscapes = $derived(signInPage ? [] : (landscapesQuery.current ?? []));
 	const landscape = $derived(chosenLandscape(landscapes));
+	const gitModeQuery = getTestsGitMode();
+	const showChanges = $derived(
+		(!signInPage && (gitModeQuery.current ?? 'off') !== 'off') || current === CHANGES.href
+	);
 
 	// A session that ended (expired, or removed by an admin) answers 401: sign in again and return.
 	window.fetch = new Proxy(window.fetch, {
@@ -234,6 +246,9 @@
 				{#each TEST as item (item.href)}
 					{@render entry(item)}
 				{/each}
+				{#if showChanges}
+					{@render entry(CHANGES)}
+				{/if}
 				{#each GROUPS as group (group.id)}
 					{@const here = group.items.some((item) => item.href === current)}
 					{#if !group.technical || view.technical || here}

@@ -8,7 +8,7 @@
 // keep using the files on disk; what reaches the main branch is decided in the pull request.
 import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { devNull, tmpdir } from 'node:os';
 import { basename, join, relative, resolve } from 'node:path';
 import { TESTS_ROOT, toPosix, within } from './paths.js';
 
@@ -50,7 +50,7 @@ export type TestsChange = {
 
 type Options = { root?: string; env?: NodeJS.ProcessEnv; now?: Date };
 
-class TestsGitError extends Error {}
+export class TestsGitError extends Error {}
 
 type GitCall = {
 	/** Added to the environment (gitEnv). */
@@ -273,6 +273,163 @@ async function newBranch(top: string, name: string, commit: string): Promise<str
 		return candidate;
 	}
 	throw new TestsGitError(`No free branch name for ${name}.`);
+}
+
+/** The prefix of every branch the app makes (branchName). */
+const CHANGE_BRANCHES = 'refs/heads/tests/';
+
+/** A branch the app made for a saved change, newest first in listChanges. */
+export type SavedChange = {
+	branch: string;
+	commit: string;
+	subject: string;
+	author: string;
+	/** Seconds since 1970, from the commit. */
+	savedAt: number;
+	/** The files it changes, relative to the test project. */
+	files: string[];
+};
+
+/**
+ * The branches the app made for saved changes (tests/…), newest first, at most `limit`. None when
+ * the test project is no git repository. Read only: one for-each-ref and one diff-tree.
+ */
+export function listChanges(root: string = TESTS_ROOT, limit = 200): Promise<SavedChange[]> {
+	return readChanges(root, CHANGE_BRANCHES, limit);
+}
+
+/** The saved change on this branch, or undefined when the branch is none the app made. */
+export async function readChange(
+	branch: string,
+	root: string = TESTS_ROOT
+): Promise<SavedChange | undefined> {
+	if (!(await isChange(branch, root))) return undefined;
+	const [change] = await readChanges(root, `refs/heads/${branch}`, 1);
+	return change?.branch === branch ? change : undefined;
+}
+
+const READ_ONLY = { env: { GIT_OPTIONAL_LOCKS: '0' } };
+
+async function readChanges(root: string, pattern: string, limit: number): Promise<SavedChange[]> {
+	let listed: string;
+	try {
+		listed = await git(
+			[
+				'for-each-ref',
+				'--sort=-creatordate',
+				`--count=${limit}`,
+				'--format=%(refname:strip=2)%00%(objectname)%00%(authorname)%00%(creatordate:unix)%00%(contents:subject)',
+				pattern
+			],
+			root,
+			READ_ONLY
+		);
+	} catch {
+		return [];
+	}
+	const refs = listed
+		.split('\n')
+		.map((line) => line.split('\0'))
+		.filter(([branch, commit]) => branch && commit);
+	if (refs.length === 0) return [];
+	const files = await filesOf(
+		root,
+		refs.map(([, commit]) => commit ?? '')
+	);
+	return refs.map(([branch = '', commit = '', author = '', at = '', subject = '']) => ({
+		branch,
+		commit,
+		subject,
+		author,
+		savedAt: Number(at) || 0,
+		files: files.get(commit) ?? []
+	}));
+}
+
+/**
+ * The files each commit changes against its parent, relative to the test project, in one git: on
+ * stdin the commits, out each commit's name followed by its files.
+ */
+async function filesOf(root: string, commits: readonly string[]): Promise<Map<string, string[]>> {
+	const wanted = new Set(commits);
+	const out = await git(['diff-tree', '--stdin', '-r', '--name-only', '-z', '--relative'], root, {
+		...READ_ONLY,
+		input: [...wanted].map((c) => `${c}\n`).join('')
+	});
+	const files = new Map<string, string[]>();
+	let current: string[] | undefined;
+	for (const entry of out.split('\0')) {
+		if (wanted.has(entry)) {
+			current = [];
+			files.set(entry, current);
+		} else if (entry && current) current.push(entry);
+	}
+	return files;
+}
+
+/** Whether the branch is one the app made for a saved change, and is there. */
+export async function isChange(branch: string, root: string = TESTS_ROOT): Promise<boolean> {
+	if (!`refs/heads/${branch}`.startsWith(CHANGE_BRANCHES)) return false;
+	try {
+		await git(['check-ref-format', `refs/heads/${branch}`], root);
+		return (
+			(await git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`], root, {
+				answers: [1]
+			})) !== ''
+		);
+	} catch {
+		return false;
+	}
+}
+
+/** Where a change is pushed to for a pull request: the repository's HTTPS address and the token for it. */
+export type PushTarget = { url: string; user?: string; token: string };
+
+/**
+ * Pushes the branch to the repository's address, with the token as a header for that host only
+ * (not in the arguments, which the process list shows). Nothing of the computer's git setup takes
+ * part: no global or system configuration (address rewrites, credential helpers), no header the
+ * checkout keeps for the host (a CI checkout's), and no hook of the repository, which would run with
+ * the token in its environment. A branch that is there already with this commit is no error.
+ */
+export async function pushBranch(
+	branch: string,
+	target: PushTarget,
+	o: { root?: string; allowLocal?: boolean } = {}
+): Promise<void> {
+	const url = new URL(target.url);
+	const config: [string, string][] = [
+		['credential.helper', ''],
+		['core.hooksPath', devNull]
+	];
+	if (url.protocol === 'https:') {
+		const basic = Buffer.from(`${target.user || 'x-access-token'}:${target.token}`).toString(
+			'base64'
+		);
+		const header = `http.${url.origin}/.extraHeader`;
+		// The empty value first: it drops the headers the checkout's own configuration sets for the host.
+		config.push([header, ''], [header, `Authorization: Basic ${basic}`]);
+	}
+	const ref = `refs/heads/${branch}`;
+	await git(
+		['push', '--porcelain', '--no-verify', target.url, `${ref}:${ref}`],
+		o.root ?? TESTS_ROOT,
+		{
+			timeout: 180_000,
+			env: {
+				GIT_CONFIG_GLOBAL: devNull,
+				GIT_CONFIG_NOSYSTEM: '1',
+				GIT_ALLOW_PROTOCOL: o.allowLocal ? 'https:file' : 'https',
+				GIT_CONFIG_COUNT: String(config.length),
+				...Object.fromEntries(
+					config.flatMap(([k, v], i) => [
+						[`GIT_CONFIG_KEY_${i}`, k],
+						[`GIT_CONFIG_VALUE_${i}`, v]
+					])
+				)
+			}
+		}
+	);
 }
 
 /** The commit a run's tests came from, and the files of the test project that differed from it. */

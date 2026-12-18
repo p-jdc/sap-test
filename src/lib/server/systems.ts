@@ -53,6 +53,13 @@ export const UFT_GIT_SYSTEM = {
 	password: 'UFT_GIT_TOKEN'
 } as const;
 
+/** The GitHub repository saved tests are proposed on: a user and access token, no sign-in. */
+export const TESTS_REPOSITORY_SYSTEM = {
+	url: 'TESTS_GIT_URL',
+	user: 'TESTS_GIT_USER',
+	password: 'TESTS_GIT_TOKEN'
+} as const;
+
 /** The Signavio workspace process models are read from: a technical user and its password, no sign-in. */
 export const SIGNAVIO_SYSTEM = {
 	url: 'SIGNAVIO_URL',
@@ -307,6 +314,7 @@ export function secretSettings(systems = signInSystems()): SettingName[] {
 		...IDOC_SYSTEMS.map((s) => s.password),
 		OCTANE_SYSTEM.password,
 		UFT_GIT_SYSTEM.password,
+		TESTS_REPOSITORY_SYSTEM.password,
 		SIGNAVIO_SYSTEM.password
 	];
 }

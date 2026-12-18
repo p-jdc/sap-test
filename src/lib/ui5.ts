@@ -48,6 +48,7 @@ import '@ui5/webcomponents-icons/dist/action-settings.js';
 import '@ui5/webcomponents-icons/dist/locked.js';
 import '@ui5/webcomponents-icons/dist/key.js';
 import '@ui5/webcomponents-icons/dist/log.js';
+import '@ui5/webcomponents-icons/dist/outbox.js';
 import '@ui5/webcomponents-icons/dist/person-placeholder.js';
 import '@ui5/webcomponents-icons/dist/validate.js';
 import '@ui5/webcomponents-icons/dist/alert.js';

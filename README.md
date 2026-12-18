@@ -965,8 +965,26 @@ The author is the person who saved it, the committer the app. The commit is made
 checkout: the working tree, the index and the checked-out branch stay as they are, and runs keep
 using the files on disk. Files git ignores (`test-data/*.json` with real values, `*.recording.ts`)
 are never committed, nor files outside the test project. A save stands when git fails; the activity
-log and the server's log say why. Opening the pull request is still a person's step on the git
-host.
+log and the server's log say why.
+
+**Proposing a change.** The **Changes** page (in the navigation when `TEST_APP_TESTS_GIT` is set)
+lists these branches, newest first, as Saved, Proposed, Published or Closed. **Propose** pushes the
+branch to the repository set on the Settings page under "Tests repository on GitHub" and opens a
+pull request there, where the checks and the review happen; one merged into the base branch is
+Published. The settings:
+
+- `TESTS_GIT_URL`: the repository's HTTPS address, e.g. `https://github.com/org/sap-tests`
+  (github.com or GitHub Enterprise Server, whose API the app reaches under `/api/v3`);
+- `TESTS_GIT_BASE`: the branch pull requests go to; empty: the repository's default branch;
+- `TESTS_GIT_USER` and `TESTS_GIT_TOKEN`: a fine-grained token (or a technical user's) with
+  Contents and Pull requests, read and write, on that repository. The push sends it as a header to
+  that host only, never in the address, and never asks the computer's own git credentials.
+
+Only the app reads the `TESTS_GIT_*` settings; test runs never get them. The app keeps each pull
+request's number in its database and reads the state of open ones from GitHub at most once a
+minute, when the page is opened. Anyone who may save a test may propose it: the pull request is
+where it is reviewed. Runs still use the files the test project has on disk; bringing the merged
+main branch into it is a later step (#344).
 
 Each run records the commit its tests came from and the files that differed from it, whatever the
 setting: the run page shows them with Technical details on.
