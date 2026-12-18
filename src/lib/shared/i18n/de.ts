@@ -333,6 +333,7 @@ export const de: Translation<Catalogue> = {
 
 	runs: {
 		title: 'Ergebnisse',
+		failedAgain: 'Fehlgeschlagene erneut ausführen',
 		nothingYet: 'Bisher ist nichts gelaufen',
 		empty: 'Starte Tests auf der {home} oder der {tests}; danach steht hier jeder Lauf.',
 		homePage: 'Startseite',
@@ -379,6 +380,18 @@ export const de: Translation<Catalogue> = {
 		rename: (named) => (named ? 'Namen ändern' : 'Diesen Lauf benennen'),
 		stop: 'Stoppen',
 		again: 'Erneut ausführen',
+		failedAgain: (n) =>
+			n === 1
+				? 'Fehlgeschlagenen Test erneut ausführen'
+				: `Die ${n} fehlgeschlagenen Tests erneut ausführen`,
+		repeats: 'Führt die Tests erneut aus, die in {run} fehlgeschlagen sind.',
+		repeatsGone:
+			'Führt die Tests erneut aus, die in einem früheren Lauf fehlgeschlagen sind; dieser Lauf ist nicht mehr gespeichert.',
+		repeatedIn: 'Seine fehlgeschlagenen Tests liefen erneut in {runs}.',
+		tooManyFailed: (n, max) =>
+			`${n} Tests sind fehlgeschlagen, und ein Lauf startet höchstens ${max} mit Namen. Starte sie dateiweise auf der Seite „Tests“.`,
+		noneFailed:
+			'Kein Test ist fehlgeschlagen, nur die Anmeldung. Führe den ganzen Lauf erneut aus.',
 		summary: 'Zusammenfassung zum Drucken',
 		playwrightReport: 'Playwright-Bericht',
 		fullReport: 'Vollständiger Bericht',

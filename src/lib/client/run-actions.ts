@@ -36,6 +36,8 @@ export async function runAndOpen(
 		grep?: string;
 		process?: { model: string; step?: string };
 		target?: string | null;
+		/** The run whose failed tests this one runs again. */
+		repeats?: string;
 	},
 	open = true
 ): Promise<string | null> {

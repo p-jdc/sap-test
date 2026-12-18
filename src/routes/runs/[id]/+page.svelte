@@ -16,12 +16,14 @@
 	} from '#lib/client/links.js';
 	import { errorMessage, runAndOpen } from '#lib/client/run-actions.js';
 	import { lang, t as catalogue, view } from '#lib/client/view.svelte.js';
+	import { failedEntries, MAX_RUN_FILES } from '#lib/shared/failed-again.js';
 	import { failureOf } from '#lib/shared/failure-text.js';
 	import { matchFlow } from '#lib/shared/flow-match.js';
 	import { duration, isSignOut, kindLabel, scopeLabel, when } from '#lib/shared/format.js';
-	import { plainDuration, problemReport, runTitle } from '#lib/shared/handover.js';
+	import { didFail, plainDuration, problemReport, runTitle } from '#lib/shared/handover.js';
 	import {
 		getLandscapes,
+		getRepeatLinks,
 		getRun,
 		getRuns,
 		getRunTestSteps,
@@ -134,6 +136,18 @@
 		error = await runAndOpen({ files, target: run?.target ?? null });
 	}
 
+	// "Run failed again": the tests that failed or timed out, not the sign-ins (failed-again.ts).
+	const failedTests = $derived(run?.tests.filter((t) => !t.setup && didFail(t)) ?? []);
+	const failedAgain = $derived(failedEntries(failedTests));
+	async function rerunFailed() {
+		error =
+			failedAgain.length > MAX_RUN_FILES
+				? catalogue().run.tooManyFailed(failedTests.length, MAX_RUN_FILES)
+				: await runAndOpen({ files: failedAgain, target: run?.target ?? null, repeats: id });
+	}
+	/** The run whose failed tests this one ran again, and the runs that ran its failed tests again. */
+	const links = $derived(getRepeatLinks(id));
+
 	// A running run's snapshots do not carry the name; the list of runs does.
 	const label = $derived(
 		run?.status === 'running' ? (runs.current?.runs.find((r) => r.id === id) ?? run) : run
@@ -212,6 +226,26 @@
 			{:else}
 				<div class="muted">{scopeLabel(run.files, lang())}</div>
 			{/if}
+			{#if run.repeats && links.current}
+				<div class="muted">
+					{#if links.current.of}
+						{@const of = links.current.of}
+						{#snippet earlier()}<a href={runHref(of.id)}>{runTitle(of, lang())}</a>{/snippet}
+						<Sentence text={catalogue().run.repeats} parts={{ run: earlier }} />
+					{:else}
+						{catalogue().run.repeatsGone}
+					{/if}
+				</div>
+			{/if}
+			{#if links.current?.in.length}
+				{@const later = links.current.in}
+				{#snippet laterRuns()}{#each later as r, i (r.id)}{i > 0 ? ', ' : ''}<a href={runHref(r.id)}
+							>{runTitle(r, lang())}</a
+						>{/each}{/snippet}
+				<div class="muted">
+					<Sentence text={catalogue().run.repeatedIn} parts={{ runs: laterRuns }} />
+				</div>
+			{/if}
 		</div>
 		<StatusTag status={run.status} />
 		{#if run.target !== undefined}
@@ -235,6 +269,11 @@
 			<ui5-button icon="refresh" onclick={() => rerun(run.files)}>
 				{catalogue().run.again}
 			</ui5-button>
+			{#if failedAgain.length > 0}
+				<ui5-button icon="restart" onclick={rerunFailed}>
+					{catalogue().run.failedAgain(failedTests.length)}
+				</ui5-button>
+			{/if}
 			<ui5-button icon="print" onclick={() => window.open(runSummaryHref(id), '_blank')}>
 				{catalogue().run.summary}
 			</ui5-button>

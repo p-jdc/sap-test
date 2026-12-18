@@ -154,6 +154,8 @@ export type StartRunInput = {
 	 * system with a target of this id runs there. None: each system on its first target.
 	 */
 	target?: string;
+	/** The run whose failed tests this one runs again ("Run failed again", failed-again.ts). */
+	repeats?: string;
 };
 
 /** The arguments of `playwright test` for one run. `files` are relative to tests/. */
@@ -300,10 +302,14 @@ export async function startRun(input: StartRunInput, gate: () => ReviewGate): Pr
 			grep: input.grep,
 			...(input.target === undefined ? {} : { target: input.target }),
 			...(source ? { source } : {}),
+			...(input.repeats === undefined ? {} : { repeats: input.repeats }),
 			stats: { total: 0, passed: 0, failed: 0, skipped: 0 },
 			tests: [],
 			log: [
 				`$ playwright ${args.join(' ')}`,
+				...(input.repeats === undefined
+					? []
+					: [`Runs again the tests that failed in run ${input.repeats}.`]),
 				...(input.target === undefined
 					? []
 					: [`On the landscape ${targetTitle(input.target)} (${TARGET_SETTING}=${input.target}).`]),

@@ -15,9 +15,11 @@ import {
 	watchRun
 } from '#lib/server/runner.js';
 import {
+	failedOfRun,
 	labelRun,
 	PILOT_STREAK,
 	readRunState,
+	repeatLinks,
 	runLabel,
 	runsPage,
 	stability
@@ -28,6 +30,7 @@ import { texts } from '#lib/shared/i18n/catalogue.js';
 import { importedProcess } from '#lib/server/signavio-store.js';
 import { listSpecs } from '#lib/server/specs.js';
 import { landscapes, protectedRefusal } from '#lib/server/systems.js';
+import { MAX_RUN_FILES as MAX_FILES } from '#lib/shared/failed-again.js';
 import { RUN_NAME_MAX, RUN_NOTE_MAX, RUNS_PER_PAGE } from '#lib/shared/types.js';
 
 const runId = z.string().regex(/^[0-9]{8}-[0-9]{6}-[a-z0-9]{4}$/);
@@ -67,6 +70,15 @@ export const getRun = query(runId, (id) => {
 	return live ? { ...live, ...runLabel(id) } : readRunState(id);
 });
 
+/** The run whose failed tests this one ran again, and the runs that ran its failed tests again. */
+export const getRepeatLinks = query(runId, (id) => repeatLinks(id));
+
+/**
+ * What "Run failed again" starts for a finished run, for a page that has only the list of runs:
+ * `file:line` of each test that failed or timed out (failed-again.ts).
+ */
+export const getFailedOf = query(runId, (id) => failedOfRun(id));
+
 /** Gives a run a name and a note, so its result can be handed over; empty texts take them away. */
 export const nameRun = command(
 	z.object({
@@ -105,9 +117,6 @@ export const getRunTestSteps = query(
 );
 
 export const getStability = query(() => ({ rows: stability(), target: PILOT_STREAK }));
-
-/** The most files or single tests one run is given by name. */
-const MAX_FILES = 200;
 
 /**
  * The tests linked to an imported process or to one of its steps. A process or step without a
@@ -160,6 +169,8 @@ export const startTestRun = command(
 		target: targetId.optional(),
 		/** The person confirmed a run on a protected target. */
 		confirmed: z.boolean().optional(),
+		/** The run whose failed tests this one runs again ("Run failed again"). */
+		repeats: runId.optional(),
 		/**
 		 * The tests linked to an imported process, or to one step of it, in place of `files`. The
 		 * links are read from the specs as they are on disk now.
@@ -205,6 +216,8 @@ export const startTestRun = command(
 			'id' in result ? { key: 'runStarted', ...what } : { key: 'runQueued', ...what }
 		);
 		await getRuns().refresh();
+		// The run it repeats lists it, once it has started.
+		if (input.repeats !== undefined) await getRepeatLinks(input.repeats).refresh();
 		return 'id' in result ? { id: result.id } : { queued: result.queued, place: result.place };
 	}
 );
