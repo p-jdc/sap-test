@@ -1845,6 +1845,18 @@ bun run lint       # lint:light + eslint
 bun run format     # oxfmt, .svelte files included
 ```
 
+**Checks in remote functions.** A new check in a remote function (`src/lib/remote/*.remote.ts`),
+such as `requireAdmin()`, a refusal with 404 or 409, or a limit on the input, gets a test that
+calls the function as SvelteKit would: as a member, as an admin and with sign-in off
+(`src/test/remote-call.ts`, used in `src/lib/remote/remote-guards.test.ts`). A function that calls
+`requireAdmin()` is listed in that test's table with an input its schema takes. The test fails for
+one that calls `requireAdmin()` in its own body and is missing from the table. A guard it cannot
+see that way needs a test of its own: one behind a helper function, or a refusal built on
+`isAdmin()` (as `startTestRun` has on a protected target). The test stops each call right after
+the check lets it through, so an admin's call starts no AI session and writes no file. Whether a
+request is signed in at all is the server hook's check, tested in `src/lib/server/auth/policy.test.ts`
+and `tests/sign-in.test.ts`.
+
 ### Lint and format
 
 Same layout as the reference app, but stricter:
