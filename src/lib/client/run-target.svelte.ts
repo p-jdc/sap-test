@@ -32,10 +32,14 @@ function confirmRun(title: string, leftOut: number): Promise<boolean> {
 export const chosenLandscape = (all: readonly LandscapeInfo[]): LandscapeInfo | undefined =>
 	all.find((l) => l.id === view.target) ?? all[0];
 
-/** The tests a run holds: files (relative to tests/, none for all) or those linked to a process. */
+/**
+ * The tests a run holds: files (relative to tests/, none for all), those linked to a process, or
+ * those of a saved test set.
+ */
 export type RunSelection = {
 	files?: string[];
 	process?: { model: string; step?: string };
+	set?: string;
 };
 
 /**

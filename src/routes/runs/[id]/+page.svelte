@@ -11,6 +11,7 @@
 		runHref,
 		runsHref,
 		runSummaryHref,
+		setHref,
 		settingsHref,
 		traceHref
 	} from '#lib/client/links.js';
@@ -33,6 +34,7 @@
 		watchRunLive
 	} from '#lib/remote/runs.remote.js';
 	import { getEnvStatus, getSpecs } from '#lib/remote/specs.remote.js';
+	import { getTestSet, getTestSets } from '#lib/remote/test-sets.remote.js';
 	import { needsSettings, skipContext, skipText, skipWhy } from '#lib/shared/skip-reason.js';
 	import { RUN_NAME_MAX, RUN_NOTE_MAX, type RunStep, type RunTest } from '#lib/shared/types.js';
 
@@ -68,6 +70,11 @@
 		if (wasRunning && !running) {
 			void runs.refresh();
 			void getStability().refresh();
+			// A set's page and the list of sets show its last run.
+			if (run?.testSet) {
+				void getTestSet(run.testSet.id).refresh();
+				void getTestSets().refresh();
+			}
 		}
 		wasRunning = running;
 	});
@@ -225,6 +232,12 @@
 				{/if}
 			{:else}
 				<div class="muted">{scopeLabel(run.files, lang())}</div>
+			{/if}
+			{#if run.testSet}
+				{@const set = run.testSet}
+				<div class="muted">
+					<a href={setHref(set.id)}>{catalogue().runs.ofSet(set.name)}</a>
+				</div>
 			{/if}
 			{#if run.repeats && links.current}
 				<div class="muted">

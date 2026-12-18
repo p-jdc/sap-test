@@ -1,10 +1,9 @@
 import { requestLang } from '#lib/server/request-lang.js';
 import { texts } from '#lib/shared/i18n/catalogue.js';
-import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
-import { childEnv, playwrightNode } from './node-cli.js';
-import { APP_ROOT, TESTS_DIR, TESTS_ROOT, toPosix, within } from './paths.js';
+import { formatted } from './format-file.js';
+import { TESTS_DIR, TESTS_ROOT, toPosix, within } from './paths.js';
 import { PILOT_STREAK, stability } from './runs-store.js';
 import { signInSystems, systemsOfFiles } from './systems.js';
 import { OPEN_MARKER } from './uft-translate.js';
@@ -321,30 +320,6 @@ function seedFor(specUnderTests: string): RenderInput['seed'] {
 async function write(full: string, content: string) {
 	mkdirSync(dirname(full), { recursive: true });
 	writeFileSync(full, await formatted(content, full));
-}
-
-/**
- * The file laid out by the project's formatter (oxfmt, with the repository's .oxfmtrc.json), so
- * that it passes `bun run format:check` as it is written. Where the formatter is not installed (an
- * app built without its development packages) or fails, the file stays as rendered: it runs the
- * same. A child process of its own, waited for without holding up the server.
- */
-function formatted(content: string, file: string): Promise<string> {
-	const bin = resolve(APP_ROOT, 'node_modules/oxfmt/bin/oxfmt');
-	const config = resolve(APP_ROOT, '.oxfmtrc.json');
-	if (!existsSync(bin) || !existsSync(config)) return Promise.resolve(content);
-	return new Promise((done) => {
-		const child = execFile(
-			playwrightNode().path,
-			[bin, `--stdin-filepath=${file}`, '-c', config],
-			// Without the app's secrets, as every child process of the app.
-			{ encoding: 'utf8', timeout: 30_000, maxBuffer: 20_000_000, env: childEnv() },
-			(error, stdout) => {
-				done(error || !stdout ? content : stdout);
-			}
-		);
-		child.stdin?.end(content);
-	});
 }
 
 export interface ImportInput {

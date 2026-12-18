@@ -39,6 +39,7 @@ import {
 import { isSignOut } from '#lib/shared/format.js';
 import { DESTRUCTIVE_TAG } from '#lib/shared/destructive.js';
 import { texts } from '#lib/shared/i18n/catalogue.js';
+import type { RunTestSet } from '#lib/shared/test-sets.js';
 import type { LiveView, RunState, RunStatus, RunStep } from '#lib/shared/types.js';
 import { processState } from './process-state.js';
 import { testsVersion } from './tests-git.js';
@@ -156,6 +157,8 @@ export type StartRunInput = {
 	target?: string;
 	/** The run whose failed tests this one runs again ("Run failed again", failed-again.ts). */
 	repeats?: string;
+	/** The saved test set whose tests `files` are (sap-tests/test-sets.json). */
+	testSet?: RunTestSet;
 };
 
 /** The arguments of `playwright test` for one run. `files` are relative to tests/. */
@@ -303,6 +306,7 @@ export async function startRun(input: StartRunInput, gate: () => ReviewGate): Pr
 			...(input.target === undefined ? {} : { target: input.target }),
 			...(source ? { source } : {}),
 			...(input.repeats === undefined ? {} : { repeats: input.repeats }),
+			...(input.testSet === undefined ? {} : { testSet: input.testSet }),
 			stats: { total: 0, passed: 0, failed: 0, skipped: 0 },
 			tests: [],
 			log: [
@@ -310,6 +314,9 @@ export async function startRun(input: StartRunInput, gate: () => ReviewGate): Pr
 				...(input.repeats === undefined
 					? []
 					: [`Runs again the tests that failed in run ${input.repeats}.`]),
+				...(input.testSet === undefined
+					? []
+					: [`The tests of the test set "${input.testSet.name}" (${input.testSet.id}).`]),
 				...(input.target === undefined
 					? []
 					: [`On the landscape ${targetTitle(input.target)} (${TARGET_SETTING}=${input.target}).`]),

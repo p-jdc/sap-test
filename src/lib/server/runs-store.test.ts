@@ -528,6 +528,23 @@ describe('runs kept in files before the database', () => {
 	});
 });
 
+describe('runs of a test set', () => {
+	test('a run keeps the set it ran, as it was called, and the list filters by it', async () => {
+		const store = await freshStore();
+		const ofSet = runState({ a: 'passed' }, 'passed');
+		mkdirSync(join(dataDir, 'runs', ofSet.id), { recursive: true });
+		store.saveRun({ ...ofSet, testSet: { id: 'smoke', name: 'Smoke' } });
+		const other = writeRun({ a: 'failed' }, 'failed');
+		expect(store.readRunState(ofSet.id)?.testSet).toEqual({ id: 'smoke', name: 'Smoke' });
+		expect(store.readRunState(other)?.testSet).toBeUndefined();
+		const page = store.runsPage(undefined, 10, { set: 'smoke' });
+		expect(page.total).toBe(1);
+		expect(page.runs.map((r) => r.id)).toEqual([ofSet.id]);
+		expect(store.runsPage(undefined, 10, { set: 'nightly' }).total).toBe(0);
+		expect(store.runsPage().total).toBe(2);
+	});
+});
+
 describe('run failed again', () => {
 	test('a run notes the run it repeats, and that run lists it', async () => {
 		const store = await freshStore();

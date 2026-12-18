@@ -141,6 +141,7 @@ export const en = {
 		tests: 'Tests',
 		blocks: 'Blocks',
 		runs: 'Results',
+		sets: 'Test sets',
 		processes: 'Processes',
 		recorder: 'Record a test',
 		workflows: 'Workflows',
@@ -267,7 +268,98 @@ export const en = {
 		viewSteps: 'View steps',
 		run: 'Run',
 		hidden: (n: number) =>
-			`${plural(n, 'file')} with tests of the app's own tools ${n === 1 ? 'is' : 'are'} not listed. “Technical details” in the top bar shows them.`
+			`${plural(n, 'file')} with tests of the app's own tools ${n === 1 ? 'is' : 'are'} not listed. “Technical details” in the top bar shows them.`,
+		pick: 'Pick this test for a test set',
+		pickFile: 'Pick every test of this file for a test set',
+		picked: (n: number) => (n === 1 ? '1 test picked' : `${n} tests picked`),
+		saveAsSet: 'Save as test set',
+		clearPicks: 'Clear'
+	},
+
+	sets: {
+		title: 'Test sets',
+		intro:
+			'A test set is a selection of tests to run again and again: the smoke tests, the regression of a process, the tests of a release. It is kept with the tests (sap-tests/test-sets.json), so a change to it is reviewed like a change to a test.',
+		new: 'New test set',
+		none: 'No test set yet',
+		noneHint: 'Make one here, or pick tests on the {tests} and save them as a set.',
+		testsPage: 'Tests page',
+		fileBroken: (problem: string) =>
+			`sap-tests/test-sets.json cannot be read, so no test set is shown: ${problem}`,
+		name: 'Name',
+		description: 'Description',
+		tests: 'Tests',
+		file: 'File',
+		lastRun: 'Last run',
+		actions: 'Actions',
+		count: (n: number) => plural(n, 'test'),
+		unmatched: (n: number) => (n === 1 ? 'A rule finds no test' : `${n} rules find no test`),
+		notRun: 'Not run yet',
+		run: 'Run',
+		edit: 'Change',
+		delete: 'Delete',
+		deleteConfirm: (name: string) => `Delete the test set "${name}"? Its runs stay in Results.`,
+		gone: 'This test set is no longer there: it may have been deleted meanwhile.',
+		all: 'All test sets',
+		takes: 'Takes the tests',
+		leavesOut: 'Leaves out the tests',
+		or: 'or',
+		picks: (n: number) => (n === 1 ? 'Picks this test now' : `Picks these ${n} tests now`),
+		picksNone: 'Picks no test now, so it cannot run.',
+		tooMany: (entries: number, max: number) =>
+			`Picks ${entries} files and tests, and a run takes at most ${max}: narrow its rules.`,
+		lost: 'These rules find no test now: a test may have been renamed, moved or deleted.',
+		results: (n: number) =>
+			n === 0 ? 'No run yet' : n === 1 ? 'Its run in Results' : `Its ${n} runs in Results`,
+		rule: {
+			test: (title: string) => `the test "${title}"`,
+			file: (file: string) => `in the file ${file}`,
+			folder: (folder: string) => `in the folder ${folder}`,
+			tag: (tag: string) => `tagged ${tag}`,
+			process: (process: string) => `linked to the process "${process}"`,
+			step: (step: string, process: string) => `linked to the step "${step}" of "${process}"`,
+			name: (text: string) => `whose name contains "${text}"`
+		},
+		editor: {
+			newTitle: 'New test set',
+			editTitle: (name: string) => `Change the test set "${name}"`,
+			name: 'Name',
+			namePlaceholder: 'Smoke, O2C regression, Release 2026.12',
+			description: 'Description',
+			takes: 'Take the tests that match any of these rules',
+			leavesOut: 'Then leave out the tests that match any of these',
+			noneLeftOut: 'None left out.',
+			add: 'Add a rule',
+			remove: 'Remove this rule',
+			kind: 'Kind of rule',
+			value: 'Value',
+			kinds: {
+				test: 'This test',
+				file: 'Tests in the file',
+				folder: 'Tests in the folder',
+				tag: 'Tests tagged',
+				process: 'Tests linked to the process',
+				name: 'Tests whose name contains'
+			},
+			placeholder: {
+				test: 'Pick a test',
+				file: 'Pick a file',
+				folder: 'Pick a folder',
+				tag: '@smoke',
+				process: 'Pick an imported process',
+				name: 'Text in the name of the test or its file'
+			},
+			wholeProcess: 'The whole process',
+			step: 'Step',
+			noProcess: 'No process is imported yet: import one on "Processes from Signavio".',
+			picks: (n: number) => (n === 1 ? 'Picks 1 test now.' : `Picks ${n} tests now.`),
+			picksNone: 'Picks no test now.',
+			needName: 'Give the set a name.',
+			needRule: 'Add a rule that takes tests.',
+			save: 'Save',
+			cancel: 'Cancel',
+			saved: 'Saved. With git managed by the app, the change is committed like a saved test.'
+		}
 	},
 
 	blocks: {
@@ -335,6 +427,10 @@ export const en = {
 		whatRan: 'What ran',
 		target: 'Ran on',
 		allTargets: 'All systems',
+		set: 'Test set',
+		allSets: 'All test sets',
+		ofSet: (name: string) => `Test set "${name}"`,
+		noneOfSet: (name: string) => `No run of the test set "${name}" yet`,
 		noneOnTarget: (target: string) => `No run on ${target} yet`,
 		showing: (shown: number, total: number) => `Showing ${shown} of ${total} results`,
 		older: 'Show older results',
@@ -1748,6 +1844,15 @@ export const en = {
 			queuedUnsigned:
 				'This run was queued while sign-in was off, and now sign-in is on. Start it again.',
 			queuedGone: 'The person who started this run can no longer sign in, so it did not start.'
+		},
+		testSets: {
+			fileBroken: (problem: string) =>
+				`sap-tests/test-sets.json cannot be read, so no test set is saved until it is fixed: ${problem}`,
+			nameTaken: (name: string) => `There is a test set "${name}" already. Choose another name.`,
+			gone: 'This test set is no longer there: it may have been deleted meanwhile.',
+			noTests: (name: string) => `The test set "${name}" picks no test now, so no run starts.`,
+			tooMany: (name: string, entries: number, max: number) =>
+				`The test set "${name}" picks ${entries} files and tests, and a run takes at most ${max}. Narrow its rules.`
 		},
 		review: {
 			generatorWaits: (title: string, files: string) =>
