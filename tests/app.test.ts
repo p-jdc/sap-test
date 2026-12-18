@@ -1101,7 +1101,7 @@ test('settings page lists the settings without showing values', async ({ page })
 	await page.goto('/settings');
 	await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
 	// The browser path is for whoever installs the app; it shows with technical details only.
-	await expect(page.locator('[data-setting]')).toHaveCount(41);
+	await expect(page.locator('[data-setting]')).toHaveCount(45);
 	// The SAP system's test users (systems.json, "users"): a user name and a masked password each.
 	await expect(page.locator('[data-setting^="SAP_SALES_"]')).toHaveCount(8);
 	await expect(page.locator('[data-setting^="SAP_NO_ROLE_"]')).toHaveCount(2);
@@ -1121,6 +1121,12 @@ test('settings page lists the settings without showing values', async ({ page })
 	// The repository UFT tests are read from (Move from UFT); the token is masked like a password.
 	await expect(page.locator('[data-setting^="UFT_GIT_"]')).toHaveCount(4);
 	await expect(page.locator('[data-setting="UFT_GIT_TOKEN"] ui5-input')).toHaveAttribute(
+		'type',
+		'Password'
+	);
+	// The GitHub repository saved tests are proposed on (Changes); the token is masked like a password.
+	await expect(page.locator('[data-setting^="TESTS_GIT_"]')).toHaveCount(4);
+	await expect(page.locator('[data-setting="TESTS_GIT_TOKEN"] ui5-input')).toHaveAttribute(
 		'type',
 		'Password'
 	);
@@ -1162,7 +1168,7 @@ test('settings page shows the setting names and the browser settings with techni
 	await technical(page);
 	await page.goto('/settings');
 	// The two browser settings: the Chromium path and the self-signed host.
-	await expect(page.locator('[data-setting]')).toHaveCount(43);
+	await expect(page.locator('[data-setting]')).toHaveCount(47);
 	await expect(page.locator('[data-setting="SAP_SELF_SIGNED_HOST"]')).toBeVisible();
 	await expect(page.getByText('SAP_PASSWORD')).toBeVisible();
 });
