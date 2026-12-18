@@ -97,6 +97,39 @@ describe('overlaySteps', () => {
 		expect(o.d?.status).toBe('passed');
 	});
 
+	test('blocks in a row keep their own calls, and a failure in the second marks the second', () => {
+		// A block's step stands on the line that called it; the calls inside come from the block file.
+		const blocks = [
+			step('find', 3, 'helper'),
+			step('create', 4, 'helper'),
+			step('check', 5, 'assert')
+		];
+		const o = overlaySteps(
+			blocks,
+			runTest({
+				status: 'failed',
+				error: { message: 'boom', file: 'blocks/o2c/sales-order.ts', line: 40 },
+				steps: [
+					call('Find codes', 3, { category: 'test.step', duration: 6 }),
+					call('find call', 20, { file: undefined, parentId: 'Find codes', duration: 4 }),
+					call('Create in Fiori', 4, { category: 'test.step', error: 'boom' }),
+					call('click', 30, { file: undefined, parentId: 'Create in Fiori' }),
+					call('expect', 40, { file: undefined, parentId: 'Create in Fiori', error: 'boom' })
+				]
+			})
+		);
+		expect(o.find).toMatchObject({
+			status: 'passed',
+			duration: 6,
+			calls: ['Find codes', 'find call']
+		});
+		expect(o.create).toMatchObject({
+			status: 'failed',
+			calls: ['Create in Fiori', 'click', 'expect']
+		});
+		expect(o.check?.status).toBe('skipped');
+	});
+
 	test('marks the failing line and later steps as not reached', () => {
 		const o = overlaySteps(
 			steps,

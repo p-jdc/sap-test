@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { HELPERS_DIR, TESTS_DIR, toPosix, within } from './paths.js';
+import { BLOCKS_DIR, HELPERS_DIR, TESTS_DIR, toPosix, within } from './paths.js';
 import { parseHelpers, parseSpec, type HelperMap } from './spec-parser.js';
 import { systemsOfFiles } from './systems.js';
 import { stepWords, type SpecFile, type TestSteps } from '#lib/shared/types.js';
@@ -21,9 +21,12 @@ const cache = new Map<string, { mtime: number; helpersKey: string; parsed: SpecF
 
 let helpers: { map: HelperMap; key: string } | undefined;
 
-/** The helper functions, parsed again only when a helper file was added, removed or changed. */
+/**
+ * The helper functions and the blocks, parsed again only when one of their files was added,
+ * removed or changed.
+ */
 function loadHelpers(): { map: HelperMap; key: string } {
-	const files = walk(HELPERS_DIR, (f) => f.endsWith('.ts'));
+	const files = [HELPERS_DIR, BLOCKS_DIR].flatMap((dir) => walk(dir, (f) => f.endsWith('.ts')));
 	const key = files.map((f) => `${f}:${statSync(f).mtimeMs}`).join('|');
 	if (helpers?.key !== key) {
 		const sources = files.map((f) => ({ file: f, source: readFileSync(f, 'utf8') }));

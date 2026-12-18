@@ -145,11 +145,21 @@ describe('what a repair changed in the steps', () => {
 
 	test('is read back as data and in English, and an entry that cannot be read is left out', () => {
 		const unknown = { change: 'added', n: 3, now: { kind: 'teleport', action: 'beam' } };
+		// A block keeps the name it declares.
+		const block: StepChange = {
+			change: 'added',
+			n: 4,
+			now: {
+				kind: 'helper',
+				action: 'createSalesOrderInFiori',
+				block: 'Create sales order in Fiori'
+			}
+		};
 		saved({ stepChanges: ['New step 2: Click the “Save” button', 'New step 3: Beam'] }, undefined, {
-			changedSteps: [save, unknown]
+			changedSteps: [save, unknown, block]
 		});
 		const state = healer.healingState(RUN, TEST);
-		expect(state?.changedSteps).toEqual([save]);
+		expect(state?.changedSteps).toEqual([save, block]);
 		expect(state?.stepChanges).toEqual(['New step 2: Click the “Save” button', 'New step 3: Beam']);
 		// The rest of the repair is there to discard or run.
 		expect(state?.changes).toEqual([{ file: 'x', diff: 'd' }]);

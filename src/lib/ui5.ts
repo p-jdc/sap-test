@@ -42,6 +42,7 @@ import '@ui5/webcomponents-fiori/dist/SideNavigationItem.js';
 import '@ui5/webcomponents-fiori/dist/SideNavigationSubItem.js';
 
 import '@ui5/webcomponents-icons/dist/accept.js';
+import '@ui5/webcomponents-icons/dist/puzzle.js';
 import '@ui5/webcomponents-icons/dist/ai.js';
 import '@ui5/webcomponents-icons/dist/add.js';
 import '@ui5/webcomponents-icons/dist/action-settings.js';

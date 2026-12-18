@@ -73,6 +73,10 @@ this file disagree, `sap-tests/CLAUDE.md` wins.
   Never CSS selectors, XPath or generated IDs on an SAP screen. `.nth()` only when no property makes the control
   unique.
 
+- Use a block from `sap-tests/blocks/` for a business step where one fits (`createSalesOrderInFiori`,
+  `openSalesOrder`, `postGlDocument`, ...): call it with the fixtures it names and its inputs, and check what it
+  returns, as the reference test does. A block saves, reads back and registers its cleanup itself. Read the
+  folder to see what exists. Do not write new blocks: a person adds them.
 - Use a function from `sap-tests/helpers/` where one fits (`button`, `input`, `title`, `tile`, `runTransaction`,
   `field`, ...). Read the folder to see what exists.
 - No fixed waits (`waitForTimeout`). Wait for a control or a status message.

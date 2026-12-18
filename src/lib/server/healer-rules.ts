@@ -31,6 +31,7 @@ export function parseAgentFile(source: string): AgentFile {
 export const READ_DIRS = [
 	'sap-tests/tests',
 	'sap-tests/helpers',
+	'sap-tests/blocks',
 	'sap-tests/sap-plugin',
 	'sap-tests/specs',
 	'sap-tests/setup',
@@ -58,7 +59,7 @@ export const READ_FILES = new Set([
 	'sap-tests/test-data/example.json'
 ]);
 /** Folders it may change files in. */
-const WRITE_DIRS = ['sap-tests/tests', 'sap-tests/helpers'];
+const WRITE_DIRS = ['sap-tests/tests', 'sap-tests/helpers', 'sap-tests/blocks'];
 /** What the healer's own instructions keep it out of; here it is enforced. */
 const WRITE_EXCLUDED = [
 	'sap-tests/tests/_demo',
@@ -229,7 +230,7 @@ const text = (input: ToolInput, key: string) =>
 /**
  * Whether the healer may make this tool call. Only the tools its agent file lists are allowed.
  * Reading and searching stay inside the test project's code (never a settings file or a saved
- * session), changes inside sap-tests/tests and sap-tests/helpers, outside the folders the healer
+ * session), changes inside sap-tests/tests, sap-tests/helpers and sap-tests/blocks, outside the folders the healer
  * must not touch. `outputDir` holds the results of the test runs it starts, which it may read too.
  * `writes` is the file a change is about to modify.
  */
@@ -318,7 +319,7 @@ export function toolDecision(
 		if (!WRITE_DIRS.some((d) => inside(path.rel, d)) || !path.rel.endsWith('.ts'))
 			return {
 				allow: false,
-				reason: 'Change only .ts files in sap-tests/tests and sap-tests/helpers.'
+				reason: 'Change only .ts files in sap-tests/tests, sap-tests/helpers and sap-tests/blocks.'
 			};
 		// Whatever its case: `_AGENTS` is the same folder where the file system ignores case.
 		if (WRITE_EXCLUDED.some((d) => inside(path.rel.toLowerCase(), d)))

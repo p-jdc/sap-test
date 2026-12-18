@@ -232,6 +232,7 @@ const originalsSchema = z.record(z.string(), originalSchema);
 const stepWordsSchema = z.object({
 	kind: z.enum(STEP_KINDS),
 	action: z.string(),
+	block: z.string().optional(),
 	locator: z
 		.object({
 			kind: z.enum(LOCATOR_KINDS),

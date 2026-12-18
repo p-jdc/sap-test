@@ -196,6 +196,7 @@ export const de: Translation<Catalogue> = {
 	nav: {
 		home: 'Start',
 		tests: 'Tests',
+		blocks: 'Bausteine',
 		runs: 'Ergebnisse',
 		processes: 'Prozesse',
 		recorder: 'Test aufzeichnen',
@@ -330,6 +331,58 @@ export const de: Translation<Catalogue> = {
 			n === 1
 				? '1 Datei mit Tests der eigenen Werkzeuge der App wird nicht aufgeführt. „Technische Details“ in der oberen Leiste zeigt sie.'
 				: `${n} Dateien mit Tests der eigenen Werkzeuge der App werden nicht aufgeführt. „Technische Details“ in der oberen Leiste zeigt sie.`
+	},
+
+	blocks: {
+		title: 'Bausteine',
+		plain:
+			'Die Geschäftsschritte, aus denen Tests bestehen, etwa „Create sales order in Fiori“. Jeder Baustein nimmt Eingaben, gibt Ausgaben an den nächsten Baustein weiter und wird einmal für alle Tests korrigiert, die ihn nutzen. Die {tests} verwenden sie.',
+		technical:
+			'Die Bausteine in sap-tests/blocks (sap-tests/sap-plugin/block.ts): je ein benannter Schritt mit Ein- und Ausgaben, mit zod deklariert, gelesen durch Laden der Dateien (sap-plugin/blocks-report.ts), ohne einen Baustein auszuführen. „Genutzt von“ ergibt sich aus den Imports der Spec-Dateien.',
+		testsLink: 'Tests',
+		lookAgain: 'Bausteine neu lesen',
+		emptyTitle: 'Noch keine Bausteine',
+		emptyText: 'Wer Tests schreibt, legt Bausteine unter sap-tests/blocks an.',
+		broken:
+			'Die Bausteine lassen sich nicht lesen: Der Teil des Testprojekts, der sie deklariert, lädt nicht. Wer die Tests schreibt, muss das beheben.',
+		unavailable:
+			'Die Bausteine ließen sich gerade nicht lesen. Bitte erneut versuchen; bleibt es so, steht der Grund im Log der App.',
+		waiting: (reason: string) =>
+			`Die Bausteine werden gerade nicht gelesen: Dabei läuft ihr Code, und dort wartet Code darauf, dass eine Person ihn liest. ${reason}`,
+		problems: (n: number) =>
+			n === 1
+				? 'Eine Baustein-Datei hat ein Problem und fehlt oder ist unvollständig. Wer die Tests schreibt, muss es beheben.'
+				: `${n} Baustein-Dateien haben Probleme und fehlen oder sind unvollständig. Wer die Tests schreibt, muss sie beheben.`,
+		count: (n: number) => (n === 1 ? '1 Baustein' : `${n} Bausteine`),
+		checkedOn: (release: string) => `Geprüft auf ${release}`,
+		notChecked: 'Noch nicht auf SAP geprüft',
+		notCheckedHint:
+			'Niemand hat ein SAP-Release eingetragen, auf dem dieser Baustein lief. Seine Schritte müssen vielleicht auf den echten Bildern neu aufgezeichnet werden.',
+		inputs: 'Eingaben',
+		outputs: 'Ausgaben',
+		noInputs: 'Nimmt keine Eingaben',
+		noOutputs: 'Gibt nichts zurück; der Test prüft das Bild, auf dem er endet.',
+		field: 'Feld',
+		kind: 'Art',
+		required: 'Pflicht',
+		optional: 'Optional',
+		alwaysThere: 'Immer vorhanden',
+		mayBeEmpty: 'Kann leer sein',
+		defaultValue: (value: string) => `Vorgabe: ${value}`,
+		kinds: {
+			text: 'Text',
+			number: 'Zahl',
+			integer: 'Ganze Zahl',
+			boolean: 'Ja oder nein',
+			choice: 'Eines von',
+			list: 'Liste',
+			object: 'Gruppe von Werten',
+			other: 'Wert'
+		},
+		listOf: (kind: string) => `Liste: ${kind}`,
+		usedBy: 'Genutzt von',
+		notUsed: 'Noch kein Test nutzt diesen Baustein.',
+		source: (file: string, name: string) => `${file} · Export ${name}`
 	},
 
 	runs: {

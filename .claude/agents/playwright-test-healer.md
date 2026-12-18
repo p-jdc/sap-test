@@ -109,7 +109,8 @@ Your workflow:
      it. Every changed expected value goes into your report
      under its own heading "Expected values changed", with that evidence.
    - Improving test reliability and maintainability
-   - A change that several tests need (a label used by a helper) belongs in `sap-tests/helpers/`
+   - A change that several tests need (a label used by a helper) belongs in `sap-tests/helpers/`, or in the block
+     of `sap-tests/blocks/` the tests call. Keep a block's name, inputs and outputs: other tests rely on them.
 6. **Verification**: Restart the test after each fix to validate the changes
 7. **Iteration**: Repeat the investigation and fixing process until the test passes cleanly, or until you have
    established that the cause is not in the test

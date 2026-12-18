@@ -7,14 +7,8 @@
 // README, "Test users per role"); a test whose users are not set up is skipped. The order comes from
 // the API, so SAP_API_* must point at the same system and client as SAP_URL. Written after VA03's
 // standard screen and not yet run on SAP.
-import { test, expect, type Page } from '../../sap-plugin/odata';
-import {
-	expectStatusBar,
-	field,
-	pressKey,
-	readStatusBar,
-	runTransaction
-} from '../../helpers/webgui';
+import { test, expect, type Cleanup, type Page } from '../../sap-plugin/odata';
+import { expectStatusBar, readStatusBar } from '../../helpers/webgui';
 import { requireEnv } from '../../helpers/env';
 import {
 	deleteByReferenceAfterTest,
@@ -24,15 +18,14 @@ import {
 	readByReference,
 	salesOrderDraft
 } from '../../helpers/sales-order';
+import { openSalesOrder } from '../../blocks/o2c/sales-order';
 
 test.use({ user: { role: 'sales', language: 'DE' } });
 
 /** Opens the order number in VA03 and returns SAP's error, which must be one. */
-async function refusedInVA03(page: Page, order: string) {
+async function refusedInVA03(page: Page, cleanup: Cleanup, order: string) {
 	await page.SAPLogin(process.env.SAP_USERNAME!, process.env.SAP_PASSWORD!, process.env.SAP_URL);
-	await runTransaction(page, 'VA03');
-	await field(page, 'VBAK-VBELN').fill(order);
-	await pressKey(page, 'Enter');
+	await openSalesOrder({ page, cleanup }, { salesOrder: order });
 	// The type, not the text: it is the same in every language.
 	await expectStatusBar(page, 'E');
 	return (await readStatusBar(page)).text;
@@ -79,7 +72,10 @@ test('VA03: SAP refuses a missing order with an error in the language each user 
 			// The language SAP reports for each session, from the launchpad's start-up service.
 			expect((await page.userFormats()).language).toBe('DE');
 			expect((await english.page.userFormats()).language).toBe('EN');
-			return [await refusedInVA03(page, order), await refusedInVA03(english.page, order)];
+			return [
+				await refusedInVA03(page, cleanup, order),
+				await refusedInVA03(english.page, cleanup, order)
+			];
 		});
 
 	await test.step('each error is in its own language and names the order', () => {

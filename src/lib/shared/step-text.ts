@@ -270,7 +270,8 @@ const TEXT: Record<StepWords['kind'], (step: StepWords, lang: Lang) => string> =
 	assert: assertText,
 	// What the people who wrote the test called the group or the helper stays as they wrote it.
 	group: (step, lang) => step.value ?? texts(lang).step.group,
-	helper: (step) => sentence(words(step.action)) + (step.value ? `: ${step.value}` : ''),
+	helper: (step) =>
+		(step.block ?? sentence(words(step.action))) + (step.value ? `: ${step.value}` : ''),
 	other: otherText
 };
 

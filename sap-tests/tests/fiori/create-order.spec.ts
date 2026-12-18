@@ -1,30 +1,20 @@
-// The customer comes from the system over the API, the order is created in the UI, then checked
-// over the API by its unique customer reference and deleted after the test. SAP_API_* must point
-// at the same system and client as SAP_URL; without them the test is skipped.
+// The customer comes from the system over the API, the order is created in the UI, then read back
+// over the API by its unique customer reference and deleted after the test: the blocks
+// "Find codes for a new sales order" and "Create sales order in Fiori" (blocks/o2c/sales-order.ts).
+// SAP_API_* must point at the same system and client as SAP_URL; without them the test is skipped.
 import { test, expect } from '../../sap-plugin/odata';
-import { button, input } from '../../helpers/fiori';
 import { requireEnv } from '../../helpers/env';
-import {
-	deleteByReferenceAfterTest,
-	findOrderTemplate,
-	findSalesOrderByReference,
-	newReference
-} from '../../helpers/sales-order';
+import { createSalesOrderInFiori, findSalesOrderCodes } from '../../blocks/o2c/sales-order';
 
 test('create sales order (Fiori)', async ({ page, sapApi, salesOrder, cleanup }) => {
 	requireEnv('SAP_URL', 'SAP_USERNAME', 'SAP_PASSWORD');
-	const { soldToParty } = await findOrderTemplate(salesOrder, sapApi);
-	const reference = newReference();
-	// Before saving: the order is deleted after the test even if it is never found.
-	deleteByReferenceAfterTest(salesOrder, sapApi, cleanup, reference);
+	const { soldToParty } = await findSalesOrderCodes({ sapApi, salesOrder });
 
 	await page.SAPLogin(process.env.SAP_USERNAME!, process.env.SAP_PASSWORD!, process.env.SAP_URL);
-	await button(page, 'Create').click();
-	await input(page, 'Sold-To Party').fill(soldToParty);
-	await input(page, 'Customer Reference').fill(reference);
-	await button(page, 'Save').click();
-	await expect(page.getByText('Sales order')).toBeVisible();
+	const order = await createSalesOrderInFiori(
+		{ page, sapApi, salesOrder, cleanup },
+		{ soldToParty }
+	);
 
-	const saved = await findSalesOrderByReference(salesOrder, sapApi, reference);
-	expect(saved.soldToParty).toBe(soldToParty);
+	expect(order.soldToParty).toBe(soldToParty);
 });

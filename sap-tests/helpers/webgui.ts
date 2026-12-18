@@ -55,6 +55,12 @@ export function documentNumber(text: string, companyCode: string) {
 	return numbers[0];
 }
 
+/**
+ * The header of a sales order's overview in VA01, VA02 and VA03, as the `sub` of a SID locator:
+ * `page.getByRoleSID('text', { name: 'VBAK-VBELN', sub: SALES_ORDER_HEADER })`.
+ */
+export const SALES_ORDER_HEADER = 'usr/subSUBSCREEN_HEADER:SAPMV45A:4021';
+
 export function field(page: Page, name: string) {
 	return page.getByRoleSID('textField', { name });
 }

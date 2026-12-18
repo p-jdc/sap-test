@@ -47,7 +47,12 @@ export type GeneratorDecision =
 	| { allow: true; runs: string };
 
 /** Where a test may import from, from the repository root: code a person has read. */
-const IMPORT_FROM = ['sap-tests/sap-plugin', 'sap-tests/helpers', 'sap-tests/test-data'];
+const IMPORT_FROM = [
+	'sap-tests/sap-plugin',
+	'sap-tests/helpers',
+	'sap-tests/blocks',
+	'sap-tests/test-data'
+];
 // The clause before `from` stops where the next match could start (import or export and a space),
 // so no text is scanned twice; an import or export word inside the clause does not end it.
 const IMPORTS =
@@ -71,7 +76,7 @@ const NOT_IN_A_TEST: readonly (readonly [RegExp, string])[] = [
 /**
  * Why the generator may not run this test of its own, or undefined. A filter, not the limit: the
  * run boundary holds whatever a test does. This keeps out what a test of a plan has no use for:
- * code from anywhere but the SAP plugin, the helpers and the test data, Node's own modules, the
+ * code from anywhere but the SAP plugin, the helpers, the blocks and the test data, Node's own modules, the
  * process and its environment, and a time limit other than the project's.
  */
 export function unfitToRun(code: string, rel: string): string | undefined {
@@ -79,7 +84,7 @@ export function unfitToRun(code: string, rel: string): string | undefined {
 	for (const [, from = ''] of code.matchAll(IMPORTS)) {
 		const target = from.startsWith('.') ? nodePath.posix.join(folder, from) : null;
 		if (!target || !IMPORT_FROM.some((dir) => target === dir || target.startsWith(`${dir}/`)))
-			return `it imports from '${from.slice(0, 80)}'; a test imports only from the SAP plugin, sap-tests/helpers and sap-tests/test-data`;
+			return `it imports from '${from.slice(0, 80)}'; a test imports only from the SAP plugin, sap-tests/helpers, sap-tests/blocks and sap-tests/test-data`;
 	}
 	const found = NOT_IN_A_TEST.find(([pattern]) => pattern.test(code));
 	return found ? `it uses ${found[1]}` : undefined;

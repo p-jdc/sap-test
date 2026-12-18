@@ -5,7 +5,8 @@ export type StepOverlay = { status: StepStatus; duration: number; error?: string
 /**
  * Maps a run's reporter steps onto the statically parsed flow steps by source line.
  * Steps reported from helper files (e.g. runTransaction in helpers/) carry no spec line, so they
- * are attributed to the next helper-call step after the last matched one.
+ * are attributed to the next helper-call step after the last matched one. A business block's step
+ * stands on the line that called it (sap-plugin/block.ts), and the calls inside it go with it.
  */
 export function overlaySteps(
 	steps: FlowStep[],
@@ -45,15 +46,22 @@ export function overlaySteps(
 	for (const rs of run.steps) {
 		let idx = -1;
 		const outside = rs.file === undefined && rs.line !== undefined;
+		// A call inside a block (or inside a helper step already placed) belongs to that step.
+		const parent = rs.parentId === undefined ? undefined : mapped.get(rs.parentId);
+		const inParent = outside && parent !== undefined && steps[parent]?.kind === 'helper';
 		if (rs.file === run.file && rs.line) {
 			idx = byLine(rs.line);
+		} else if (inParent) {
+			idx = parent;
 		} else if (outside) {
 			// Consecutive calls from helper files belong to the same helper step. Two helper steps in a
 			// row cannot be told apart this way, so their calls merge into the first.
 			if (inHelper && steps[pointer]?.kind === 'helper') idx = pointer;
 			else if (steps[pointer + 1]?.kind === 'helper') idx = pointer + 1;
 		}
-		if (rs.line !== undefined) inHelper = outside && idx >= 0;
+		// A call placed by its parent leaves the helper run as it was: the next call without one
+		// starts the next helper step.
+		if (rs.line !== undefined && !inParent) inHelper = outside && idx >= 0;
 		const o = overlays[idx];
 		if (!o) continue;
 		pointer = Math.max(pointer, idx);

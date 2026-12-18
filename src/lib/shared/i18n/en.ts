@@ -139,6 +139,7 @@ export const en = {
 	nav: {
 		home: 'Home',
 		tests: 'Tests',
+		blocks: 'Blocks',
 		runs: 'Results',
 		processes: 'Processes',
 		recorder: 'Record a test',
@@ -267,6 +268,59 @@ export const en = {
 		run: 'Run',
 		hidden: (n: number) =>
 			`${plural(n, 'file')} with tests of the app's own tools ${n === 1 ? 'is' : 'are'} not listed. “Technical details” in the top bar shows them.`
+	},
+
+	blocks: {
+		title: 'Blocks',
+		/** `{tests}` is the link to the Tests page. */
+		plain:
+			'The business steps tests are built from, such as “Create sales order in Fiori”. Each block takes inputs, hands outputs on to the next block, and is fixed once for every test that uses it. The {tests} use them.',
+		technical:
+			'The blocks of sap-tests/blocks (sap-tests/sap-plugin/block.ts): each a named step with inputs and outputs declared with zod, read by loading the files (sap-plugin/blocks-report.ts) without running a block. “Used by” comes from the imports of the spec files.',
+		testsLink: 'Tests',
+		lookAgain: 'Read the blocks again',
+		emptyTitle: 'No blocks yet',
+		emptyText: 'Someone who writes tests adds blocks under sap-tests/blocks.',
+		broken:
+			'The blocks cannot be read: the part of the test project that declares them does not load. Someone who writes the tests needs to fix it.',
+		unavailable:
+			'The blocks could not be read just now. Try again; if it stays, the app log says why.',
+		waiting: (reason: string) =>
+			`The blocks are not read now: reading them loads their code, and code there waits for a person to read it. ${reason}`,
+		problems: (n: number) =>
+			n === 1
+				? 'One block file has a problem and is left out or incomplete. Someone who writes the tests needs to fix it.'
+				: `${n} block files have problems and are left out or incomplete. Someone who writes the tests needs to fix them.`,
+		count: (n: number) => plural(n, 'block'),
+		checkedOn: (release: string) => `Checked on ${release}`,
+		notChecked: 'Not yet checked on SAP',
+		notCheckedHint:
+			'Nobody has recorded an SAP release this block ran on. It may need its steps recorded again on the real screens.',
+		inputs: 'Inputs',
+		outputs: 'Outputs',
+		noInputs: 'Takes no inputs',
+		noOutputs: 'Returns nothing; the test checks the screen it leaves.',
+		field: 'Field',
+		kind: 'Kind',
+		required: 'Required',
+		optional: 'Optional',
+		alwaysThere: 'Always there',
+		mayBeEmpty: 'May be empty',
+		defaultValue: (value: string) => `Default: ${value}`,
+		kinds: {
+			text: 'Text',
+			number: 'Number',
+			integer: 'Whole number',
+			boolean: 'Yes or no',
+			choice: 'One of',
+			list: 'List',
+			object: 'Group of values',
+			other: 'Value'
+		} as Record<string, string>,
+		listOf: (kind: string) => `List of ${kind.toLowerCase()}`,
+		usedBy: 'Used by',
+		notUsed: 'No test uses this block yet.',
+		source: (file: string, name: string) => `${file} · export ${name}`
 	},
 
 	runs: {

@@ -12,6 +12,7 @@
 		"tests",
 		"setup",
 		"helpers",
+		"blocks",
 		"mfs",
 		"idoc",
 		"odata/mock",
