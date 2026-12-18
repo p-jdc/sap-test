@@ -50,6 +50,12 @@
 				{ href: '/octane', link: resolve('/octane'), text: 'octane', icon: 'download' },
 				{ href: '/uft', link: resolve('/uft'), text: 'uft', icon: 'journey-arrive' },
 				{
+					href: '/best-practices',
+					link: resolve('/best-practices'),
+					text: 'bestPractices',
+					icon: 'document'
+				},
+				{
 					href: '/signavio',
 					link: resolve('/signavio'),
 					text: 'signavio',
