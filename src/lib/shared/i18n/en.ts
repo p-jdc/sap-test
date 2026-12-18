@@ -2,6 +2,7 @@
 // falls back to (catalogue.ts). Sentences are whole templates with named values, never pieces
 // joined in code, so that a language can order them its own way. `{name}` in a text marks where a
 // page puts a link (segments in catalogue.ts).
+import type { BpProblem } from '../best-practices.js';
 import type { StepState } from '../process-view.js';
 import type { LinkAbout, ProcessStepKind, StepDifference } from '../signavio.js';
 import type { ImportedFile, UftTarget } from '../uft.js';
@@ -145,6 +146,7 @@ export const en = {
 		import: 'Bring tests in',
 		octane: 'Import from Octane',
 		uft: 'Move from UFT',
+		bestPractices: 'SAP Best Practices scripts',
 		signavio: 'Processes from Signavio',
 		tools: 'Tools',
 		mfs: 'Mock PLC',
@@ -1170,6 +1172,54 @@ export const en = {
 			`{name} (${r.id}): plan ${r.plan}, test ${r.technical ? 'file ' : ''}${r.spec}`
 	},
 
+	bestPractices: {
+		technical:
+			"Reads SAP Best Practices test scripts (.docx, as downloaded from SAP Signavio Process Navigator) in this browser: the file does not leave it, only the text of the procedures chosen goes to the server. Tables are found by their columns (Test Step Name, Instruction, Expected Result; Business Role; Sample Value), each test procedure by the heading above its table of steps. Each procedure becomes a plan in `sap-tests/specs/bp-<scope item>-<nn>-<name>.plan.md` (the planner agent's format) and a test file in the chosen folder with one empty `test.step` per step, marked `test.fixme` and tagged `@bp-<scope item>`. SAP's sample values (company code 1710, customer 17100001) are replaced by the name of their row of data, such as [Sold-to Party]: the data comes from this system. Importing again never replaces a test file, and a plan only when asked to.",
+		plain:
+			"Bring SAP's Best Practices test scripts into the app. Download the script of a scope item from SAP Signavio Process Navigator and choose it here. Each test procedure becomes a plan and an empty test with the same steps, ready to be filled in and checked by a person. SAP's example data stays out: the tests use the data of your systems.",
+		scripts: 'Test scripts',
+		choose: 'Choose test scripts',
+		chooseName: 'Test scripts (.docx)',
+		chooseHint:
+			'The Word files (.docx) of SAP Best Practices test scripts, one or more. They are read in this browser and not sent anywhere.',
+		reading: 'Reading the test scripts',
+		problem: {
+			tooLarge:
+				'The file, or a part of it, is larger than the import reads (50 MB, 20 MB unpacked).',
+			notZip:
+				'This is no Word document (.docx). An older .doc file has to be saved as .docx first.',
+			notWord: 'This file holds no Word document.',
+			damaged: 'The file is damaged and cannot be read.',
+			encrypted: 'The file is protected by a password. Save it without one first.',
+			unsupported: 'The file is packed in a way the import does not read. Save it again in Word.',
+			noSteps:
+				'No table of test steps found: no table has the columns Instruction and Expected Result. Is this a test script?'
+		} satisfies Record<BpProblem, string>,
+		scopeItem: 'Scope item',
+		scopeItemMissing: 'The script does not name its scope item. Enter it:',
+		scopeItemHint: 'Two to four letters and digits, such as BD9',
+		facts: (f: { product?: string; language?: string; procedures: number; roles: number }) =>
+			[
+				f.product,
+				f.language,
+				`${f.procedures} test ${f.procedures === 1 ? 'procedure' : 'procedures'}`,
+				f.roles > 0 ? `${f.roles} ${f.roles === 1 ? 'role' : 'roles'}` : undefined
+			]
+				.filter(Boolean)
+				.join(' · '),
+		procedure: 'Test procedure',
+		steps: 'Steps',
+		selectAll: (title: string) => `Select all procedures of ${title}`,
+		remove: 'Remove',
+		saveIn: 'Save the tests in',
+		replace: 'Replace them with the procedure as it is in the script',
+		importedTechnical: 'Check each plan before code is written from it',
+		importedPlain: 'A new test has its steps as headings, and nothing happens in them yet',
+		/** `{name}` is where the page puts the procedure's name. */
+		importedLine: (r: { key: string; spec: string; plan: string; technical: boolean }) =>
+			`{name} (${r.key}): plan ${r.plan}, test ${r.technical ? 'file ' : ''}${r.spec}`
+	},
+
 	/** A process from Signavio and its steps: what Processes and the Signavio page share. */
 	process: {
 		kind: PROCESS_KIND,
@@ -1724,7 +1774,9 @@ export const en = {
 			uftKept: (file: string) => `The test file was imported before and is kept as it is: ${file}.`,
 			octaneCalls: (calls: string) => `Calls ${calls}: those steps are not imported.`,
 			octaneNoSteps: 'The test has no steps in Octane.',
-			octaneImportedBefore: (file: string) => `Its test file was imported before: ${file}.`
+			octaneImportedBefore: (file: string) => `Its test file was imported before: ${file}.`,
+			bpNoSteps: 'The procedure has no steps in the script.',
+			bpImportedBefore: (file: string) => `Its test file was imported before: ${file}.`
 		},
 		auth: {
 			inviteUsed: 'This invite was used already.',
@@ -1777,6 +1829,12 @@ export const en = {
 			onlyManual: (tests: string) =>
 				`Only manual and Gherkin tests have steps to import, not ${tests}.`,
 			unknownKind: 'unknown',
+			invalidName: 'Invalid file name.'
+		},
+		bestPractices: {
+			noSystem: (folder: string) => `No system in systems.json records into tests/${folder}.`,
+			noScopeItem: 'The scope item is missing, or it is no ID such as BD9.',
+			noProcedure: (n: number) => `The script has no test procedure ${n}.`,
 			invalidName: 'Invalid file name.'
 		},
 		signavio: {
@@ -2078,6 +2136,10 @@ export const en = {
 				`Read UFT tests from Git: ${e.repository} ${e.commit}`,
 			uftImported: (e: { names: string }) => `Imported tests from UFT: ${e.names}`,
 			uftPlansReplaced: (e: { files: string }) => `Replaced plans by a UFT import: ${e.files}`,
+			bestPracticesImported: (e: { scopeItem: string; procedures: string }) =>
+				`Imported test procedures of SAP Best Practices scope item ${e.scopeItem}: ${e.procedures}`,
+			bestPracticesPlansReplaced: (e: { files: string }) =>
+				`Replaced plans by an SAP Best Practices import: ${e.files}`,
 			processImported: (e: { name: string; model: string }) =>
 				`Imported a process from Signavio: ${e.name} (${e.model})`,
 			processRemoved: (e: { name: string; model: string }) =>

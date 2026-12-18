@@ -233,7 +233,7 @@ export function renderPlan(input: RenderInput): string {
  * A TypeScript string literal as the project's formatter (oxfmt) writes it: single quotes, or
  * double quotes when the text holds more single quotes than double ones.
  */
-function tsString(text: string): string {
+export function tsString(text: string): string {
 	const plain = text.replaceAll(/[\u2028\u2029]/g, ' ');
 	const quote = plain.split("'").length > plain.split('"').length ? '"' : "'";
 	// A line break would end the literal in the middle: the file would no longer parse.
@@ -246,7 +246,7 @@ function tsString(text: string): string {
 }
 
 /** The formatter's line width (.oxfmtrc.json). */
-const PRINT_WIDTH = 100;
+export const PRINT_WIDTH = 100;
 
 /**
  * The test file, laid out as the project's formatter would lay it out, so that it passes

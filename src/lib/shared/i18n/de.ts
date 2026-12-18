@@ -203,6 +203,7 @@ export const de: Translation<Catalogue> = {
 		import: 'Tests übernehmen',
 		octane: 'Aus Octane importieren',
 		uft: 'Von UFT umziehen',
+		bestPractices: 'Skripte aus SAP Best Practices',
 		signavio: 'Prozesse aus Signavio',
 		tools: 'Werkzeuge',
 		mfs: 'Mock PLC',
@@ -1243,6 +1244,55 @@ export const de: Translation<Catalogue> = {
 			`{name} (${r.id}): Plan ${r.plan}, Test${r.technical ? 'datei' : ''} ${r.spec}`
 	},
 
+	bestPractices: {
+		technical:
+			'Liest Testskripte aus SAP Best Practices (.docx, wie aus SAP Signavio Process Navigator heruntergeladen) in diesem Browser: Die Datei verlässt ihn nicht, nur der Text der gewählten Testverfahren geht an den Server. Tabellen werden an ihren Spalten erkannt (Test Step Name, Instruction, Expected Result; Business Role; Sample Value), jedes Testverfahren an der Überschrift über seiner Tabelle der Schritte. Jedes Verfahren wird zu einem Plan in `sap-tests/specs/bp-<Scope-Item>-<nn>-<Name>.plan.md` (im Format des Planner-Agenten) und zu einer Testdatei im gewählten Ordner mit einem leeren `test.step` je Schritt, markiert als `test.fixme` und mit dem Tag `@bp-<Scope-Item>`. Die Beispielwerte von SAP (Buchungskreis 1710, Kunde 17100001) werden durch den Namen ihrer Datenzeile ersetzt, etwa [Sold-to Party]: Die Daten kommen aus diesem System. Ein erneuter Import ersetzt nie eine Testdatei und einen Plan nur auf Wunsch.',
+		plain:
+			'Bring die Testskripte aus SAP Best Practices in die App. Lade das Skript eines Scope Items aus SAP Signavio Process Navigator herunter und wähle es hier aus. Jedes Testverfahren wird zu einem Plan und einem leeren Test mit denselben Schritten, bereit, ausgefüllt und von einem Menschen geprüft zu werden. Die Beispieldaten von SAP bleiben draußen: Die Tests nehmen die Daten deiner Systeme.',
+		scripts: 'Testskripte',
+		choose: 'Testskripte auswählen',
+		chooseName: 'Testskripte (.docx)',
+		chooseHint:
+			'Die Word-Dateien (.docx) von Testskripten aus SAP Best Practices, eine oder mehrere. Sie werden in diesem Browser gelesen und nirgends hingeschickt.',
+		reading: 'Die Testskripte werden gelesen',
+		problem: {
+			tooLarge:
+				'Die Datei oder ein Teil davon ist größer, als der Import liest (50 MB, entpackt 20 MB).',
+			notZip:
+				'Das ist kein Word-Dokument (.docx). Eine ältere .doc-Datei muss zuerst als .docx gespeichert werden.',
+			notWord: 'Diese Datei enthält kein Word-Dokument.',
+			damaged: 'Die Datei ist beschädigt und kann nicht gelesen werden.',
+			encrypted: 'Die Datei ist mit einem Kennwort geschützt. Speichere sie zuerst ohne.',
+			unsupported:
+				'Die Datei ist auf eine Weise gepackt, die der Import nicht liest. Speichere sie in Word neu.',
+			noSteps:
+				'Keine Tabelle mit Testschritten gefunden: Keine Tabelle hat die Spalten Instruction und Expected Result. Ist das ein Testskript?'
+		},
+		scopeItem: 'Scope Item',
+		scopeItemMissing: 'Das Skript nennt sein Scope Item nicht. Gib es ein:',
+		scopeItemHint: 'Zwei bis vier Buchstaben und Ziffern, etwa BD9',
+		facts: (f) =>
+			[
+				f.product,
+				f.language,
+				`${f.procedures} Testverfahren`,
+				f.roles > 0 ? `${f.roles} ${f.roles === 1 ? 'Rolle' : 'Rollen'}` : undefined
+			]
+				.filter(Boolean)
+				.join(' · '),
+		procedure: 'Testverfahren',
+		steps: 'Schritte',
+		selectAll: (title) => `Alle Testverfahren von ${title} auswählen`,
+		remove: 'Entfernen',
+		saveIn: 'Tests speichern in',
+		replace: 'Durch das Testverfahren ersetzen, wie es im Skript steht',
+		importedTechnical: 'Prüfe jeden Plan, bevor Code daraus geschrieben wird',
+		importedPlain:
+			'Ein neuer Test hat seine Schritte als Überschriften, und in ihnen passiert noch nichts',
+		importedLine: (r) =>
+			`{name} (${r.key}): Plan ${r.plan}, Test${r.technical ? 'datei' : ''} ${r.spec}`
+	},
+
 	process: {
 		kind: PROCESS_KIND,
 		unnamed: (kind) => `(${PROCESS_KIND[kind]} ohne Bezeichnung)`,
@@ -1786,7 +1836,9 @@ export const de: Translation<Catalogue> = {
 				`Die Testdatei wurde schon früher importiert und bleibt, wie sie ist: ${file}.`,
 			octaneCalls: (calls) => `Ruft ${calls} auf: Diese Schritte werden nicht importiert.`,
 			octaneNoSteps: 'Der Test hat in Octane keine Schritte.',
-			octaneImportedBefore: (file) => `Seine Testdatei wurde schon früher importiert: ${file}.`
+			octaneImportedBefore: (file) => `Seine Testdatei wurde schon früher importiert: ${file}.`,
+			bpNoSteps: 'Das Testverfahren hat im Skript keine Schritte.',
+			bpImportedBefore: (file) => `Seine Testdatei wurde schon früher importiert: ${file}.`
 		},
 		auth: {
 			inviteUsed: 'Diese Einladung wurde schon verwendet.',
@@ -1838,6 +1890,12 @@ export const de: Translation<Catalogue> = {
 			onlyManual: (tests) =>
 				`Nur manuelle und Gherkin-Tests haben Schritte zum Importieren, nicht ${tests}.`,
 			unknownKind: 'unbekannt',
+			invalidName: 'Ungültiger Dateiname.'
+		},
+		bestPractices: {
+			noSystem: (folder) => `Kein System in systems.json zeichnet in tests/${folder} auf.`,
+			noScopeItem: 'Das Scope Item fehlt, oder es ist keine ID wie BD9.',
+			noProcedure: (n) => `Das Skript hat kein Testverfahren ${n}.`,
 			invalidName: 'Ungültiger Dateiname.'
 		},
 		signavio: {
@@ -2114,6 +2172,10 @@ export const de: Translation<Catalogue> = {
 			uftRead: (e) => `UFT-Tests aus Git gelesen: ${e.repository} ${e.commit}`,
 			uftImported: (e) => `Tests aus UFT importiert: ${e.names}`,
 			uftPlansReplaced: (e) => `Pläne durch einen Import aus UFT ersetzt: ${e.files}`,
+			bestPracticesImported: (e) =>
+				`Testverfahren des Scope Items ${e.scopeItem} aus SAP Best Practices importiert: ${e.procedures}`,
+			bestPracticesPlansReplaced: (e) =>
+				`Pläne durch einen Import aus SAP Best Practices ersetzt: ${e.files}`,
 			processImported: (e) => `Einen Prozess aus Signavio importiert: ${e.name} (${e.model})`,
 			processRemoved: (e) => `Einen importierten Prozess entfernt: ${e.name} (${e.model})`,
 			processPlanWritten: (e) =>
