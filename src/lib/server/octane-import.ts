@@ -22,6 +22,7 @@ import {
 	type PlanStep
 } from './octane-script.js';
 import { TESTS_DIR, TESTS_ROOT, toPosix, within } from './paths.js';
+import { slug } from '#lib/shared/slug.js';
 import { signInSystems, systemsOfFiles } from './systems.js';
 import type {
 	ImportedFile,
@@ -40,20 +41,6 @@ const SPECS_DIR = resolve(TESTS_ROOT, 'specs');
 
 /** The start of every file imported from an Octane test: `octane-<id>-`. */
 const prefix = (id: string) => `octane-${id}-`;
-
-export function slug(name: string): string {
-	return (
-		name
-			.replaceAll('ß', 'ss')
-			.normalize('NFKD')
-			.replaceAll(/[\u0300-\u036F]/g, '')
-			.toLowerCase()
-			.replaceAll(/[^a-z0-9]+/g, '-')
-			.replaceAll(/^-|-$/g, '')
-			.slice(0, 60)
-			.replace(/-$/, '') || 'test'
-	);
-}
 
 /** The files already imported from each test, relative to sap-tests, found by their prefix. */
 function importedFiles(): Map<string, { plan?: string; spec?: string }> {
@@ -233,7 +220,7 @@ export function renderPlan(input: RenderInput): string {
  * A TypeScript string literal as the project's formatter (oxfmt) writes it: single quotes, or
  * double quotes when the text holds more single quotes than double ones.
  */
-function tsString(text: string): string {
+export function tsString(text: string): string {
 	const plain = text.replaceAll(/[\u2028\u2029]/g, ' ');
 	const quote = plain.split("'").length > plain.split('"').length ? '"' : "'";
 	// A line break would end the literal in the middle: the file would no longer parse.
@@ -246,7 +233,7 @@ function tsString(text: string): string {
 }
 
 /** The formatter's line width (.oxfmtrc.json). */
-const PRINT_WIDTH = 100;
+export const PRINT_WIDTH = 100;
 
 /**
  * The test file, laid out as the project's formatter would lay it out, so that it passes

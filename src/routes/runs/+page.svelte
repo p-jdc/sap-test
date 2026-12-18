@@ -6,9 +6,11 @@
 	import { lang, t, view } from '#lib/client/view.svelte.js';
 	import { scopeLabel, when } from '#lib/shared/format.js';
 	import { plainDuration } from '#lib/shared/handover.js';
-	import { errorMessage } from '#lib/client/run-actions.js';
+	import { errorMessage, runAndOpen } from '#lib/client/run-actions.js';
+	import { MAX_RUN_FILES } from '#lib/shared/failed-again.js';
 	import {
 		cancelQueuedRun,
+		getFailedOf,
 		getLandscapes,
 		getOlderRuns,
 		getRuns,
@@ -22,8 +24,11 @@
 	const runs = getRuns();
 	const queue = $derived(runs.current?.queue ?? []);
 	const anyBy = $derived(queue.some((q) => q.by !== undefined));
-	let queueError = $state<string | null>(null);
+	/** What went wrong in the last action on the list: taking a run out of the queue, or starting one. */
+	let actionError = $state<string | null>(null);
 	let cancelling = $state<string | null>(null);
+	/** The run whose failed tests are being started again. */
+	let starting = $state<string | null>(null);
 
 	// The list is no live stream: while runs go or wait, it is asked again now and then, so a run
 	// that leaves the queue shows up among the results.
@@ -40,13 +45,32 @@
 
 	async function cancel(q: QueuedRun) {
 		cancelling = q.id;
-		queueError = null;
+		actionError = null;
 		try {
 			await cancelQueuedRun(q.id);
 		} catch (e) {
-			queueError = errorMessage(e);
+			actionError = errorMessage(e);
 		} finally {
 			cancelling = null;
+		}
+	}
+
+	/** Starts the tests of a run that failed again ("Run failed again", failed-again.ts). */
+	async function rerunFailed(r: RunMeta) {
+		starting = r.id;
+		actionError = null;
+		try {
+			const files = await getFailedOf(r.id);
+			actionError =
+				files.length === 0
+					? t().run.noneFailed
+					: files.length > MAX_RUN_FILES
+						? t().run.tooManyFailed(files.length, MAX_RUN_FILES)
+						: await runAndOpen({ files, target: r.target ?? null, repeats: r.id });
+		} catch (e) {
+			actionError = errorMessage(e);
+		} finally {
+			starting = null;
 		}
 	}
 
@@ -140,6 +164,22 @@
 		{:else}
 			<ui5-table-cell>{scopeLabel(r.files, lang())}</ui5-table-cell>
 		{/if}
+		<ui5-table-cell>
+			{#if r.status !== 'running' && r.stats.failed > 0}
+				<ui5-button
+					design="Transparent"
+					icon="restart"
+					disabled={starting === r.id || undefined}
+					onclick={(e: Event) => {
+						// The row opens the run; this button starts its failed tests instead.
+						e.stopPropagation();
+						void rerunFailed(r);
+					}}
+				>
+					{t().runs.failedAgain}
+				</ui5-button>
+			{/if}
+		</ui5-table-cell>
 	</ui5-table-row>
 {/snippet}
 
@@ -177,10 +217,11 @@
 	></ui5-button>
 </div>
 
-<!-- Outside the queue: a run that started meanwhile has left it, and the queue may be empty. -->
-{#if queueError}
-	<ui5-message-strip design="Negative" onclose={() => (queueError = null)}>
-		{queueError}
+<!-- Outside the queue: a run that started meanwhile has left it, and the queue may be empty; and
+	 for a run of the list started again. -->
+{#if actionError}
+	<ui5-message-strip design="Negative" onclose={() => (actionError = null)}>
+		{actionError}
 	</ui5-message-strip>
 {/if}
 {#if queue.length > 0}
@@ -254,6 +295,7 @@
 			<ui5-table-header-cell width="16rem">{t().runs.tests}</ui5-table-header-cell>
 			<ui5-table-header-cell width="7rem">{t().common.duration}</ui5-table-header-cell>
 			<ui5-table-header-cell min-width="200px">{t().runs.whatRan}</ui5-table-header-cell>
+			<ui5-table-header-cell width="14rem"></ui5-table-header-cell>
 		</ui5-table-header-row>
 		{#each list.runs as r (r.id)}
 			{@render row(r)}

@@ -290,12 +290,3 @@ describe('a name with a line break', () => {
 		expect(spec.split('\n').filter((l) => l.includes('process.exit'))).toHaveLength(1);
 	});
 });
-
-describe('slug', () => {
-	test('is plain ASCII and not too long', async () => {
-		const { slug } = await importer();
-		expect(slug('Bestellung ändern – Größe')).toBe('bestellung-andern-grosse');
-		expect(slug('***')).toBe('test');
-		expect(slug('a'.repeat(80))).toHaveLength(60);
-	});
-});
