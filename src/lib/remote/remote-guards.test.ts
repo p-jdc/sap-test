@@ -81,6 +81,19 @@ const HASH = 'a'.repeat(64);
 const WORKFLOW = '0123456789ab';
 const MODEL = 'a0000000000000000000000000000001';
 const FAILED_TEST = { id: RUN, testId: 'abc-123' };
+/** One procedure of an SAP Best Practices test script, as the browser reads it. */
+const BEST_PRACTICES = {
+	script: {
+		fileName: 'BP_OP_ENT_J59_Script_EN_XX.docx',
+		scopeItem: 'J59',
+		title: 'Accounts Receivable',
+		purpose: 'Post an incoming payment.',
+		roles: [],
+		data: [],
+		procedures: [{ number: 1, name: 'Post payment', intro: '', steps: [] }]
+	},
+	numbers: [1]
+};
 
 /**
  * Every remote function that calls requireAdmin(), with an input its schema takes. A function
@@ -88,6 +101,10 @@ const FAILED_TEST = { id: RUN, testId: 'abc-123' };
  */
 const GUARDED: { label: string; input?: unknown }[] = [
 	{ label: 'ai.checkAiConnection' },
+	{
+		label: 'best-practices.importBestPracticesScript',
+		input: { ...BEST_PRACTICES, folder: 'fiori', replacePlans: true }
+	},
 	{ label: 'ai.switchAi', input: { name: 'planner', on: true } },
 	{ label: 'healer.startHealer', input: FAILED_TEST },
 	{ label: 'healer.stopHealer', input: FAILED_TEST },
@@ -177,7 +194,11 @@ describe('the admin guard of each remote function', () => {
 				replacePlans: false
 			}
 		},
-		{ label: 'signavio.writePlanOfProcess', input: { model: MODEL, replace: false } }
+		{ label: 'signavio.writePlanOfProcess', input: { model: MODEL, replace: false } },
+		{
+			label: 'best-practices.importBestPracticesScript',
+			input: { ...BEST_PRACTICES, folder: 'nowhere', replacePlans: false }
+		}
 	])('$label: a member imports without replacing plans', async ({ label, input }) => {
 		expect(await remote.outcome('member', label, input)).not.toBe(403);
 		expect(await remote.outcome('member', label, input)).not.toBe('passed');
