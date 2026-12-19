@@ -766,8 +766,55 @@ key needs its values like any other.
 
 Found by a lookup, an entry has no `message`, so the negative tests check the severity of the
 refusal but not its code. Customizing (posting periods, fiscal year variant, factory calendar) and
-data no standard API reads stay in the file. `material-no-stock` needs `API_MATERIAL_STOCK_SRV`,
-whose metadata is not in the repository yet.
+data no standard API reads stay in the file. `material-no-stock` is not looked up: a material
+without stock is not one to search for by number.
+
+#### Is the system ready? (environment preflight)
+
+Many failures against a test system are not errors of the test or the application: a blocked
+customer whose block was lifted, a material that got stock, a locked test user, a service nobody
+activated. The environment preflight (`sap-tests/sap-plugin/preflight.ts`) checks for these through
+the APIs, reading only:
+
+- every service in `odata/metadata` answers its `$metadata` to the API user (so that user can sign
+  in too: at the first service alone, the others only when it was not refused there);
+- each test user of a system with SAP's own login can sign in (HTTP basic authentication at the
+  launchpad's start-up service, after the address passed the target check; a system that sends the
+  sign-in to an identity service is reported as such);
+- there is an order the sales order tests can copy their codes from, and its material has stock in
+  its plant;
+- each value of the values file (`SAP_TEST_DATA`) still is what its catalog entry says, by the
+  check of the same key in `sap-tests/test-data/checks.ts`: the blocked customer is still blocked,
+  the customers the tests order for are there and not blocked, the material without stock still
+  has none, the material for `order-alternative-unit` has stock for the three cases the test
+  orders. Customizing (credit limits, factory calendars, posting periods) is not checked.
+
+On the home page, **Check the systems** (in Setup) runs every check on the landscape chosen in the
+top bar, with the settings a run there gets, and lists what is missing per system. It names the
+service, the test user's id or the catalog key, never a value of the system. It follows a run's
+rules: on a protected landscape only an admin may start it, it does not start while the Mock OData
+page holds runs back, and each check is in the activity list. A sign-in that was refused (a test
+user's or the API user's) is not tried again for half an hour while its settings stay the same, as
+each try counts towards a lock in SAP: the checks meanwhile say so instead, on every landscape the
+system has the same settings on. A new password or user is tried at once.
+
+In a run, the `testData` fixture checks a value from the file before the test gets it, once per
+worker; when the value no longer holds, the test is skipped as "system not ready", and the run page
+says which entry and why. Like a lookup, this happens only for a test without values of its own,
+against the system `SAP_API_URL` names. A check that cannot run (a service the test does not need
+is not active or not allowed for the API user, no answer within 30 s) stops no test: the value goes
+out unchecked, and the report notes why (`test-data`). Before the first check of a run, the API user's
+sign-in is tried once at the first service, by whichever worker needs it first; the others take its
+answer. When the user was refused or the system did not answer, no value is checked in that run,
+so a wrong API password costs one try per run, not one per test or worker. While the Mock OData
+page serves the API tests, a value of the settings' file is not checked against the mock, which
+knows only `odata/mock/test-data.json`: the note says so, and **Check the systems** checks the
+mock's own values.
+
+The stock check reads `API_MATERIAL_STOCK_SRV`. Its metadata in the repository is a part written by
+hand from SAP's description of the service; `bun run odata:fetch` replaces it with the system's own.
+A new check is a function under the catalog key in `checks.ts`, with mock data under
+`odata/mock/data` that the value in `odata/mock/test-data.json` passes.
 
 `bun run test:api:mock` chooses `sap-tests/odata/mock/test-data.json`: values the OData mock acts on,
 such as a customer whose orders get a credit block. An entry the mock should know goes there and

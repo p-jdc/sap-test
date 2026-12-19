@@ -1,0 +1,50 @@
+[
+	{
+		"Material": "TG11",
+		"Plant": "1010",
+		"StorageLocation": "101A",
+		"Batch": "",
+		"Supplier": "",
+		"Customer": "",
+		"WBSElementInternalID": "00000000",
+		"SDDocument": "",
+		"SDDocumentItem": "000000",
+		"InventorySpecialStockType": "",
+		"InventoryStockType": "01",
+		"WBSElementExternalID": "",
+		"MaterialBaseUnit": "PC",
+		"MatlWrhsStkQtyInMatlBaseUnit": "480"
+	},
+	{
+		"Material": "TG12",
+		"Plant": "1010",
+		"StorageLocation": "101A",
+		"Batch": "",
+		"Supplier": "",
+		"Customer": "",
+		"WBSElementInternalID": "00000000",
+		"SDDocument": "",
+		"SDDocumentItem": "000000",
+		"InventorySpecialStockType": "",
+		"InventoryStockType": "01",
+		"WBSElementExternalID": "",
+		"MaterialBaseUnit": "PC",
+		"MatlWrhsStkQtyInMatlBaseUnit": "60"
+	},
+	{
+		"Material": "TG22",
+		"Plant": "1010",
+		"StorageLocation": "101A",
+		"Batch": "",
+		"Supplier": "",
+		"Customer": "",
+		"WBSElementInternalID": "00000000",
+		"SDDocument": "",
+		"SDDocumentItem": "000000",
+		"InventorySpecialStockType": "",
+		"InventoryStockType": "02",
+		"WBSElementExternalID": "",
+		"MaterialBaseUnit": "PC",
+		"MatlWrhsStkQtyInMatlBaseUnit": "5"
+	}
+]

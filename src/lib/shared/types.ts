@@ -1,3 +1,4 @@
+import type { PreflightReport } from '../../../sap-tests/sap-plugin/preflight-problems.ts';
 import type { SessionLine, SessionProblem } from './session-line.js';
 
 /**
@@ -608,3 +609,11 @@ export interface PlannerState {
 	/** The estimated cost of the model calls, in US dollars. */
 	costUsd?: number;
 }
+
+/**
+ * The environment preflight's last answer for one landscape (src/lib/server/preflight.ts): what
+ * the test project's checks found, or that its program failed (`broken`) or could not answer.
+ */
+export type PreflightResult =
+	| { report: PreflightReport }
+	| { failed: 'broken' | 'unavailable'; at: string };

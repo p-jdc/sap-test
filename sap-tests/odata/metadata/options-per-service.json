@@ -23,5 +23,10 @@
     "packageName": "api_product_srv",
     "directoryName": "API_PRODUCT_SRV",
     "basePath": "/sap/opu/odata/sap/API_PRODUCT_SRV"
+  },
+  "odata/metadata/API_MATERIAL_STOCK_SRV.edmx": {
+    "packageName": "api_material_stock_srv",
+    "directoryName": "API_MATERIAL_STOCK_SRV",
+    "basePath": "/sap/opu/odata/sap/API_MATERIAL_STOCK_SRV"
   }
 }

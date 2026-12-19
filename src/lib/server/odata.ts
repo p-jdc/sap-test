@@ -87,10 +87,14 @@ export function odataStatus(): OdataStatus {
 	return { running: true, startedAt: held.running.startedAt };
 }
 
+/** The values the mock knows (sap-tests/sap-plugin/preflight-problems.ts, MOCK_VALUES_SETTING). */
+const MOCK_VALUES = resolve(TESTS_ROOT, 'odata', 'mock', 'test-data.json');
+
 /**
  * What tests started by the app need to call the mock instead of the system in the settings: the sapApi fixture
  * reads these. Empty unless the mock runs and the page chose to use it for tests. The mock takes any user and
- * password; these are only there because the fixture needs some.
+ * password; these are only there because the fixture needs some. The values file stays the settings' (the UI
+ * tests of the run still go to SAP); the mock's is named apart, so that the test data checks know it.
  */
 export function odataTestEnv(): Record<string, string> {
 	if (!held.running?.forTests) return {};
@@ -98,7 +102,8 @@ export function odataTestEnv(): Record<string, string> {
 		SAP_API_URL: held.running.odataUrl,
 		SAP_API_USERNAME: 'mock',
 		SAP_API_PASSWORD: 'mock',
-		SAP_CLIENT: ''
+		SAP_CLIENT: '',
+		SAP_API_MOCK_VALUES: MOCK_VALUES
 	};
 }
 

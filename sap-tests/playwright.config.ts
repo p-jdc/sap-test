@@ -40,7 +40,9 @@ if (odataMock)
 		SAP_API_USERNAME: 'mock',
 		SAP_API_PASSWORD: 'mock',
 		SAP_CLIENT: '',
-		SAP_TEST_DATA: join(import.meta.dirname, 'odata', 'mock', 'test-data.json')
+		SAP_TEST_DATA: join(import.meta.dirname, 'odata', 'mock', 'test-data.json'),
+		// preflight-problems.ts, MOCK_VALUES_SETTING: here the same file.
+		SAP_API_MOCK_VALUES: join(import.meta.dirname, 'odata', 'mock', 'test-data.json')
 	});
 
 // IDOC_HUB_MOCK=1 (`bun run test:idoc`): Playwright starts the IDoc receiver (idoc/server.mts) on this computer,

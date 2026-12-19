@@ -2,6 +2,7 @@
 	import HistoryDots from '#lib/components/HistoryDots.svelte';
 	import OpenReviews from '#lib/components/OpenReviews.svelte';
 	import OpenWorkflows from '#lib/components/OpenWorkflows.svelte';
+	import PreflightPanel from '#lib/components/PreflightPanel.svelte';
 	import StatusTag from '#lib/components/StatusTag.svelte';
 	import SettingsLink from '#lib/components/SettingsLink.svelte';
 	import { flowHref, recorderHref, runHref, runsHref, testsHref } from '#lib/client/links.js';
@@ -225,6 +226,9 @@
 					label={sapReady ? t().home.changeConnection : t().home.setUpConnection}
 					ask={sapReady ? '' : t().home.askConnection}
 				/>
+				{#if toolsReady}
+					<PreflightPanel {systems} />
+				{/if}
 				{#if view.technical}
 					<div class="row">
 						<StatusTag

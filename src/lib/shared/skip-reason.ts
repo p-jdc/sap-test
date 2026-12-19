@@ -1,5 +1,10 @@
 // Why a skipped test did not run, from what the app knows: the reason the test itself gave, a
 // sign-in that failed, and which system the test starts signed in to.
+import {
+	NOT_READY,
+	PREFLIGHT_PROBLEMS,
+	type PreflightProblem
+} from '../../../sap-tests/sap-plugin/preflight-problems.ts';
 import { isSignOut, SURFACE_LABEL } from './format.js';
 import { texts } from './i18n/catalogue.js';
 import type { Lang } from './i18n/lang.js';
@@ -16,6 +21,8 @@ export type SkipWhy =
 	| { why: 'notReady'; reason?: string }
 	/** The system's test data has no value for what the test asks for. */
 	| { why: 'testData'; entry?: string }
+	/** The test data's value no longer holds in the system (the environment preflight, #148). */
+	| { why: 'environment'; entry: string; problem: PreflightProblem }
 	/** No Mock PLC to talk to. */
 	| { why: 'mockPlc' }
 	/** The test gave a reason the app has no better words for. */
@@ -60,6 +67,10 @@ export function skipContext(
 const API_SETTINGS = 'SAP_API_';
 const MISSING = /^missing env: (.+)$/;
 const TEST_DATA = /^(?:no )?test data "([^"]+)"/;
+/** sap-tests/sap-plugin/preflight-problems.ts, `notReadyReason`. */
+const NOT_READY_DATA = new RegExp(`^${NOT_READY}: test data "([^"]+)" \\(([A-Za-z]+)\\)`);
+const isProblem = (code: string): code is PreflightProblem =>
+	Object.hasOwn(PREFLIGHT_PROBLEMS, code);
 
 /** The titles of the systems whose sign-in failed in this run ("sign in to <title>"). */
 function failedSignIns(ctx: SkipContext): { any: boolean; titles: string[] } {
@@ -94,6 +105,9 @@ function fromNote(note: SkipNote, ctx: SkipContext): SkipWhy {
 			return { why: 'system', system: SURFACE_LABEL.api, settings: missing };
 		return { why: 'settings', settings: missing };
 	}
+	const [, changed, problem] = NOT_READY_DATA.exec(reason) ?? [];
+	if (changed && problem && isProblem(problem))
+		return { why: 'environment', entry: changed, problem };
 	const entry = TEST_DATA.exec(reason)?.[1];
 	if (entry) return { why: 'testData', entry };
 	if (reason.startsWith('MFS_EMULATOR_URL is not set')) return { why: 'mockPlc' };
@@ -145,6 +159,8 @@ export function skipText(why: SkipWhy, lang: Lang = 'en'): string {
 			return t.notReady;
 		case 'testData':
 			return t.testData(why.entry);
+		case 'environment':
+			return t.environment(why.entry, texts(lang).preflight[why.problem]);
 		case 'mockPlc':
 			return t.mockPlc;
 		case 'other':

@@ -2,6 +2,7 @@
  * The app's side of the OData mock: it starts the real mock from sap-tests/odata/mock as its own process and
  * drives it only through the control API, like the page does. Plain fetch calls stand in for tests and apps.
  */
+import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { OdataSnapshot } from '#lib/shared/odata.js';
 import { must } from '../../test/must.js';
@@ -110,7 +111,8 @@ describe('OData mock', { timeout: TEST_TIMEOUT_MS }, () => {
 				basePath: '/sap/opu/odata/sap/API_OUTBOUND_DELIVERY_SRV;v=0002'
 			},
 			{ name: 'API_BUSINESS_PARTNER', basePath: '/sap/opu/odata/sap/API_BUSINESS_PARTNER' },
-			{ name: 'API_PRODUCT_SRV', basePath: '/sap/opu/odata/sap/API_PRODUCT_SRV' }
+			{ name: 'API_PRODUCT_SRV', basePath: '/sap/opu/odata/sap/API_PRODUCT_SRV' },
+			{ name: 'API_MATERIAL_STOCK_SRV', basePath: '/sap/opu/odata/sap/API_MATERIAL_STOCK_SRV' }
 		]);
 		const request = must(snapshot.requests[0]);
 		expect(request).toMatchObject({
@@ -147,7 +149,8 @@ describe('OData mock', { timeout: TEST_TIMEOUT_MS }, () => {
 			SAP_API_URL: url,
 			SAP_API_USERNAME: 'mock',
 			SAP_API_PASSWORD: 'mock',
-			SAP_CLIENT: ''
+			SAP_CLIENT: '',
+			SAP_API_MOCK_VALUES: join(TESTS_ROOT, 'odata', 'mock', 'test-data.json')
 		});
 		expect((await waitFor((s) => s.forTests)).forTests).toBe(true);
 		useOdataMockForTests(false);

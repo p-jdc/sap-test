@@ -7,6 +7,7 @@ import type { StepState } from '../process-view.js';
 import type { LinkAbout, ProcessStepKind, StepDifference } from '../signavio.js';
 import type { ImportedFile, UftTarget } from '../uft.js';
 import type { AiSwitch, Recorder, SettingSource } from '../types.js';
+import type { PreflightProblem } from '../../../../sap-tests/sap-plugin/preflight-problems.ts';
 import { cap, ended, targetEn, valueEn, type Target, type Value } from './grammar.js';
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -198,6 +199,27 @@ export const en = {
 		changeConnection: 'Change the connection',
 		setUpConnection: 'Set up the connection',
 		askConnection: 'Ask an admin to set up the connection.',
+		checkSystems: 'Check the systems',
+		checking: 'Checking…',
+		checkHint:
+			'Signs in as each test user, asks the SAP services and checks that the test data still holds, without changing anything.',
+		checkedAt: (when: string) => `Checked ${when}`,
+		checkReady: 'Ready for the tests',
+		checkProblems: (n: number) => plural(n, 'problem'),
+		checkNothing:
+			'Nothing to check: no system that signs in with SAP’s own login and no SAP services are set up.',
+		checkFailed: {
+			broken:
+				'The check could not run: the test project reports an error. Start a run to see it in the log.',
+			unavailable: 'The check did not answer. Try again, or ask the person who installed this app.'
+		},
+		checkWhat: {
+			service: (name: string) => (name ? `Service ${name}` : 'The address of the SAP services'),
+			user: (name: string) => (name ? `Test user ${name}` : 'Its own user'),
+			order: 'A sales order to copy the codes from',
+			testData: (name: string) => (name ? `Test data “${name}”` : 'The test data file')
+		},
+		checkStatus: (status: number) => `(HTTP ${status})`,
 		playwright: (version: string, plugin: boolean) =>
 			`Playwright ${version}${plugin ? ' with SAP plugin' : ', SAP plugin missing'}`,
 		playwrightMissing: 'Playwright not installed',
@@ -536,6 +558,44 @@ export const en = {
 			plural(n, { error: 'problem', warning: 'warning', info: 'tip' }[level] ?? level)
 	},
 
+	/** What the environment preflight found wrong (sap-tests/sap-plugin/preflight-problems.ts). */
+	preflight: {
+		refused: 'the user was refused: wrong password, locked, or its password expired',
+		refusedBefore:
+			'the user was refused at an earlier check and its settings have not changed since, so it is not tried again for half an hour: each try counts towards a lock in SAP',
+		forbidden: 'the user signed in but may not use it',
+		inactive: 'it is not there: the service is not active in SAP Gateway',
+		answered: 'it answered with an unexpected status',
+		redirected:
+			'it sends the sign-in on to another page (single sign-on), which this check cannot follow',
+		noAnswer: 'no answer: the system is not reachable from here, or took too long',
+		unexpected:
+			'the check failed on something it did not expect: an answer it cannot read, or a fault of the check itself',
+		mockOtherFile:
+			'the API calls the OData mock, which knows only the values of its own file, not those of this one',
+		notAllowed: 'its address is not one the tests may run on, so nothing was sent',
+		insecure:
+			'its address starts with http://, so the password would cross the network unencrypted; nothing was sent',
+		noOrderToCopy:
+			'there is no unblocked standard sales order with a material that a test did not create',
+		templateNoStock: 'its material has no unrestricted-use stock in its plant',
+		valuesFile:
+			'the values file cannot be read or does not match the catalog, so no value was checked',
+		customerMissing:
+			'the customer is not in its sales area, or is marked for deletion there or as a whole',
+		customerBlocked: 'the customer has an order block, in its sales area or as a whole',
+		customerNotBlocked: 'the customer no longer has an order block in its sales area',
+		materialMissing:
+			'the material does not exist, is blocked as a whole, or is marked for deletion',
+		materialNotSold:
+			'the material is not sold in the sales area, or is blocked or marked for deletion there',
+		materialNotInPlant: 'the material has no plant data in its plant',
+		materialInPlant: 'the material now has plant data in the plant',
+		materialHasStock: 'the material now has unrestricted-use stock in its plant',
+		materialLowStock:
+			'the material has less unrestricted-use stock than the test orders in any of its plants'
+	} satisfies Record<PreflightProblem, string>,
+
 	skip: {
 		system: (system: string) =>
 			`This test did not run because the connection to ${system} is not set up.`,
@@ -551,6 +611,8 @@ export const en = {
 			`This test did not run because the test data for this system has no ${entry ? `"${entry}"` : 'value it needs'}. Pass this on to whoever maintains the tests.`,
 		mockPlc: 'This test did not run because no Mock PLC was running for it.',
 		other: (reason: string) => `This test was skipped. The reason the test gives: ${reason}`,
+		environment: (entry: string, problem: string) =>
+			`This test did not run because its test data no longer holds in the system: “${entry}”, ${problem}. Pass this on to whoever maintains the test data.`,
 		likelySystem: (system: string) =>
 			`This test was skipped. The run did not record why; the connection to ${system} is not set up at the moment, which is the likely reason.`,
 		unknown: 'This test was skipped, and the run did not record why.'
@@ -1729,6 +1791,8 @@ export const en = {
 			protectedConfirm: (target: string) =>
 				`${target} is protected: the run there needs to be confirmed.`,
 			protectedAdmin: 'Only an admin can start a run on a protected target.',
+			checkProtectedAdmin:
+				'Only an admin can check the systems on a protected target: the check signs in there as each test user.',
 			onlyDestructive: (target: string, tests: string) =>
 				`Every test of this run is tagged @destructive, and ${target} is protected: such tests never run there (${tests}). Choose another target.`,
 			notImported: 'This process is not imported.',
@@ -2179,6 +2243,8 @@ export const en = {
 			}) =>
 				`Started a run: ${e.about === undefined ? (e.files ?? 'all tests') : `${e.about}: ${e.tests ?? 0} tests`}${onTarget(e)}`,
 			runStopped: (e: { id: string }) => `Stopped a run: ${e.id}`,
+			systemsChecked: (e: { target?: string }) =>
+				`Checked the systems${e.target === undefined ? '' : ` on ${e.target}`}`,
 			runQueued: (e: {
 				about?: string;
 				tests?: number;

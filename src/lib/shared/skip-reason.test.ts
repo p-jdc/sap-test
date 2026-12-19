@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { needsSettings, skipContext, skipText, skipWhy, type SkipContext } from './skip-reason.js';
+import { notReadyReason } from '../../../sap-tests/sap-plugin/preflight-problems.ts';
 
 const SAP = {
 	id: 'sap',
@@ -61,6 +62,27 @@ describe('skipWhy', () => {
 		expect(why).toEqual({ why: 'notReady' });
 		expect(skipText(why)).toContain('marked as not ready');
 		expect(needsSettings(why)).toBe(false);
+	});
+
+	test('data that no longer holds in the system is said in the page language', () => {
+		const reason = notReadyReason('customer-blocked', 'customerNotBlocked');
+		const why = skipWhy({ skip: { kind: 'skip', reason } }, ctx());
+		expect(why).toEqual({
+			why: 'environment',
+			entry: 'customer-blocked',
+			problem: 'customerNotBlocked'
+		});
+		expect(skipText(why)).toBe(
+			'This test did not run because its test data no longer holds in the system: “customer-blocked”, the customer no longer has an order block in its sales area. Pass this on to whoever maintains the test data.'
+		);
+		expect(skipText(why, 'de')).toContain('keine Auftragssperre mehr');
+		expect(needsSettings(why)).toBe(false);
+		// A code this version does not know stays the test's own words.
+		const unknown = skipWhy(
+			{ skip: { kind: 'skip', reason: 'system not ready: test data "x" (somethingNew): …' } },
+			ctx()
+		);
+		expect(unknown.why).toBe('other');
 	});
 
 	test('missing test data, a missing Mock PLC and any other reason', () => {
