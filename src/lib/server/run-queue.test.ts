@@ -552,6 +552,17 @@ describe('at its turn, with sign-in on', () => {
 		});
 	});
 
+	test('a start of a test set keeps the set while it waits', async () => {
+		fake.people.add('ada');
+		const ada = { by: 'Ada', userId: 'ada' };
+		const testSet = { id: 'smoke', name: 'Smoke' };
+		await queue.requestRun({ files: ['fiori/a.spec.ts'] }, ada);
+		await queue.requestRun({ files: ['fiori/b.spec.ts'], testSet }, ada);
+		expect(queue.queuedRuns()).toMatchObject([{ testSet }]);
+		await end('run-1');
+		expect(fake.started[1]).toEqual({ files: ['fiori/b.spec.ts'], testSet, headed: false });
+	});
+
 	test('not for a start that was queued while sign-in was off', async () => {
 		vi.stubEnv('TEST_APP_AUTH', 'off');
 		await queue.requestRun({ files: ['fiori/a.spec.ts'] }, {});

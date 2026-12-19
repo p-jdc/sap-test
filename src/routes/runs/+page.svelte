@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import Sentence from '#lib/components/Sentence.svelte';
 	import StatusTag from '#lib/components/StatusTag.svelte';
-	import { homeHref, runHref, testsHref } from '#lib/client/links.js';
+	import { homeHref, runHref, runsHref, testsHref } from '#lib/client/links.js';
 	import { lang, t, view } from '#lib/client/view.svelte.js';
 	import { scopeLabel, when } from '#lib/shared/format.js';
 	import { plainDuration } from '#lib/shared/handover.js';
@@ -14,8 +15,10 @@
 		getLandscapes,
 		getOlderRuns,
 		getRuns,
-		getRunsOn
+		getRunsOf
 	} from '#lib/remote/runs.remote.js';
+	import { getTestSets } from '#lib/remote/test-sets.remote.js';
+	import { SET_ID } from '#lib/shared/test-sets.js';
 	import type { QueuedRun, QueueWait, RunMeta } from '#lib/shared/types.js';
 
 	/** How often the list is asked again while runs go or wait. */
@@ -100,8 +103,24 @@
 	const targets = $derived(landscapes.current ?? []);
 	/** The landscape the list is limited to; undefined for all runs. */
 	let target = $state<string>();
-	const filtered = $derived(target === undefined ? undefined : getRunsOn(target));
-	const list = $derived(target === undefined ? runs.current : filtered?.current);
+	// The saved test set the list is limited to, from the address (a set's page links here).
+	const testSets = getTestSets();
+	const sets = $derived(testSets.current?.sets ?? []);
+	const wantedSet = $derived(page.url.searchParams.get('set') ?? '');
+	const set = $derived(SET_ID.test(wantedSet) ? wantedSet : undefined);
+	const where = $derived({
+		...(target === undefined ? {} : { target }),
+		...(set === undefined ? {} : { set })
+	});
+	const filtered = $derived(
+		target === undefined && set === undefined ? undefined : getRunsOf(where)
+	);
+	const list = $derived(filtered ? filtered.current : runs.current);
+	/** A set's name: from the sets, or from a run of it, for one deleted since. */
+	const setName = (id: string) =>
+		sets.find((s) => s.id === id)?.name ??
+		list?.runs.find((r) => r.testSet?.id === id)?.testSet?.name ??
+		id;
 	const showTarget = $derived(
 		targets.length > 0 || (list?.runs ?? []).some((r) => r.target !== undefined)
 	);
@@ -111,12 +130,12 @@
 	// The list starts with the newest runs. Each "show older" adds the page after the last run
 	// shown; `after` holds the run each added page starts behind.
 	let after = $state<string[]>([]);
-	const older = $derived(after.map((id) => getOlderRuns({ before: id, target })));
+	const older = $derived(after.map((id) => getOlderRuns({ before: id, ...where })));
 	const shown = $derived(
-		(list?.runs.length ?? 0) + older.reduce((n, page) => n + (page.current?.length ?? 0), 0)
+		(list?.runs.length ?? 0) + older.reduce((n, chunk) => n + (chunk.current?.length ?? 0), 0)
 	);
 	const last = $derived(older.at(-1)?.current?.at(-1) ?? list?.runs.at(-1));
-	const loading = $derived(older.some((page) => !page.current));
+	const loading = $derived(older.some((chunk) => !chunk.current));
 
 	function showOlder() {
 		if (last) after.push(last.id);
@@ -129,6 +148,10 @@
 	function filterBy(e: CustomEvent<{ selectedOption: HTMLElement }>) {
 		after = [];
 		target = e.detail.selectedOption.dataset.id || undefined;
+	}
+	function filterBySet(e: CustomEvent<{ selectedOption: HTMLElement }>) {
+		after = [];
+		void goto(runsHref(e.detail.selectedOption.dataset.id || undefined), { replaceState: true });
 	}
 </script>
 
@@ -162,7 +185,9 @@
 					: ''}
 			</ui5-table-cell>
 		{:else}
-			<ui5-table-cell>{scopeLabel(r.files, lang())}</ui5-table-cell>
+			<ui5-table-cell>
+				{r.testSet ? t().runs.ofSet(r.testSet.name) : scopeLabel(r.files, lang())}
+			</ui5-table-cell>
 		{/if}
 		<ui5-table-cell>
 			{#if r.status !== 'running' && r.stats.failed > 0}
@@ -203,6 +228,19 @@
 <div class="page-head">
 	<ui5-title level="H2">{t().runs.title}</ui5-title>
 	<span class="spacer"></span>
+	{#if sets.length > 0 || set !== undefined}
+		<ui5-select class="target-filter" accessible-name={t().runs.set} onchange={filterBySet}>
+			<ui5-option data-id="" selected={set === undefined || undefined}>
+				{t().runs.allSets}
+			</ui5-option>
+			{#each sets as s (s.id)}
+				<ui5-option data-id={s.id} selected={set === s.id || undefined}>{s.name}</ui5-option>
+			{/each}
+			{#if set !== undefined && !sets.some((s) => s.id === set)}
+				<ui5-option data-id={set} selected>{setName(set)}</ui5-option>
+			{/if}
+		</ui5-select>
+	{/if}
 	{#if targets.length > 0}
 		<ui5-select class="target-filter" accessible-name={t().runs.target} onchange={filterBy}>
 			<ui5-option data-id="" selected={target === undefined || undefined}>
@@ -251,7 +289,7 @@
 								? ` · grep ${q.grep}`
 								: ''}
 						{:else}
-							{scopeLabel(q.files, lang())}
+							{q.testSet ? t().runs.ofSet(q.testSet.name) : scopeLabel(q.files, lang())}
 						{/if}
 					</ui5-table-cell>
 					<ui5-table-cell>{@render waitsFor(q)}</ui5-table-cell>
@@ -275,6 +313,9 @@
 
 {#if !runs.current || !list}
 	<ui5-busy-indicator active size="L" class="page-busy"></ui5-busy-indicator>
+{:else if set !== undefined && list.runs.length === 0}
+	<ui5-illustrated-message name="NoSearchResults" title-text={t().runs.noneOfSet(setName(set))}
+	></ui5-illustrated-message>
 {:else if target !== undefined && list.runs.length === 0}
 	<ui5-illustrated-message
 		name="NoSearchResults"
@@ -300,8 +341,8 @@
 		{#each list.runs as r (r.id)}
 			{@render row(r)}
 		{/each}
-		{#each older as page, i (after[i])}
-			{#each page.current ?? [] as r (r.id)}
+		{#each older as chunk, i (after[i])}
+			{#each chunk.current ?? [] as r (r.id)}
 				{@render row(r)}
 			{/each}
 		{/each}

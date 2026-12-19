@@ -133,6 +133,9 @@ export function queuedRuns(): QueuedRun[] {
 		...(row.grep === null ? {} : { grep: row.grep }),
 		...(row.target === null ? {} : { target: row.target }),
 		...(row.repeats === null ? {} : { repeats: row.repeats }),
+		...(row.testSet === null
+			? {}
+			: { testSet: { id: row.testSet, name: row.testSetName ?? row.testSet } }),
 		...(row.by === null ? {} : { by: row.by }),
 		...state,
 		mayCancel: mayCancel(row)
@@ -185,6 +188,8 @@ export async function requestRun(input: StartRunInput, who: Asker): Promise<Requ
 			grep: input.grep ?? null,
 			target: input.target ?? null,
 			repeats: input.repeats ?? null,
+			testSet: input.testSet?.id ?? null,
+			testSetName: input.testSet?.name ?? null,
 			headed: input.headed === true,
 			by: who.by ?? null,
 			userId: who.userId ?? null
@@ -244,6 +249,9 @@ async function takeTurn(row: Row): Promise<StartResult> {
 		...(row.grep === null ? {} : { grep: row.grep }),
 		...(row.target === null ? {} : { target: row.target }),
 		...(row.repeats === null ? {} : { repeats: row.repeats }),
+		...(row.testSet === null
+			? {}
+			: { testSet: { id: row.testSet, name: row.testSetName ?? row.testSet } }),
 		headed: showsBrowser(row.headed, authMode() !== 'off')
 	};
 	return startRun(input, () => (find(row.id) ? runGate() : { block: say().gone }));

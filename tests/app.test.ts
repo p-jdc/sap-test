@@ -744,7 +744,7 @@ test('the navigation is short in plain view, and the tools come with technical d
 }) => {
 	await page.goto('/');
 	const top = page.locator('ui5-side-navigation > ui5-side-navigation-item:not([slot])');
-	await expect(top).toHaveCount(8);
+	await expect(top).toHaveCount(9);
 	const group = (id: string) => page.locator(`ui5-side-navigation-item[data-group="${id}"]`);
 	await expect(group('import')).toHaveAttribute('text', 'Bring tests in');
 	// One line until it is opened: its pages are listed only then.
@@ -984,6 +984,82 @@ test('"Run failed again" runs only the tests that failed, and the two runs link 
 				hasText: 'Run failed again'
 			})
 	).toBeVisible();
+});
+
+test('a test set made from picked tests runs them, lists its runs, is changed and deleted', async ({
+	page
+}) => {
+	// The app writes the checkout's sap-tests/test-sets.json; the test puts it back in any case.
+	const file = 'sap-tests/test-sets.json';
+	const before = readFileSync(file, 'utf8');
+	// A name of its own: the runs of an earlier attempt stay in the e2e data directory.
+	const stamp = String(Date.now());
+	const name = `E2E smoke ${stamp}`;
+	const id = `e2e-smoke-${stamp}`;
+	try {
+		// The example set of the repository.
+		await page.goto('/sets');
+		await expect(
+			page.locator('ui5-table-row', { has: page.getByRole('link', { name: 'Demo' }) })
+		).toContainText('3 tests');
+
+		// Picked on the Tests page, saved as a set.
+		// A search opens the files it finds; with more than a few files they start closed.
+		await page.goto(`/tests?q=${encodeURIComponent('demo: create sales order')}`);
+		const row = page.locator('ui5-table-row', { hasText: 'demo: create sales order' });
+		await row.locator('ui5-checkbox').click();
+		await expect(page.getByText('1 test picked')).toBeVisible();
+		await page.locator('ui5-button', { hasText: 'Save as test set' }).click();
+		await expect(page).toHaveURL(/\/sets\/new$/);
+		await expect(page.getByText('Picks 1 test now.')).toBeVisible();
+		await page.locator('#set-name input').fill(name);
+		await page.locator('ui5-button', { hasText: /^\s*Save\s*$/ }).click();
+		await expect(page).toHaveURL(new RegExp(`/sets/${id}$`));
+		await expect(page.getByText('Picks this test now')).toBeVisible();
+		await expect(page.getByRole('link', { name: 'demo: create sales order' })).toBeVisible();
+		const saved = readFileSync(file, 'utf8');
+		expect(saved).toContain('"id": "demo"');
+		expect(saved).toContain(`"id": "${id}"`);
+
+		// Run: the run is of the set, and the set lists it.
+		await page.locator('ui5-button', { hasText: /^\s*Run\s*$/ }).click();
+		await expect(page).toHaveURL(/\/runs\/\d{8}-/);
+		await expect(page.getByText('1 of 1 tests')).toBeVisible({ timeout: 60_000 });
+		await expect(page.locator('ui5-button[icon="refresh"]', { hasText: 'Run again' })).toBeVisible({
+			timeout: 60_000
+		});
+		// Run again: the set again, so this run is of it too.
+		const first = new URL(page.url()).pathname;
+		await page.locator('ui5-button[icon="refresh"]', { hasText: 'Run again' }).click();
+		await expect(page).not.toHaveURL(new RegExp(`${first}$`));
+		await expect(page.locator('ui5-button[icon="refresh"]', { hasText: 'Run again' })).toBeVisible({
+			timeout: 60_000
+		});
+		await page.getByRole('link', { name: `Test set "${name}"` }).click();
+		await expect(page).toHaveURL(new RegExp(`/sets/${id}$`));
+		await page.getByRole('link', { name: 'Its 2 runs in Results' }).click();
+		await expect(page).toHaveURL(new RegExp(`/runs\\?set=${id}$`));
+		await expect(page.locator('ui5-table-row', { hasText: `Test set "${name}"` })).toHaveCount(2);
+
+		// Changed: the rules are the person's; the id and with it the runs stay.
+		await page.goto(`/sets/${id}`);
+		await page.locator('ui5-button', { hasText: 'Change' }).click();
+		await expect(page).toHaveURL(new RegExp(`/sets/${id}/edit$`));
+		await page.locator('#set-name input').fill('E2E nightly');
+		await page.locator('ui5-button', { hasText: /^\s*Save\s*$/ }).click();
+		await expect(page).toHaveURL(new RegExp(`/sets/${id}$`));
+		await expect(page.getByRole('heading', { name: 'E2E nightly' })).toBeVisible();
+		await expect(page.getByRole('link', { name: 'Its 2 runs in Results' })).toBeVisible();
+
+		// Deleted: the file is as it was.
+		await page.locator('ui5-button', { hasText: 'Delete' }).first().click();
+		await page.locator('ui5-dialog ui5-button', { hasText: 'Delete' }).click();
+		await expect(page).toHaveURL(/\/sets$/);
+		await expect(page.getByRole('link', { name: 'E2E nightly' })).toHaveCount(0);
+		expect(readFileSync(file, 'utf8')).toBe(before);
+	} finally {
+		writeFileSync(file, before);
+	}
 });
 
 test('a failed test says what was expected and what the screen showed instead', async ({

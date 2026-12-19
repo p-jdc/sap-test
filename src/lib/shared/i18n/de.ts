@@ -198,6 +198,7 @@ export const de: Translation<Catalogue> = {
 		tests: 'Tests',
 		blocks: 'Bausteine',
 		runs: 'Ergebnisse',
+		sets: 'Testsets',
 		processes: 'Prozesse',
 		recorder: 'Test aufzeichnen',
 		workflows: 'Workflows',
@@ -352,7 +353,105 @@ export const de: Translation<Catalogue> = {
 		hidden: (n) =>
 			n === 1
 				? '1 Datei mit Tests der eigenen Werkzeuge der App wird nicht aufgeführt. „Technische Details“ in der oberen Leiste zeigt sie.'
-				: `${n} Dateien mit Tests der eigenen Werkzeuge der App werden nicht aufgeführt. „Technische Details“ in der oberen Leiste zeigt sie.`
+				: `${n} Dateien mit Tests der eigenen Werkzeuge der App werden nicht aufgeführt. „Technische Details“ in der oberen Leiste zeigt sie.`,
+		pick: 'Diesen Test für ein Testset auswählen',
+		pickFile: 'Alle Tests dieser Datei für ein Testset auswählen',
+		picked: (n) => (n === 1 ? '1 Test ausgewählt' : `${n} Tests ausgewählt`),
+		saveAsSet: 'Als Testset speichern',
+		clearPicks: 'Leeren'
+	},
+
+	sets: {
+		title: 'Testsets',
+		intro:
+			'Ein Testset ist eine Auswahl von Tests, die immer wieder läuft: die Smoke-Tests, die Regression eines Prozesses, die Tests eines Release. Es liegt bei den Tests (sap-tests/test-sets.json), daher wird eine Änderung daran geprüft wie eine Änderung an einem Test.',
+		new: 'Neues Testset',
+		none: 'Noch kein Testset',
+		noneHint: 'Lege hier eines an, oder wähle auf der {tests} Tests aus und speichere sie als Set.',
+		testsPage: 'Seite „Tests“',
+		fileBroken: (problem) =>
+			`sap-tests/test-sets.json kann nicht gelesen werden, daher wird kein Testset angezeigt: ${problem}`,
+		name: 'Name',
+		description: 'Beschreibung',
+		tests: 'Tests',
+		file: 'Datei',
+		lastRun: 'Letzter Lauf',
+		actions: 'Aktionen',
+		count: (n) => (n === 1 ? '1 Test' : `${n} Tests`),
+		unmatched: (n) =>
+			n === 1 ? 'Eine Regel findet keinen Test' : `${n} Regeln finden keinen Test`,
+		notRun: 'Noch nicht gelaufen',
+		run: 'Ausführen',
+		edit: 'Ändern',
+		delete: 'Löschen',
+		deleteConfirm: (name) =>
+			`Das Testset „${name}“ löschen? Seine Läufe bleiben in den Ergebnissen.`,
+		gone: 'Dieses Testset gibt es nicht mehr: Es wurde vielleicht inzwischen gelöscht.',
+		all: 'Alle Testsets',
+		takes: 'Nimmt die Tests',
+		leavesOut: 'Lässt die Tests aus',
+		or: 'oder',
+		picks: (n) => (n === 1 ? 'Wählt zurzeit diesen Test' : `Wählt zurzeit diese ${n} Tests`),
+		picksNone: 'Wählt zurzeit keinen Test und kann daher nicht laufen.',
+		tooMany: (entries, max) =>
+			`Wählt ${entries} Dateien und Tests, ein Lauf nimmt höchstens ${max}: Grenze seine Regeln ein.`,
+		lost: 'Diese Regeln finden zurzeit keinen Test: Ein Test wurde vielleicht umbenannt, verschoben oder gelöscht.',
+		results: (n) =>
+			n === 0
+				? 'Noch kein Lauf'
+				: n === 1
+					? 'Sein Lauf in den Ergebnissen'
+					: `Seine ${n} Läufe in den Ergebnissen`,
+		rule: {
+			test: (title) => `den Test „${title}“`,
+			file: (file) => `in der Datei ${file}`,
+			folder: (folder) => `im Ordner ${folder}`,
+			tag: (tag) => `mit dem Tag ${tag}`,
+			process: (process) => `verknüpft mit dem Prozess „${process}“`,
+			step: (step, process) => `verknüpft mit dem Schritt „${step}“ von „${process}“`,
+			name: (text) => `deren Name „${text}“ enthält`
+		},
+		editor: {
+			newTitle: 'Neues Testset',
+			editTitle: (name) => `Das Testset „${name}“ ändern`,
+			name: 'Name',
+			namePlaceholder: 'Smoke, O2C-Regression, Release 2026.12',
+			description: 'Beschreibung',
+			takes: 'Die Tests nehmen, die zu einer dieser Regeln passen',
+			leavesOut: 'Dann die Tests auslassen, die zu einer dieser Regeln passen',
+			noneLeftOut: 'Keiner ausgelassen.',
+			add: 'Regel hinzufügen',
+			remove: 'Diese Regel entfernen',
+			kind: 'Art der Regel',
+			value: 'Wert',
+			kinds: {
+				test: 'Dieser Test',
+				file: 'Tests in der Datei',
+				folder: 'Tests im Ordner',
+				tag: 'Tests mit dem Tag',
+				process: 'Tests verknüpft mit dem Prozess',
+				name: 'Tests, deren Name enthält'
+			},
+			placeholder: {
+				test: 'Test wählen',
+				file: 'Datei wählen',
+				folder: 'Ordner wählen',
+				tag: '@smoke',
+				process: 'Importierten Prozess wählen',
+				name: 'Text im Namen des Tests oder seiner Datei'
+			},
+			wholeProcess: 'Der ganze Prozess',
+			step: 'Schritt',
+			noProcess: 'Noch kein Prozess importiert: Importiere einen unter „Prozesse aus Signavio“.',
+			picks: (n) => (n === 1 ? 'Wählt zurzeit 1 Test.' : `Wählt zurzeit ${n} Tests.`),
+			picksNone: 'Wählt zurzeit keinen Test.',
+			needName: 'Gib dem Set einen Namen.',
+			needRule: 'Füge eine Regel hinzu, die Tests nimmt.',
+			save: 'Speichern',
+			cancel: 'Abbrechen',
+			saved:
+				'Gespeichert. Verwaltet die App Git, wird die Änderung wie ein gespeicherter Test committet.'
+		}
 	},
 
 	blocks: {
@@ -419,6 +518,10 @@ export const de: Translation<Catalogue> = {
 		whatRan: 'Was lief',
 		target: 'Lief auf',
 		allTargets: 'Alle Systeme',
+		set: 'Testset',
+		allSets: 'Alle Testsets',
+		ofSet: (name) => `Testset „${name}“`,
+		noneOfSet: (name) => `Noch kein Lauf des Testsets „${name}“`,
 		noneOnTarget: (target) => `Noch kein Lauf auf ${target}`,
 		showing: (shown, total) => `${shown} von ${total} Ergebnissen angezeigt`,
 		older: 'Ältere Ergebnisse anzeigen',
@@ -1877,6 +1980,16 @@ export const de: Translation<Catalogue> = {
 				'Dieser Lauf wurde eingereiht, als die Anmeldung aus war, und jetzt ist sie an. Starte ihn neu.',
 			queuedGone:
 				'Die Person, die diesen Lauf gestartet hat, kann sich nicht mehr anmelden, daher ist er nicht gestartet.'
+		},
+		testSets: {
+			fileBroken: (problem) =>
+				`sap-tests/test-sets.json kann nicht gelesen werden, daher wird kein Testset gespeichert, bis die Datei korrigiert ist: ${problem}`,
+			nameTaken: (name) => `Es gibt schon ein Testset „${name}“. Wähle einen anderen Namen.`,
+			gone: 'Dieses Testset gibt es nicht mehr: Es wurde vielleicht inzwischen gelöscht.',
+			noTests: (name) =>
+				`Das Testset „${name}“ wählt zurzeit keinen Test, daher startet kein Lauf.`,
+			tooMany: (name, entries, max) =>
+				`Das Testset „${name}“ wählt ${entries} Dateien und Tests, ein Lauf nimmt höchstens ${max}. Grenze seine Regeln ein.`
 		},
 		review: {
 			generatorWaits: (title, files) =>

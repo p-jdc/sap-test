@@ -35,6 +35,8 @@ export async function runAndOpen(
 		files?: string[];
 		grep?: string;
 		process?: { model: string; step?: string };
+		/** A saved test set (sap-tests/test-sets.json), whose tests the server picks. */
+		set?: string;
 		target?: string | null;
 		/** The run whose failed tests this one runs again. */
 		repeats?: string;
@@ -43,7 +45,11 @@ export async function runAndOpen(
 ): Promise<string | null> {
 	try {
 		const { target, ...rest } = input;
-		const where = await runTarget(target, { files: rest.files, process: rest.process });
+		const where = await runTarget(target, {
+			files: rest.files,
+			process: rest.process,
+			set: rest.set
+		});
 		if (!where) return null;
 		if ('refused' in where) return where.refused;
 		const started = await startTestRun({ ...rest, ...where, headed: view.showBrowser });

@@ -15,7 +15,7 @@ import {
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { database, type AppDatabase } from './db/database.js';
-import { run, runTest } from './db/schema.js';
+import { run, runQueue, runTest } from './db/schema.js';
 import { tailLines } from './lines.js';
 import { RUNS_DIR, within } from './paths.js';
 import { openReviews } from './healer-review.js';
@@ -85,7 +85,10 @@ function toMeta(row: RunRow): RunMeta {
 		stats: { total: row.total, passed: row.passed, failed: row.failed, skipped: row.skipped },
 		...(row.name ? { name: row.name } : {}),
 		...(row.note ? { note: row.note } : {}),
-		...(row.repeats === null ? {} : { repeats: row.repeats })
+		...(row.repeats === null ? {} : { repeats: row.repeats }),
+		...(row.testSet === null
+			? {}
+			: { testSet: { id: row.testSet, name: row.testSetName ?? row.testSet } })
 	});
 }
 
@@ -106,6 +109,8 @@ function writeRun(db: AppDatabase, state: RunState, removed: { artifacts?: Date;
 		testsCommit: state.source?.commit ?? null,
 		testsChanged: state.source?.changed ?? null,
 		repeats: state.repeats ?? null,
+		testSet: state.testSet?.id ?? null,
+		testSetName: state.testSet?.name ?? null,
 		...state.stats,
 		exitCode: state.exitCode ?? null
 	};
@@ -260,16 +265,20 @@ export function listRuns(): RunMeta[] {
 }
 
 /**
- * One page of the run list, newest first: the newest runs, or the ones after the run `before`.
- * `total` is the number of all runs.
+ * One page of the run list, newest first: the newest runs, or the ones after the run `before`;
+ * with `target` or `set`, of the runs on that landscape or of that test set. `total` is the number
+ * of all such runs.
  */
 export function runsPage(
 	before?: string,
 	size = RUNS_PER_PAGE,
-	target?: string
+	where: { target?: string; set?: string } = {}
 ): { runs: RunMeta[]; total: number } {
 	const d = history();
-	const on = target === undefined ? undefined : eq(run.target, target);
+	const on = and(
+		where.target === undefined ? undefined : eq(run.target, where.target),
+		where.set === undefined ? undefined : eq(run.testSet, where.set)
+	);
 	const total = d.select({ n: count() }).from(run).where(on).get()?.n ?? 0;
 	let after;
 	if (before !== undefined) {
@@ -290,6 +299,21 @@ export function runsPage(
 		.all()
 		.map((r) => toMeta(r));
 	return { runs, total };
+}
+
+/**
+ * The test sets runs were started from, kept or waiting: a new set never gets one of these ids,
+ * so it does not take over the runs of a set deleted before.
+ */
+export function setIdsOfRuns(): string[] {
+	const d = history();
+	const kept = d.selectDistinct({ id: run.testSet }).from(run).where(isNotNull(run.testSet)).all();
+	const queued = d
+		.selectDistinct({ id: runQueue.testSet })
+		.from(runQueue)
+		.where(isNotNull(runQueue.testSet))
+		.all();
+	return [...new Set([...kept, ...queued].flatMap((r) => (r.id === null ? [] : [r.id])))];
 }
 
 export function readRunState(id: string): RunState | null {

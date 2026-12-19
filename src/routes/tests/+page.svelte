@@ -2,10 +2,12 @@
 	import { issueText } from '#lib/shared/i18n/finding.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import { SvelteSet } from 'svelte/reactivity';
 	import QualityHelp from '#lib/components/QualityHelp.svelte';
 	import Sentence from '#lib/components/Sentence.svelte';
 	import StatusTag from '#lib/components/StatusTag.svelte';
-	import { flowHref, recorderHref, testsHref } from '#lib/client/links.js';
+	import { flowHref, newSetHref, recorderHref, testsHref } from '#lib/client/links.js';
+	import { picks } from '#lib/client/set-picks.svelte.js';
 	import { runAndOpen } from '#lib/client/run-actions.js';
 	import { lang, t, view } from '#lib/client/view.svelte.js';
 	import { isDestructive } from '#lib/shared/destructive.js';
@@ -14,6 +16,7 @@
 	import { qualityHint } from '#lib/shared/quality.js';
 	import { getSpecs, getSystems } from '#lib/remote/specs.remote.js';
 	import { getStability } from '#lib/remote/runs.remote.js';
+	import type { SetRule } from '#lib/shared/test-sets.js';
 	import type { SpecFile, Surface } from '#lib/shared/types.js';
 
 	const specs = getSpecs();
@@ -96,6 +99,26 @@
 	async function run(specFiles: string[]) {
 		error = await runAndOpen({ files: specFiles });
 	}
+
+	// Tests picked for a new test set, by key: they stay picked while the search or group changes.
+	const picked = new SvelteSet<string>();
+	const pickedIn = (f: SpecFile) => f.tests.filter((test) => picked.has(test.key)).length;
+	function pickFile(f: SpecFile, on: boolean) {
+		for (const test of f.tests) {
+			if (on) picked.add(test.key);
+			else picked.delete(test.key);
+		}
+	}
+	/** A file whose tests are all picked becomes a rule for the file, which takes its new tests too. */
+	function saveAsSet() {
+		picks.rules = (specs.current ?? []).flatMap((f): SetRule[] => {
+			const keys = f.tests.filter((test) => picked.has(test.key)).map((test) => test.key);
+			if (keys.length === 0) return [];
+			if (keys.length === f.tests.length) return [{ file: f.file }];
+			return [...new Set(keys)].map((key) => ({ test: key }));
+		});
+		void goto(newSetHref());
+	}
 </script>
 
 <div class="page-head">
@@ -110,6 +133,15 @@
 		</ui5-segmented-button>
 	{/if}
 	<span class="spacer"></span>
+	{#if picked.size > 0}
+		<span class="muted">{t().tests.picked(picked.size)}</span>
+		<ui5-button icon="list" design="Emphasized" onclick={saveAsSet}
+			>{t().tests.saveAsSet}</ui5-button
+		>
+		<ui5-button design="Transparent" onclick={() => picked.clear()}
+			>{t().tests.clearPicks}</ui5-button
+		>
+	{/if}
 	<ui5-input
 		class="search"
 		type="Search"
@@ -156,6 +188,14 @@
 	{@const name = nameOf(file)}
 	<ui5-panel header-text={name} class="file-panel" collapsed={closed || undefined}>
 		<div slot="header" class="file-head">
+			{@const some = pickedIn(file)}
+			<ui5-checkbox
+				accessible-name={t().tests.pickFile}
+				checked={(some > 0 && some === file.tests.length) || undefined}
+				indeterminate={(some > 0 && some < file.tests.length) || undefined}
+				onclick={(e: Event) => e.stopPropagation()}
+				onchange={(e: Event) => pickFile(file, (e.target as HTMLInputElement).checked)}
+			></ui5-checkbox>
 			<ui5-title level="H5">{name}</ui5-title>
 			<ui5-tag hide-state-icon>{kindLabel(file.surface, file.systemTitle, lang())}</ui5-tag>
 			<span class="spacer"></span>
@@ -197,18 +237,28 @@
 				{@const infos = test.issues.filter((i) => i.severity === 'info').length}
 				<ui5-table-row>
 					<ui5-table-cell>
-						<div>
-							<a href={flowHref(test.key)}>{test.title}</a>
-							{#if isDestructive(test)}
-								<ui5-tag design="Negative" hide-state-icon title={t().tests.destructiveHint}>
-									{t().tests.destructive}
-								</ui5-tag>
-							{/if}
-							{#if view.technical}
-								<div class="muted">
-									{t().tests.lineOf(test.line, !!test.dynamic)}
-								</div>
-							{/if}
+						<div class="pick">
+							<ui5-checkbox
+								accessible-name={t().tests.pick}
+								checked={picked.has(test.key) || undefined}
+								onchange={(e: Event) => {
+									if ((e.target as HTMLInputElement).checked) picked.add(test.key);
+									else picked.delete(test.key);
+								}}
+							></ui5-checkbox>
+							<div>
+								<a href={flowHref(test.key)}>{test.title}</a>
+								{#if isDestructive(test)}
+									<ui5-tag design="Negative" hide-state-icon title={t().tests.destructiveHint}>
+										{t().tests.destructive}
+									</ui5-tag>
+								{/if}
+								{#if view.technical}
+									<div class="muted">
+										{t().tests.lineOf(test.line, !!test.dynamic)}
+									</div>
+								{/if}
+							</div>
 						</div>
 					</ui5-table-cell>
 					<ui5-table-cell>{test.steps.length}</ui5-table-cell>
@@ -283,5 +333,13 @@
 	}
 	.spacer {
 		flex: 1;
+	}
+	.pick {
+		display: flex;
+		align-items: flex-start;
+	}
+	.pick ui5-checkbox {
+		margin: -0.6rem 0 -0.6rem -0.6rem;
+		flex: none;
 	}
 </style>

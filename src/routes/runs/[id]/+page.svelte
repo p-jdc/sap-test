@@ -11,6 +11,7 @@
 		runHref,
 		runsHref,
 		runSummaryHref,
+		setHref,
 		settingsHref,
 		traceHref
 	} from '#lib/client/links.js';
@@ -33,6 +34,7 @@
 		watchRunLive
 	} from '#lib/remote/runs.remote.js';
 	import { getEnvStatus, getSpecs } from '#lib/remote/specs.remote.js';
+	import { getTestSet, getTestSets } from '#lib/remote/test-sets.remote.js';
 	import { needsSettings, skipContext, skipText, skipWhy } from '#lib/shared/skip-reason.js';
 	import { RUN_NAME_MAX, RUN_NOTE_MAX, type RunStep, type RunTest } from '#lib/shared/types.js';
 
@@ -68,6 +70,11 @@
 		if (wasRunning && !running) {
 			void runs.refresh();
 			void getStability().refresh();
+			// A set's page and the list of sets show its last run.
+			if (run?.testSet) {
+				void getTestSet(run.testSet.id).refresh();
+				void getTestSets().refresh();
+			}
 		}
 		wasRunning = running;
 	});
@@ -133,7 +140,14 @@
 		}
 	}
 	async function rerun(files: string[]) {
-		error = await runAndOpen({ files, target: run?.target ?? null });
+		const target = run?.target ?? null;
+		try {
+			// A run of a test set runs the set again, as it is now; one deleted since, the same files.
+			const set = run?.testSet && (await getTestSet(run.testSet.id)) ? run.testSet.id : undefined;
+			error = await runAndOpen(set === undefined ? { files, target } : { set, target });
+		} catch (e) {
+			error = errorMessage(e);
+		}
 	}
 
 	// "Run failed again": the tests that failed or timed out, not the sign-ins (failed-again.ts).
@@ -225,6 +239,12 @@
 				{/if}
 			{:else}
 				<div class="muted">{scopeLabel(run.files, lang())}</div>
+			{/if}
+			{#if run.testSet}
+				{@const set = run.testSet}
+				<div class="muted">
+					<a href={setHref(set.id)}>{catalogue().runs.ofSet(set.name)}</a>
+				</div>
 			{/if}
 			{#if run.repeats && links.current}
 				<div class="muted">

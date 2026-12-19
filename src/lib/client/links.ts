@@ -12,7 +12,14 @@ export function testsHref(view: { show?: string | null; q?: string | null } = {}
 	const query = params.toString();
 	return resolve(query ? `/tests?${query}` : '/tests');
 }
-export const runsHref = () => resolve('/runs');
+/** The Results page; `set` narrows it to the runs of one saved test set. */
+export const runsHref = (set?: string) =>
+	resolve(set ? `/runs?set=${encodeURIComponent(set)}` : '/runs');
+/** The saved test sets (sap-tests/test-sets.json), one of them, and the editor of a new or one. */
+export const setsHref = () => resolve('/sets');
+export const setHref = (id: string) => resolve('/sets/[id]', { id });
+export const newSetHref = () => resolve('/sets/new');
+export const editSetHref = (id: string) => resolve('/sets/[id]/edit', { id });
 /**
  * The page for a new test; `way` 'plan' opens it on the AI planner, 'write' on the generator,
  * there with `plan` (a file name in sap-tests/specs) chosen, or showing the session `session`.

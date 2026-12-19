@@ -1,5 +1,6 @@
 import type { PreflightReport } from '../../../sap-tests/sap-plugin/preflight-problems.ts';
 import type { SessionLine, SessionProblem } from './session-line.js';
+import type { RunTestSet } from './test-sets.js';
 
 /**
  * What a test drives, as far as the rule check needs it: SAP's UI technologies, OData services,
@@ -222,6 +223,8 @@ export interface RunMeta {
 	note?: string;
 	/** The run whose failed tests this one runs again ("Run failed again", failed-again.ts). */
 	repeats?: string;
+	/** The saved test set it ran (sap-tests/test-sets.json), as it was called then. */
+	testSet?: RunTestSet;
 }
 
 /**
@@ -248,6 +251,8 @@ export interface QueuedRun {
 	target?: string;
 	/** The run whose failed tests it runs again. */
 	repeats?: string;
+	/** The saved test set it runs. */
+	testSet?: RunTestSet;
 	/** Who started it, with sign-in on. */
 	by?: string;
 	/** Its place in the queue, 1 for the next; none once it has a problem. */

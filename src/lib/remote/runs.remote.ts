@@ -29,6 +29,8 @@ import { requestLang } from '#lib/server/request-lang.js';
 import { texts } from '#lib/shared/i18n/catalogue.js';
 import { importedProcess } from '#lib/server/signavio-store.js';
 import { listSpecs } from '#lib/server/specs.js';
+import { findTestSet, selectionOf, setIdSchema } from '#lib/server/test-sets.js';
+import { getTestSet, getTestSets } from './test-sets.remote.js';
 import { landscapes, protectedRefusal } from '#lib/server/systems.js';
 import { MAX_RUN_FILES as MAX_FILES } from '#lib/shared/failed-again.js';
 import { RUN_NAME_MAX, RUN_NOTE_MAX, RUNS_PER_PAGE } from '#lib/shared/types.js';
@@ -53,16 +55,21 @@ export const getLandscapes = query(() => landscapes());
 
 const targetId = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/);
 
-/** The newest runs on one landscape (systems.json, `targets`), and how many it has. */
-export const getRunsOn = query(targetId, (target) => runsPage(undefined, RUNS_PER_PAGE, target));
+const runsWhere = z.object({ target: targetId.optional(), set: setIdSchema.optional() });
 
 /**
- * The page of runs after the run `before`, for "show older results"; with `target`, of the runs on
- * that landscape.
+ * The newest runs on one landscape (systems.json, `targets`), of one test set, or both, and how
+ * many there are.
+ */
+export const getRunsOf = query(runsWhere, (where) => runsPage(undefined, RUNS_PER_PAGE, where));
+
+/**
+ * The page of runs after the run `before`, for "show older results"; with `target` or `set`, of
+ * the runs on that landscape or of that test set.
  */
 export const getOlderRuns = query(
-	z.object({ before: runId, target: targetId.optional() }),
-	({ before, target }) => runsPage(before, RUNS_PER_PAGE, target).runs
+	runsWhere.extend({ before: runId }),
+	({ before, ...where }) => runsPage(before, RUNS_PER_PAGE, where).runs
 );
 
 export const getRun = query(runId, (id) => {
@@ -133,6 +140,29 @@ function testsOfLinks(model: string, step?: string): { files: string[]; about: s
 	return chosen;
 }
 
+/**
+ * The tests of a saved test set, as the specs are now. A set that picks no test starts no run:
+ * without files Playwright would run every test.
+ */
+function testsOfSet(id: string): {
+	files: string[];
+	about: string;
+	testSet: { id: string; name: string };
+} {
+	const say = texts(requestLang()).server.testSets;
+	const set = findTestSet(id);
+	if (!set) error(404, say.gone);
+	const { entries } = selectionOf(set);
+	if (entries.length === 0) error(409, say.noTests(set.name));
+	if (entries.length > MAX_FILES) error(409, say.tooMany(set.name, entries.length, MAX_FILES));
+	return {
+		files: entries,
+		// For the activity list, which stays English (#169).
+		about: `the test set "${set.name}"`,
+		testSet: { id: set.id, name: set.name }
+	};
+}
+
 const processLink = z.object({
 	model: z.string().regex(/^[A-Za-z0-9]{1,64}$/),
 	step: z
@@ -150,10 +180,12 @@ export const getLeftOut = query(
 	z.object({
 		files: z.array(z.string().max(500)).max(MAX_FILES).optional(),
 		process: processLink.optional(),
+		set: setIdSchema.optional(),
 		target: targetId
 	}),
-	({ files, process, target }) => {
-		const chosen = process && testsOfLinks(process.model, process.step);
+	({ files, process, set, target }) => {
+		const chosen =
+			set === undefined ? process && testsOfLinks(process.model, process.step) : testsOfSet(set);
 		const input = { files: chosen ? chosen.files : files, target };
 		const refused = onlyDestructive(input);
 		return { count: leftOutOfRun(input)?.tests.length ?? 0, ...(refused ? { refused } : {}) };
@@ -175,9 +207,11 @@ export const startTestRun = command(
 		 * The tests linked to an imported process, or to one step of it, in place of `files`. The
 		 * links are read from the specs as they are on disk now.
 		 */
-		process: processLink.optional()
+		process: processLink.optional(),
+		/** The tests of a saved test set (sap-tests/test-sets.json), in place of `files`. */
+		set: setIdSchema.optional()
 	}),
-	async ({ process, confirmed, ...asked }) => {
+	async ({ process, set, confirmed, ...asked }) => {
 		// A protected target (pre-production): the person confirmed it, and with sign-in on is an
 		// admin. Asked again when a run that waits in the queue gets its turn (run-queue.ts).
 		const say = texts(requestLang()).server.run;
@@ -188,8 +222,15 @@ export const startTestRun = command(
 		if (refused?.kind === 'admin') error(403, say.protectedAdmin);
 		if (refused?.kind === 'confirm') error(409, say.protectedConfirm(refused.title));
 		const isProtected = landscapes().some((l) => l.id === asked.target && l.protected);
-		const chosen = process && testsOfLinks(process.model, process.step);
-		const input = chosen ? { ...asked, files: chosen.files } : asked;
+		const fromSet = set === undefined ? undefined : testsOfSet(set);
+		const chosen = fromSet ?? (process && testsOfLinks(process.model, process.step));
+		const input = chosen
+			? {
+					...asked,
+					files: chosen.files,
+					...(fromSet ? { testSet: fromSet.testSet } : {})
+				}
+			: asked;
 		// A run that cannot start now waits in the queue (run-queue.ts): while no place is free, a
 		// run on the same system is going, or the healer or the planner works, as they share the
 		// browser's session. Code an AI assistant wrote runs only after a person has read it.
@@ -216,8 +257,9 @@ export const startTestRun = command(
 			'id' in result ? { key: 'runStarted', ...what } : { key: 'runQueued', ...what }
 		);
 		await getRuns().refresh();
-		// The run it repeats lists it, once it has started.
+		// The run it repeats lists it, once it has started; so does the set it runs.
 		if (input.repeats !== undefined) await getRepeatLinks(input.repeats).refresh();
+		if (set !== undefined) await Promise.all([getTestSet(set).refresh(), getTestSets().refresh()]);
 		return 'id' in result ? { id: result.id } : { queued: result.queued, place: result.place };
 	}
 );

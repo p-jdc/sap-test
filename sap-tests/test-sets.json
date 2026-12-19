@@ -1,0 +1,14 @@
+{
+	"sets": [
+		{
+			"id": "demo",
+			"name": "Demo",
+			"description": "The demo tests against the local order form. One of them fails on purpose, to show what a failure looks like.",
+			"include": [
+				{
+					"folder": "_demo"
+				}
+			]
+		}
+	]
+}

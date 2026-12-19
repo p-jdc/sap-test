@@ -480,8 +480,8 @@ describe('startRun', () => {
 		const state = await finished(runner, id);
 		expect(state.target).toBe('qa');
 		expect(state.log).toContain('On the landscape Quality (SAP_TEST_TARGET=qa).');
-		expect(runner.runsPage(undefined, 10, 'qa').runs.map((r) => r.id)).toEqual([id]);
-		expect(runner.runsPage(undefined, 10, 'dev').total).toBe(0);
+		expect(runner.runsPage(undefined, 10, { target: 'qa' }).runs.map((r) => r.id)).toEqual([id]);
+		expect(runner.runsPage(undefined, 10, { target: 'dev' }).total).toBe(0);
 		// The app's own environment decides nothing: the test project starts with its target unapplied.
 		expect(readEnv()).toMatchObject({ SAP_TEST_TARGET: 'qa' });
 		expect(readEnv()).not.toHaveProperty('SAP_TEST_TARGET_APPLIED');
